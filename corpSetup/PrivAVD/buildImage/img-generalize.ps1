@@ -13,6 +13,85 @@ function Write-Phase([string]$message) {
     Write-Host ">> $message" -ForegroundColor Cyan
 }
 
+function Write-ImageBuildEvent {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Message,
+
+        [Parameter(Mandatory)]
+        [ValidateRange(0, 65535)]
+        [int]$EventId,
+
+        [ValidateSet('Information', 'Warning', 'Error')]
+        [string]$EntryType = 'Information'
+    )
+
+    try {
+        $eventSource = 'GoldenImageBuild'
+        if (-not [System.Diagnostics.EventLog]::SourceExists($eventSource)) {
+            New-EventLog -LogName Application -Source $eventSource -ErrorAction Stop
+        }
+        Write-EventLog -LogName Application -Source $eventSource -EventId $EventId -EntryType $EntryType -Message $Message -ErrorAction Stop
+    }
+    catch {
+        Write-Error "Could not write image build event $EventId to Windows Application event log: $_" -ErrorAction Continue
+    }
+}
+
+function Disable-BitLockerForSysprep {
+    Write-Host '  Checking BitLocker...'
+    try {
+        $blVol = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction Stop
+        Write-Host "  BitLocker: ProtectionStatus=$($blVol.ProtectionStatus), VolumeStatus=$($blVol.VolumeStatus)"
+        if ($blVol.VolumeStatus -ne 'FullyDecrypted') {
+            $message = "BitLocker detected on C: before sysprep. ProtectionStatus=$($blVol.ProtectionStatus), VolumeStatus=$($blVol.VolumeStatus). Attempting full decryption and continuing generalization."
+            Write-Error -Message $message -ErrorAction Continue
+            Write-ImageBuildEvent -Message $message -EventId 1001 -EntryType Error
+
+            Write-Host '  BitLocker is ENCRYPTED - disabling (full decrypt, may take several minutes)...'
+            Disable-BitLocker -MountPoint 'C:' -ErrorAction SilentlyContinue
+            $decryptStart = Get-Date
+            while ($true) {
+                $vol = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction SilentlyContinue
+                $elapsed = [int]((Get-Date) - $decryptStart).TotalSeconds
+                if ($vol.VolumeStatus -eq 'FullyDecrypted') {
+                    Write-Host "  BitLocker decryption completed in $elapsed seconds."
+                    break
+                }
+                if ($elapsed % 30 -eq 0) {
+                    Write-Host "  Decrypting... $elapsed seconds elapsed, VolumeStatus=$($vol.VolumeStatus)"
+                }
+                if ($elapsed -gt 1800) {
+                    Write-Host '  WARNING: decryption not complete after 30 minutes, continuing anyway...' -ForegroundColor Yellow
+                    break
+                }
+                Start-Sleep -Seconds 5
+            }
+            $final = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction SilentlyContinue
+            Write-Host "  BitLocker final: ProtectionStatus=$($final.ProtectionStatus), VolumeStatus=$($final.VolumeStatus)"
+        }
+        else {
+            $message = "BitLocker is not enabled on C: before sysprep. ProtectionStatus=$($blVol.ProtectionStatus), VolumeStatus=$($blVol.VolumeStatus). Continuing generalization."
+            Write-Host "  INFO: $message"
+            Write-ImageBuildEvent -Message $message -EventId 1002 -EntryType Information
+        }
+    }
+    catch {
+        Write-Host "  BitLocker check failed: $_" -ForegroundColor Yellow
+        try {
+            $bdeStatus = & manage-bde -status C: 2>$null | Select-String 'Conversion Status'
+            Write-Host "  manage-bde status: $bdeStatus"
+        }
+        catch {
+            Write-Host '  manage-bde also failed - BitLocker may not be present' -ForegroundColor Yellow
+        }
+    }
+}
+
+# =====================================
+#    MAIN CODE BLOCK
+# =====================================
+
 # --- Phase 1: Wait for RdAgent ---
 Write-Phase 'Waiting for RdAgent service...'
 $rdAgentTimeout = 300  # 5 minutes
@@ -73,52 +152,7 @@ if ($pythonProcs) {
     Start-Sleep -Seconds 3
 }
 
-# Suspend BitLocker — sysprep refuses to run with BitLocker protection on.
-# Windows 11 auto-enables device encryption when a vTPM is present
-# (Trusted Launch provides vTPM). Suspending puts ProtectionStatus to Off,
-# which lets sysprep proceed. The deployed PAW re-enables BitLocker
-# automatically on first boot with its own vTPM.
-Write-Host '  Checking BitLocker...'
-try {
-    $blVol = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction Stop
-    Write-Host "  BitLocker: ProtectionStatus=$($blVol.ProtectionStatus), VolumeStatus=$($blVol.VolumeStatus)"
-    if ($blVol.VolumeStatus -ne 'FullyDecrypted') {
-        Write-Host '  BitLocker is ENCRYPTED — disabling (full decrypt, may take several minutes)...'
-        # Suspend is NOT enough: sysprep checks VolumeStatus, not ProtectionStatus.
-        # A suspended volume is still FullyEncrypted and sysprep still blocks (0x80310039).
-        Disable-BitLocker -MountPoint 'C:' -ErrorAction SilentlyContinue
-        $decryptStart = Get-Date
-        while ($true) {
-            $vol = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction SilentlyContinue
-            $elapsed = [int]((Get-Date) - $decryptStart).TotalSeconds
-            if ($vol.VolumeStatus -eq 'FullyDecrypted') {
-                Write-Host "  BitLocker decryption completed in $elapsed seconds."
-                break
-            }
-            if ($elapsed % 30 -eq 0) {
-                Write-Host "  Decrypting... $elapsed seconds elapsed, VolumeStatus=$($vol.VolumeStatus)"
-            }
-            if ($elapsed -gt 1800) {
-                Write-Host '  WARNING: decryption not complete after 30 minutes, continuing anyway...' -ForegroundColor Yellow
-                break
-            }
-            Start-Sleep -Seconds 5
-        }
-        $final = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction SilentlyContinue
-        Write-Host "  BitLocker final: ProtectionStatus=$($final.ProtectionStatus), VolumeStatus=$($final.VolumeStatus)"
-    } else {
-        Write-Host '  BitLocker is not encrypted. Good.'
-    }
-} catch {
-    Write-Host "  BitLocker check failed: $_" -ForegroundColor Yellow
-    # If Get-BitLockerVolume fails, try manage-bde as fallback
-    try {
-        $bdeStatus = & manage-bde -status C: 2>$null | Select-String 'Conversion Status'
-        Write-Host "  manage-bde status: $bdeStatus"
-    } catch {
-        Write-Host '  manage-bde also failed - BitLocker may not be present' -ForegroundColor Yellow
-    }
-}
+Disable-BitLockerForSysprep
 
 # Check for pending reboot (a pending reboot can also block sysprep)
 $pendingReboot = $false
@@ -132,7 +166,8 @@ if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Aut
 }
 if ($pendingReboot) {
     Write-Host '  Pending reboot detected. Attempting sysprep anyway (may fail)...' -ForegroundColor Yellow
-} else {
+}
+else {
     Write-Host '  No pending reboot flags. Good.'
 }
 
