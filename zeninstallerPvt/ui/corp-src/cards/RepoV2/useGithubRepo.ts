@@ -7,16 +7,17 @@ import { useCallback, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { RepoApi } from "./api";
 import { TEMPLATE_REPO, VALID_ENVS } from "../../config/githubConfig";
+import { getGithubUserUrl, getRepoUrl } from "./githubUrls";
 import { findIgnoreCase } from "../../logic/search";
 import type { GithubAccount, GithubBranch, GithubRepository, GithubRepositoryOption, GithubUser, RepoStatus } from "./types";
 
 export interface UseGithubRepo {
   accountList: GithubAccount[];
   selectedAccount: GithubAccount | null;
-  setSelectedAccount: (account: GithubAccount | null) => void;
+  setSelectedAccount: (account: Omit<GithubAccount, "htmlUrl"> | null) => void; // Picked by id from accountList.
   repoList: GithubRepository[];
   selectedRepo: GithubRepositoryOption | null;
-  setSelectedRepo: (repo: GithubRepositoryOption | null) => void;
+  setSelectedRepo: (repo: Omit<GithubRepositoryOption, "htmlUrl"> | null) => void;
   templateStatus: "checking" | "ready" | "not_clone" | "error";
   templateName: string | null;
   repoFullName: string | null;
@@ -58,10 +59,10 @@ export function useGithubRepo(
     queryKey: ["repo_v2", "accounts", userLogin],
     enabled: !!userLogin && !!api,
     staleTime: 5 * 60 * 1000,
-    queryFn: () => api!.fetchOrgList(),
+    queryFn: async () => (await api!.fetchOrgList()).map((account) => ({ ...account, htmlUrl: getGithubUserUrl(account.login) })),
   });
   const accountList: GithubAccount[] = accountsQuery.data ?? [];
-  const [accountPick, setAccountPick] = useState<{ userLogin: string | null; account: GithubAccount } | null>(null);
+  const [accountPick, setAccountPick] = useState<{ userLogin: string | null; account: Omit<GithubAccount, "htmlUrl"> } | null>(null);
   const selectedAccount = accountPick && accountPick.userLogin === userLogin && accountList.some((account) => account.id === accountPick.account.id)
     ? accountList.find((account) => account.id === accountPick.account.id)!
     : (initialAccountLogin ? findIgnoreCase(accountList, (account) => account.login, initialAccountLogin) : undefined)
@@ -80,7 +81,7 @@ export function useGithubRepo(
     : initialRepoName
       ? (() => {
         const match = findIgnoreCase(repoList, (repo) => repo.name, initialRepoName);
-        return match ? { id: match.id, name: match.name } : null;
+        return match && selectedAccount ? { id: match.id, name: match.name, htmlUrl: getRepoUrl(`${selectedAccount.login}/${match.name}`) } : null;
       })()
       : null;
 
@@ -106,7 +107,12 @@ export function useGithubRepo(
   const [extraBranches, setExtraBranches] = useState<{ key: string; branches: GithubBranch[] }>({ key: "", branches: [] });
   const branchKey = `${selectedAccount?.id ?? ""}|${selectedRepo?.id ?? ""}`;
   const branchList = useMemo(
-    () => [...(verificationQuery.data?.branches ?? []), ...(extraBranches.key === branchKey ? extraBranches.branches : [])],
+    () => {
+      const branches = verificationQuery.data?.branches ?? [];
+      return [...branches, ...(extraBranches.key === branchKey
+        ? extraBranches.branches.filter((branch) => !branches.some((existing) => existing.name === branch.name))
+        : [])];
+    },
     [verificationQuery.data?.branches, extraBranches, branchKey]
   );
   const [sourceBranchPick, setSourceBranchPick] = useState<{ key: string; name: string } | null>(null);
@@ -127,7 +133,7 @@ export function useGithubRepo(
   const onClone = useCallback(async () => {
     if (!api || !selectedAccount || !selectedRepo) return;
     const name = selectedRepo.name;
-    if (repoList.some((repo) => repo.name === name)) {
+    if (findIgnoreCase(repoList, (repo) => repo.name, name)) {
       setCloneError(null);
       setCloneValidationWarning(`Repository "${name}" already exists. Select it or choose a different name.`);
       return;
@@ -142,12 +148,13 @@ export function useGithubRepo(
         ["repo_v2", "repositories", userLogin, selectedAccount.id],
         (current = []) => [...current, result.repo]
       );
-      setRepoPick({ userLogin, accountId: selectedAccount.id, repo: { id: result.repo.id, name: result.repo.name } });
+      setRepoPick({ userLogin, accountId: selectedAccount.id, repo: { id: result.repo.id, name: result.repo.name, htmlUrl: getRepoUrl(`${selectedAccount.login}/${result.repo.name}`) } });
       if (!result.envSuccess) {
         setCloneEnvWarning(`Repo created but failed to create environments: ${result.results.envs.filter((env) => !env.success).map((env) => env.name).join(", ")}`);
       }
-    } catch {
-      setCloneError("Clone failed");
+    } catch (error) {
+      console.error("Failed to clone repository:", error);
+      setCloneError(`Clone failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setCloning(false);
     }
@@ -160,21 +167,35 @@ export function useGithubRepo(
   }, [accountsQuery, reposQuery, selectedAccount, selectedRepo, verificationQuery]);
 
   const onCreateBranch = useCallback(async (targetName: string) => {
-    if (!api || !selectedAccount || !selectedRepo || !sourceBranch) return;
+    if (!api || !selectedAccount || !selectedRepo) return;
     setCreatingBranch(true);
     setCreateBranchError(null);
     try {
-      const branch = await api.createBranch(selectedAccount, selectedRepo.name, targetName, sourceBranch);
+      let source = sourceBranch;
+      if (!source) {
+        const refreshed = await verificationQuery.refetch({ throwOnError: true });
+        const branches = refreshed.data?.branches;
+        if (!branches) throw new Error("Repository branch refresh returned no data");
+        source = branches.find((branch) => branch.name === "main")?.name ?? branches[0]?.name ?? "";
+        if (branches.some((branch) => branch.name === targetName)) return;
+        if (!source) {
+          console.error("No source branch is available after refreshing repository branches.");
+          setCreateBranchError("No source branch is available yet. Please try again.");
+          return;
+        }
+      }
+      const branch = await api.createBranch(selectedAccount, selectedRepo.name, targetName, source);
       setExtraBranches((current) => ({
         key: branchKey,
         branches: [...(current.key === branchKey ? current.branches : []), branch],
       }));
-    } catch {
-      setCreateBranchError("Failed to create branch");
+    } catch (error) {
+      console.error("Failed to create branch:", error);
+      setCreateBranchError(`Failed to create branch: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setCreatingBranch(false);
     }
-  }, [api, branchKey, selectedAccount, selectedRepo, sourceBranch]);
+  }, [api, branchKey, selectedAccount, selectedRepo, sourceBranch, verificationQuery]);
 
   const repoError = accountsQuery.isError
     ? "Could not load GitHub accounts"
@@ -201,7 +222,7 @@ export function useGithubRepo(
     repoList,
     selectedRepo,
     setSelectedRepo: (repo) => {
-      if (selectedAccount && repo) setRepoPick({ userLogin, accountId: selectedAccount.id, repo });
+      if (selectedAccount && repo) setRepoPick({ userLogin, accountId: selectedAccount.id, repo: { ...repo, htmlUrl: getRepoUrl(`${selectedAccount.login}/${repo.name}`) } });
       else setRepoPick(null);
       setCloneError(null);
       setCloneValidationWarning(null);

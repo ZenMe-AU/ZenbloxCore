@@ -437,6 +437,50 @@ describe("useGithubRepo", () => {
     }
   });
 
+  it("refreshes branches even when the account list refresh fails", async () => {
+    mockApi.checkTemplate.mockResolvedValue({ templateName: "ZenMe-AU/ZenbloxCore" });
+    let latest: UseGithubRepo | null = null;
+    const root = createRoot(document.createElement("div"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await act(async () => root.render(<HookHarness user={baseUser()} onUpdate={(value) => { latest = value; }} />));
+      await act(async () => latest?.setSelectedRepo({ id: 1, name: "repo-a" }));
+      expect(latest?.branchList).toEqual([]);
+      mockApi.fetchOrgList.mockRejectedValueOnce(new Error("Account refresh failed"));
+      mockApi.fetchBranches.mockResolvedValue([{ name: "main", commit: "sha", protected: false }]);
+      await act(async () => latest?.onRefresh());
+      await waitFor(() => {
+        expect(latest?.sourceBranch).toBe("main");
+        expect(latest?.branchList.map((branch) => branch.name)).toEqual(["main"]);
+        expect(latest?.repoRefreshFailed).toBe(true);
+      });
+    } finally {
+      await act(async () => root.unmount());
+      error.mockRestore();
+    }
+  });
+
+  it("preserves the branch refresh error after repository lists finish loading", async () => {
+    mockApi.checkTemplate.mockResolvedValue({ templateName: "ZenMe-AU/ZenbloxCore" });
+    let latest: UseGithubRepo | null = null;
+    const root = createRoot(document.createElement("div"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await act(async () => root.render(<HookHarness user={baseUser()} onUpdate={(value) => { latest = value; }} />));
+      await act(async () => latest?.setSelectedRepo({ id: 1, name: "repo-a" }));
+      mockApi.fetchBranches.mockRejectedValueOnce(new Error("Branch permission denied"));
+      await act(async () => latest?.onRefresh());
+      await waitFor(() => {
+        expect(latest?.repoLoading).toBe(false);
+        expect(latest?.repoError).toContain("Branch permission denied");
+        expect(latest?.status).toBe("error");
+      });
+    } finally {
+      await act(async () => root.unmount());
+      error.mockRestore();
+    }
+  });
+
   it("handles repo fetch failures and still marks repos loaded", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     mockApi.fetchRepos.mockRejectedValueOnce(new Error("repos fail"));
@@ -618,7 +662,7 @@ describe("useGithubRepo", () => {
       await latest?.onClone();
     });
 
-    expect(latest?.cloneError).toBe("Clone failed");
+    expect(latest?.cloneError).toBe("Clone failed: clone failed");
     expect(latest?.cloning).toBe(false);
 
     await act(async () => {
@@ -749,12 +793,52 @@ describe("useGithubRepo", () => {
       await latest?.onCreateBranch("feature/fail");
     });
 
-    expect(latest?.createBranchError).toBe("Failed to create branch");
+    expect(latest?.createBranchError).toBe("Failed to create branch: branch fail");
     expect(latest?.creatingBranch).toBe(false);
 
     await act(async () => {
       root.unmount();
     });
+  });
+
+  it.each([
+    { branches: [{ name: "main", commit: "abc", protected: false }], source: "main" },
+    { branches: [{ name: "dev", commit: "abc", protected: false }], source: "dev" },
+    { branches: [{ name: "TEST", commit: "abc", protected: false }], source: null },
+    { branches: [], source: null },
+    { branches: [], source: null, refreshFails: true },
+  ])("refreshes an initially empty branch list before creation ($source, $refreshFails)", async ({ branches, source, refreshFails }) => {
+    mockApi.checkTemplate.mockResolvedValue({ templateName: "ZenMe-AU/ZenbloxCore" });
+    let latest: UseGithubRepo | null = null;
+    const root = createRoot(document.createElement("div"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await act(async () => root.render(<HookHarness user={baseUser()} onUpdate={(value) => { latest = value; }} />));
+      await waitFor(() => expect(latest?.selectedAccount).toEqual(accountOne));
+      await act(async () => latest?.setSelectedRepo({ id: 1, name: "repo-a" }));
+      await waitFor(() => {
+        expect(latest?.status).toBe("complete");
+        expect(latest?.branchList).toEqual([]);
+        expect(latest?.sourceBranch).toBe("");
+      });
+      mockApi.fetchBranches.mockResolvedValue(branches);
+      if (refreshFails) mockApi.fetchBranches.mockRejectedValueOnce(new Error("Refresh failed"));
+      mockApi.createBranch.mockResolvedValue({ name: "TEST", commit: "abc", protected: false });
+      await act(async () => { await latest?.onCreateBranch("TEST"); });
+      expect(mockApi.fetchBranches).toHaveBeenCalledTimes(2);
+      if (source) {
+        expect(mockApi.createBranch).toHaveBeenCalledWith(accountOne, "repo-a", "TEST", source);
+        expect(latest?.branchList.map((branch) => branch.name)).toEqual([source, "TEST"]);
+      } else {
+        expect(mockApi.createBranch).not.toHaveBeenCalled();
+        expect(latest?.branchList).toEqual(branches);
+      }
+      expect(latest?.createBranchError).toBe(refreshFails ? "Failed to create branch: Refresh failed" : branches.length ? null : "No source branch is available yet. Please try again.");
+      expect(latest?.creatingBranch).toBe(false);
+    } finally {
+      await act(async () => root.unmount());
+      error.mockRestore();
+    }
   });
 
   it("returns early from onCreateBranch when account or repo is missing", async () => {

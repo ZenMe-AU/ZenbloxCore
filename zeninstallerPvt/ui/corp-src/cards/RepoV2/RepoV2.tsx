@@ -9,7 +9,7 @@ import BaseCard from "../../components/BaseCard";
 import ViewLink from "../../components/ViewLink";
 import RepoDetail, { Intro as RepoDetailIntro } from "./RepoDetail";
 import EnvDetail from "./EnvDetail";
-import { getRepoUrl } from "../../logic/github";
+import { getRepoUrl } from "./githubUrls";
 import { TEMPLATE_REPO, VALID_ENVS } from "../../config/githubConfig";
 import { useRepoV2, type UseRepoV2 } from "./useRepoV2";
 
@@ -72,7 +72,10 @@ export function CardContentMain({ privateContext: { repo, env } }: UseRepoV2) {
             branchMatchError={env.branchMatchError}
             loading={env.envLoading}
             refreshFailed={env.envRefreshFailed}
-            onRefresh={env.onRefresh}
+            onRefresh={() => {
+              env.onRefresh();
+              repo.onRefresh();
+            }}
             repoFullName={repo.repoFullName}
             branches={repo.branchList}
             sourceBranch={repo.sourceBranch}
