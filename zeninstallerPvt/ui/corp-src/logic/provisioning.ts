@@ -9,7 +9,7 @@ export type TaskStatus = "pending" | "running" | "completed" | "skipped" | "bloc
 
 export type TaskOutcome = { status: "completed" | "skipped"; detail?: string; output?: unknown };
 
-type TaskErrorKind = "transient" | "name_conflict" | "consent" | "forbidden" | "failed";
+type TaskErrorKind = "transient" | "name_conflict" | "forbidden" | "failed";
 
 type TaskError = { kind: TaskErrorKind; code: string; message: string };
 
@@ -137,13 +137,6 @@ function httpStatus(error: unknown): number | null {
 
 const NAME_TAKEN = /AlreadyExists|AlreadyTaken|NameNotAvailable|NameUnavailable|already (?:taken|in use|exists)|is not available/i;
 
-export class ConsentRedirectError extends Error {
-  constructor(message = "Additional consent required — redirecting to Microsoft...") {
-    super(message);
-    this.name = "ConsentRedirectError";
-  }
-}
-
 // A name that can't be used as typed: the row asks for another one, like a name another tenant holds.
 export class ResourceNameError extends Error {
   constructor(message: string) {
@@ -156,7 +149,6 @@ export class ResourceNameError extends Error {
 export function classifyError(error: unknown, task: Pick<PlanTask, "resourceKey">): TaskError {
   const message = error instanceof Error ? error.message : "Failed";
   const status = httpStatus(error);
-  if (error instanceof ConsentRedirectError) return { kind: "consent", code: "consent_required", message };
   if (error instanceof ResourceNameError) return { kind: "name_conflict", code: "invalid_name", message };
   if (status === 403) return { kind: "forbidden", code: "403", message };
   if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) return { kind: "transient", code: String(status), message };
@@ -256,7 +248,7 @@ export async function runPlan(getPlan: () => Plan, start: PlanState, options: Ru
             continue;
           }
           for (const id of task.stageIds) plan.modules.get(id)?.onTaskError?.(error);
-          const status: TaskStatus = classified.kind === "name_conflict" || classified.kind === "consent" ? "action_required" : "failed";
+          const status: TaskStatus = classified.kind === "name_conflict" ? "action_required" : "failed";
           set(task.id, { status, error: classified, detail: classified.message, completedAt: Date.now() });
           return;
         }

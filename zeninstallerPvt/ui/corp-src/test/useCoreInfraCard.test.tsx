@@ -27,7 +27,7 @@ const readyBackend = { cardId: "remote_terminal_infra", creationAccess: { status
 const idleDomain = {
   cardId: "create_domain", status: "warning", summary: "", done: false, steps: [], running: false, run: async () => true, reset: vi.fn(), runNonce: 0,
   creationAccess: { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn() } as CardResourceAccess, location: "australiaeast", setLocation: vi.fn(), resourceGroupName: "zbcore-zenblox-rg", lawName: "zbcore-zenblox-law",
-  resourcesDone: false, nameServers: [], verifiedDomains: [], domainVerified: false, isPrimary: false, makePrimary: false, setMakePrimary: vi.fn(),
+  verifiedDomains: [], domainVerified: false, isPrimary: false, makePrimary: false, setMakePrimary: vi.fn(),
   verifying: false, verifyError: null, verify: async () => {}, checkingStatus: false, checkStatusError: null,
 } as unknown as UseDomainPart;
 
@@ -195,7 +195,6 @@ describe("useTerraformStatePart", () => {
         <ThemeProvider theme={theme}>
           <CoreEnvironmentSection
             infra={infra} createDomain={idleDomain} azureAccount={props.azureAccount} corpName={props.corpName} dnsName="zenblox.io"
-            subscriptionId={props.subscriptionId} tenantId="tenant-1" spClientId={props.spClientId}
             githubAccount={null} repoName="repo" selectedEnv={null}
             variables={{ values: {}, loading: false, refreshing: false, error: false, onRefresh: async () => {}, onConfirmed: vi.fn() }}
             frontend={readyFrontend} backend={readyBackend} missing={[]}
@@ -239,7 +238,7 @@ describe("useTerraformStatePart", () => {
         <ThemeProvider theme={theme}>
           <CoreEnvironmentSection
             infra={infra} createDomain={idleDomain} frontend={readyFrontend} backend={readyBackend} azureAccount={props.azureAccount} corpName={corpName}
-            dnsName="zenblox.io" subscriptionId={props.subscriptionId} tenantId="tenant-1" spClientId={props.spClientId}
+            dnsName="zenblox.io"
             githubAccount={null} repoName="repo" selectedEnv={null}
             variables={{ values: {}, loading: false, refreshing: false, error: false, onRefresh: async () => {}, onConfirmed: vi.fn() }}
             missing={[]}
@@ -585,39 +584,6 @@ describe("useTerraformStatePart", () => {
   });
 
   // Skipped while the permissions and provider-registration steps are turned off.
-  it.skip("asks for every scope up front, one call per resource, before doing any work", async () => {
-    let latest: PartRun<UseTerraformStatePart> | null = null;
-    const root = createRoot(document.createElement("div"));
-
-    await act(async () => {
-      root.render(
-        <HookHarness
-          {...baseProps()}
-          onUpdate={(value) => {
-            latest = value;
-          }}
-        />
-      );
-    });
-
-    await act(async () => {
-      await latest?.run();
-    });
-
-    await waitFor(() => {
-      expect(apiMocks.ensureScopeConsent).toHaveBeenCalledTimes(1);
-    });
-    // ARM consent is already established by the Azure login card, so only Graph is asked for here.
-    expect(apiMocks.ensureScopeConsent.mock.calls[0][1]).toEqual(["app.scope"]);
-    // Nothing may run before consent is settled — a redirect here must cost no progress.
-    expect(apiMocks.ensureScopeConsent.mock.invocationCallOrder[0]).toBeLessThan(apiMocks.ensureResourceGroup.mock.invocationCallOrder[0]);
-    expect(latest?.steps.find((s) => s.id === "consent")?.status).toBe("skipped");
-
-    await act(async () => {
-      root.unmount();
-    });
-  });
-
   it("marks rg-rbac as error when service principal cannot be resolved in run", async () => {
     apiMocks.getExistingSP.mockResolvedValue(null);
     let latest: PartRun<UseTerraformStatePart> | null = null;

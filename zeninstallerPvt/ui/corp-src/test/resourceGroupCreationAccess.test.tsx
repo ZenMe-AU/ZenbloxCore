@@ -85,7 +85,7 @@ const readyInfra = {
   resourceGroupName: "zbcore-corp-rg", containerName: "tfstate", storage: resourceName("zbcorecorp"),
 } as unknown as UseTerraformStatePart;
 const readyDomain = {
-  cardId: "create_domain", creationAccess: privatePart.creationAccess, runNonce: 0, resourcesDone: false, resourceGroupName: "zbcore-corp-rg",
+  cardId: "create_domain", creationAccess: privatePart.creationAccess, runNonce: 0, done: false, resourceGroupName: "zbcore-corp-rg",
   checkingStatus: false, checkStatusError: null,
 } as unknown as UseDomainPart;
 const writeAction = "Microsoft.Resources/subscriptions/resourceGroups/write";
@@ -526,7 +526,7 @@ it("shows backend access errors as an alert and in an independent prerequisites 
       <ThemeProvider theme={theme}>
         <CoreEnvironmentSection
           infra={readyInfra} createDomain={readyDomain} frontend={doneFrontend} backend={infra} azureAccount={account} corpName="corp" dnsName="corp.example.com"
-          subscriptionId="sub-1" tenantId="tenant-1" spClientId="client" githubAccount={null} repoName="corp" selectedEnv={null} variables={variables} missing={[]}
+          githubAccount={null} repoName="corp" selectedEnv={null} variables={variables} missing={[]}
         />
         {/* The card puts connection details at its bottom, after the section. */}
         <PrivateConnectionDetails frontend={doneFrontend} backend={infra} githubAccount={null} repoName="corp" selectedEnv={null} variables={variables} />
@@ -587,7 +587,7 @@ it("shows frontend access errors as an alert and in an independent prerequisites
       <ThemeProvider theme={theme}>
         <CoreEnvironmentSection
           infra={readyInfra} createDomain={readyDomain} frontend={infra} backend={idleBackend} azureAccount={account} corpName="corp" dnsName="corp.example.com"
-          subscriptionId="sub-1" tenantId="tenant-1" spClientId="client" githubAccount={null} repoName="corp" selectedEnv={null} variables={variables} missing={[]}
+          githubAccount={null} repoName="corp" selectedEnv={null} variables={variables} missing={[]}
         />
         {/* The card puts connection details at its bottom, after the section. */}
         <PrivateConnectionDetails frontend={infra} backend={idleBackend} githubAccount={null} repoName="corp" selectedEnv={null} variables={variables} />

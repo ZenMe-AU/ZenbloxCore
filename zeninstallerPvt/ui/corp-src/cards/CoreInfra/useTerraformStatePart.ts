@@ -72,8 +72,7 @@ export function useTerraformStatePart({
   const [runNonce, setRunNonce] = useState(0);
 
   const resultMatches = !!result && result.corpName === corpName && result.subscriptionId === subscriptionId;
-  // Live rather than localStorage-trusting: the resource group could've been deleted, or the SP's
-  // access revoked, since this last ran (or on another device where nothing was ever persisted here).
+  // Checked live: the group or the SP's access may be gone since the last run, or the run happened on another device.
   const infraTrusted = !!corpName && !!subscriptionId && provisionedFor === `${corpName}|${subscriptionId}`;
   const done = (infraTrusted || infraRbacStatus === "ready") && !!variableValues.TF_STATE_STORAGE_ACCOUNT;
 
@@ -84,8 +83,7 @@ export function useTerraformStatePart({
   const creationAccess = useCardResourceAccess({ azureAccount, subscriptionId: corpName ? subscriptionId : "", tenantId }, coreInfraAccess(resourceGroupName, lawName, storageAccountName));
   const { reportFailure: reportAccessFailure } = creationAccess;
 
-  // Live check: does the resource group exist, and does the SP hold Reader on it (directly or
-  // inherited from the subscription)? Mirrors useRbacCheck's sp-not-found/missing-role split.
+  // Does the group exist, and does the SP hold Reader on it (directly or from the subscription)?
   useEffect(() => {
     let cancelled = false;
     (async () => {

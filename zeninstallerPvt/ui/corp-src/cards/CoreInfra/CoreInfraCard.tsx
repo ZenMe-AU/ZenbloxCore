@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
@@ -32,20 +32,18 @@ import type { UseFrontendPart } from "./useFrontendPart";
 import type { UseBackendPart } from "./useBackendPart";
 import { PrivateConnectionDetails } from "./PrivateFrontendInfraCard";
 
+
 const CORE_ENVIRONMENT_KEYS = [...CORP_NAME_KEYS, ...DNS_KEYS, ...TFSTATE_BACKEND_KEYS, ...CORE_RESOURCE_GROUP_KEYS];
 const CORE_ENVIRONMENT_HIDDEN_KEYS = [...TFSTATE_BACKEND_KEYS, ...CORE_RESOURCE_GROUP_KEYS];
 
-type SectionProps = {
+type Parts = {
   infra: UseTerraformStatePart;
   createDomain: UseDomainPart;
   frontend: UseFrontendPart;
   backend: UseBackendPart;
-  azureAccount: AzureAccount | null;
-  corpName: string;
-  dnsName: string;
-  subscriptionId: string;
-  tenantId: string;
-  spClientId: string;
+};
+
+type GithubTarget = {
   githubAccount: Account | null;
   repoName: string;
   selectedEnv: GhEnv | null;
@@ -53,14 +51,23 @@ type SectionProps = {
   githubUrl?: string;
 };
 
-type Props = Omit<SectionProps, "infra" | "createDomain" | "frontend" | "backend"> & {
+type CoreSectionProps = Parts & GithubTarget & {
+  azureAccount: AzureAccount | null;
+  corpName: string;
+  dnsName: string;
+  missing: string[]; // Settings the core group needs before it can run.
+};
+
+type Props = GithubTarget & {
   card: CardChrome;
   appCtxStore?: AppContext;
   coreInfra: UseCoreInfraCard;
-};
-
-type CoreSectionProps = SectionProps & {
-  missing: string[]; // Settings the core group needs before it can run.
+  azureAccount: AzureAccount | null;
+  corpName: string;
+  dnsName: string;
+  subscriptionId: string;
+  tenantId: string;
+  spClientId: string;
 };
 
 // Shown while the card is locked; the open card describes it in the core environment's intro.
@@ -69,21 +76,6 @@ function Intro() {
     <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.7 }}>
       Sets up the core environment for private hosting: Terraform state, your domain, and the private ZenInstaller site with its deployment terminal, all
       created with one button.
-    </Typography>
-  );
-}
-
-function CoreEnvironmentIntro({ containerName }: { containerName: string }) {
-  return (
-    <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.7 }}>
-      Creates the core resource group with Log Analytics, the Terraform state storage and the DNS zone for your domain, then adds the domain to Entra ID.
-      Terraform state lives in the{" "}
-      <Box component="code" sx={{ typography: "body1" }}>
-        {containerName}
-      </Box>{" "}container, which GitHub Actions can access to plan and deploy consistently. Alongside it, the private group hosts the private ZenInstaller
-      site and its deployment terminal: monitoring, site storage and an Entra app registration for sign-in, then a Function App with a Web PubSub hub that
-      streams deployment feedback to the browser, and that always verifies approval with a human before making a change to the environment. You need
-      Contributor access (or equivalent such as Owner) on the selected subscription.
     </Typography>
   );
 }
@@ -121,23 +113,12 @@ export function CoreEnvironmentSection({
   const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   const [settingsToggled, setSettingsToggled] = useState<boolean | null>(null);
   const settingsOpen = settingsToggled ?? !(corpName && dnsName);
-  const [autoSaveCounter, setAutoSaveCounter] = useState(0);
-  const runNonce = infra.runNonce + createDomain.runNonce;
-  const prevRunNonceRef = useRef(runNonce);
-
-  // A finished run saves the resource names straight away: stages read them from corp.env, not from here.
-  useEffect(() => {
-    if (runNonce === prevRunNonceRef.current) return;
-    prevRunNonceRef.current = runNonce;
-    const t = setTimeout(() => setAutoSaveCounter((c) => c + 1), 0);
-    return () => clearTimeout(t);
-  }, [runNonce]);
 
   const populate = {
     ...(result && resultMatches
       ? { TF_STATE_RESOURCE_GROUP: result.stateResourceGroup, TF_STATE_STORAGE_ACCOUNT: result.storageAccountName, TF_STATE_CONTAINER: containerName }
       : {}),
-    ...(createDomain.resourcesDone ? { CORE_RESOURCE_GROUP: createDomain.resourceGroupName } : {}),
+    ...(createDomain.done ? { CORE_RESOURCE_GROUP: createDomain.resourceGroupName } : {}),
   };
 
   // The core group's access waits for the short code and domain its names come from; the private group's doesn't.
@@ -184,7 +165,8 @@ export function CoreEnvironmentSection({
             ),
           }}
           githubUrl={githubUrl}
-          autoSaveCounter={autoSaveCounter}
+          // A finished run saves the resource names straight away: stages read them from corp.env, not from here.
+          autoSaveCounter={infra.runNonce + createDomain.runNonce}
         />
       </CollapsiblePanel>
 
@@ -210,7 +192,10 @@ export function CoreEnvironmentSection({
   );
 }
 
-type ResourceGroupsProps = Pick<SectionProps, "infra" | "createDomain" | "frontend" | "backend" | "dnsName" | "subscriptionId" | "tenantId"> & {
+type ResourceGroupsProps = Parts & {
+  dnsName: string;
+  subscriptionId: string;
+  tenantId: string;
   hosting: UseProvisioning;
   coreReady: boolean; // The core names come from the company code and domain, so they wait for those.
   inventory: HostingInventory; // What Azure holds now; wins over this browser's saved results once known.
@@ -230,14 +215,14 @@ function hostingResourceGroups({ hosting, infra, createDomain, frontend, backend
   const checking = (field: InventoryField) => (inventory.pending.has(field) ? "Checking Azure" : undefined);
 
   const coreGroup = infra.resourceGroupName;
-  const coreGroupExists = settled("core_infra", "rg") || live(inventory.coreGroup, infra.resultMatches || createDomain.resourcesDone);
+  const coreGroupExists = settled("core_infra", "rg") || live(inventory.coreGroup, infra.resultMatches || createDomain.done);
   const coreLawExists = settled("core_infra", "law") || live(inventory.coreWorkspace, coreGroupExists);
   const stateStorageGroup =
     output<{ group: string }>("core_infra", "storage")?.group ?? live(inventory.stateStorageGroup, infra.result && infra.resultMatches ? infra.result.stateResourceGroup : null);
   const stateStorageId = stateStorageGroup ? storageAccountScope(subscriptionId, stateStorageGroup, infra.storage.name) : null;
   const stateContainerExists = settled("core_infra", "container") || live(inventory.stateContainer, !!stateStorageId);
-  const zoneExists = settled("create_domain", "dns") || live(inventory.dnsZone, createDomain.resourcesDone);
-  const domainExists = settled("create_domain", "domain") || live(inventory.customDomain, createDomain.resourcesDone);
+  const zoneExists = settled("create_domain", "dns") || live(inventory.dnsZone, createDomain.done);
+  const domainExists = settled("create_domain", "domain") || live(inventory.customDomain, createDomain.done);
   const domainCheck = (field: InventoryField) => (createDomain.checkingStatus ? "Checking whether this domain is already set up" : checking(field));
 
   const privateGroup = frontend.resourceGroupName;
@@ -428,7 +413,7 @@ export default function CoreInfraCard({ card, appCtxStore, coreInfra, ...rest }:
   if (backend.runProblem?.id === "github") missing.push("GitHub repository and environment");
   const coreReady = !!azureAccount && !!corpName && !!dnsName;
   const { running, started } = hosting;
-  const created = infra.resultMatches && createDomain.resourcesDone && [frontend, backend].every((part) => part.result && part.resultMatches);
+  const created = infra.resultMatches && createDomain.done && [frontend, backend].every((part) => part.result && part.resultMatches);
   const nameProblem = backend.runProblem?.id === "name" ? backend.runProblem.detail : null;
   const canRun =
     !!azureAccount && missing.length === 0 && !nameProblem && !!location.trim() && !editingLocation && !editingName && parts.every((part) => part.creationAccess.status === "ready");

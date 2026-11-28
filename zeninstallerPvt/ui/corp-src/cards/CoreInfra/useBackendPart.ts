@@ -64,11 +64,7 @@ export interface UseBackendPart extends Pick<CardHook, "done"> {
   runNonce: number;
 }
 
-/*
- * The relay the stage-card terminal runs on: Web PubSub, the session table, and the Function App
- * that issues group-scoped tokens. Mirrors web/deploy-remote-terminal/env, built from the browser
- * instead of Terraform. Every connection is managed identity — nothing here stores a key.
- */
+// The stage terminal's relay (Web PubSub, session table, token-issuing Function App), built from the browser with managed identity only.
 export function useBackendPart({
   azureAccount,
   subscriptionId,

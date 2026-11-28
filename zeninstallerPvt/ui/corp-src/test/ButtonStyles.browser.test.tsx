@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { Box, Button, ThemeProvider, ToggleButton } from "@mui/material";
 import CoreInfraCard from "../cards/CoreInfra/CoreInfraCard";
-import { ensureHostingConsent, type UseCoreInfraCard } from "../cards/CoreInfra/useCoreInfraCard";
+import type { UseCoreInfraCard } from "../cards/CoreInfra/useCoreInfraCard";
 import type { UseTerraformStatePart } from "../cards/CoreInfra/useTerraformStatePart";
 import type { UseDomainPart } from "../cards/CoreInfra/useDomainPart";
 import type { UseFrontendPart } from "../cards/CoreInfra/useFrontendPart";
@@ -21,11 +21,10 @@ import theme from "../theme";
 import type { ProvisionModule } from "../logic/provisioning";
 import { useProvisioning } from "../hooks/util/useProvisioning";
 
-const { consentMock } = vi.hoisted(() => ({ consentMock: vi.fn(async () => false) }));
 // No token here, so the card's look-ups in Azure end at once as unknown.
 vi.mock("../auth/msal", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  ensureScopeConsent: consentMock,
+  ensureScopeConsent: async () => false,
   getToken: async () => {
     throw new Error("No Azure token in this test");
   },
@@ -108,9 +107,9 @@ describe("compact button styling", () => {
 
         function Harness() {
           const provisioning = useProvisioning(modules);
-          // The card hook's first run: consent, then every task.
+          // The card hook's first run: every task.
           const run = async () => {
-            if (!(await ensureHostingConsent({ tenantId: "test-tenant" } as AzureAccount, "test-tenant"))) await provisioning.run(true);
+            await provisioning.run(true);
           };
           return (
             <ThemeProvider theme={theme} defaultMode="light">
@@ -126,7 +125,7 @@ describe("compact button styling", () => {
                   ...part, provisioning: modules[0], infraRbacStatus: "unknown", containerName: "terraformstate",
                   storage: { ...resourceName("teststate"), error: "This name is taken somewhere in Azure", check: async (name: string) => name === "teststate" },
                 } as unknown as UseTerraformStatePart,
-                createDomain: { ...part, provisioning: modules[1], resourcesDone: done, checkingStatus: false, checkStatusError: null, nameServers: [] } as unknown as UseDomainPart,
+                createDomain: { ...part, provisioning: modules[1], done, checkingStatus: false, checkStatusError: null } as unknown as UseDomainPart,
                 frontend: {
                   ...part, provisioning: modules[2],
                   siteStorage: resourceName("testsite"),
@@ -210,7 +209,6 @@ describe("compact button styling", () => {
           await expect.poll(() => container.querySelector("#core-infra-location")).toBeNull();
 
           create.click();
-          await expect.poll(() => consentMock.mock.calls.length).toBe(2);
           // Running: the stage still waiting opens itself, and a short progress line sits above the resources.
           await expect.poll(() => stageButtons().length).toBe(4);
           await expect.poll(() => [...container.querySelectorAll('[role="status"]')].map((element) => element.textContent).join(" ")).toContain("of 6 tasks done");
@@ -244,7 +242,6 @@ describe("compact button styling", () => {
         } finally {
           flushSync(() => root.unmount());
           container.remove();
-          consentMock.mockClear();
           await page.viewport(1280, 720);
         }
       });

@@ -17,11 +17,11 @@ import {
   type AzureLocation,
 } from "../../api/azureArm";
 import { getEntraDomain } from "../../api/azureGraph";
-import { ensureScopeConsent, getToken } from "../../auth/msal";
+import { getToken } from "../../auth/msal";
 import { useProvisioning, type UseProvisioning } from "../../hooks/util/useProvisioning";
 import { isSettled } from "../../logic/provisioning";
 import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
-import { APP_SCOPES, ARM_SCOPES, AZURE_CLIENT_ID, DOMAIN_SCOPES, STORAGE_SCOPES } from "../../config/azureConfig";
+import { ARM_SCOPES, AZURE_CLIENT_ID } from "../../config/azureConfig";
 import { getVariableDisplayName } from "../../logic/variables";
 import type { CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
 import type { ResourceName } from "./provisioningParts";
@@ -69,17 +69,6 @@ export function hostingEnvironmentFace({ parts, names = [], configured, corpName
   if (access("error")) return face("error", "Insufficient permissions to continue");
   if (!corpName) return face("warning", `${getVariableDisplayName("NAME")} not set`);
   return done ? face("complete", "Hosting environment ready") : face("warning", "Set up the private hosting environment");
-}
-
-/*
- * The hosting card runs its two blocks at once, so a consent redirect from one part would cut the
- * other off mid-run. Asking for every part's consent before either starts keeps that from happening.
- * Graph and Storage are separate token audiences, so each needs its own request; true means the page
- * is navigating to Microsoft and the run should not start.
- */
-export async function ensureHostingConsent(account: AzureAccount, tenantId?: string): Promise<boolean> {
-  const graphScopes = [...new Set([...APP_SCOPES, ...DOMAIN_SCOPES])];
-  return (await ensureScopeConsent(account, graphScopes, tenantId)) || (await ensureScopeConsent(account, [...STORAGE_SCOPES], tenantId));
 }
 
 type LoadedLocations = { account: AzureAccount; subscriptionId: string; tenantId?: string; locations: AzureLocation[]; error: string | null };
@@ -153,9 +142,9 @@ export function useCoreInfraCard({ azureAccount, subscriptionId, tenantId, corpN
   const provisioning = useProvisioning(parts.map((part) => part.provisioning));
   const allSettled = provisioning.started && [...provisioning.plan.tasks.keys()].every((id) => isSettled(provisioning.state[id]?.status));
 
-  // Consent first, since it can redirect away; after a failure it continues the same run, once settled it verifies all again.
+  // Consent is part of each part's access check, so the run starts straight away; after a failure it continues the same run, once settled it verifies all again.
   const run = async () => {
-    if (!azureAccount || (await ensureHostingConsent(azureAccount, tenantId))) return;
+    if (!azureAccount) return;
     await provisioning.run(!provisioning.started || allSettled);
   };
   // The backend saves nothing of its own, so it has nothing to forget.

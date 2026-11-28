@@ -48,9 +48,7 @@ import {
   getExistingApp,
   getExistingSP,
 } from "../../api/azureGraph";
-import { ensureScopeConsent } from "../../auth/msal";
-import { PRIVATE_INSTALLER_DELEGATED, STORAGE_SCOPES } from "../../config/azureConfig";
-import { isConsentError } from "../../logic/consent";
+import { PRIVATE_INSTALLER_DELEGATED } from "../../config/azureConfig";
 import {
   DIAGNOSTIC_SETTING_NAME,
   getFederatedCredential,
@@ -61,7 +59,7 @@ import {
   TFSTATE_CONTAINER,
   TFSTATE_LOCK_NAME,
 } from "../../logic/naming";
-import { ConsentRedirectError, ResourceNameError, type ProvisionTaskDef, type TaskContext, type TaskOutcome } from "../../logic/provisioning";
+import { ResourceNameError, type ProvisionTaskDef, type TaskContext, type TaskOutcome } from "../../logic/provisioning";
 import type { Account, AzureAccount } from "../../types";
 
 // Ids for tasks several hosting parts do on the same target, so a combined run does each once.
@@ -173,7 +171,6 @@ const exists = (result: "created" | "exists", already = "Already exists", create
 const groupOf = (output: TaskContext["output"], key: string) => output<{ group: string }>(key).group;
 
 type Need = () => AzureAccount;
-type Step = (ctx: TaskContext) => Promise<TaskOutcome>;
 
 // A 403 on a subscription path goes to the part's access check.
 export const onForbidden = (report: (error: unknown) => void) => (error: unknown) => {
@@ -181,23 +178,23 @@ export const onForbidden = (report: (error: unknown) => void) => (error: unknown
 };
 
 // The group and its workspace; parts on the same group share both tasks through their ids.
-function groupAndWorkspace({ subscriptionId, tenantId, location }: Target, need: Need, resourceGroupName: string, lawName: string, wrap = (step: Step) => step): ProvisionTaskDef[] {
+function groupAndWorkspace({ subscriptionId, tenantId, location }: Target, need: Need, resourceGroupName: string, lawName: string): ProvisionTaskDef[] {
   return [
     {
       key: "rg",
       id: coreTaskIds.resourceGroup(subscriptionId, resourceGroupName),
       label: `Create resource group ${resourceGroupName}`,
-      run: wrap(async () => exists(await ensureResourceGroup(need(), subscriptionId, resourceGroupName, location, tenantId))),
+      run: async () => exists(await ensureResourceGroup(need(), subscriptionId, resourceGroupName, location, tenantId)),
     },
     {
       key: "law",
       id: coreTaskIds.workspace(subscriptionId, resourceGroupName, lawName),
       label: `Create Log Analytics workspace ${lawName}`,
       dependsOn: ["rg"],
-      run: wrap(async () => {
+      run: async () => {
         const law = await ensureLogAnalyticsWorkspace(need(), subscriptionId, resourceGroupName, lawName, location, tenantId);
         return { ...exists(law.result), output: law.id };
-      }),
+      },
     },
   ];
 }
@@ -218,27 +215,6 @@ function storageAccount({ subscriptionId, tenantId, location }: Target, need: Ne
     },
   };
 }
-
-// Turned off for now in every part: the access check, permissions and provider-registration steps (restore their imports, inputs and dependsOn with them).
-// { key: "access", label: "Check Azure resource access", run: async () => { need(); await checkResourceAccess(); return { status: "completed" }; } },
-// {
-//   key: "consent",
-//   label: "Confirm Microsoft permissions",
-//   dependsOn: ["access"],
-//   run: async () => {
-//     const promptedGraph = await ensureScopeConsent(need(), [...APP_SCOPES], tenantId);
-//     return promptedGraph ? { status: "completed" } : { status: "skipped", detail: "Already granted" };
-//   },
-// },
-// {
-//   key: "providers",
-//   label: "Register required Azure resource providers",
-//   dependsOn: ["consent"],
-//   run: async () => {
-//     const providers = await ensureRegistered(RESOURCE_PROVIDERS);
-//     return providers.registered.length === 0 ? { status: "skipped", detail: "Already registered" } : { status: "completed", detail: providers.registered.join(", ") };
-//   },
-// },
 
 // ─── Terraform state ─────────────────────────────────────────────────────────
 
@@ -318,60 +294,44 @@ type DomainInput = Target & {
   dnsName: string;
   resourceGroupName: string;
   lawName: string;
-  requestDomainConsent: () => Promise<void>;
-  onNameServers: (servers: string[]) => void; // Shown as soon as the zone exists, before the run ends.
-};
-
-// A step that finds consent missing asks for it; the page leaves for Microsoft and the run resumes on return.
-const consented = (requestConsent: () => Promise<void>, step: (ctx: TaskContext) => Promise<TaskOutcome>) => async (ctx: TaskContext) => {
-  try {
-    return await step(ctx);
-  } catch (err) {
-    if (!isConsentError(err instanceof Error ? err.message : "")) throw err;
-    await requestConsent().catch(() => {
-      throw new Error("Consent redirect failed — try again");
-    });
-    throw new ConsentRedirectError();
-  }
 };
 
 // The group and workspace are shared with the Terraform state part, the TXT record waits for zone and domain.
 export function domainPart(input: DomainInput): ProvisionTaskDef[] {
-  const { azureAccount, subscriptionId, tenantId, corpName, dnsName, resourceGroupName, lawName, requestDomainConsent, onNameServers } = input;
+  const { azureAccount, subscriptionId, tenantId, corpName, dnsName, resourceGroupName, lawName } = input;
   const need = accountOrThrow(azureAccount, !!subscriptionId && !!corpName && !!dnsName, "Sign in to Azure and set the subscription, company code and domain first");
   return [
-    ...groupAndWorkspace(input, need, resourceGroupName, lawName, (step) => consented(requestDomainConsent, step)),
+    ...groupAndWorkspace(input, need, resourceGroupName, lawName),
     {
       key: "dns",
       label: `Create DNS zone ${dnsName}`,
       dependsOn: ["rg"],
-      run: consented(requestDomainConsent, async () => {
+      run: async () => {
         const zone = await ensureDnsZone(need(), subscriptionId, resourceGroupName, dnsName, tenantId);
-        onNameServers(zone.nameServers);
-        return { status: zone.result === "exists" ? "skipped" : "completed", detail: zone.nameServers.join(", "), output: zone.nameServers };
-      }),
+        return { status: zone.result === "exists" ? "skipped" : "completed", detail: zone.nameServers.join(", ") };
+      },
     },
     {
       key: "domain",
       label: "Add custom domain to Entra ID",
-      run: consented(requestDomainConsent, async () => {
+      run: async () => {
         const domain = await getEntraDomain(need(), dnsName, tenantId);
         if (domain) return { status: "skipped", detail: domain.isVerified ? "Already added and verified" : "Already added — not yet verified", output: domain.isVerified };
         const created = await createEntraDomain(need(), dnsName, tenantId);
         return { status: "completed", output: created.isVerified };
-      }),
+      },
     },
     {
       key: "txt",
       label: "Create domain-verification TXT record",
       dependsOn: ["dns", "domain"],
-      run: consented(requestDomainConsent, async ({ output }: TaskContext) => {
+      run: async ({ output }: TaskContext) => {
         if (output<boolean>("domain")) return { status: "skipped", detail: "Domain already verified" };
         const txtToken = await getDomainVerificationTxt(need(), dnsName, tenantId);
         if (!txtToken) throw new Error("No TXT verification record returned by Microsoft Graph");
         const txt = await ensureDnsTxtRecord(need(), subscriptionId, resourceGroupName, dnsName, txtToken, tenantId);
         return { status: txt === "exists" ? "skipped" : "completed", detail: txtToken };
-      }),
+      },
     },
   ];
 }
@@ -397,20 +357,11 @@ export function frontendPart(input: FrontendInput): ProvisionTaskDef[] {
         return { status: "completed", detail: allowedOrigins.join(", ") };
       },
     },
-    // Navigates away when consent is missing, so nothing that needs it runs until the user comes back.
-    {
-      key: "webConsent",
-      label: "Consent to the storage data plane",
-      run: async () => {
-        if (await ensureScopeConsent(need(), [...STORAGE_SCOPES], tenantId)) throw new ConsentRedirectError();
-        return { status: "skipped", detail: "Already granted" };
-      },
-    },
     // Owner does not reach the blob data plane, so the browser needs this to upload the built site.
     {
       key: "webRbac",
       label: "Grant yourself Storage Blob Data Contributor on it",
-      dependsOn: ["webStorage", "webConsent"],
+      dependsOn: ["webStorage"],
       run: async ({ output }) =>
         exists(
           await ensureRbacRoleAtScope(

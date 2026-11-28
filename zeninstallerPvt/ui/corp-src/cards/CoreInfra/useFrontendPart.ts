@@ -49,9 +49,7 @@ export interface UseFrontendPart extends Pick<CardHook, "done">, ResettableHook 
 const RESULT_KEY = "zeninstaller_private_env_result";
 const { save: saveResult, load: loadResult } = createResultStorage<PrivateFrontendInfraResult>(RESULT_KEY);
 
-// Everything the private installer site needs before it can be built and uploaded, created from the
-// browser rather than Terraform: the group, the workspace it logs to, the storage account that serves
-// the site, and the app registration users sign in to.
+// What the private installer site needs before its upload: group, workspace, site storage and sign-in app, built from the browser.
 export function useFrontendPart({
   azureAccount,
   subscriptionId,
@@ -65,10 +63,7 @@ export function useFrontendPart({
 
   const resourceGroupName = PRIVATE_RESOURCE_GROUP;
   const lawName = PRIVATE_LOG_ANALYTICS;
-  /*
-   * Derived from the subscription so it is unique and the same on every re-run. The name is global
-   * to Azure, so when another tenant already holds it the field is the way out: type another one.
-   */
+  // Derived from the subscription so re-runs reuse it; editable because the name is global to Azure.
   const siteStorage = useResourceName({ azureAccount, subscriptionId, tenantId, location }, STORAGE_NAME, variableValues.SITE_STORAGE_ACCOUNT || getWebStorageAccountName(subscriptionId));
   const webStorageAccountName = siteStorage.name;
   const creationAccess = useCardResourceAccess({ azureAccount, subscriptionId, tenantId }, privateFrontendInfraAccess(resourceGroupName, lawName, webStorageAccountName));
@@ -76,10 +71,7 @@ export function useFrontendPart({
 
   const resultMatches = !!result && result.subscriptionId === subscriptionId;
 
-  /*
-   * Completion is read back from the things themselves: the group and the site's account from Azure,
-   * the client id from the GitHub environment. A record in this browser proves none of them exist.
-   */
+  // Completion is read back from Azure and the GitHub environment, never from this browser's record.
   const [rgExists, setRgExists] = useState(false);
   const [storageExists, setStorageExists] = useState(false);
   const done = rgExists && storageExists && !!variableValues.VITE_AZURE_CLIENT_ID;
