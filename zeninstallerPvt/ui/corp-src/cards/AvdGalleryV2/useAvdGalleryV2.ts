@@ -38,17 +38,20 @@ function deriveLifecycle({
   loading,
   deploying,
   error,
+  variablesError,
   done,
 }: {
   unmet: readonly string[];
   loading: boolean;
   deploying: boolean;
   error: string | null;
+  variablesError: boolean;
   done: boolean;
 }): Lifecycle {
   if (unmet.length > 0) return "blocked";
   if (deploying) return "action";
   if (loading) return "loading";
+  if (variablesError) return "error";
   if (error) return "error";
   return done ? "complete" : "ready";
 }
@@ -78,6 +81,7 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
     loading: deployment.status === "loading" || variables.loading,
     deploying: deployment.deploying,
     error: deployment.error,
+    variablesError: variables.error,
     done: deployment.done,
   });
 
@@ -94,7 +98,9 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
       : lifecycle === "action"
         ? "Deploying..."
         : lifecycle === "error"
-          ? deployment.error ?? "Deployment failed"
+          ? variables.error
+            ? "Couldn't load GitHub variables"
+            : deployment.error ?? "Deployment failed"
         : deployment.summary;
   const baseCardContext = getBaseCardContext(state, summary);
 
