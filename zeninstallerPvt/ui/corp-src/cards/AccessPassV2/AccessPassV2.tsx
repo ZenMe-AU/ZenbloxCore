@@ -35,7 +35,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
   const {
     managerUsers, managerUsersError, currentPage, pageInput, totalPages, visiblePages, selectedUserId, confirmationUserId,
     photoIdConfirmed, passes, deliveryConfirmed, completed, steps, running, error, consentRequired,
-    dispatch, canCreate, canConfirmUser, confirmUser, createPass, requestAccessPassConsent, refresh, goToPage,
+    dispatch, canCreate, canConfirmUser, canMarkCardComplete, markCardComplete, confirmUser, createPass, requestAccessPassConsent, refresh, goToPage,
   } = privateContext;
   const pagedUsers = managerUsers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   return (
@@ -72,11 +72,11 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
               <TableBody>
                 {pagedUsers.map((user) => {
                   const pass = privateContext.validationPending ? undefined : passes[user.id];
-                  const isCompleted = !!completed[user.id] && !!pass;
+                  const isCompleted = !!completed[user.id];
                   const confirming = confirmationUserId === user.id;
                   const userSteps = selectedUserId === user.id ? steps : [];
                   const showDetails = confirming || userSteps.length > 0 || !!pass;
-                  const rowSx = pass ? (theme: Theme) => ({
+                  const rowSx = pass || isCompleted ? (theme: Theme) => ({
                     backgroundColor: theme.vars.palette.background.paper,
                     "@supports (color: color-mix(in srgb, red, white))": {
                       backgroundColor: borderTint(isCompleted ? theme.vars.palette.info.main : theme.vars.palette.success.main, theme.vars.palette.background.paper, 8),
@@ -85,7 +85,9 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
                   return (
                     <Fragment key={user.id}>
                       <TableRow sx={rowSx}>
-                        <TableCell sx={{ color: "text.primary", ...(showDetails ? { borderBottom: "none" } : {}) }}>{user.displayName}</TableCell>
+                        <TableCell sx={{ color: "text.primary", ...(showDetails ? { borderBottom: "none" } : {}) }}>
+                          {user.displayName}{isCompleted && !pass && <Typography color="text.secondary">Completed</Typography>}
+                        </TableCell>
                         <TableCell data-sensitive="true" sx={{ color: "text.secondary", ...(showDetails ? { borderBottom: "none" } : {}) }}>
                           {user.userPrincipalName || "-"}
                         </TableCell>
@@ -182,6 +184,11 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
             </Box>
           </Box>
         )}
+      </Box>
+      <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+        <Button variant="contained" disabled={!canMarkCardComplete} onClick={markCardComplete}>
+          {baseCardContext.lifecycle === "complete" ? "Card Complete" : "Mark Card Complete"}
+        </Button>
       </Box>
     </Box>
   );

@@ -46,6 +46,8 @@ export interface UseAccessPassV2 {
     running: boolean;
     canCreate: boolean;
     canConfirmUser: boolean;
+    canMarkCardComplete: boolean;
+    markCardComplete: () => void;
     totalPages: number;
     visiblePages: number[];
     confirmUser: (userId: string) => void;
@@ -84,6 +86,13 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
   });
   const managerUsers = readyIdentity ? usersQuery.data ?? [] : [];
   const managerUsersError = readyIdentity && usersQuery.error ? toTapErrorMessage(usersQuery.error, "users") : null;
+  if (readyIdentity && usersQuery.isSuccess && !usersQuery.isFetching) {
+    const userIds = managerUsers.map((user) => user.id);
+    const previous = state.privateContext.managedUserIds;
+    if (!previous || previous.length !== userIds.length || userIds.some((id, index) => id !== previous[index])) {
+      dispatch({ type: "users-loaded", userIds });
+    }
+  }
   const validationQuery = useQuery({
     queryKey: [cardId, "validate-passes", identityKey],
     enabled: !!readyIdentity && state.privateContext.validationPending,
@@ -126,10 +135,10 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     if (!identityKey || state.privateContext.identityKey !== identityKey || state.privateContext.validationPending) return;
     storage.save({
       identityKey, passes: state.privateContext.passes,
-      deliveryConfirmed: state.privateContext.deliveryConfirmed, completed: state.privateContext.completed,
+      deliveryConfirmed: state.privateContext.deliveryConfirmed, completed: state.privateContext.completed, cardCompleted: state.privateContext.cardCompleted,
     });
   }, [identityKey, state.privateContext.identityKey, state.privateContext.validationPending,
-    state.privateContext.passes, state.privateContext.deliveryConfirmed, state.privateContext.completed]);
+    state.privateContext.passes, state.privateContext.deliveryConfirmed, state.privateContext.completed, state.privateContext.cardCompleted]);
   useEffect(() => {
     appStore.update(cardId, {
       title: baseCardContext.title, currentBaseCardStatus: baseCardContext.lifecycle,
@@ -222,6 +231,15 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     if (!Number.isInteger(page) || page < 1) reportUiError(new Error("Enter a valid page number"));
     else dispatch({ type: "page", page, totalPages });
   };
+  const canMarkCardComplete = !!readyIdentity && usersQuery.isSuccess && !usersQuery.isFetching && !managerUsersError
+    && canTransition(state, "complete");
+  const markCardComplete = () => {
+    if (!canMarkCardComplete) {
+      reportUiError(new Error("Mark every listed user complete before completing the card"));
+      return;
+    }
+    dispatch({ type: "mark-card-complete" });
+  };
   return {
     baseCardContext,
     privateContext: {
@@ -229,6 +247,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
       managerUsersLoading: !!readyIdentity && usersQuery.isPending, managerUsersError,
       running: isRunning(state.lifecycle), canCreate: canTransition(state, "policy") && managerUsers.length > 0 && !managerUsersError && !usersQuery.isFetching,
       canConfirmUser: canTransition(state, "confirming") && managerUsers.length > 0 && !managerUsersError && !usersQuery.isFetching,
+      canMarkCardComplete, markCardComplete,
       totalPages, visiblePages, confirmUser, createPass, requestAccessPassConsent, goToPage,
       refresh: () => {
         if (!readyIdentity) { reportUiError(new Error("Sign in with Azure login 2 before refreshing users")); return; }

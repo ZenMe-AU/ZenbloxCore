@@ -9,7 +9,7 @@ import { ClickAnalyticsPlugin } from "@microsoft/applicationinsights-clickanalyt
 
 export const reactPlugin = new ReactPlugin();
 let appInsights: ApplicationInsights | null = null;
-let debugEnabled = false;
+let debugEnabled = true;
 
 export interface MonitorOptions {
   page: string; // Page identity attached to every telemetry item (ai.cloud.roleInstance + appPage property)

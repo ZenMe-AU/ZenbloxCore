@@ -50,6 +50,8 @@ Its reducer owns photo-ID confirmation, the ordered Graph workflow, delivery/com
 
 The V2 card uses its own account-and-tenant-scoped local storage key, `zeninstaller_corp_access_pass_v2`, and validates saved passes before showing them. It does not share results, confirmation flags or checkbox IDs with the original card. An account/tenant change clears the current private workflow and prevents further steps in an in-flight run; already completed Graph operations cannot be rolled back.
 
+After every listed managed user is individually marked complete, use **Mark Card Complete** at the bottom of Access Pass 2. An empty list cannot be completed. Card completion is saved for the selected account and tenant, and is revoked if a listed user is unmarked or a new incomplete user appears.
+
 Focused validation:
 
 ```powershell

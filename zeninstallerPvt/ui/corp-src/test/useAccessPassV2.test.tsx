@@ -106,7 +106,7 @@ describe("useAccessPassV2", () => {
       { id: "phone", "@odata.type": "#microsoft.graph.phoneAuthenticationMethod" },
     ]);
     await act(async () => latest.privateContext.createPass());
-    expect(latest.baseCardContext).toMatchObject({ lifecycle: "complete", done: true });
+    expect(latest.baseCardContext).toMatchObject({ lifecycle: "ready", done: false });
     expect(latest.privateContext.passes["user-1"]).toEqual(pass);
     expect(mocks.deleteUserAuthenticationMethod).toHaveBeenCalledExactlyOnceWith(account, "/users/user-1/authentication/phoneMethods/phone", "tenant-1");
     expect(mocks.resetUserPassword).toHaveBeenCalledWith(account, "user-1", "random-password", "tenant-1");
@@ -190,7 +190,7 @@ describe("useAccessPassV2", () => {
     expect(latest.baseCardContext.lifecycle).toBe("loading");
     expect(latest.privateContext.validationPending).toBe(true);
     await act(async () => validation.resolve(exists));
-    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe(exists ? "complete" : "ready"));
+    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
     expect(latest.privateContext.passes).toEqual(exists ? { "user-1": pass } : {});
     expect(mocks.resetUserPassword).not.toHaveBeenCalled();
   });
@@ -204,5 +204,69 @@ describe("useAccessPassV2", () => {
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("error"));
     expect(latest.privateContext.passes).toEqual({});
     expect(latest.privateContext.error).toContain("Couldn't validate saved access passes");
+  });
+
+  it("persists explicit card completion, restores it after validation and revokes it when the managed list grows", async () => {
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
+    await confirm();
+    await act(async () => latest.privateContext.createPass());
+    await act(async () => latest.privateContext.dispatch({ type: "delivery-confirmed", userId: "user-1", confirmed: true }));
+    await act(async () => latest.privateContext.dispatch({ type: "mark-complete", userId: "user-1" }));
+    expect(latest.privateContext.canMarkCardComplete).toBe(true);
+    expect(latest.baseCardContext.done).toBe(false);
+    await act(async () => latest.privateContext.markCardComplete());
+    expect(latest.baseCardContext).toMatchObject({ lifecycle: "complete", done: true });
+    expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).cardCompleted).toBe(true);
+    await act(async () => root.unmount());
+    queryClient.clear();
+    await render(store);
+    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
+    mocks.listUsersManagedBySignedInUser.mockResolvedValueOnce([
+      { id: "user-1", displayName: "Test User" }, { id: "user-2", displayName: "New User" },
+    ]);
+    await act(async () => latest.privateContext.refresh());
+    await waitFor(() => expect(latest.privateContext.managerUsers).toHaveLength(2));
+    await waitFor(() => expect(latest.baseCardContext).toMatchObject({ lifecycle: "ready", done: false }));
+    expect(latest.privateContext.canMarkCardComplete).toBe(false);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).cardCompleted).toBe(false);
+  });
+
+  it("does not enable card completion for no users or users on other pages", async () => {
+    const store = createAppContext();
+    login(store);
+    mocks.listUsersManagedBySignedInUser.mockResolvedValueOnce([]);
+    await render(store);
+    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
+    expect(latest.privateContext.canMarkCardComplete).toBe(false);
+    mocks.listUsersManagedBySignedInUser.mockResolvedValueOnce(Array.from({ length: 201 }, (_, index) => ({
+      id: `user-${index + 1}`, displayName: `User ${index + 1}`,
+    })));
+    await act(async () => latest.privateContext.refresh());
+    await waitFor(() => expect(latest.privateContext.managerUsers).toHaveLength(201));
+    await confirm();
+    await act(async () => latest.privateContext.createPass());
+    await act(async () => latest.privateContext.dispatch({ type: "delivery-confirmed", userId: "user-1", confirmed: true }));
+    await act(async () => latest.privateContext.dispatch({ type: "mark-complete", userId: "user-1" }));
+    expect(latest.privateContext.totalPages).toBe(2);
+    expect(latest.privateContext.canMarkCardComplete).toBe(false);
+  });
+
+  it("retains completed user status when a previously issued pass no longer exists", async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      identityKey: JSON.stringify([account.homeAccountId, account.environment, "tenant-1"]),
+      passes: { "user-1": pass }, deliveryConfirmed: { "user-1": true },
+      completed: { "user-1": true }, cardCompleted: true,
+    }));
+    mocks.temporaryAccessPassMethodExists.mockResolvedValueOnce(false);
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
+    expect(latest.privateContext.passes).toEqual({});
+    expect(latest.privateContext.completed["user-1"]).toBe(true);
   });
 });
