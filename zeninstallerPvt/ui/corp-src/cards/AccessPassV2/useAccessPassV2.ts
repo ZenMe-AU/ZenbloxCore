@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { AppContext } from "../../appContext";
 import {
   createTemporaryAccessPassForUser, deleteUserAuthenticationMethod, ensureTemporaryAccessPassEnabled,
-  listUserAuthenticationMethods, listUsersManagedBySignedInUser, resetUserPassword, temporaryAccessPassMethodExists,
+  isSignedInUserInternalMember, listUserAuthenticationMethods, listUsersManagedBySignedInUser, resetUserPassword, temporaryAccessPassMethodExists,
 } from "../../api/azureGraph";
 import { getMsal } from "../../auth/msal";
 import { checkPrerequisites } from "../../components/useBaseCard";
@@ -48,6 +48,7 @@ export interface UseAccessPassV2 {
     canConfirmUser: boolean;
     canMarkCardComplete: boolean;
     markCardComplete: () => void;
+    retryMembershipCheck: () => void;
     totalPages: number;
     visiblePages: number[];
     confirmUser: (userId: string) => void;
@@ -86,6 +87,20 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
   });
   const managerUsers = readyIdentity ? usersQuery.data ?? [] : [];
   const managerUsersError = readyIdentity && usersQuery.error ? toTapErrorMessage(usersQuery.error, "users") : null;
+  const membershipQuery = useQuery({
+    queryKey: [cardId, "internal-member", identityKey],
+    enabled: !!readyIdentity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      if (!readyIdentity) throw new Error("Sign in with Azure login 2 before checking membership");
+      const isInternal = await isSignedInUserInternalMember(readyIdentity.account, readyIdentity.tenantId);
+      signal.throwIfAborted();
+      return isInternal;
+    },
+  });
+  const membership = !readyIdentity || membershipQuery.isFetching || membershipQuery.isPending ? "checking"
+    : membershipQuery.isError ? "error" : membershipQuery.data === true ? "internal" : "external";
+  if (membership !== state.privateContext.membership) dispatch({ type: "membership-checked", membership });
   if (readyIdentity && usersQuery.isSuccess && !usersQuery.isFetching) {
     const userIds = managerUsers.map((user) => user.id);
     const previous = state.privateContext.managedUserIds;
@@ -231,11 +246,13 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     if (!Number.isInteger(page) || page < 1) reportUiError(new Error("Enter a valid page number"));
     else dispatch({ type: "page", page, totalPages });
   };
-  const canMarkCardComplete = !!readyIdentity && usersQuery.isSuccess && !usersQuery.isFetching && !managerUsersError
+  const canMarkCardComplete = !!readyIdentity && membership === "internal" && usersQuery.isSuccess && !usersQuery.isFetching && !managerUsersError
     && canTransition(state, "complete");
   const markCardComplete = () => {
-    if (!canMarkCardComplete) {
-      reportUiError(new Error("Mark every listed user complete before completing the card"));
+    if (!canMarkCardComplete || getIdentity(appStore.getSnapshot())?.key !== readyIdentity?.key) {
+      reportUiError(new Error(membership !== "internal"
+        ? "Only a verified internal tenant member can mark this card complete"
+        : "Mark every listed user complete before completing the card"));
       return;
     }
     dispatch({ type: "mark-card-complete" });
@@ -248,6 +265,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
       running: isRunning(state.lifecycle), canCreate: canTransition(state, "policy") && managerUsers.length > 0 && !managerUsersError && !usersQuery.isFetching,
       canConfirmUser: canTransition(state, "confirming") && managerUsers.length > 0 && !managerUsersError && !usersQuery.isFetching,
       canMarkCardComplete, markCardComplete,
+      retryMembershipCheck: () => { if (readyIdentity) void membershipQuery.refetch(); },
       totalPages, visiblePages, confirmUser, createPass, requestAccessPassConsent, goToPage,
       refresh: () => {
         if (!readyIdentity) { reportUiError(new Error("Sign in with Azure login 2 before refreshing users")); return; }

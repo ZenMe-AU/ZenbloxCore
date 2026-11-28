@@ -10,9 +10,9 @@ import {
 
 const pass = { accessPassValue: "test-pass", tenantId: "tenant-1", targetUserId: "user-1", tapMethodId: "tap-1" };
 const saved: StoredResults = { identityKey: "identity-1", passes: { "user-1": pass }, deliveryConfirmed: {}, completed: {} };
-const ready = () => reducer(reducer(createInitialState("identity-1", null), {
+const ready = () => reducer(reducer(reducer(createInitialState("identity-1", null), {
   type: "sync-prerequisites", identityKey: "identity-1", unmet: [], saved: null,
-}), { type: "checked", error: null, consentRequired: false });
+}), { type: "membership-checked", membership: "internal" }), { type: "checked", error: null, consentRequired: false });
 
 function started(): State {
   const confirming = reducer(ready(), { type: "confirm-user", userId: "user-1" });
@@ -112,6 +112,25 @@ describe("AccessPassV2 state machine", () => {
     state = reducer(state, { type: "delivery-confirmed", userId: "user-1", confirmed: false });
     expect(getBaseCardContext(state)).toMatchObject({ lifecycle: "ready", done: false });
     expect(state.privateContext.cardCompleted).toBe(false);
+  });
+
+  it("requires verified internal membership for card completion and suspends saved completion during rechecks", () => {
+    let state = completed();
+    state = reducer(state, { type: "users-loaded", userIds: ["user-1"] });
+    state = reducer(state, { type: "delivery-confirmed", userId: "user-1", confirmed: true });
+    state = reducer(state, { type: "mark-complete", userId: "user-1" });
+    for (const membership of ["checking", "external", "error"] as const) {
+      state = reducer(state, { type: "membership-checked", membership });
+      expect(canTransition(state, "complete")).toBe(false);
+      expect(() => reducer(state, { type: "mark-card-complete" })).toThrow("Cannot transition");
+    }
+    state = reducer(state, { type: "membership-checked", membership: "internal" });
+    state = reducer(state, { type: "mark-card-complete" });
+    state = reducer(state, { type: "membership-checked", membership: "error" });
+    expect(getBaseCardContext(state).done).toBe(false);
+    expect(state.privateContext.cardCompleted).toBe(true);
+    state = reducer(state, { type: "membership-checked", membership: "internal" });
+    expect(getBaseCardContext(state).done).toBe(true);
   });
 
   it("rejects completion with no users and revokes it when a new user appears", () => {

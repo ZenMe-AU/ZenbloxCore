@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   listUsersManagedBySignedInUser: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
   resetUserPassword: vi.fn(), deleteUserAuthenticationMethod: vi.fn(), createTemporaryAccessPassForUser: vi.fn(),
   temporaryAccessPassMethodExists: vi.fn(), getMsal: vi.fn(),
+  isSignedInUserInternalMember: vi.fn(),
 }));
 vi.mock("../api/azureGraph", () => mocks);
 vi.mock("../auth/msal", () => ({ getMsal: mocks.getMsal }));
@@ -38,6 +39,7 @@ describe("AccessPassV2 UI", () => {
     vi.resetAllMocks();
     localStorage.removeItem(STORAGE_KEY);
     mocks.listUsersManagedBySignedInUser.mockResolvedValue([{ id: "user-1", displayName: "Test User", userPrincipalName: "test@example.com" }]);
+    mocks.isSignedInUserInternalMember.mockResolvedValue(true);
     mocks.ensureTemporaryAccessPassEnabled.mockResolvedValue(false);
     mocks.listUserAuthenticationMethods.mockResolvedValue([]);
     mocks.resetUserPassword.mockResolvedValue(undefined);
@@ -93,7 +95,7 @@ describe("AccessPassV2 UI", () => {
       await createFor("user-1");
       expect(cardButton().disabled).toBe(true);
       await createFor("user-2");
-      expect(cardButton().disabled).toBe(false);
+      await expect.poll(() => cardButton().disabled).toBe(false);
       expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
       await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
       await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
@@ -169,7 +171,7 @@ describe("AccessPassV2 UI", () => {
       await userEvent.click(page.getByRole("button", { name: "Mark Complete" }));
       expect(container.textContent).toContain("Completed");
       expect(checkContrast()).not.toBe(greenBackground);
-      expect(cardCompleteButton().disabled).toBe(false);
+      await expect.poll(() => cardCompleteButton().disabled).toBe(false);
       expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
       await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
       await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
@@ -182,4 +184,32 @@ describe("AccessPassV2 UI", () => {
       expect(Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Create Again")!.disabled).toBe(true);
     });
   }
+
+  it("warns external users and keeps card completion disabled even when the listed user is complete", async () => {
+    mocks.isSignedInUserInternalMember.mockResolvedValue(false);
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await expect.poll(() => container.textContent).toContain("Only an internal member of the selected tenant can mark this card complete.");
+    await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
+    await userEvent.click(page.getByRole("button", { name: "Create Access Pass", exact: true }));
+    await userEvent.click(page.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID." }));
+    await userEvent.click(page.getByRole("button", { name: "Create Access Pass", exact: true }));
+    await expect.poll(() => container.querySelector("#access-pass-v2-delivery-user-1")).not.toBeNull();
+    await userEvent.click(page.getByRole("checkbox", { name: /Confirm that the person has signed in/ }));
+    await userEvent.click(page.getByRole("button", { name: "Mark Complete", exact: true }));
+    expect(container.textContent).toContain("Completed");
+    expect(page.getByRole("button", { name: "Mark Card Complete" }).element().hasAttribute("disabled")).toBe(true);
+    expect(store.getSnapshot().cards.access_pass_v2).not.toMatchObject({ currentBaseCardStatus: "complete" });
+  });
+
+  it("shows a membership check error and allows retry", async () => {
+    mocks.isSignedInUserInternalMember.mockRejectedValueOnce(new Error("Graph unavailable"));
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await expect.poll(() => container.textContent).toContain("Could not verify whether the signed-in user is an internal tenant member.");
+    await userEvent.click(page.getByRole("button", { name: "Retry membership check" }));
+    await expect.poll(() => container.textContent).not.toContain("Could not verify whether the signed-in user is an internal tenant member.");
+  });
 });

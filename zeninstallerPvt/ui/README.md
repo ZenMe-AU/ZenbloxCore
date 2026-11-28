@@ -52,6 +52,8 @@ The V2 card uses its own account-and-tenant-scoped local storage key, `zeninstal
 
 After every listed managed user is individually marked complete, use **Mark Card Complete** at the bottom of Access Pass 2. An empty list cannot be completed. Card completion is saved for the selected account and tenant, and is revoked if a listed user is unmarked or a new incomplete user appears.
 
+Only a verified internal member of the selected tenant can mark the card complete. The card checks the signed-in user's Microsoft Graph `userType` and UPN using the shared internal-member rule; guests and `#EXT#` accounts are ineligible. Completion remains unavailable while the membership check is pending or fails.
+
 Focused validation:
 
 ```powershell

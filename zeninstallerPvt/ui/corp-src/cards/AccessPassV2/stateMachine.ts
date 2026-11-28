@@ -37,6 +37,7 @@ type PrivateContext = {
   completed: Record<string, boolean>;
   cardCompleted: boolean;
   managedUserIds: string[] | null;
+  membership: "checking" | "internal" | "external" | "error";
   validationPending: boolean;
   currentPage: number;
   pageInput: string;
@@ -72,7 +73,7 @@ export const initialState: State = {
   baseCardContext: { cardId, title: "Access pass 2", prerequisiteIds: ["azure_login_v2"], unmetCardPrerequisites: ["azure_login_v2"] },
   privateContext: {
     identityKey: null, selectedUserId: "", confirmationUserId: null, photoIdConfirmed: false, steps: [],
-    passes: {}, deliveryConfirmed: {}, completed: {}, cardCompleted: false, managedUserIds: null, validationPending: false,
+    passes: {}, deliveryConfirmed: {}, completed: {}, cardCompleted: false, managedUserIds: null, membership: "checking", validationPending: false,
     currentPage: 1, pageInput: "1", error: null, consentRequired: false,
   },
 };
@@ -101,7 +102,8 @@ export function canTransition(state: State, next: Lifecycle): boolean {
   if (!stateGraph[state.lifecycle].transitions.some((target) => target === next)) return false;
   if (next === "loading" || next === "blocked") return true;
   if (!state.privateContext.identityKey || state.baseCardContext.unmetCardPrerequisites.length > 0) return false;
-  if (next === "complete") return allUsersCompleted(state.privateContext) && !state.privateContext.validationPending;
+  if (next === "complete") return state.privateContext.membership === "internal"
+    && allUsersCompleted(state.privateContext) && !state.privateContext.validationPending;
   return next !== "policy" || state.privateContext.photoIdConfirmed;
 }
 
@@ -121,6 +123,7 @@ export type Event =
   | { type: "sync-prerequisites"; identityKey: string | null; unmet: AppContextCardId[]; saved: StoredResults | null }
   | { type: "checked"; error: string | null; consentRequired: boolean }
   | { type: "users-loaded"; userIds: string[] }
+  | { type: "membership-checked"; membership: PrivateContext["membership"] }
   | { type: "validated"; passes: Record<string, AccessPassResult> }
   | { type: "validation-failed"; error: string; consentRequired: boolean }
   | { type: "confirm-user"; userId: string }
@@ -158,9 +161,20 @@ export function reducer(state: State, event: Event): State {
         privateContext: updated,
       };
     }
+    case "membership-checked": {
+      const updated = { ...context, membership: event.membership };
+      if (state.lifecycle === "complete" && event.membership !== "internal") {
+        return { ...state, lifecycle: Object.keys(context.passes).length ? "pass-created" : "ready", privateContext: updated };
+      }
+      if ((state.lifecycle === "ready" || state.lifecycle === "pass-created") && event.membership === "internal"
+        && context.cardCompleted && allUsersCompleted(updated) && !context.validationPending) {
+        return { ...state, lifecycle: "complete", privateContext: updated };
+      }
+      return { ...state, privateContext: updated };
+    }
     case "checked":
       if (state.lifecycle !== "loading") return state;
-      return transition(state, event.error ? "error" : context.cardCompleted && allUsersCompleted(context) ? "complete"
+      return transition(state, event.error ? "error" : context.cardCompleted && context.membership === "internal" && allUsersCompleted(context) ? "complete"
         : Object.keys(context.passes).length > 0 ? "pass-created" : "ready",
         { error: event.error, consentRequired: event.consentRequired });
     case "validated":
@@ -208,7 +222,7 @@ export function reducer(state: State, event: Event): State {
         steps: context.steps.map((step) => step.id === state.lifecycle ? { ...step, status: "error", detail: event.error } : step),
       });
     case "reset":
-      return transition(state, state.lifecycle === "confirming" && context.cardCompleted && allUsersCompleted(context) ? "complete"
+      return transition(state, state.lifecycle === "confirming" && context.cardCompleted && context.membership === "internal" && allUsersCompleted(context) ? "complete"
         : Object.keys(context.passes).length > 0 ? "pass-created" : "ready",
         { error: null, consentRequired: false, steps: [], confirmationUserId: null, photoIdConfirmed: false });
     case "delivery-confirmed":

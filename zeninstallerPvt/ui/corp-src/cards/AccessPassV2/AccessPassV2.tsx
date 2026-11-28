@@ -15,6 +15,7 @@ import ErrorText from "../../components/ErrorText";
 import ExternalLink from "../../components/ExternalLink";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
 import ViewLink from "../../components/ViewLink";
+import WarningNotice from "../../components/WarningNotice";
 import { borderTint } from "../../config/styles";
 import { getEntraUsersUrl } from "../../logic/consoleUrls";
 import StepRow from "../StepRow";
@@ -34,13 +35,21 @@ function Intro() {
 export function CardContentMain({ baseCardContext, privateContext }: UseAccessPassV2) {
   const {
     managerUsers, managerUsersError, currentPage, pageInput, totalPages, visiblePages, selectedUserId, confirmationUserId,
-    photoIdConfirmed, passes, deliveryConfirmed, completed, steps, running, error, consentRequired,
+    photoIdConfirmed, passes, deliveryConfirmed, completed, steps, running, error, consentRequired, membership, retryMembershipCheck,
     dispatch, canCreate, canConfirmUser, canMarkCardComplete, markCardComplete, confirmUser, createPass, requestAccessPassConsent, refresh, goToPage,
   } = privateContext;
   const pagedUsers = managerUsers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
       <Intro />
+      {membership === "external" && (
+        <WarningNotice message="Only an internal member of the selected tenant can mark this card complete. Sign in with an internal account." />
+      )}
+      {membership === "error" && (
+        <WarningNotice message="Could not verify whether the signed-in user is an internal tenant member. Card completion is disabled.">
+          <Button onClick={retryMembershipCheck}>Retry membership check</Button>
+        </WarningNotice>
+      )}
       {(error || managerUsersError) && <ErrorText>{error || managerUsersError}</ErrorText>}
       <Box sx={{ display: "flex", gap: 1 }}>
         <Button variant="text" onClick={refresh} disabled={running || !privateContext.identityKey}>Refresh users</Button>
