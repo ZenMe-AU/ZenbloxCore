@@ -470,8 +470,8 @@ export async function ensureManagementAccess(account: AzureAccount, requirements
     dataActions.forEach((action) => required.dataActions.add(action));
     byScope.set(scope, required);
   }
-  const missing: string[] = [];
-  for (const [scope, { actions, dataActions }] of byScope) {
+  // Every scope is read at once; the messages keep the requirements' order.
+  const missing = (await Promise.all([...byScope].map(async ([scope, { actions, dataActions }]) => {
     let permissions: ArmPermission[];
     try {
       permissions = await read(scope);
@@ -480,12 +480,12 @@ export async function ensureManagementAccess(account: AzureAccount, requirements
     }
     const denied = [...actions].filter((action) => !grantsArmAction(permissions, action));
     const deniedData = [...dataActions].filter((action) => !grantsArmAction(permissions, action, true));
-    if (denied.length || deniedData.length) {
-      missing.push(`Azure access required at ${scope}${denied.length ? `\n\nMissing permissions: ${denied.join(", ")}` : ""}${deniedData.length ? `\n\nMissing data permissions: ${deniedData.join(", ")}` : ""}`);
-    }
-  }
+    return denied.length || deniedData.length
+      ? `Azure access required at ${scope}${denied.length ? `\n\nMissing permissions: ${denied.join(", ")}` : ""}${deniedData.length ? `\n\nMissing data permissions: ${deniedData.join(", ")}` : ""}`
+      : "";
+  }))).filter(Boolean);
   if (missing.length) {
-    throw new MissingAccessError(`${missing.join("\n\n")}\n\nAsk an administrator for the required access at the listed scopes or activate eligible roles in PIM at ${AZURE_PIM_ACTIVATION_URL} and recheck.\nRecent role changes may take time to propagate. If prompted, sign in again.`);
+    throw new MissingAccessError(`${missing.join("\n\n")}\n\n${guidance}\nRecent role changes may take time to propagate. If prompted, sign in again.`);
   }
 }
 

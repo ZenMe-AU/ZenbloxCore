@@ -48,6 +48,36 @@ describe("ensureCardResourceAccess scopes", () => {
       .resolves.toMatchObject({ missingRoles: expect.stringContaining("Azure access required at /subscriptions/s/resourceGroups/rg-old\n\nMissing permissions: Microsoft.Web/serverfarms/write") });
   });
 
+  it("doesn't look for a resource elsewhere while its own group isn't there", async () => {
+    const fetch = vi.fn(async (url: string) => {
+      const path = new URL(url).pathname;
+      if (path === "/subscriptions/s/resourceGroups/rg") return new Response("not found", { status: 404 });
+      return json(path.endsWith("/permissions") ? { value: [] } : { value: [] });
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(check([{ ...storage, scope: { resourceGroup: "rg", resource: "Microsoft.Storage/storageAccounts/sa", locate: true } }]))
+      .resolves.toMatchObject({ missingRoles: expect.stringContaining("Microsoft.Resources/subscriptions/resourceGroups/write") });
+    expect(fetch.mock.calls.filter(([url]) => new URL(url).pathname.endsWith("/resources"))).toEqual([]);
+  });
+
+  it("asks Azure for the providers and the scopes at once", async () => {
+    let inFlight = 0;
+    let most = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+      const path = new URL(url).pathname;
+      return json(path.endsWith("/permissions") ? { value: [{ actions: ["*"] }] } : { registrationState: "Registered" });
+    }));
+    const request = { resourceProviders: ["Microsoft.Web", "Microsoft.Storage", "Microsoft.Insights"], appConsent: [], entraRoles: [],
+      armRoles: [{ scope: { resourceGroup: "rg-a" }, actions: ["Microsoft.Web/sites/write"] }, { scope: { resourceGroup: "rg-b" }, actions: ["Microsoft.Web/sites/write"] }] };
+    await expect(ensureCardResourceAccess(account, "s", request)).resolves.toEqual({ missingRoles: null, unregisteredProviders: [], missingConsent: [] });
+    // Three providers and two groups, none waiting on another.
+    expect(most).toBeGreaterThanOrEqual(5);
+  });
+
   it("returns the providers that aren't registered once the caller may register them", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       const path = new URL(url).pathname;

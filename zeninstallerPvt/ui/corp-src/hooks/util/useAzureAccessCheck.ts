@@ -78,7 +78,6 @@ type CardAccessCheck = {
   overrideTenantId?: string;
   sub: string;
   lookups: Map<string, Promise<unknown>>;
-  requirements: ManagementAccessRequirement[];
 };
 
 // What the checks found missing, all at once: roles (the message per principal), providers to register, scopes to consent to.
@@ -88,45 +87,52 @@ export type CardAccessGaps = { missingRoles: string | null; unregisteredProvider
 export async function ensureCardResourceAccess(
   account: AzureAccount, subscriptionId: string, request: CardResourceAccessRequest, overrideTenantId?: string
 ): Promise<CardAccessGaps> {
-  const check: CardAccessCheck = { account, subscriptionId, overrideTenantId, sub: subscriptionScope(subscriptionId), lookups: new Map(), requirements: [] };
-  // Requirements per principal: "" is the signed-in user, else an Entra object id.
-  const byPrincipal = new Map([["", check.requirements]]);
-  const unregisteredProviders = await requireProviders(check, request.resourceProviders);
-  for (const { scope, objectId = "", actions, dataActions, createActions } of request.armRoles.flatMap(withChildren)) {
-    check.requirements = byPrincipal.get(objectId) ?? [];
-    byPrincipal.set(objectId, check.requirements);
-    const at = await resolveScope(check, scope);
-    check.requirements.push({ scope: at, actions, dataActions });
-    if (createActions && typeof scope !== "string" && !at.endsWith(`/providers/${scope.resource}`)) check.requirements.push({ scope: check.sub, actions: createActions });
-  }
-  // Missing roles are kept, not thrown, so providers and consent are still checked; a check that can't run still throws.
-  const missingRoles: string[] = [];
-  for (const [objectId, requirements] of byPrincipal) {
-    try {
-      await ensureManagementAccess(account, requirements, overrideTenantId, (scope) => permissionsAt(check, scope, objectId), objectId
-        ? `Principal ${objectId} needs these. Assign it a role that includes them at the listed scopes in Access control (IAM), then recheck.`
-        : undefined);
-    } catch (err) {
+  const check: CardAccessCheck = { account, subscriptionId, overrideTenantId, sub: subscriptionScope(subscriptionId), lookups: new Map() };
+  // Providers, every role's scope and consent don't wait on each other; a lookup they share still runs once.
+  const [providers, roles, consented] = await Promise.all([
+    requireProviders(check, request.resourceProviders),
+    Promise.all(request.armRoles.flatMap(withChildren).map(async ({ scope, objectId = "", actions, dataActions, createActions }) => {
+      const requirements: ManagementAccessRequirement[] = [];
+      const at = await resolveScope(check, scope, requirements);
+      requirements.push({ scope: at, actions, dataActions });
+      if (createActions && typeof scope !== "string" && !at.endsWith(`/providers/${scope.resource}`)) requirements.push({ scope: check.sub, actions: createActions });
+      return { objectId, requirements };
+    })),
+    // One scope at a time, so the list names exactly the ones without consent.
+    Promise.all(request.appConsent.map((scope) => hasScopeConsent(account, [scope], overrideTenantId))),
+  ]);
+  // Requirements per principal, in the request's order: "" is the signed-in user, else an Entra object id.
+  const byPrincipal = new Map([["", providers.requirements]]);
+  for (const { objectId, requirements } of roles) byPrincipal.set(objectId, [...byPrincipal.get(objectId) ?? [], ...requirements]);
+  // Missing roles are kept, not thrown, so providers and consent are still reported; a check that can't run still throws.
+  const missingRoles = (await Promise.all([...byPrincipal].map(([objectId, requirements]) =>
+    ensureManagementAccess(account, requirements, overrideTenantId, (scope) => permissionsAt(check, scope, objectId), objectId
+      ? `Principal ${objectId} needs these. Assign it a role that includes them at the listed scopes in Access control (IAM), then recheck.`
+      : undefined
+    ).then(() => "", (err: unknown) => {
       if (!(err instanceof MissingAccessError)) throw err;
-      missingRoles.push(err.message);
-    }
-  }
-  // One scope at a time, so the list names exactly the ones without consent.
-  const consented = await Promise.all(request.appConsent.map((scope) => hasScopeConsent(account, [scope], overrideTenantId)));
-  return { missingRoles: missingRoles.join("\n\n") || null, unregisteredProviders, missingConsent: request.appConsent.filter((_, i) => !consented[i]) };
+      return err.message;
+    })
+  ))).filter(Boolean);
+  return {
+    missingRoles: missingRoles.join("\n\n") || null,
+    unregisteredProviders: providers.unregistered,
+    missingConsent: request.appConsent.filter((_, index) => !consented[index]),
+  };
 }
 
-// A provider that isn't Registered needs its register action; returns the ones Azure says aren't registered.
-async function requireProviders(check: CardAccessCheck, providers: readonly string[]): Promise<string[]> {
-  if (!providers.length) return [];
-  check.requirements.push({ scope: check.sub, actions: ["Microsoft.Resources/subscriptions/providers/read"] });
-  const unregistered: string[] = [];
-  for (const namespace of providers) {
-    const state = await getProviderRegistrationState(check.account, check.subscriptionId, namespace, check.overrideTenantId);
-    if (state !== "Registered") check.requirements.push({ scope: check.sub, actions: [`${namespace}/register/action`] });
-    if (state === "NotRegistered" || state === "Unregistered") unregistered.push(namespace);
-  }
-  return unregistered;
+// A provider that isn't Registered needs its register action; also returns the ones Azure says aren't registered.
+async function requireProviders(check: CardAccessCheck, providers: readonly string[]): Promise<{ requirements: ManagementAccessRequirement[]; unregistered: string[] }> {
+  if (!providers.length) return { requirements: [], unregistered: [] };
+  const states = await Promise.all(providers.map((namespace) =>
+    getProviderRegistrationState(check.account, check.subscriptionId, namespace, check.overrideTenantId)));
+  return {
+    requirements: [
+      { scope: check.sub, actions: ["Microsoft.Resources/subscriptions/providers/read"] },
+      ...providers.filter((_, index) => states[index] !== "Registered").map((namespace) => ({ scope: check.sub, actions: [`${namespace}/register/action`] })),
+    ],
+    unregistered: providers.filter((_, index) => states[index] === "NotRegistered" || states[index] === "Unregistered"),
+  };
 }
 
 // Each lookup runs once per check.
@@ -166,18 +172,23 @@ function withChildren({ children = [], ...role }: ArmRole): ArmRole[] {
 }
 
 // Where a role's actions are checked: the resource, else its nearest existing parent, else the subscription that creates the group.
-async function resolveScope(check: CardAccessCheck, scope: ArmScope): Promise<string> {
+// Creating the group adds its own requirement to requirements.
+async function resolveScope(check: CardAccessCheck, scope: ArmScope, requirements: ManagementAccessRequirement[]): Promise<string> {
   if (scope === "subscription") return check.sub;
   if (scope === "tenant") return `/providers/Microsoft.Management/managementGroups/${check.overrideTenantId || check.account.tenantId}`;
   const { resource, mustExist } = scope;
-  const locateBy = scope.locate === true ? resource : scope.locate;
-  const group = `${check.sub}/resourceGroups/${(locateBy && await locateGroup(check, locateBy)) || scope.resourceGroup}`;
   const missing = (path: string) => new Error(`Azure resource ${path} does not exist. Run its environment setup card first.`);
-  if (!await groupExists(check, group)) {
-    if (mustExist) throw missing(resource ? `${group}/providers/${resource}` : group);
-    check.requirements.push({ scope: check.sub, actions: RESOURCE_GROUP_ACCESS });
+  const ownGroup = `${check.sub}/resourceGroups/${scope.resourceGroup}`;
+  // Its own group isn't there yet, so neither is anything the card put in it: the resource isn't looked for elsewhere.
+  // A resource of that name already in another group of this subscription goes unnoticed until the run.
+  if (!await groupExists(check, ownGroup)) {
+    if (mustExist) throw missing(resource ? `${ownGroup}/providers/${resource}` : ownGroup);
+    requirements.push({ scope: check.sub, actions: RESOURCE_GROUP_ACCESS });
     return check.sub;
   }
+  const locateBy = scope.locate === true ? resource : scope.locate;
+  const located = locateBy && await locateGroup(check, locateBy);
+  const group = located ? `${check.sub}/resourceGroups/${located}` : ownGroup;
   // Azure answers 404 for a resource it doesn't have, so reading permissions doubles as the existence probe.
   for (let path = resource; path && path.split("/").length >= 3; path = path.replace(/\/[^/]+\/[^/]+$/, "")) {
     const target = `${group}/providers/${path}`;
