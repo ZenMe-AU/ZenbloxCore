@@ -179,6 +179,7 @@ describe("AvdGalleryV2", () => {
       prerequisiteIds: ["github_login_v2"],
       currentBaseCardStatus: "ready",
       currentStatus: "idle",
+      githubRepository: null,
     });
     let card: ReturnType<typeof useAvdGalleryV2> | undefined;
     function Harness() {

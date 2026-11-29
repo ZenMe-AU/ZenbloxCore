@@ -70,9 +70,11 @@ import AccessPassV2 from "./cards/AccessPassV2/AccessPassV2";
 import AwsSsoCard from "./cards/AwsSso/AwsSsoCard";
 import AwsSsoStackCard from "./cards/AwsSsoStack/AwsSsoStackCard";
 import AvdGalleryCard from "./cards/AvdGallery/AvdGalleryCard";
-import AvdGalleryV2 from "./cards/AvdGalleryV2/AvdGalleryV2";
 import PawImageCard from "./cards/PawImage/PawImageCard";
 import PawDeployCard from "./cards/PawDeploy/PawDeployCard";
+import AvdGalleryV2 from "./cards/AvdGalleryV2/AvdGalleryV2";
+import PawImageV2 from "./cards/PawImageV2/PawImageV2";
+import PawDeployV2 from "./cards/PawDeployV2/PawDeployV2";
 
 import { withAITracking } from "@microsoft/applicationinsights-react-js";
 import { reactPlugin } from "./monitor/applicationInsights";
@@ -216,15 +218,6 @@ function AppDashboard() {
     })
   );
 
-  const privAvdTarget = {
-    account: githubRepoEnv.repo.selectedAccount,
-    repoName: githubRepoEnv.repo.selectedRepo?.name ?? "",
-    selectedEnv: githubRepoEnv.env.selectedEnv,
-  };
-  const avdGallery = addCard(useAvdGalleryCard(privAvdTarget));
-  const pawImage = addCard(usePawImageCard(privAvdTarget));
-  const pawDeploy = addCard(usePawDeployCard(privAvdTarget));
-
   const gaPlan = useGaDeploymentPlan({
     account: githubRepoEnv.repo.selectedAccount,
     repoName: githubRepoEnv.repo.selectedRepo?.name ?? null,
@@ -234,6 +227,15 @@ function AppDashboard() {
     branchMatchError: githubRepoEnv.env.branchMatchError,
     envReady: githubRepoEnv.done,
   });
+
+  const privAvdTarget = {
+    account: githubRepoEnv.repo.selectedAccount,
+    repoName: githubRepoEnv.repo.selectedRepo?.name ?? "",
+    selectedEnv: githubRepoEnv.env.selectedEnv,
+  };
+  const avdGallery = addCard(useAvdGalleryCard(privAvdTarget));
+  const pawImage = addCard(usePawImageCard(privAvdTarget));
+  const pawDeploy = addCard(usePawDeployCard(privAvdTarget));
 
   // ── URL restore + sync ───────────────────────────────────────────────────────
   const urlRestore = useUrlRestore([
@@ -612,21 +614,22 @@ function AppDashboard() {
                 {...privAvdTarget}
                 variables={githubVariables}
               />
-              <AvdGalleryV2 {...appCtxStore} />
-
               <PawImageCard
                 card={cardProps("privavd_image")}
                 privAvd={pawImage}
                 {...privAvdTarget}
                 variables={githubVariables}
               />
-
               <PawDeployCard
                 card={cardProps("privavd_paw")}
                 privAvd={pawDeploy}
                 {...privAvdTarget}
                 variables={githubVariables}
               />
+
+              <AvdGalleryV2 {...appCtxStore} />
+              <PawImageV2 {...appCtxStore} />
+              <PawDeployV2 {...appCtxStore} />
 
               {/* <AwsLoginCard card={cardProps("aws_login")} awsLogin={awsLogin} /> */}
 

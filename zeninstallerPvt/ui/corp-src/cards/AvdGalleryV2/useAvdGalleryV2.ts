@@ -3,21 +3,16 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useMemo, useReducer } from "react";
-import { createGithubApi } from "../../api/github";
+import { useEffect, useReducer } from "react";
 import type { AppContext } from "../../appContext";
 import { useCardAppContext } from "../../components/useBaseCard";
-import { usePrivAvdDeploy } from "../../hooks/util/usePrivAvdDeploy";
-import { useGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
-import type { Account, GhEnv } from "../../types";
+import { usePrivAvdDeployV2 } from "../../hooks/util/usePrivAvdDeployV2";
 import {
   cardId,
   getBaseCardContext,
-  githubLoginCardId,
   initialCardContext,
   initialState,
   reducer,
-  repoCardId,
   type Lifecycle,
 } from "./stateMachine";
 import { PRIVAVD_GALLERY_DIR } from "./config";
@@ -26,10 +21,10 @@ export interface UseAvdGalleryV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
   privateContext: {
     appContext: ReturnType<AppContext["getSnapshot"]>;
-    deployment: ReturnType<typeof usePrivAvdDeploy>;
-    variables: ReturnType<typeof useGithubVariablesV2>;
-    selectedEnv: GhEnv | null;
-    fetchLog: (account: Account, repoName: string, logId: number) => Promise<string | null>;
+    deployment: ReturnType<typeof usePrivAvdDeployV2>["deployment"];
+    variables: ReturnType<typeof usePrivAvdDeployV2>["variables"];
+    selectedEnv: ReturnType<typeof usePrivAvdDeployV2>["selectedEnv"];
+    fetchLog: ReturnType<typeof usePrivAvdDeployV2>["fetchLog"];
   };
 }
 
@@ -58,24 +53,9 @@ function deriveLifecycle({
 
 export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   const [state, dispatch] = useReducer(reducer, initialState);
-  const { appContext, prerequisites, unmet, blockedSummary } = useCardAppContext(appStore, initialCardContext);
-  const githubToken = prerequisites?.[githubLoginCardId].githubToken;
-  const githubApi = useMemo(() => githubToken ? createGithubApi(githubToken.reveal()) : null, [githubToken]);
-  const fetchLog = useMemo(() => async (account: Account, repoName: string, logId: number) => {
-    if (!githubApi) throw new Error("Connect to GitHub before loading deployment logs");
-    return githubApi.fetchLogArtifact(account, repoName, logId);
-  }, [githubApi]);
-  const target = prerequisites?.[repoCardId].githubRepository ?? null;
-  const selectedEnv = target?.environment
-    ? { id: target.environment.id, name: target.environment.name, url: target.environment.settingsUrl }
-    : null;
-  const deployment = usePrivAvdDeploy({
-    dir: PRIVAVD_GALLERY_DIR,
-    account: target?.account ?? null,
-    repoName: target?.repository.name ?? "",
-    selectedEnv,
-  });
-  const variables = useGithubVariablesV2({ target, api: githubApi });
+  const { appContext, unmet, blockedSummary } = useCardAppContext(appStore, initialCardContext);
+  const runtime = usePrivAvdDeployV2(appContext, PRIVAVD_GALLERY_DIR);
+  const { deployment, variables } = runtime;
   const lifecycle = deriveLifecycle({
     unmet,
     loading: deployment.status === "loading" || variables.loading,
@@ -115,6 +95,6 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
 
   return {
     baseCardContext,
-    privateContext: { appContext, deployment, variables, selectedEnv, fetchLog },
+    privateContext: { appContext, ...runtime },
   };
 }
