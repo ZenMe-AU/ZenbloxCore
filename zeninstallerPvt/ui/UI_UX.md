@@ -413,6 +413,7 @@ Runnable process sections show the same retry guidance before and during executi
 | Primary action | `Button variant="contained"` with 135deg blue gradient and shared compact sizing (0.875rem text, 32px minimum height, 4px 12px padding, 6px radius); disabled removes the gradient and uses selected-scheme `action.disabledBackground` / `text.disabled` tokens |
 | Destructive action | `color="error" variant="contained"` red gradient (sign-out) |
 | Secondary action | `variant="outlined"` (Deploy status update, shortcuts, View) |
+| Required vs optional step | A step the card needs to complete is a primary action (contained); a step the user may skip is a secondary action (outlined). For example, DNS domain verification shows **Verify domain now** contained and **Set as primary domain** outlined |
 | Text field | MUI `TextField` small; class `corpEditor` (monospace, tinted bg, dirty = amber border, error = red) and `corpTechnicalInput` for IDs/keys |
 | Sensitive values | `data-sensitive="true"`; `:root[data-mask-sensitive="true"]` blurs them (opt-in) |
 | Progress | `CircularProgress` size 12-16 with accessible names; both `StepRow` progress indicators are named |

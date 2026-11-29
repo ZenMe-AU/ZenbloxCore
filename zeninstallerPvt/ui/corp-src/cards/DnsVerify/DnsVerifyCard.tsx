@@ -73,9 +73,10 @@ const noteIconSx = { ...warningMessageIconSx, color: "text.secondary" } as const
 // Both rows share one button width, so their status icons and messages line up.
 const actionListSx = { display: "flex", flexDirection: "column", gap: 1.5 } as const;
 const actionRowSx = { display: "flex", alignItems: "center", gap: 1.5 } as const;
-const actionButtonSx = {
-  width: 180,
-  flexShrink: 0,
+const actionButtonSx = { width: 180, flexShrink: 0 } as const;
+// An optional action keeps the outline; the step the card needs is filled.
+const outlinedActionButtonSx = {
+  ...actionButtonSx,
   borderColor: "primary.light",
   color: "primary.dark",
   "&:hover": { borderColor: "primary.main", backgroundColor: "action.hover" },
@@ -118,14 +119,14 @@ const PRIMARY_STATUS: Record<PrimaryState, ActionStatus | null> = {
 };
 
 // One action: its button, then the status icon and message for what it last did; a failure keeps the button for a retry.
-function ActionRow({ label, onClick, disabled, status, detail }: {
-  label: string; onClick: () => void; disabled: boolean; status: ActionStatus | null; detail?: string | null;
+function ActionRow({ label, onClick, disabled, status, detail, optional = false }: {
+  label: string; onClick: () => void; disabled: boolean; status: ActionStatus | null; detail?: string | null; optional?: boolean;
 }) {
   const isError = status?.tone === "error";
   const style = status ? TONE_STYLE[status.tone] : null;
   return (
     <Box sx={actionRowSx}>
-      <Button variant="outlined" onClick={onClick} disabled={disabled} sx={actionButtonSx}>
+      <Button variant={optional ? "outlined" : "contained"} onClick={onClick} disabled={disabled} sx={optional ? outlinedActionButtonSx : actionButtonSx}>
         {label}
       </Button>
       <Box role={isError ? "alert" : "status"} aria-live={isError ? "assertive" : "polite"} sx={actionStatusSx}>
@@ -223,6 +224,7 @@ export default function DnsVerifyCard({ card, dnsVerify, dnsName }: Props) {
           />
           <ActionRow
             label="Set as primary domain"
+            optional
             onClick={setPrimary}
             disabled={primaryState !== "optional" && primaryState !== "failed"}
             status={PRIMARY_STATUS[primaryState]}
