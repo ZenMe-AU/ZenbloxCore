@@ -727,6 +727,10 @@ describe("hostingEnvironmentFace", () => {
     expect(face({ ...allDone, grants: { status: "checking" } })).toMatchObject({ done: false, status: "loading", summary: "Checking the roles the setup granted" });
     expect(face({ ...allDone, grants: { status: "warning" } })).toMatchObject({ done: false, status: "warning" });
     expect(face({ ...allDone, grants: { status: "idle" } })).toMatchObject({ done: false });
+    // GitHub holding the settings isn't enough: Azure has to hold every resource too.
+    expect(face({ ...allDone, setup: { checking: true, missing: false } })).toMatchObject({ done: false, status: "loading", summary: "Checking the saved setup" });
+    expect(face({ ...allDone, grants: { status: "idle" }, setup: { checking: false, missing: true } }))
+      .toMatchObject({ done: false, status: "warning", summary: "Some of the setup is missing — re-run" });
   });
 
   it("puts what stops a run before progress", () => {

@@ -43,8 +43,11 @@ const arm = vi.hoisted(() => {
     ensureWebPubSub: exists(),
     ensureWebPubSubHub: exists(),
     armExists: vi.fn().mockResolvedValue(true),
+    getFunctionAppPrincipalId: vi.fn().mockResolvedValue("app-principal"),
   };
 });
+// The subscription each access check was given; an empty one keeps that check idle.
+const accessTargets = vi.hoisted(() => [] as string[]);
 
 vi.mock("../api/azureArm", async (importOriginal) => ({ ...(await importOriginal<object>()), ...arm }));
 vi.mock("../api/azureGraph", () => ({
@@ -64,7 +67,10 @@ vi.mock("../api/azureGraph", () => ({
 vi.mock("../auth/msal", () => ({ ensureScopeConsent: vi.fn().mockResolvedValue(false), getMsal: vi.fn(), getToken: vi.fn() }));
 vi.mock("../hooks/util/useProviderRegistration", () => ({ useProviderRegistration: () => ({ ensureRegistered: async () => ({ registered: [] }) }) }));
 vi.mock("../hooks/util/useAzureCardAccess", () => ({
-  useCardResourceAccess: () => ({ status: "ready", check: async () => {}, reportFailure: vi.fn(), retry: vi.fn() }),
+  useCardResourceAccess: (target: { subscriptionId: string }) => {
+    accessTargets.push(target.subscriptionId);
+    return { status: "ready", check: async () => {}, reportFailure: vi.fn(), retry: vi.fn() };
+  },
 }));
 
 const account = { tenantId: "tenant", localAccountId: "me", homeAccountId: "home" } as AzureAccount;
@@ -88,12 +94,53 @@ function Harness({ onUpdate }: { onUpdate: (value: ReturnType<typeof useHosting>
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  accessTargets.length = 0;
   localStorage.clear();
   root = createRoot(document.createElement("div"));
   await act(async () => root.render(<Harness onUpdate={(value) => { latest = value; }} />));
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+});
+
+describe("a saved setup", () => {
+  // GitHub holds every setting a run saves, as after a run for another company code.
+  const saved = {
+    TF_STATE_STORAGE_ACCOUNT: "oldstate", VITE_AZURE_CLIENT_ID: "installer", WEBPUBSUB_ENDPOINT: "wps.example", WEBPUBSUB_CLIENT_ID: "pipeline",
+    WEBPUBSUB_TENANT_ID: "tenant", VITE_API_URL: "https://api.example", VITE_APPINSIGHTS_CONNECTION_STRING: "InstrumentationKey=x", API_STORAGE_ACCOUNT: "api",
+  };
+
+  it("doesn't check the roles it granted while Azure doesn't hold the company code's group, and asks for a re-run", async () => {
+    // A new company code: its group isn't there yet, so a role check there could only fail. The private group is shared, so it's there.
+    arm.resourceGroupExists.mockImplementation(async (...args: unknown[]) => args[2] !== "zbcore-foxtailor2-rg");
+    arm.findStorageAccountGroup.mockResolvedValue("zeninstaller-private-rg");
+    arm.findWebPubSubGroup.mockResolvedValue("zeninstaller-private-rg");
+    arm.findFunctionAppGroup.mockResolvedValue("zeninstaller-private-rg");
+    arm.armExists.mockImplementation(async (...args: unknown[]) => !String(args[1]).includes("/zbcore-foxtailor2-rg/"));
+    let card: ReturnType<typeof useCoreInfraCard> | undefined;
+    function Saved({ onUpdate }: { onUpdate: (value: ReturnType<typeof useCoreInfraCard>) => void }) {
+      onUpdate(useCoreInfraCard({
+        azureAccount: account, subscriptionId: "sub", tenantId: "tenant", corpName: "foxtailor2", dnsName: "acme.com", spClientId: "client", variableValues: saved,
+        appOrigin: "https://installer.example", githubAccount: github, githubRepo: "repo", githubRepoId: 2, githubEnvName: "TEST",
+      }));
+      return null;
+    }
+    const savedRoot = createRoot(document.createElement("div"));
+    try {
+      await act(async () => savedRoot.render(<Saved onUpdate={(value) => { card = value; }} />));
+      await vi.waitFor(() => expect(card).toMatchObject({ status: "warning", summary: "Some of the setup is missing — re-run", setupMissing: true, done: false }));
+      // Every render asks for the creation check, then the grants check; the grants one never gets a subscription.
+      expect(accessTargets.filter((_, index) => index % 2 === 1).every((subscriptionId) => subscriptionId === "")).toBe(true);
+      expect(card!.groups[0].rows.find((row) => row.key === "coreLaw")).toMatchObject({ exists: false });
+    } finally {
+      await act(async () => savedRoot.unmount());
+      arm.resourceGroupExists.mockResolvedValue(true);
+      arm.findStorageAccountGroup.mockResolvedValue(null);
+      arm.findWebPubSubGroup.mockResolvedValue(null);
+      arm.findFunctionAppGroup.mockResolvedValue(null);
+      arm.armExists.mockResolvedValue(true);
+    }
+  });
 });
 
 describe("private hosting environment as one task graph", () => {

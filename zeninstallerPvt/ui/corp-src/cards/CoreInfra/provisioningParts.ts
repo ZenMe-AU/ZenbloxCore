@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   appInsightsScope,
   ensureAppInsights,
@@ -121,9 +121,11 @@ export type ResourceName = {
   check: (name?: string) => Promise<boolean>;
   checking: boolean;
   error: string | null;
+  taken: boolean; // Azure says someone else holds the name in use now, so the run would fail creating it.
 };
 
-// The fallback is the name until one is typed; too long or bad characters show as you type, too short or taken only on confirm.
+// The fallback is the name until one is typed; too long or bad characters show as you type, too short or taken on confirm.
+// The name in use is also checked on its own whenever it changes, e.g. one built from a new company code.
 export function useResourceName(target: Target, rule: NameRule, fallback: string): ResourceName {
   const { azureAccount, subscriptionId, tenantId, location } = target;
   const [override, setOverride] = useState("");
@@ -156,7 +158,23 @@ export function useResourceName(target: Target, rule: NameRule, fallback: string
     }
   }, [azureAccount, subscriptionId, tenantId, location, name, rule]);
 
-  return { name, apply, check, checking, error };
+  // Keyed, so an answer for another name, account or region never shows for this one.
+  const usableKey = azureAccount && subscriptionId && rule.pattern.test(name) ? [azureAccount.homeAccountId, subscriptionId, tenantId, location, name].join("|") : null;
+  const [usable, setUsable] = useState<{ key: string; usable: boolean | null }>();
+  useEffect(() => {
+    if (!usableKey || !azureAccount) return;
+    let cancelled = false;
+    const settle = (answer: boolean | null) => {
+      if (!cancelled) setUsable({ key: usableKey, usable: answer });
+    };
+    // A lookup that failed doesn't hold the run back; the run reports a name Azure refuses.
+    rule.usable({ azureAccount, subscriptionId, tenantId, location }, name).then(settle, () => settle(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [usableKey, azureAccount, subscriptionId, tenantId, location, name, rule]);
+  const usableAnswer = usable?.key === usableKey ? usable : undefined;
+  return { name, apply, check, checking: checking || (!!usableKey && !usableAnswer), error, taken: usableAnswer?.usable === false };
 }
 
 // The signed-in account, or the part's own message when its inputs aren't set yet.

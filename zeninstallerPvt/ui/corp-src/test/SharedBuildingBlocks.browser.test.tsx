@@ -133,7 +133,7 @@ describe("shared UI building blocks", () => {
           spClientId: "client", tenantId: "tenant", rbacStatus: "ready", rbacMissingRoles: [], planClientIdMismatch: false,
           variablesComplete: true, onVariablesComplete: vi.fn(),
         };
-        const resourceName = (name: string) => ({ name, apply: vi.fn(), check: async () => true, checking: false, error: null });
+        const resourceName = (name: string) => ({ name, apply: vi.fn(), check: async () => true, checking: false, error: null, taken: false });
         const infra: UseBackendPart = {
           ...common, done: true,
           webPubSub: resourceName("test-pubsub"), functionApp: resourceName("test-function"), storage: resourceName("teststorage"),

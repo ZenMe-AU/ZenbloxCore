@@ -8,20 +8,15 @@ import { Box, Button, Typography } from "@mui/material";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { warningMessageIconSx } from "../../config/styles";
-import { coreInfraAppContextId, useHostingInventory, type HostingInventory, type InventoryField, type UseCoreInfraCard } from "./useCoreInfraCard";
+import { coreInfraAppContextId, type UseCoreInfraCard } from "./useCoreInfraCard";
 import type { UseTerraformStatePart } from "./useTerraformStatePart";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
 import CollapsiblePanel from "../../components/CollapsiblePanel";
 import Card from "../../components/Card";
 import { SelectionRow } from "../../components/ResourceRows";
-import { DeploymentDetails, ProvisioningProgress, ResourceGroupList, type ResourceGroupData } from "../../components/ResourceProvisioning";
+import { DeploymentDetails, ProvisioningProgress, ResourceGroupList } from "../../components/ResourceProvisioning";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
 import ErrorText from "../../components/ErrorText";
-import { ENTRA_CUSTOM_DOMAINS_URL, getAppRegistrationUrl, getAzureResourceUrl } from "../../logic/consoleUrls";
-import { armResourceId, dnsZoneScope, resourceGroupScope, storageAccountScope, webPubSubScope } from "../../api/azureArm";
-import { isSettled } from "../../logic/provisioning";
-import { getPrivateInstallerAppName } from "../../logic/naming";
-import type { UseProvisioning } from "../../hooks/util/useProvisioning";
 import type { CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
 import { getVariableDisplayName, isDomainName, CORP_NAME_KEYS, TFSTATE_BACKEND_KEYS, DNS_KEYS, CORE_RESOURCE_GROUP_KEYS } from "../../logic/variables";
 import CloudVariableDetail from "../CloudVariableDetail";
@@ -200,216 +195,13 @@ export function CoreEnvironmentSection({
   );
 }
 
-type ResourceGroupsProps = Parts & {
-  dnsName: string;
-  subscriptionId: string;
-  tenantId: string;
-  hosting: UseProvisioning;
-  coreReady: boolean; // The core names come from the company code and domain, so they wait for those.
-  inventory: HostingInventory; // What Azure holds now; wins over this browser's saved results once known.
-  variableValues: Record<string, string>; // The app registrations' client ids are saved in the GitHub environment.
-};
-
-// Groups by where a resource lives; status comes from this run, then Azure, then (if Azure is unknown) the saved result.
-function hostingResourceGroups({ hosting, infra, createDomain, frontend, backend, dnsName, subscriptionId, tenantId, coreReady, inventory, variableValues }: ResourceGroupsProps): ResourceGroupData[] {
-  const { plan, state } = hosting;
-  const portal = (resourceId: string, blade?: string) => getAzureResourceUrl(tenantId, resourceId, blade);
-  const taskId = (stageId: string, key: string) => plan.stages.find((stage) => stage.id === stageId)?.steps.find((step) => step.key === key)?.taskId ?? `${stageId}:${key}`;
-  const settled = (stageId: string, key: string) => isSettled(state[taskId(stageId, key)]?.status);
-  const output = <T,>(stageId: string, key: string) => (settled(stageId, key) ? (state[taskId(stageId, key)]?.output as T) : undefined);
-
-  // Live answer when Azure gave one, else the saved one.
-  const live = <T,>(found: T | undefined, saved: T) => (found === undefined ? saved : found);
-  const checking = (field: InventoryField) => (inventory.pending.has(field) ? "Checking Azure" : undefined);
-
-  const coreGroup = infra.resourceGroupName;
-  const coreGroupExists = settled("core_infra", "rg") || live(inventory.coreGroup, infra.resultMatches || createDomain.done);
-  const coreLawExists = settled("core_infra", "law") || live(inventory.coreWorkspace, coreGroupExists);
-  const stateStorageGroup =
-    output<{ group: string }>("core_infra", "storage")?.group ?? live(inventory.stateStorageGroup, infra.result && infra.resultMatches ? infra.result.stateResourceGroup : null);
-  const stateStorageId = stateStorageGroup ? storageAccountScope(subscriptionId, stateStorageGroup, infra.storage.name) : null;
-  const stateContainerExists = settled("core_infra", "container") || live(inventory.stateContainer, !!stateStorageId);
-  const zoneExists = settled("create_domain", "dns") || live(inventory.dnsZone, createDomain.done);
-  const domainExists = settled("create_domain", "domain") || live(inventory.customDomain, createDomain.done);
-  const domainCheck = (field: InventoryField) => (createDomain.checkingStatus ? "Checking whether this domain is already set up" : checking(field));
-
-  const privateGroup = frontend.resourceGroupName;
-  const frontendResult = frontend.result && frontend.resultMatches ? frontend.result : null;
-  const backendResult = backend.result && backend.resultMatches ? backend.result : null;
-  const privateGroupExists = settled("private_frontend_infra", "rg") || live(inventory.privateGroup, !!frontendResult || !!backendResult);
-  const privateLawExists = settled("private_frontend_infra", "law") || live(inventory.privateWorkspace, privateGroupExists);
-  const siteGroup = output<{ group: string }>("private_frontend_infra", "webStorage")?.group ?? live(inventory.siteStorageGroup, frontendResult?.siteStorageGroup ?? (frontendResult ? privateGroup : null));
-  const apiGroup = output<{ group: string }>("remote_terminal_infra", "storage")?.group ?? live(inventory.apiStorageGroup, backendResult?.storageGroup ?? (backendResult ? privateGroup : null));
-  const wpsGroup = output<{ group: string }>("remote_terminal_infra", "wps")?.group ?? live(inventory.webPubSubGroup, backendResult?.webPubSubGroup ?? (backendResult ? privateGroup : null));
-  const appGroup = output<{ group: string }>("remote_terminal_infra", "plan")?.group ?? live(inventory.functionAppGroup, backendResult?.functionAppGroup ?? (backendResult ? privateGroup : null));
-  const installerClientId = output<string>("private_frontend_infra", "installerApp") ?? frontendResult?.installerClientId ?? (variableValues.VITE_AZURE_CLIENT_ID || undefined);
-  const pipelineClientId = output<{ appId: string }>("remote_terminal_infra", "pipelineApp")?.appId ?? backendResult?.pipelineClientId ?? (variableValues.WEBPUBSUB_CLIENT_ID || undefined);
-  const appInsightsExists = settled("remote_terminal_infra", "appins") || live(inventory.appInsights, !!backendResult);
-
-  return [
-    {
-      id: "core",
-      name: coreGroup,
-      href: coreReady && coreGroupExists ? portal(resourceGroupScope(subscriptionId, coreGroup)) : null,
-      note: coreReady ? undefined : "Waits for the company code and domain",
-      rows: coreReady
-        ? [
-            {
-              key: "coreLaw",
-              type: "Log Analytics",
-              name: infra.lawName,
-              taskIds: [taskId("core_infra", "law")],
-              exists: coreLawExists,
-              checking: checking("coreWorkspace"),
-              href: coreLawExists ? portal(armResourceId(subscriptionId, coreGroup, "Microsoft.OperationalInsights/workspaces", infra.lawName)) : null,
-            },
-            {
-              key: "stateStorage",
-              type: "Storage account",
-              name: infra.storage.name,
-              taskIds: [taskId("core_infra", "storage")],
-              exists: !!stateStorageId,
-              checking: checking("stateStorageGroup"),
-              href: stateStorageId && portal(stateStorageId),
-              // Global to Azure, so it has to be changeable when another tenant already holds it.
-              edit: infra.storage,
-            },
-            {
-              key: "stateContainer",
-              type: "State container",
-              name: infra.containerName,
-              taskIds: [taskId("core_infra", "container")],
-              exists: stateContainerExists,
-              checking: checking("stateContainer"),
-              href: stateContainerExists && stateStorageId ? portal(stateStorageId, "containersList") : null,
-            },
-            {
-              key: "dnsZone",
-              type: "DNS zone",
-              name: dnsName,
-              taskIds: [taskId("create_domain", "dns")],
-              exists: zoneExists,
-              checking: domainCheck("dnsZone"),
-              // The name servers stay in the deployment details.
-              plainStatus: true,
-              href: zoneExists ? portal(dnsZoneScope(subscriptionId, coreGroup, dnsName)) : null,
-            },
-          ]
-        : [],
-    },
-    {
-      id: "private",
-      name: privateGroup,
-      href: privateGroupExists ? portal(resourceGroupScope(subscriptionId, privateGroup)) : null,
-      rows: [
-        {
-          key: "privateLaw",
-          type: "Log Analytics",
-          name: frontend.lawName,
-          taskIds: [taskId("private_frontend_infra", "law")],
-          exists: privateLawExists,
-          checking: checking("privateWorkspace"),
-          href: privateLawExists ? portal(armResourceId(subscriptionId, privateGroup, "Microsoft.OperationalInsights/workspaces", frontend.lawName)) : null,
-        },
-        {
-          key: "appInsights",
-          type: "Application Insights",
-          name: backend.appInsightsName,
-          taskIds: [taskId("remote_terminal_infra", "appins")],
-          exists: appInsightsExists,
-          checking: checking("appInsights"),
-          href: appInsightsExists ? portal(armResourceId(subscriptionId, privateGroup, "Microsoft.Insights/components", backend.appInsightsName)) : null,
-        },
-        // These names are global to Azure, so they have to be changeable when another tenant already holds one.
-        {
-          key: "siteStorage",
-          type: "Site storage account",
-          name: frontend.siteStorage.name,
-          taskIds: [taskId("private_frontend_infra", "webStorage")],
-          exists: !!siteGroup,
-          checking: checking("siteStorageGroup"),
-          href: siteGroup && portal(storageAccountScope(subscriptionId, siteGroup, frontend.siteStorage.name)),
-          edit: frontend.siteStorage,
-        },
-        {
-          key: "storage",
-          type: "API storage account",
-          name: backend.storage.name,
-          taskIds: [taskId("remote_terminal_infra", "storage")],
-          exists: !!apiGroup,
-          checking: checking("apiStorageGroup"),
-          href: apiGroup && portal(storageAccountScope(subscriptionId, apiGroup, backend.storage.name)),
-          edit: backend.storage,
-        },
-        {
-          key: "webPubSub",
-          type: "Web PubSub",
-          name: backend.webPubSub.name,
-          taskIds: [taskId("remote_terminal_infra", "wps")],
-          exists: !!wpsGroup,
-          checking: checking("webPubSubGroup"),
-          href: wpsGroup && portal(webPubSubScope(subscriptionId, wpsGroup, backend.webPubSub.name)),
-          edit: backend.webPubSub,
-        },
-        {
-          key: "functionApp",
-          type: "Function App",
-          name: backend.functionApp.name,
-          taskIds: [taskId("remote_terminal_infra", "plan"), taskId("remote_terminal_infra", "app")],
-          exists: !!appGroup,
-          checking: checking("functionAppGroup"),
-          href: appGroup && portal(armResourceId(subscriptionId, appGroup, "Microsoft.Web/sites", backend.functionApp.name)),
-          edit: backend.functionApp,
-        },
-      ],
-    },
-    {
-      id: "entra",
-      name: "Microsoft Entra ID",
-      rows: [
-        ...(coreReady
-          ? [
-              {
-                key: "customDomain",
-                type: "Custom domain",
-                name: dnsName,
-                taskIds: [taskId("create_domain", "domain")],
-                exists: domainExists,
-                checking: domainCheck("customDomain"),
-                href: domainExists ? ENTRA_CUSTOM_DOMAINS_URL : null,
-              },
-            ]
-          : []),
-        {
-          key: "installerApp",
-          type: "Sign-in app registration",
-          name: getPrivateInstallerAppName(),
-          taskIds: [taskId("private_frontend_infra", "installerApp"), taskId("private_frontend_infra", "installerSp")],
-          exists: !!installerClientId,
-          href: installerClientId && getAppRegistrationUrl(installerClientId),
-        },
-        {
-          key: "pipelineApp",
-          type: "Web PubSub app registration",
-          name: backend.pipelineAppName,
-          taskIds: [taskId("remote_terminal_infra", "pipelineApp"), taskId("remote_terminal_infra", "pipelineSp")],
-          exists: !!pipelineClientId,
-          href: pipelineClientId && getAppRegistrationUrl(pipelineClientId),
-        },
-      ],
-    },
-  ];
-}
-
 export default function CoreInfraCard({ card, appCtxStore, coreInfra, ...rest }: Props) {
   const { infra, createDomain, frontend, backend, provisioning: hosting } = coreInfra;
   const sectionProps = { ...rest, infra, createDomain, creationAccess: coreInfra.creationAccess, grantedAccess: coreInfra.grantedAccess };
-  const { azureAccount, corpName, dnsName, subscriptionId, tenantId, spClientId, githubAccount, repoName, selectedEnv, variables, githubUrl } = rest;
+  const { azureAccount, corpName, dnsName, subscriptionId, spClientId, githubAccount, repoName, selectedEnv, variables, githubUrl } = rest;
   const { location, locations, locationsLoading, locationsError } = coreInfra;
   const [editingLocation, setEditingLocation] = useState(false);
   const [editingName, setEditingName] = useState<string | null>(null);
-  // Bumped by Start over, so Azure is asked again what the last run left behind.
-  const [lookupRound, setLookupRound] = useState(0);
 
   const missing: string[] = [];
   if (!corpName) missing.push(getVariableDisplayName("NAME"));
@@ -418,32 +210,13 @@ export default function CoreInfraCard({ card, appCtxStore, coreInfra, ...rest }:
   if (!subscriptionId) missing.push("AZURE_SUBSCRIPTION_ID");
   if (!spClientId) missing.push("AZURE_CLIENT_ID");
   if (backend.runProblem?.id === "github") missing.push("GitHub repository and environment");
-  const coreReady = !!azureAccount && !!corpName && !!dnsName;
   const { running, started } = hosting;
   const created = infra.resultMatches && createDomain.done && [frontend, backend].every((part) => part.result && part.resultMatches);
-  const nameProblem = backend.runProblem?.id === "name" ? backend.runProblem.detail : null;
-  const canRun =
-    !!azureAccount && missing.length === 0 && !nameProblem && !!location.trim() && !editingLocation && !editingName && coreInfra.creationAccess.status === "ready";
+  const { groups, nameProblem } = coreInfra;
+  const nameChecking = [infra.storage, frontend.siteStorage, backend.storage, backend.webPubSub, backend.functionApp].some((name) => name.checking);
+  const canRun = !!azureAccount && missing.length === 0 && !nameProblem && !nameChecking && !!location.trim() && !editingLocation && !editingName
+    && coreInfra.creationAccess.status === "ready";
 
-  const inventory = useHostingInventory(
-    { azureAccount, subscriptionId, tenantId },
-    {
-      coreGroup: coreReady ? infra.resourceGroupName : "",
-      coreWorkspace: coreReady ? infra.lawName : "",
-      stateStorage: coreReady ? infra.storage.name : "",
-      stateContainer: infra.containerName,
-      dnsName: coreReady && isDomainName(dnsName) ? dnsName : "",
-      privateGroup: frontend.resourceGroupName,
-      privateWorkspace: frontend.lawName,
-      appInsights: backend.appInsightsName,
-      siteStorage: frontend.siteStorage.name,
-      apiStorage: backend.storage.name,
-      webPubSub: backend.webPubSub.name,
-      functionApp: backend.functionApp.name,
-    },
-    lookupRound
-  );
-  const groups = hostingResourceGroups({ hosting, infra, createDomain, frontend, backend, dnsName, subscriptionId, tenantId, coreReady, inventory, variableValues: variables.values });
   const rowOfTask = (taskId: string) => groups.flatMap((group) => group.rows).find((row) => row.taskIds.includes(taskId))?.key;
 
   useEffect(() => {
@@ -474,7 +247,7 @@ export default function CoreInfraCard({ card, appCtxStore, coreInfra, ...rest }:
         <Box component="section" aria-label="Create" sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
           <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
             <Button variant="contained" onClick={() => void coreInfra.run()} disabled={running || !canRun}>
-              {coreInfra.done ? "Re-run" : "Create private hosting environment"}
+              {coreInfra.done || coreInfra.setupMissing ? "Re-run" : "Create private hosting environment"}
             </Button>
             {/* One region for both groups: every part creates its resources there. Fixed once a run has created something. */}
             {started ? (
@@ -497,10 +270,7 @@ export default function CoreInfraCard({ card, appCtxStore, coreInfra, ...rest }:
             {started && !running && (
               <Button
                 size="small"
-                onClick={() => {
-                  coreInfra.reset();
-                  setLookupRound((round) => round + 1);
-                }}
+                onClick={coreInfra.reset}
                 sx={{ color: "text.muted", "&:hover": { color: "primary.main" } }}
               >
                 ↩ Start over

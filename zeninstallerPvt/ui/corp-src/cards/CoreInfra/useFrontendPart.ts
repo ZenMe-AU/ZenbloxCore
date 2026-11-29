@@ -36,6 +36,7 @@ export interface UseFrontendPartParams extends AzureTarget {
 export interface UseFrontendPart extends Pick<CardHook, "done">, ResettableHook {
   provisioning: ProvisionModule; // This part's tasks, for a card that runs several parts as one graph.
   siteStorage: ResourceName; // The account that serves the site.
+  checking: boolean; // Azure hasn't said yet whether the group and the site storage are there.
   resourceGroupName: string;
   lawName: string;
   result: PrivateFrontendInfraResult | null;
@@ -67,30 +68,24 @@ export function useFrontendPart({
   const resultMatches = !!result && result.subscriptionId === subscriptionId;
 
   // Completion is read back from Azure and the GitHub environment, never from this browser's record.
-  const [rgExists, setRgExists] = useState(false);
-  const [storageExists, setStorageExists] = useState(false);
-  const done = rgExists && storageExists && !!variableValues.VITE_AZURE_CLIENT_ID;
-
+  // Keyed by the names it reads, so an answer for an old site storage name never counts for a new one.
+  const existsKey = azureAccount && subscriptionId ? [azureAccount.homeAccountId, subscriptionId, tenantId, resourceGroupName, webStorageAccountName, runNonce].join("|") : null;
+  const [exists, setExists] = useState<{ key: string; found: boolean }>();
   useEffect(() => {
-    if (!azureAccount || !subscriptionId) {
-      setRgExists(false);
-      setStorageExists(false);
-      return;
-    }
+    if (!existsKey || !azureAccount) return;
     let cancelled = false;
-    void (async () => {
-      const [rg, storage] = await Promise.all([
-        resourceGroupExists(azureAccount, subscriptionId, resourceGroupName, tenantId).catch(() => false),
-        findStorageAccountGroup(azureAccount, subscriptionId, webStorageAccountName, tenantId).catch(() => null),
-      ]);
-      if (cancelled) return;
-      setRgExists(rg);
-      setStorageExists(!!storage);
-    })();
+    void Promise.all([
+      resourceGroupExists(azureAccount, subscriptionId, resourceGroupName, tenantId).catch(() => false),
+      findStorageAccountGroup(azureAccount, subscriptionId, webStorageAccountName, tenantId).catch(() => null),
+    ]).then(([rg, storage]) => {
+      if (!cancelled) setExists({ key: existsKey, found: rg && !!storage });
+    });
     return () => {
       cancelled = true;
     };
-  }, [azureAccount, subscriptionId, tenantId, resourceGroupName, webStorageAccountName, runNonce]);
+  }, [existsKey, azureAccount, subscriptionId, tenantId, resourceGroupName, webStorageAccountName]);
+  const currentExists = exists?.key === existsKey ? exists : undefined;
+  const done = currentExists?.found === true && !!variableValues.VITE_AZURE_CLIENT_ID;
 
   const provisioning = useMemo<ProvisionModule>(() => ({
     id: "private_frontend_infra",
@@ -117,6 +112,7 @@ export function useFrontendPart({
 
   return {
     siteStorage,
+    checking: !!existsKey && !currentExists,
     provisioning,
     done,
     reset,

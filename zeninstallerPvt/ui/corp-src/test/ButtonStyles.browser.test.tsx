@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { Box, Button, ThemeProvider, ToggleButton } from "@mui/material";
 import CoreInfraCard from "../cards/CoreInfra/CoreInfraCard";
-import type { UseCoreInfraCard } from "../cards/CoreInfra/useCoreInfraCard";
+import { hostingResourceGroups, type UseCoreInfraCard } from "../cards/CoreInfra/useCoreInfraCard";
 import type { UseTerraformStatePart } from "../cards/CoreInfra/useTerraformStatePart";
 import type { UseDomainPart } from "../cards/CoreInfra/useDomainPart";
 import type { UseFrontendPart } from "../cards/CoreInfra/useFrontendPart";
@@ -84,7 +84,7 @@ describe("compact button styling", () => {
         const root = createRoot(container);
         const release = { current: () => {} };
         const finishing = new Promise<void>((resolve) => { release.current = resolve; });
-        const resourceName = (name: string) => ({ name, apply: vi.fn(), check: async () => true, checking: false, error: null });
+        const resourceName = (name: string) => ({ name, apply: vi.fn(), check: async () => true, checking: false, error: null, taken: false });
         const readyAccess: CardResourceAccess = { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn() };
         const part = {
           done, status: done ? "complete" as const : "idle" as const,
@@ -111,6 +111,22 @@ describe("compact button styling", () => {
           const run = async () => {
             await provisioning.run(true);
           };
+          const infra = {
+            ...part, provisioning: modules[0], containerName: "terraformstate",
+            storage: { ...resourceName("teststate"), error: "This name is taken somewhere in Azure", check: async (name: string) => name === "teststate" },
+          } as unknown as UseTerraformStatePart;
+          const createDomain = { ...part, provisioning: modules[1], done, checkingStatus: false, checkStatusError: null } as unknown as UseDomainPart;
+          const frontend = {
+            ...part, provisioning: modules[2],
+            siteStorage: resourceName("testsite"),
+          } as unknown as UseFrontendPart;
+          const backend = {
+            ...part, provisioning: modules[3],
+            storage: resourceName("testapi"), webPubSub: resourceName("testpubsub"), functionApp: resourceName("testfunction"),
+            appInsightsName: "test-insights", pipelineAppName: "test-pipeline",
+          } as unknown as UseBackendPart;
+          const groups = hostingResourceGroups({ hosting: provisioning, infra, createDomain, frontend, backend, dnsName: "test.example.com",
+            subscriptionId: "test-subscription", tenantId: "test-tenant", coreReady: true, inventory: { pending: new Set() }, variableValues: {} });
           return (
             <ThemeProvider theme={theme} defaultMode="light">
               <Button variant="contained">Reference action</Button>
@@ -121,20 +137,8 @@ describe("compact button styling", () => {
                 githubAccount={null} repoName="test-repo" selectedEnv={null}
                 variables={{ values: {}, loading: false, refreshing: false, error: false, onRefresh: async () => {}, onConfirmed: vi.fn() }}
                 coreInfra={{ done, provisioning, run, reset: provisioning.reset, creationAccess: readyAccess, grantedAccess: readyAccess,
-                location: "australiaeast", setLocation: vi.fn(), locations: [], locationsLoading: false, locationsError: null, infra: {
-                  ...part, provisioning: modules[0], containerName: "terraformstate",
-                  storage: { ...resourceName("teststate"), error: "This name is taken somewhere in Azure", check: async (name: string) => name === "teststate" },
-                } as unknown as UseTerraformStatePart,
-                createDomain: { ...part, provisioning: modules[1], done, checkingStatus: false, checkStatusError: null } as unknown as UseDomainPart,
-                frontend: {
-                  ...part, provisioning: modules[2],
-                  siteStorage: resourceName("testsite"),
-                } as unknown as UseFrontendPart,
-                backend: {
-                  ...part, provisioning: modules[3],
-                  storage: resourceName("testapi"), webPubSub: resourceName("testpubsub"), functionApp: resourceName("testfunction"),
-                  appInsightsName: "test-insights", pipelineAppName: "test-pipeline",
-                } as unknown as UseBackendPart } as unknown as UseCoreInfraCard}
+                location: "australiaeast", setLocation: vi.fn(), locations: [], locationsLoading: false, locationsError: null,
+                infra, createDomain, frontend, backend, groups, setupMissing: false, nameProblem: null } as unknown as UseCoreInfraCard}
               />
             </ThemeProvider>
           );
