@@ -11,22 +11,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { usePartRun, type PartRun } from "./hookTestUtils";
 import { CoreEnvironmentSection } from "../cards/CoreInfra/CoreInfraCard";
 import type { UseDomainPart } from "../cards/CoreInfra/useDomainPart";
-import type { CardResourceAccess } from "../hooks/util/useAzureCardAccess";
 import { useTerraformStatePart, type UseTerraformStatePart } from "../cards/CoreInfra/useTerraformStatePart";
 import { hostingEnvironmentFace, useAzureLocations } from "../cards/CoreInfra/useCoreInfraCard";
 import type { AzureAccount } from "../types";
 import theme from "../theme";
-import type { UseFrontendPart } from "../cards/CoreInfra/useFrontendPart";
-import type { UseBackendPart } from "../cards/CoreInfra/useBackendPart";
 
-// The private group's parts of the same section, with access in place, so only the core part under test shows its access.
-const readyFrontend = { cardId: "private_frontend_infra", creationAccess: { status: "ready" } } as unknown as UseFrontendPart;
-const readyBackend = { cardId: "remote_terminal_infra", creationAccess: { status: "ready" } } as unknown as UseBackendPart;
-
-// The domain part of the same block, idle and with access in place, so only the state backend's access shows.
+// The domain part of the same block, idle.
 const idleDomain = {
   cardId: "create_domain", status: "warning", summary: "", done: false, steps: [], running: false, run: async () => true, reset: vi.fn(), runNonce: 0,
-  creationAccess: { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn() } as CardResourceAccess, location: "australiaeast", setLocation: vi.fn(), resourceGroupName: "zbcore-zenblox-rg", lawName: "zbcore-zenblox-law",
+  location: "australiaeast", setLocation: vi.fn(), resourceGroupName: "zbcore-zenblox-rg", lawName: "zbcore-zenblox-law",
   verifiedDomains: [], domainVerified: false, isPrimary: false, makePrimary: false, setMakePrimary: vi.fn(),
   verifying: false, verifyError: null, verify: async () => {}, checkingStatus: false, checkStatusError: null,
 } as unknown as UseDomainPart;
@@ -127,7 +120,7 @@ function HookHarness(
     onUpdate: (value: PartRun<UseTerraformStatePart>) => void;
   } & Parameters<typeof useTerraformStatePart>[0]
 ) {
-  const value = usePartRun(useTerraformStatePart(props));
+  const value = usePartRun(useTerraformStatePart(props), props);
   useEffect(() => {
     props.onUpdate(value);
   }, [value, props]);
@@ -189,7 +182,7 @@ describe("useTerraformStatePart", () => {
     const root = createRoot(container);
     const props = baseProps();
     function Harness() {
-      const infra = usePartRun(useTerraformStatePart(props));
+      const infra = usePartRun(useTerraformStatePart(props), props);
       useEffect(() => { latest = infra; }, [infra]);
       return (
         <ThemeProvider theme={theme}>
@@ -197,7 +190,7 @@ describe("useTerraformStatePart", () => {
             infra={infra} createDomain={idleDomain} azureAccount={props.azureAccount} corpName={props.corpName} dnsName="zenblox.io"
             githubAccount={null} repoName="repo" selectedEnv={null}
             variables={{ values: {}, loading: false, refreshing: false, error: false, onRefresh: async () => {}, onConfirmed: vi.fn() }}
-            frontend={readyFrontend} backend={readyBackend} missing={[]}
+            creationAccess={infra.creationAccess} grantedAccess={infra.grantedAccess} missing={[]}
           />
         </ThemeProvider>
       );
@@ -233,11 +226,11 @@ describe("useTerraformStatePart", () => {
     const root = createRoot(container);
     const props = baseProps();
     function Harness({ corpName }: { corpName: string }) {
-      const infra = usePartRun(useTerraformStatePart(props));
+      const infra = usePartRun(useTerraformStatePart(props), props);
       return (
         <ThemeProvider theme={theme}>
           <CoreEnvironmentSection
-            infra={infra} createDomain={idleDomain} frontend={readyFrontend} backend={readyBackend} azureAccount={props.azureAccount} corpName={corpName}
+            infra={infra} createDomain={idleDomain} creationAccess={infra.creationAccess} grantedAccess={infra.grantedAccess} azureAccount={props.azureAccount} corpName={corpName}
             dnsName="zenblox.io"
             githubAccount={null} repoName="repo" selectedEnv={null}
             variables={{ values: {}, loading: false, refreshing: false, error: false, onRefresh: async () => {}, onConfirmed: vi.fn() }}
@@ -320,152 +313,153 @@ describe("useTerraformStatePart", () => {
     });
   });
 
-  it("keeps infra status unknown when RBAC prerequisites are missing", async () => {
-    let latest: PartRun<UseTerraformStatePart> | null = null;
-    const root = createRoot(document.createElement("div"));
+  // Replaced by the card's coreInfraGrants check; kept commented out with infraRbacStatus.
+  // it("keeps infra status unknown when RBAC prerequisites are missing", async () => {
+  //   let latest: PartRun<UseTerraformStatePart> | null = null;
+  //   const root = createRoot(document.createElement("div"));
 
-    await act(async () => {
-      root.render(
-        <HookHarness
-          {...baseProps({ azureAccount: null })}
-          onUpdate={(value) => {
-            latest = value;
-          }}
-        />
-      );
-    });
+  //   await act(async () => {
+  //     root.render(
+  //       <HookHarness
+  //         {...baseProps({ azureAccount: null })}
+  //         onUpdate={(value) => {
+  //           latest = value;
+  //         }}
+  //       />
+  //     );
+  //   });
 
-    expect(latest?.infraRbacStatus).toBe("unknown");
-    expect(apiMocks.resourceGroupExists).not.toHaveBeenCalled();
+  //   expect(latest?.infraRbacStatus).toBe("unknown");
+  //   expect(apiMocks.resourceGroupExists).not.toHaveBeenCalled();
 
-    await act(async () => {
-      root.unmount();
-    });
-  });
+  //   await act(async () => {
+  //     root.unmount();
+  //   });
+  // });
 
-  it("marks infra status rg-not-found when resource group does not exist", async () => {
-    apiMocks.resourceGroupExists.mockResolvedValueOnce(false);
-    let latest: PartRun<UseTerraformStatePart> | null = null;
-    const root = createRoot(document.createElement("div"));
+  // it("marks infra status rg-not-found when resource group does not exist", async () => {
+  //   apiMocks.resourceGroupExists.mockResolvedValueOnce(false);
+  //   let latest: PartRun<UseTerraformStatePart> | null = null;
+  //   const root = createRoot(document.createElement("div"));
 
-    await act(async () => {
-      root.render(
-        <HookHarness
-          {...baseProps()}
-          onUpdate={(value) => {
-            latest = value;
-          }}
-        />
-      );
-    });
+  //   await act(async () => {
+  //     root.render(
+  //       <HookHarness
+  //         {...baseProps()}
+  //         onUpdate={(value) => {
+  //           latest = value;
+  //         }}
+  //       />
+  //     );
+  //   });
 
-    await waitFor(() => {
-      expect(latest?.infraRbacStatus).toBe("rg-not-found");
-    });
+  //   await waitFor(() => {
+  //     expect(latest?.infraRbacStatus).toBe("rg-not-found");
+  //   });
 
-    await act(async () => {
-      root.unmount();
-    });
-  });
+  //   await act(async () => {
+  //     root.unmount();
+  //   });
+  // });
 
-  it("marks infra status missing-role when service principal is missing", async () => {
-    apiMocks.getExistingSP.mockResolvedValueOnce(null);
-    let latest: PartRun<UseTerraformStatePart> | null = null;
-    const root = createRoot(document.createElement("div"));
+  // it("marks infra status missing-role when service principal is missing", async () => {
+  //   apiMocks.getExistingSP.mockResolvedValueOnce(null);
+  //   let latest: PartRun<UseTerraformStatePart> | null = null;
+  //   const root = createRoot(document.createElement("div"));
 
-    await act(async () => {
-      root.render(
-        <HookHarness
-          {...baseProps()}
-          onUpdate={(value) => {
-            latest = value;
-          }}
-        />
-      );
-    });
+  //   await act(async () => {
+  //     root.render(
+  //       <HookHarness
+  //         {...baseProps()}
+  //         onUpdate={(value) => {
+  //           latest = value;
+  //         }}
+  //       />
+  //     );
+  //   });
 
-    await waitFor(() => {
-      expect(latest?.infraRbacStatus).toBe("missing-role");
-    });
+  //   await waitFor(() => {
+  //     expect(latest?.infraRbacStatus).toBe("missing-role");
+  //   });
 
-    await act(async () => {
-      root.unmount();
-    });
-  });
+  //   await act(async () => {
+  //     root.unmount();
+  //   });
+  // });
 
-  it("marks infra status missing-role when contributor role is absent", async () => {
-    apiMocks.hasRbacRoleAtScope.mockResolvedValueOnce(false);
-    let latest: PartRun<UseTerraformStatePart> | null = null;
-    const root = createRoot(document.createElement("div"));
+  // it("marks infra status missing-role when contributor role is absent", async () => {
+  //   apiMocks.hasRbacRoleAtScope.mockResolvedValueOnce(false);
+  //   let latest: PartRun<UseTerraformStatePart> | null = null;
+  //   const root = createRoot(document.createElement("div"));
 
-    await act(async () => {
-      root.render(
-        <HookHarness
-          {...baseProps()}
-          onUpdate={(value) => {
-            latest = value;
-          }}
-        />
-      );
-    });
+  //   await act(async () => {
+  //     root.render(
+  //       <HookHarness
+  //         {...baseProps()}
+  //         onUpdate={(value) => {
+  //           latest = value;
+  //         }}
+  //       />
+  //     );
+  //   });
 
-    await waitFor(() => {
-      expect(latest?.infraRbacStatus).toBe("missing-role");
-    });
+  //   await waitFor(() => {
+  //     expect(latest?.infraRbacStatus).toBe("missing-role");
+  //   });
 
-    await act(async () => {
-      root.unmount();
-    });
-  });
+  //   await act(async () => {
+  //     root.unmount();
+  //   });
+  // });
 
-  it("marks infra status ready when resource group exists and contributor role is present", async () => {
-    let latest: PartRun<UseTerraformStatePart> | null = null;
-    const root = createRoot(document.createElement("div"));
+  // it("marks infra status ready when resource group exists and contributor role is present", async () => {
+  //   let latest: PartRun<UseTerraformStatePart> | null = null;
+  //   const root = createRoot(document.createElement("div"));
 
-    await act(async () => {
-      root.render(
-        <HookHarness
-          {...baseProps()}
-          onUpdate={(value) => {
-            latest = value;
-          }}
-        />
-      );
-    });
+  //   await act(async () => {
+  //     root.render(
+  //       <HookHarness
+  //         {...baseProps()}
+  //         onUpdate={(value) => {
+  //           latest = value;
+  //         }}
+  //       />
+  //     );
+  //   });
 
-    await waitFor(() => {
-      expect(latest?.infraRbacStatus).toBe("ready");
-    });
+  //   await waitFor(() => {
+  //     expect(latest?.infraRbacStatus).toBe("ready");
+  //   });
 
-    await act(async () => {
-      root.unmount();
-    });
-  });
+  //   await act(async () => {
+  //     root.unmount();
+  //   });
+  // });
 
-  it("falls back to unknown infra status when RBAC probe throws", async () => {
-    apiMocks.resourceGroupExists.mockRejectedValueOnce(new Error("token error"));
-    let latest: PartRun<UseTerraformStatePart> | null = null;
-    const root = createRoot(document.createElement("div"));
+  // it("falls back to unknown infra status when RBAC probe throws", async () => {
+  //   apiMocks.resourceGroupExists.mockRejectedValueOnce(new Error("token error"));
+  //   let latest: PartRun<UseTerraformStatePart> | null = null;
+  //   const root = createRoot(document.createElement("div"));
 
-    await act(async () => {
-      root.render(
-        <HookHarness
-          {...baseProps()}
-          onUpdate={(value) => {
-            latest = value;
-          }}
-        />
-      );
-    });
+  //   await act(async () => {
+  //     root.render(
+  //       <HookHarness
+  //         {...baseProps()}
+  //         onUpdate={(value) => {
+  //           latest = value;
+  //         }}
+  //       />
+  //     );
+  //   });
 
-    await waitFor(() => {
-      expect(latest?.infraRbacStatus).toBe("unknown");
-    });
+  //   await waitFor(() => {
+  //     expect(latest?.infraRbacStatus).toBe("unknown");
+  //   });
 
-    await act(async () => {
-      root.unmount();
-    });
-  });
+  //   await act(async () => {
+  //     root.unmount();
+  //   });
+  // });
 
   it("clears locations when account/subscription are missing", async () => {
     let latest: ReturnType<typeof useAzureLocations> | null = null;
@@ -723,15 +717,23 @@ describe("useTerraformStatePart", () => {
 });
 
 describe("hostingEnvironmentFace", () => {
-  const part = (done: boolean, access: CardResourceAccess["status"] = "ready") => ({ done, creationAccess: { status: access } });
+  const part = (done: boolean) => ({ done });
   const face = (input: Partial<Parameters<typeof hostingEnvironmentFace>[0]> = {}) =>
-    hostingEnvironmentFace({ parts: [part(true), part(false)], configured: true, corpName: "Zenblox", ...input });
+    hostingEnvironmentFace({ parts: [part(true), part(false)], access: { status: "ready" }, grants: { status: "ready" }, configured: true, corpName: "Zenblox", ...input });
+
+  it("is done only once the roles the run grants are found", () => {
+    const allDone = { parts: [part(true)] };
+    expect(face({ ...allDone, grants: { status: "ready" } })).toMatchObject({ done: true, status: "complete" });
+    expect(face({ ...allDone, grants: { status: "checking" } })).toMatchObject({ done: false, status: "loading", summary: "Checking the roles the setup granted" });
+    expect(face({ ...allDone, grants: { status: "warning" } })).toMatchObject({ done: false, status: "warning" });
+    expect(face({ ...allDone, grants: { status: "idle" } })).toMatchObject({ done: false });
+  });
 
   it("puts what stops a run before progress", () => {
     expect(face({ configured: false })).toMatchObject({ status: "error", summary: "Unavailable" });
-    expect(face({ parts: [part(true, "checking"), part(false, "error")] })).toMatchObject({ status: "loading", summary: "Checking Azure resource access" });
+    expect(face({ access: { status: "checking" } })).toMatchObject({ status: "loading", summary: "Checking Azure resource access" });
     expect(face({ names: [{ checking: true }] })).toMatchObject({ status: "loading", summary: "Checking a resource name" });
-    expect(face({ parts: [part(true, "error")] })).toMatchObject({ status: "error", summary: "Insufficient permissions to continue" });
+    expect(face({ access: { status: "error" } })).toMatchObject({ status: "error", summary: "Insufficient permissions to continue" });
     expect(face({ corpName: "" })).toMatchObject({ status: "warning", summary: "COMPANY_SHORT_CODE not set" });
     expect(face()).toMatchObject({ done: false, status: "warning", summary: "Set up the private hosting environment" });
     expect(face({ parts: [part(true), part(true)] })).toMatchObject({ done: true, status: "complete", summary: "Hosting environment ready" });

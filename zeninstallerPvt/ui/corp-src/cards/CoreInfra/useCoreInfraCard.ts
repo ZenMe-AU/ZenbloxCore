@@ -13,6 +13,7 @@ import {
   findDnsZone,
   findWebPubSubGroup,
   findFunctionAppGroup,
+  getFunctionAppPrincipalId,
   listLocations,
   type AzureLocation,
 } from "../../api/azureArm";
@@ -23,8 +24,10 @@ import { isSettled } from "../../logic/provisioning";
 import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
 import { ARM_SCOPES, AZURE_CLIENT_ID } from "../../config/azureConfig";
 import { getVariableDisplayName } from "../../logic/variables";
-import type { CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
-import type { ResourceName } from "./provisioningParts";
+import { useCardResourceAccess, type CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
+import { useServicePrincipalId } from "../../hooks/util/useAzurePermissions";
+import { coreInfraAccess, coreInfraGrants } from "./config";
+import { onForbidden, type ResourceName } from "./provisioningParts";
 import { useTerraformStatePart, type UseTerraformStatePart } from "./useTerraformStatePart";
 import { useDomainPart, type UseDomainPart } from "./useDomainPart";
 import { useFrontendPart, type UseFrontendPart } from "./useFrontendPart";
@@ -32,7 +35,9 @@ import { useBackendPart, type UseBackendPart } from "./useBackendPart";
 import type { Account, AzureAccount, AzureSpTarget, AzureTarget, CardHook, CardRequirements, CardStatus } from "../../types";
 
 type FaceInput = {
-  parts: readonly { done: boolean; creationAccess: Pick<CardResourceAccess, "status"> }[];
+  parts: readonly { done: boolean }[];
+  access: Pick<CardResourceAccess, "status">;
+  grants: Pick<CardResourceAccess, "status">; // The roles the run grants; ready means the setup is complete.
   names?: readonly Pick<ResourceName, "checking">[]; // The editable names, which are checked against Azure on confirm.
   configured: boolean; // This app's Azure registration, the signed-in account and a subscription are all there.
   corpName: string;
@@ -48,8 +53,9 @@ declare module "../../appContext" {
 }
 
 // The card's face over its four parts; while the card runs, the run speaks first.
-export function hostingEnvironmentFace({ parts, names = [], configured, corpName, hosting }: FaceInput): Pick<CardHook, "done" | "status" | "summary"> {
-  const done = parts.every((part) => part.done);
+export function hostingEnvironmentFace({ parts, access, grants, names = [], configured, corpName, hosting }: FaceInput): Pick<CardHook, "done" | "status" | "summary"> {
+  const partsDone = parts.every((part) => part.done);
+  const done = partsDone && grants.status === "ready";
   // The card runs the parts as one graph, so its run speaks first: what runs now, then what waits on the user.
   if (hosting) {
     const tasks = [...hosting.plan.tasks.values()];
@@ -61,13 +67,13 @@ export function hostingEnvironmentFace({ parts, names = [], configured, corpName
     if (failed) return { done, status: "error", summary: `Failed: ${failed.label}` };
   }
   // Then what stops a run: setup, a check in flight, missing access, a missing company code.
-  const access = (status: CardResourceAccess["status"]) => parts.some((part) => part.creationAccess.status === status);
   const face = (status: CardStatus, summary: string) => ({ done, status, summary });
   if (!configured) return face("error", "Unavailable");
-  if (access("checking")) return face("loading", "Checking Azure resource access");
+  if (access.status === "checking") return face("loading", "Checking Azure resource access");
   if (names.some((name) => name.checking)) return face("loading", "Checking a resource name");
-  if (access("error")) return face("error", "Insufficient permissions to continue");
+  if (access.status === "error") return face("error", "Insufficient permissions to continue");
   if (!corpName) return face("warning", `${getVariableDisplayName("NAME")} not set`);
+  if (partsDone && grants.status === "checking") return face("loading", "Checking the roles the setup granted");
   return done ? face("complete", "Hosting environment ready") : face("warning", "Set up the private hosting environment");
 }
 
@@ -113,6 +119,8 @@ export interface UseCoreInfraCard extends CardHook {
   createDomain: UseDomainPart;
   frontend: UseFrontendPart;
   backend: UseBackendPart;
+  creationAccess: CardResourceAccess; // One check for everything the four parts create.
+  grantedAccess: CardResourceAccess; // The roles a run grants, checked only for a setup found on opening the card.
   location: string; // One region for every part.
   setLocation: (location: string) => void;
   locations: AzureLocation[];
@@ -121,6 +129,24 @@ export interface UseCoreInfraCard extends CardHook {
   provisioning: UseProvisioning; // All four parts as one task graph.
   run: () => Promise<void>;
   reset: () => void;
+}
+
+// The Function App's identity, or undefined while the app isn't there.
+function useFunctionAppPrincipalId({ azureAccount, subscriptionId, tenantId }: AzureTarget, name: string): string | undefined {
+  const key = `${azureAccount?.homeAccountId}|${subscriptionId}|${tenantId}|${name}`;
+  const [found, setFound] = useState<{ key: string; id: string | null }>();
+  useEffect(() => {
+    if (!azureAccount || !subscriptionId || !name) return;
+    let cancelled = false;
+    const settle = (id: string | null) => {
+      if (!cancelled) setFound({ key, id });
+    };
+    getFunctionAppPrincipalId(azureAccount, subscriptionId, name, tenantId).then(settle, () => settle(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [azureAccount, subscriptionId, tenantId, name, key]);
+  return found?.key === key ? found.id ?? undefined : undefined;
 }
 
 // The Private hosting environment card: four parts, one task graph, one card for App and the cards that need it.
@@ -138,9 +164,29 @@ export function useCoreInfraCard({ azureAccount, subscriptionId, tenantId, corpN
     allowedOrigins: [appOrigin, ...(dnsName ? [`https://www.${dnsName}`, `https://${dnsName}`] : [])],
   });
   const parts = [infra, createDomain, frontend, backend];
+  const creationAccess = useCardResourceAccess({ azureAccount, subscriptionId, tenantId }, coreInfraAccess(
+    corpName && dnsName ? { resourceGroup: infra.resourceGroupName, workspace: infra.lawName, storageAccount: infra.storage.name, dnsZone: dnsName } : null,
+    {
+      resourceGroup: frontend.resourceGroupName, workspace: frontend.lawName, siteStorage: frontend.siteStorage.name, apiStorage: backend.storage.name,
+      appInsights: backend.appInsightsName, webPubSub: backend.webPubSub.name, functionApp: backend.functionApp.name, servicePlan: backend.planName,
+    }
+  ));
+  const onTaskError = onForbidden(creationAccess.reportFailure);
   // Shared groups and workspaces are one task each, so they are created once.
-  const provisioning = useProvisioning(parts.map((part) => part.provisioning));
+  const provisioning = useProvisioning(parts.map((part) => ({ ...part.provisioning, onTaskError })));
   const allSettled = provisioning.started && [...provisioning.plan.tasks.keys()].every((id) => isSettled(provisioning.state[id]?.status));
+
+  const githubActions = useServicePrincipalId(azureAccount, spClientId, tenantId).id;
+  const pipeline = useServicePrincipalId(azureAccount, variableValues.WEBPUBSUB_CLIENT_ID ?? "", tenantId).id;
+  const functionAppIdentity = useFunctionAppPrincipalId({ azureAccount, subscriptionId, tenantId }, backend.functionApp.name);
+  const principals = githubActions && pipeline && functionAppIdentity ? { githubActions, pipeline, functionApp: functionAppIdentity } : null;
+  // Checked only for a setup found on opening the card: a run here counts as complete, since new roles can take minutes to show.
+  // No subscription keeps it idle, so a missing object id never falls back to the signed-in user.
+  const grantedAccess = useCardResourceAccess({ azureAccount, subscriptionId: principals && corpName && !provisioning.started ? subscriptionId : "", tenantId }, coreInfraGrants(
+    { resourceGroup: infra.resourceGroupName, storageAccount: infra.storage.name },
+    { resourceGroup: frontend.resourceGroupName, siteStorage: frontend.siteStorage.name, apiStorage: backend.storage.name, appInsights: backend.appInsightsName, webPubSub: backend.webPubSub.name },
+    principals ?? { githubActions: "", pipeline: "", functionApp: "" }
+  ));
 
   // Consent is part of each part's access check, so the run starts straight away; after a failure it continues the same run, once settled it verifies all again.
   const run = async () => {
@@ -157,6 +203,8 @@ export function useCoreInfraCard({ azureAccount, subscriptionId, tenantId, corpN
     cardId: "core_infra" as const,
     ...hostingEnvironmentFace({
       parts,
+      access: creationAccess,
+      grants: allSettled ? { status: "ready" } : grantedAccess, // A run that finished here grants them.
       names: [infra.storage, frontend.siteStorage, backend.storage, backend.webPubSub, backend.functionApp],
       configured: !!AZURE_CLIENT_ID && !!azureAccount && !!subscriptionId,
       corpName,
@@ -168,6 +216,8 @@ export function useCoreInfraCard({ azureAccount, subscriptionId, tenantId, corpN
     createDomain,
     frontend,
     backend,
+    creationAccess,
+    grantedAccess,
     location,
     setLocation,
     ...regions,

@@ -11,23 +11,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { usePartRun, type PartRun } from "./hookTestUtils";
 import { CoreEnvironmentSection } from "../cards/CoreInfra/CoreInfraCard";
 import type { UseTerraformStatePart } from "../cards/CoreInfra/useTerraformStatePart";
-import type { CardResourceAccess } from "../hooks/util/useAzureCardAccess";
 import { useDomainPart, type UseDomainPart } from "../cards/CoreInfra/useDomainPart";
 import type { AzureAccount } from "../types";
 import theme from "../theme";
-import type { UseFrontendPart } from "../cards/CoreInfra/useFrontendPart";
-import type { UseBackendPart } from "../cards/CoreInfra/useBackendPart";
 
-// The private group's parts of the same section, with access in place, so only the core part under test shows its access.
-const readyFrontend = { cardId: "private_frontend_infra", creationAccess: { status: "ready" } } as unknown as UseFrontendPart;
-const readyBackend = { cardId: "remote_terminal_infra", creationAccess: { status: "ready" } } as unknown as UseBackendPart;
-
-// The state backend part of the same block, done and with access in place, so only the domain's access shows.
+// The state backend part of the same block, done.
 const doneStateBackend = {
   cardId: "core_infra", status: "complete", summary: "", done: true, steps: [], running: false, run: async () => true, reset: vi.fn(), runNonce: 0,
-  creationAccess: { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn() } as CardResourceAccess, resourceGroupName: "zbcore-zenblox-rg", lawName: "zbcore-zenblox-law",
+  resourceGroupName: "zbcore-zenblox-rg", lawName: "zbcore-zenblox-law",
   storage: { name: "zbcorezenblox", apply: vi.fn(), check: async () => true, checking: false, error: null },
-  containerName: "tfstate", result: null, resultMatches: false, infraRbacStatus: "unknown",
+  containerName: "tfstate", result: null, resultMatches: false,
 } as unknown as UseTerraformStatePart;
 
 async function waitFor(assertion: () => void, timeoutMs = 2000) {
@@ -116,7 +109,7 @@ function HookHarness(
     onUpdate: (value: PartRun<UseDomainPart>) => void;
   } & Parameters<typeof useDomainPart>[0]
 ) {
-  const value = usePartRun(useDomainPart(props));
+  const value = usePartRun(useDomainPart(props), props);
   useEffect(() => {
     props.onUpdate(value);
   }, [value, props]);
@@ -165,7 +158,7 @@ describe("useDomainPart", () => {
     const root = createRoot(container);
     const props = baseProps();
     function Harness() {
-      const domain = usePartRun(useDomainPart(props));
+      const domain = usePartRun(useDomainPart(props), props);
       useEffect(() => { latest = domain; }, [domain]);
       return (
         <ThemeProvider theme={theme}>
@@ -173,7 +166,7 @@ describe("useDomainPart", () => {
             infra={doneStateBackend} createDomain={domain} azureAccount={props.azureAccount} corpName={props.corpName} dnsName={props.dnsName}
             githubAccount={null} repoName="repo" selectedEnv={null}
             variables={{ values: {}, loading: false, refreshing: false, error: false, onRefresh: async () => {}, onConfirmed: vi.fn() }}
-            frontend={readyFrontend} backend={readyBackend} missing={[]}
+            creationAccess={domain.creationAccess} grantedAccess={domain.grantedAccess} missing={[]}
           />
         </ThemeProvider>
       );

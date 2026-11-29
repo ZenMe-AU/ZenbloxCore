@@ -22,6 +22,7 @@ import { armResourceId, dnsZoneScope, resourceGroupScope, storageAccountScope, w
 import { isSettled } from "../../logic/provisioning";
 import { getPrivateInstallerAppName } from "../../logic/naming";
 import type { UseProvisioning } from "../../hooks/util/useProvisioning";
+import type { CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
 import { getVariableDisplayName, isDomainName, CORP_NAME_KEYS, TFSTATE_BACKEND_KEYS, DNS_KEYS, CORE_RESOURCE_GROUP_KEYS } from "../../logic/variables";
 import CloudVariableDetail from "../CloudVariableDetail";
 import type { UseGithubVariables } from "../../hooks/useGithubVariables";
@@ -51,7 +52,9 @@ type GithubTarget = {
   githubUrl?: string;
 };
 
-type CoreSectionProps = Parts & GithubTarget & {
+type CoreSectionProps = Pick<Parts, "infra" | "createDomain"> & GithubTarget & {
+  creationAccess: CardResourceAccess;
+  grantedAccess: CardResourceAccess;
   azureAccount: AzureAccount | null;
   corpName: string;
   dnsName: string;
@@ -97,8 +100,8 @@ function WarningNotice({ children }: { children: ReactNode }) {
 export function CoreEnvironmentSection({
   infra,
   createDomain,
-  frontend,
-  backend,
+  creationAccess,
+  grantedAccess,
   azureAccount,
   corpName,
   dnsName,
@@ -109,7 +112,8 @@ export function CoreEnvironmentSection({
   githubUrl,
   missing,
 }: CoreSectionProps) {
-  const { infraRbacStatus, resultMatches, containerName, result } = infra;
+  // const { infraRbacStatus, resultMatches, containerName, result } = infra; // Replaced by grantedAccess.
+  const { resultMatches, containerName, result } = infra;
   const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   const [settingsToggled, setSettingsToggled] = useState<boolean | null>(null);
   const settingsOpen = settingsToggled ?? !(corpName && dnsName);
@@ -121,14 +125,14 @@ export function CoreEnvironmentSection({
     ...(createDomain.done ? { CORE_RESOURCE_GROUP: createDomain.resourceGroupName } : {}),
   };
 
-  // The core group's access waits for the short code and domain its names come from; the private group's doesn't.
-  const ready = !!azureAccount && missing.length === 0;
-  const parts = [...(ready ? [infra, createDomain] : []), frontend, backend];
-  const accessBlocked = parts.filter((part) => part.creationAccess.status === "warning" || part.creationAccess.status === "error");
+  const accessBlocked = creationAccess.status === "warning" || creationAccess.status === "error";
 
-  // Previously completed for this target, but the live check now shows the resource group is gone or the SP lost access.
-  const rgNotFound = resultMatches && infraRbacStatus === "rg-not-found";
-  const rgRbacMissing = resultMatches && infraRbacStatus === "missing-role";
+  // Replaced by grantedAccess; kept commented out for now.
+  // // Previously completed for this target, but the live check now shows the resource group is gone or the SP lost access.
+  // const rgNotFound = resultMatches && infraRbacStatus === "rg-not-found";
+  // const rgRbacMissing = resultMatches && infraRbacStatus === "missing-role";
+  // A finished run's roles are missing or what they sit on is gone.
+  const grantsMissing = grantedAccess.status === "warning" || grantedAccess.status === "error";
 
   return (
     <Box component="section" aria-label="Core environment" sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -170,22 +174,26 @@ export function CoreEnvironmentSection({
         />
       </CollapsiblePanel>
 
-      {rgNotFound && <WarningNotice>The resource group doesn't exist in the selected subscription anymore — re-run to recreate it.</WarningNotice>}
-      {rgRbacMissing && <WarningNotice>GitHub Actions has no access on the resource group — re-run to grant it.</WarningNotice>}
+      {/* {rgNotFound && <WarningNotice>The resource group doesn't exist in the selected subscription anymore — re-run to recreate it.</WarningNotice>} */}
+      {/* {rgRbacMissing && <WarningNotice>GitHub Actions has no access on the resource group — re-run to grant it.</WarningNotice>} */}
+      {grantsMissing && (
+        <>
+          <WarningNotice>Some of the setup is missing — re-run to recreate it and grant its roles.</WarningNotice>
+          <AzureAccessCheck access={grantedAccess} resourceAccess />
+        </>
+      )}
       {createDomain.checkStatusError && <ErrorText>Couldn't check existing setup: {createDomain.checkStatusError}</ErrorText>}
 
       {/* Whether the domain is already set up shows on its rows in the resource list, not here: saving only saves. */}
-      {parts.some((part) => part.creationAccess.status === "error") && (
+      {creationAccess.status === "error" && (
         <Box role="alert" sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
           <ErrorOutlineIcon aria-hidden="true" sx={{ ...warningMessageIconSx, color: "error.main" }} />
           <Typography color="error.main">Insufficient permissions to continue</Typography>
         </Box>
       )}
-      {accessBlocked.length > 0 && (
+      {accessBlocked && (
         <CollapsiblePanel label="Prerequisites" id="core-infra-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
-          {accessBlocked.map((part) => (
-            <AzureAccessCheck key={part.provisioning.id} access={part.creationAccess} resourceAccess errorStyle />
-          ))}
+          <AzureAccessCheck access={creationAccess} resourceAccess errorStyle />
         </CollapsiblePanel>
       )}
     </Box>
@@ -395,14 +403,13 @@ function hostingResourceGroups({ hosting, infra, createDomain, frontend, backend
 
 export default function CoreInfraCard({ card, appCtxStore, coreInfra, ...rest }: Props) {
   const { infra, createDomain, frontend, backend, provisioning: hosting } = coreInfra;
-  const sectionProps = { ...rest, infra, createDomain, frontend, backend };
+  const sectionProps = { ...rest, infra, createDomain, creationAccess: coreInfra.creationAccess, grantedAccess: coreInfra.grantedAccess };
   const { azureAccount, corpName, dnsName, subscriptionId, tenantId, spClientId, githubAccount, repoName, selectedEnv, variables, githubUrl } = rest;
   const { location, locations, locationsLoading, locationsError } = coreInfra;
   const [editingLocation, setEditingLocation] = useState(false);
   const [editingName, setEditingName] = useState<string | null>(null);
   // Bumped by Start over, so Azure is asked again what the last run left behind.
   const [lookupRound, setLookupRound] = useState(0);
-  const parts = [infra, createDomain, frontend, backend];
 
   const missing: string[] = [];
   if (!corpName) missing.push(getVariableDisplayName("NAME"));
@@ -416,7 +423,7 @@ export default function CoreInfraCard({ card, appCtxStore, coreInfra, ...rest }:
   const created = infra.resultMatches && createDomain.done && [frontend, backend].every((part) => part.result && part.resultMatches);
   const nameProblem = backend.runProblem?.id === "name" ? backend.runProblem.detail : null;
   const canRun =
-    !!azureAccount && missing.length === 0 && !nameProblem && !!location.trim() && !editingLocation && !editingName && parts.every((part) => part.creationAccess.status === "ready");
+    !!azureAccount && missing.length === 0 && !nameProblem && !!location.trim() && !editingLocation && !editingName && coreInfra.creationAccess.status === "ready";
 
   const inventory = useHostingInventory(
     { azureAccount, subscriptionId, tenantId },

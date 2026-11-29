@@ -85,12 +85,12 @@ describe("compact button styling", () => {
         const release = { current: () => {} };
         const finishing = new Promise<void>((resolve) => { release.current = resolve; });
         const resourceName = (name: string) => ({ name, apply: vi.fn(), check: async () => true, checking: false, error: null });
+        const readyAccess: CardResourceAccess = { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn() };
         const part = {
           done, status: done ? "complete" as const : "idle" as const,
           steps: [] as SetupStep[], running: false, reset: vi.fn(), runNonce: 0,
           resourceGroupName: "test-rg", lawName: "test-law",
           result: null, resultMatches: false, runProblem: null,
-          creationAccess: { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn() } as CardResourceAccess,
         };
         const card: CardChrome = {
           cardId: "core_infra", status: part.status, locked: false, requirements: [], unavailable: false,
@@ -120,9 +120,9 @@ describe("compact button styling", () => {
                 corpName="test" dnsName="test.example.com" subscriptionId="test-subscription" tenantId="test-tenant" spClientId="test-client"
                 githubAccount={null} repoName="test-repo" selectedEnv={null}
                 variables={{ values: {}, loading: false, refreshing: false, error: false, onRefresh: async () => {}, onConfirmed: vi.fn() }}
-                coreInfra={{ done, provisioning, run, reset: provisioning.reset,
+                coreInfra={{ done, provisioning, run, reset: provisioning.reset, creationAccess: readyAccess, grantedAccess: readyAccess,
                 location: "australiaeast", setLocation: vi.fn(), locations: [], locationsLoading: false, locationsError: null, infra: {
-                  ...part, provisioning: modules[0], infraRbacStatus: "unknown", containerName: "terraformstate",
+                  ...part, provisioning: modules[0], containerName: "terraformstate",
                   storage: { ...resourceName("teststate"), error: "This name is taken somewhere in Azure", check: async (name: string) => name === "teststate" },
                 } as unknown as UseTerraformStatePart,
                 createDomain: { ...part, provisioning: modules[1], done, checkingStatus: false, checkStatusError: null } as unknown as UseDomainPart,

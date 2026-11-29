@@ -7,13 +7,14 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { usePartRun } from "./hookTestUtils";
+import { usePartRun, type PartRun } from "./hookTestUtils";
 import { ensureManagementAccess, ensureResourceGroupCreationAccess, findStorageAccountGroup } from "../api/azureArm";
 // import { ensureInstallerSubscriptionAccess } from "../api/azureArm";
 // import { INSTALLER_SUBSCRIPTION_ACTIONS } from "../cards/AzureSubscription/config";
 import { getAzureAccessFailureKind, MissingAzureAccessError } from "../logic/azureAccessFailure";
 import { useSubscriptionAccess, type SubscriptionAccess } from "../hooks/util/useAzureAccessCheck";
 import { useCardResourceAccess, type CardResourceAccess } from "../hooks/util/useAzureCardAccess";
+import { coreInfraAccess } from "../cards/CoreInfra/config";
 import { ARM_SCOPES } from "../config/azureConfig";
 import { AZURE_PIM_ACTIVATION_URL } from "../logic/consoleUrls";
 import { useTerraformStatePart } from "../cards/CoreInfra/useTerraformStatePart";
@@ -62,14 +63,15 @@ vi.mock("../api/azureGraph", () => ({
   getExistingSP: vi.fn().mockResolvedValue(null),
   getEntraDomain: vi.fn().mockResolvedValue(null),
   listVerifiedDomains: vi.fn().mockResolvedValue([]),
+  ensureEntraActions: vi.fn().mockResolvedValue(undefined), // The card's Entra roles pass; these tests are about ARM access.
 }));
 
 const account = { tenantId: "tenant-1", username: "installer" } as AzureAccount;
 
-// The other part of the private block, with access in place, so only the part under test shows its access.
+// The other part of the private block.
 const resourceName = (name: string) => ({ name, apply: vi.fn(), check: async () => true, checking: false, error: null });
 const privatePart = {
-  status: "complete", summary: "", steps: [], running: false, run: async () => true, reset: vi.fn(), runNonce: 0, creationAccess: { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn() } as CardResourceAccess,
+  status: "complete", summary: "", steps: [], running: false, run: async () => true, reset: vi.fn(), runNonce: 0,
   resourceGroupName: "zeninstaller-private-rg", lawName: "zeninstaller-private-law", result: null, resultMatches: false,
 };
 const doneFrontend = {
@@ -79,15 +81,23 @@ const idleBackend = {
   ...privatePart, cardId: "remote_terminal_infra", status: "warning", done: false, appInsightsName: "insights", hubName: "terminal", pipelineAppName: "pipeline",
   storage: resourceName("api"), webPubSub: resourceName("pubsub"), functionApp: resourceName("function"),
 } as unknown as UseBackendPart;
-// The core group's parts of the same section, with access in place, so only the private part under test shows its access.
+// The core group's parts of the same section.
 const readyInfra = {
-  cardId: "core_infra", creationAccess: privatePart.creationAccess, runNonce: 0, infraRbacStatus: "unknown", resultMatches: false, result: null,
+  cardId: "core_infra", runNonce: 0, resultMatches: false, result: null,
   resourceGroupName: "zbcore-corp-rg", containerName: "tfstate", storage: resourceName("zbcorecorp"),
 } as unknown as UseTerraformStatePart;
 const readyDomain = {
-  cardId: "create_domain", creationAccess: privatePart.creationAccess, runNonce: 0, done: false, resourceGroupName: "zbcore-corp-rg",
+  cardId: "create_domain", runNonce: 0, done: false, resourceGroupName: "zbcore-corp-rg",
   checkingStatus: false, checkStatusError: null,
 } as unknown as UseDomainPart;
+// Everything the card checks, as the card builds it.
+const cardAccess = coreInfraAccess(
+  { resourceGroup: "zbcore-example-rg", workspace: "zbcore-example-law", storageAccount: "zbcoreexample", dnsZone: "example.com" },
+  {
+    resourceGroup: "zeninstaller-private-rg", workspace: "zeninstaller-private-law", siteStorage: "site", apiStorage: "api",
+    appInsights: "insights", webPubSub: "pubsub", functionApp: "function", servicePlan: "function-plan",
+  }
+);
 const writeAction = "Microsoft.Resources/subscriptions/resourceGroups/write";
 const permissionsPath = "/subscriptions/sub-1/providers/Microsoft.Authorization/permissions?api-version=2022-04-01";
 let root: Root | undefined;
@@ -203,12 +213,13 @@ describe("backend environment activity", () => {
   it("does not report saved configuration ready while resource access is being checked", async () => {
     mocks.getToken.mockReturnValue(new Promise<string>(() => { }));
     const variableValues = Object.fromEntries(DEPLOYMENT_TERMINAL_KEYS.map((key) => [key, "saved-value"]));
-    let latest!: ReturnType<typeof useBackendPart>;
+    let latest!: PartRun<UseBackendPart>;
     function Harness() {
-      latest = useBackendPart({
+      const props = {
         azureAccount: account, subscriptionId: "sub-1", tenantId: "tenant-1", location: "australiaeast", variableValues,
         allowedOrigins: [], githubAccount: null, githubRepo: "repo", githubRepoId: 1, githubEnvName: "PROD",
-      });
+      };
+      latest = usePartRun(useBackendPart(props), props, cardAccess);
       return null;
     }
     root = createRoot(document.createElement("div"));
@@ -415,7 +426,8 @@ describe.each(cards)("$name access preflight", ({ useCard }) => {
 
   async function mount(subscriptionId = props.subscriptionId) {
     function Harness() {
-      latest = usePartRun(useCard({ ...props, subscriptionId }));
+      const cardProps = { ...props, subscriptionId };
+      latest = usePartRun(useCard(cardProps), cardProps, cardAccess);
       return null;
     }
     root ??= createRoot(document.createElement("div"));
@@ -437,7 +449,9 @@ describe.each(cards)("$name access preflight", ({ useCard }) => {
 
   it("allows rechecking after PIM activation without clicking create", async () => {
     await mount();
-    mocks.azFetch.mockResolvedValue({ value: [{ actions: ["*"] }] });
+    mocks.azFetch.mockImplementation(async (_token: string, _origin: string, path: string) =>
+      path.includes("/permissions?") ? { value: [{ actions: ["*"] }] } : { value: [] }
+    );
     await act(async () => latest.creationAccess.retry());
     expect(latest.creationAccess.status).toBe("ready");
     expect(latest.steps).toEqual([]);
@@ -517,15 +531,15 @@ it("shows backend access errors as an alert and in an independent prerequisites 
   const variables = { values, loading: false, refreshing: false, error: false, onRefresh: vi.fn(async () => { }), onConfirmed: vi.fn() };
   const container = document.createElement("div");
   root = createRoot(container);
-  let latest: ReturnType<typeof useBackendPart>;
+  let latest: PartRun<UseBackendPart>;
 
   function Harness() {
-    const infra = useBackendPart(props);
+    const infra = usePartRun(useBackendPart(props), props, cardAccess);
     latest = infra;
     return (
       <ThemeProvider theme={theme}>
         <CoreEnvironmentSection
-          infra={readyInfra} createDomain={readyDomain} frontend={doneFrontend} backend={infra} azureAccount={account} corpName="corp" dnsName="corp.example.com"
+          infra={readyInfra} createDomain={readyDomain} creationAccess={infra.creationAccess} grantedAccess={infra.grantedAccess} azureAccount={account} corpName="corp" dnsName="corp.example.com"
           githubAccount={null} repoName="corp" selectedEnv={null} variables={variables} missing={[]}
         />
         {/* The card puts connection details at its bottom, after the section. */}
@@ -578,15 +592,15 @@ it("shows frontend access errors as an alert and in an independent prerequisites
   const variables = { values, loading: false, refreshing: false, error: false, onRefresh: vi.fn(async () => { }), onConfirmed: vi.fn() };
   const container = document.createElement("div");
   root = createRoot(container);
-  let latest: ReturnType<typeof useFrontendPart>;
+  let latest: PartRun<UseFrontendPart>;
 
   function Harness() {
-    const infra = useFrontendPart(props);
+    const infra = usePartRun(useFrontendPart(props), props, cardAccess);
     latest = infra;
     return (
       <ThemeProvider theme={theme}>
         <CoreEnvironmentSection
-          infra={readyInfra} createDomain={readyDomain} frontend={infra} backend={idleBackend} azureAccount={account} corpName="corp" dnsName="corp.example.com"
+          infra={readyInfra} createDomain={readyDomain} creationAccess={infra.creationAccess} grantedAccess={infra.grantedAccess} azureAccount={account} corpName="corp" dnsName="corp.example.com"
           githubAccount={null} repoName="corp" selectedEnv={null} variables={variables} missing={[]}
         />
         {/* The card puts connection details at its bottom, after the section. */}

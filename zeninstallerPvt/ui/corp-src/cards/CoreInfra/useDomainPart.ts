@@ -5,15 +5,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { findDnsZone } from "../../api/azureArm";
-import { useCardResourceAccess, type CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
 import { getEntraDomain, getDomainVerificationTxt } from "../../api/azureGraph";
 import { isConsentError } from "../../logic/consent";
 import { getCoreResourceGroupName, getCoreLogAnalyticsName } from "../../logic/naming";
 import { createResultStorage } from "../../logic/resultStorage";
 import { isDomainName } from "../../logic/variables";
 import type { ProvisionModule } from "../../logic/provisioning";
-import { createDomainAccess } from "./config";
-import { domainPart, onForbidden } from "./provisioningParts";
+import { domainPart } from "./provisioningParts";
 import type { ResettableHook, AzureTarget, CardHook } from "../../types";
 
 export type CreateDomainResult = {
@@ -32,7 +30,6 @@ export interface UseDomainPartParams extends AzureTarget {
 
 export interface UseDomainPart extends Pick<CardHook, "done">, ResettableHook {
   provisioning: ProvisionModule; // This part's tasks, for a card that runs several parts as one graph.
-  creationAccess: CardResourceAccess;
   checkingStatus: boolean;
   checkStatusError: string | null;
   resourceGroupName: string;
@@ -53,8 +50,6 @@ export function useDomainPart({ azureAccount, subscriptionId, location, corpName
 
   const resourceGroupName = getCoreResourceGroupName(corpName);
   const lawName = getCoreLogAnalyticsName(corpName);
-  const creationAccess = useCardResourceAccess({ azureAccount, subscriptionId: corpName && dnsName ? subscriptionId : "", tenantId }, createDomainAccess(resourceGroupName, lawName, dnsName));
-  const { reportFailure: reportAccessFailure } = creationAccess;
 
   // Ask Graph whether the domain is already set up, since localStorage misses setup done elsewhere or by hand.
   const [checkingStatus, setCheckingStatus] = useState(false);
@@ -99,7 +94,6 @@ export function useDomainPart({ azureAccount, subscriptionId, location, corpName
   const provisioning = useMemo<ProvisionModule>(() => ({
     id: "create_domain",
     label: "DNS & custom domain",
-    onTaskError: onForbidden(reportAccessFailure),
     onComplete: () => {
       const r: CreateDomainResult = { corpName, dnsName, subscriptionId };
       setResult(r);
@@ -107,7 +101,7 @@ export function useDomainPart({ azureAccount, subscriptionId, location, corpName
       setRunNonce((n) => n + 1);
     },
     tasks: domainPart({ azureAccount, subscriptionId, tenantId, location, corpName, dnsName, resourceGroupName, lawName }),
-  }), [azureAccount, subscriptionId, corpName, dnsName, tenantId, location, resourceGroupName, lawName, reportAccessFailure]);
+  }), [azureAccount, subscriptionId, corpName, dnsName, tenantId, location, resourceGroupName, lawName]);
 
   const reset = useCallback(() => {
     setResult(null);
@@ -115,7 +109,6 @@ export function useDomainPart({ azureAccount, subscriptionId, location, corpName
   }, []);
 
   return {
-    creationAccess,
     checkingStatus,
     checkStatusError,
     provisioning,
