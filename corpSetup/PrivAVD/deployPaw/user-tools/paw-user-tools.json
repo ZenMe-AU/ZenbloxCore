@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "description": "Tools installed for every PAW user at sign-in, from this share, without admin rights. Order matters: a tool is installed after the ones above it. Paths are relative to the share root. sha256 = lowercase hex of the file (Artifact Keeper shows it as checksum_sha256).",
+  "description": "Tools a PAW user installs for themselves with the desktop shortcut 'Install developer tools', from this share, without admin rights. Order matters: a tool is installed after the ones above it. Paths are relative to the share root. sha256 = lowercase hex of the file (Artifact Keeper shows it as checksum_sha256).",
   "environment": {
     "CHECKPOINT_DISABLE": "1",
     "npm_config_update_notifier": "false",

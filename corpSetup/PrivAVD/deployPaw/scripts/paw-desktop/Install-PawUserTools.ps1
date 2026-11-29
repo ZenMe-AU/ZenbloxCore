@@ -13,10 +13,11 @@
 #   4. runs the tool once with --version as a smoke test.
 # It also sets the user environment variables in the list (offline defaults).
 #
-# Started hidden at every sign-in by Invoke-PawSignIn.ps1 (deployPaw). Fast
-# when nothing changed. Log: %LOCALAPPDATA%\Zenblox\logs\paw-user-tools.log.
-# Windows PowerShell 5.1. Exit 0 = all tools current, 1 = at least one failed
-# (the others are still installed; the next sign-in retries).
+# Started by the desktop shortcut "Install developer tools"
+# (Install-PawDeveloperTools.ps1, deployPaw). Fast when nothing changed.
+# Log: %LOCALAPPDATA%\Zenblox\logs\paw-user-tools.log. Windows PowerShell 5.1.
+# Exit 0 = all tools current, 1 = at least one failed (the others are still
+# installed; running it again retries).
 param(
     [Parameter(Mandatory)] [string] $ShareRoot,
     [string] $ListPath = 'Installers\paw-user-tools.json',
@@ -43,7 +44,7 @@ function Write-Log([string] $Message) {
     Write-Output $line
 }
 
-# One run at a time per user session (sign-in can fire twice on reconnects).
+# One run at a time per user session (a double-click can start it twice).
 $mutex = New-Object System.Threading.Mutex($false, 'Local\ZenbloxPawUserTools')
 if (-not $mutex.WaitOne(0)) { Write-Log 'Another run is active in this session; exiting.'; exit 0 }
 
@@ -163,7 +164,7 @@ try {
     Write-Log "=== PAW user tools: $env:USERNAME on $env:COMPUTERNAME, share $ShareRoot"
 
     # The share needs the user's cloud Kerberos ticket, which can take a moment
-    # after sign-in: retry until the list is readable.
+    # right after sign-in: retry until the list is readable.
     $listFile = Join-Path $ShareRoot $ListPath
     $deadline = (Get-Date).AddSeconds($WaitForShareSeconds)
     while (-not (Test-Path -LiteralPath $listFile)) {

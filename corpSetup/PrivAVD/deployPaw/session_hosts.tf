@@ -142,7 +142,9 @@ resource "azurerm_virtual_machine_run_command" "artifact_keeper_file_share" {
 
 # Clipboard direction (CLIPBOARD_MODE) and phone/camera (MTP/PTP) blocking are
 # session-host policies: the host pool RDP properties (avd.tf) only switch
-# redirection on or off. See scripts/Set-PawRedirectionPolicy.ps1. Takes
+# redirection on or off. The same script sets the session time limits
+# (SESSION_IDLE_MINUTES, SESSION_DISCONNECTED_MINUTES) that let an unused
+# session host shut down. See scripts/Set-PawRedirectionPolicy.ps1. Takes
 # effect after the session host's next restart.
 resource "azurerm_virtual_machine_run_command" "redirection_policy" {
   count              = var.SESSION_HOST_COUNT
@@ -159,6 +161,16 @@ resource "azurerm_virtual_machine_run_command" "redirection_policy" {
     value = var.CLIPBOARD_MODE
   }
 
+  parameter {
+    name  = "IdleMinutes"
+    value = tostring(var.SESSION_IDLE_MINUTES)
+  }
+
+  parameter {
+    name  = "DisconnectedMinutes"
+    value = tostring(var.SESSION_DISCONNECTED_MINUTES)
+  }
+
   # One run command at a time per VM.
   depends_on = [
     azurerm_virtual_machine_extension.avd_register,
@@ -167,12 +179,21 @@ resource "azurerm_virtual_machine_run_command" "redirection_policy" {
   ]
 }
 
-# Sign-in tasks (optional, with the Artifact Keeper file share): at every user
-# sign-in, map the share (ARTIFACT_KEEPER_DRIVE_LETTER) and install the
-# developer tools listed in Installers/paw-user-tools.json on the share for
-# that user, without admin rights (PAW_USER_TOOLS). See
-# scripts/Install-PawSignIn.ps1 and scripts/paw-signin/. The two user scripts
-# travel inside the run command as base64 text, defined above the installer.
+# Desktop tools (optional, with the Artifact Keeper file share). Nothing runs
+# at sign-in: shortcuts on the public desktop let each user, when they choose
+# and without admin rights, open the share (ARTIFACT_KEEPER_DRIVE_LETTER),
+# install the developer tools listed in Installers/paw-user-tools.json
+# (PAW_USER_TOOLS), and install the winget packages in Manifests/
+# (PAW_WINGET_APPS, which also allows winget local manifests). See
+# scripts/Install-PawDesktopTools.ps1 and scripts/paw-desktop/. The user
+# scripts travel inside the run command as base64 text, defined above the
+# installer. The resource and run command keep their first name (paw-signin):
+# renaming would delete and recreate the run command in the same apply as the
+# other run commands on the VM, and Azure runs one at a time.
+locals {
+  paw_desktop_files = ["PawShare.ps1", "Install-PawUserTools.ps1", "Install-PawDeveloperTools.ps1", "Install-PawWingetApps.ps1", "Open-PawShare.ps1"]
+}
+
 resource "azurerm_virtual_machine_run_command" "paw_signin" {
   count              = var.ARTIFACT_KEEPER_BLOB_HOST != "" && var.ARTIFACT_KEEPER_FILE_SHARE ? var.SESSION_HOST_COUNT : 0
   name               = "paw-signin"
@@ -184,8 +205,9 @@ resource "azurerm_virtual_machine_run_command" "paw_signin" {
       "$ZbShareRoot = '\\\\${replace(var.ARTIFACT_KEEPER_BLOB_HOST, ".blob.core.windows.net", ".file.core.windows.net")}\\${var.ARTIFACT_KEEPER_FILE_SHARE_NAME}'",
       "$ZbDriveLetter = '${var.ARTIFACT_KEEPER_DRIVE_LETTER}'",
       "$ZbUserTools = '${var.PAW_USER_TOOLS}'",
-      "$ZbFiles = @{ 'Invoke-PawSignIn.ps1' = '${filebase64("${path.module}/scripts/paw-signin/Invoke-PawSignIn.ps1")}'; 'Install-PawUserTools.ps1' = '${filebase64("${path.module}/scripts/paw-signin/Install-PawUserTools.ps1")}' }",
-      file("${path.module}/scripts/Install-PawSignIn.ps1"),
+      "$ZbWingetApps = '${var.PAW_WINGET_APPS}'",
+      "$ZbFiles = @{ ${join("; ", [for f in local.paw_desktop_files : "'${f}' = '${filebase64("${path.module}/scripts/paw-desktop/${f}")}'"])} }",
+      file("${path.module}/scripts/Install-PawDesktopTools.ps1"),
     ])
   }
 

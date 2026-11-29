@@ -99,6 +99,15 @@ this module.
   (plain text can be pasted into the PAW, nothing can be copied out); `two-way`
   is for testing only; `off` removes the clipboard. Enforced on the session host
   by `scripts/Set-PawRedirectionPolicy.ps1`; applies after the next restart.
+- Session time limits (`SESSION_IDLE_MINUTES`, `SESSION_DISCONNECTED_MINUTES`,
+  default 60 and 60): a session left connected but idle is disconnected after an
+  hour, and a disconnected session is signed out an hour later (anything unsaved
+  in it is lost). Closing Windows App only disconnects, and the scaling plan
+  never stops a host that still holds a session; once the session is signed out,
+  the host is deallocated within minutes. Same script; applies after the next
+  restart.
+- The scaling plan keeps 0 % of hosts running in every phase, so nothing starts
+  the session host on a schedule; Start VM on Connect starts it for a user.
 
 - The gallery image is read as an external dependency and is not managed here.
 - The PAW deployment has its own Terraform state and workspace per resource group.
@@ -114,49 +123,53 @@ the `privatelink.blob.core.windows.net` zone and outputs
 Setting `TF_VAR_ARTIFACT_KEEPER_BLOB_HOST` makes the session hosts trust the AK
 private blob host, so winget installs from it run unattended.
 
-### Sign-in tasks: drive mapping and developer tools
+### Desktop tools: approved files, developer tools, winget apps
 
-With `TF_VAR_ARTIFACT_KEEPER_FILE_SHARE=true`, every user sign-in runs
-`scripts/paw-signin/Invoke-PawSignIn.ps1`, hidden and as the user, started by
-the HKLM Run key `ZenbloxPawSignIn`. Deployed by the `paw-signin` run command
-(`scripts/Install-PawSignIn.ps1`) into `C:\ProgramData\Zenblox\PawSignIn`,
-which users can read but not change.
+With `TF_VAR_ARTIFACT_KEEPER_FILE_SHARE=true`, every user gets shortcuts on the
+public desktop. **Nothing runs at sign-in**: users start them when they choose,
+and none needs admin rights. Deployed by the `paw-signin` run command (the name
+is historical) running `scripts/Install-PawDesktopTools.ps1`, which puts the
+scripts from `scripts/paw-desktop/` into `C:\ProgramData\Zenblox\PawTools`
+(users can read but not change them) and removes the earlier sign-in task.
 
-1. **Drive:** maps `\\<account>.file.core.windows.net\<share>` to
-   `ARTIFACT_KEEPER_DRIVE_LETTER` (default `P`), retrying while the cloud
-   Kerberos ticket arrives. Not persistent, so no stale reconnect.
-2. **Developer tools** (`PAW_USER_TOOLS`, default true): installs, for that user
-   only and without admin rights, the tools listed in
-   `Installers\paw-user-tools.json` on the share. Starting list:
-   `user-tools/paw-user-tools.json` (VS Code, Git, Node.js with npm, pnpm,
-   Terraform). Each file is copied from the share, its SHA-256 checked against
-   the list (a mismatch is refused), installed into the user's profile, and
-   smoke-tested. Later sign-ins skip tools that are already current (a few
-   seconds). The first sign-in takes about 5 minutes; tools appear in new
-   terminals once it is done.
-   Logs: `%LOCALAPPDATA%\Zenblox\logs\paw-signin.log` and `paw-user-tools.log`.
+| Shortcut | What it does |
+|---|---|
+| **Approved files (P)** | Maps `\\<account>.file.core.windows.net\<share>` to `ARTIFACT_KEEPER_DRIVE_LETTER` (default `P`) for the session and opens it. Not persistent, so there is no stale reconnect at the next sign-in. |
+| **Install developer tools** (`PAW_USER_TOOLS`, default true) | Installs, for that user only, the tools listed in `Installers\paw-user-tools.json` on the share. Starting list: `user-tools/paw-user-tools.json` (VS Code, Git, Node.js with npm, pnpm, Terraform). Each file is copied from the share, its SHA-256 checked against the list (a mismatch is refused), installed into the user's profile, and smoke-tested. About 5 minutes the first time; tools that are already current are skipped. |
+| **Install approved apps (winget)** (`PAW_WINGET_APPS`, default false) | Off by default: on the current PAW image (Windows 11 24H2 multi-session, App Installer 1.26.509.0) winget exits with `0x8A150001` at its download security check (IAttachmentExecute) for every local-manifest install, as SYSTEM and as users; **Install developer tools** installs the same tools without winget. When switched on, it runs `winget install --manifest <folder> --scope user` for every package in `Manifests\` on the share that this user does not have yet (the newest version of each). The installers download from the Artifact Keeper private blob store. With this switch the session host also gets the machine policy that allows local manifests (`EnableLocalManifestFiles`), so users can also run `winget install --manifest P:\Manifests\<App>\<version>` themselves. |
+
+Logs: `%LOCALAPPDATA%\Zenblox\logs\` (`paw-user-tools.log`, `paw-winget.log`,
+`paw-share.log`).
 
 **Share layout** (folders are the Artifact Keeper artifact paths; the publish
-job copies them to the share unchanged):
+job copies files to the share unchanged, except manifests, see below):
 
 ```
-Installers\paw-user-tools.json                 the tool list
+Installers\paw-user-tools.json                 the developer tool list
 Installers\<Tool>\<version>\<installer file>   one folder per tool and version
-Manifests\                                     winget manifests (machine installs, later)
+Manifests\<App>\<version>\<id>.yaml            winget manifests, one folder per version
 ```
 
-**Adding or updating a tool:** upload the installer to Artifact Keeper under
-`Installers/<Tool>/<version>/`, add or change its entry in
+**Adding or updating a developer tool:** upload the installer to Artifact Keeper
+under `Installers/<Tool>/<version>/`, add or change its entry in
 `paw-user-tools.json` (version, file, `sha256` = the artifact's
-`checksum_sha256`), upload the list, and run the publish job. Users get it at
-their next sign-in. Entry types: `exe` (vendor installer that installs per user,
-run with `args`), `zip` (unpacked into
-`%LOCALAPPDATA%\Programs\Zenblox\<folder>`, added to the user's PATH), `npm`
-(a package `.tgz` installed into another tool's folder, e.g. pnpm into Node.js).
-The list order is the install order.
+`checksum_sha256`), upload the list, and run the publish job (ZbArtifactKeeper:
+`pwsh ./publish.ps1`). Users get it the next time they run the shortcut. Entry
+types: `exe` (vendor installer that installs per user, run with `args`), `zip`
+(unpacked into `%LOCALAPPDATA%\Programs\Zenblox\<folder>`, added to the user's
+PATH), `npm` (a package `.tgz` installed into another tool's folder, e.g. pnpm
+into Node.js). The list order is the install order.
 
-With user tools on, the session host also gets the machine policies the tools
-need without internet: VS Code updates and telemetry off, Windows long paths
-on. Tested 2026-11-27 on a throwaway VM from the same base image with
-standard (non-admin) users: first sign-in installed all five tools in about
-5 minutes, a second sign-in took 5 s, and a changed checksum was refused.
+**Adding a winget app:** upload the installer under `Installers/<App>/<version>/`
+and a manifest template under `Manifests/<App>/<version>/<id>.yaml`, then run the
+publish job. In the template, `InstallerUrl` is just the installer's file name;
+the publish job points it at the private blob copy and fills in
+`InstallerSha256`. An official winget-pkgs manifest also works as a template:
+its vendor URLs are matched to the uploaded files by checksum, and installers
+that were not uploaded are left out. Examples: `user-tools/Manifests/` (VS Code,
+Git, Node.js, Terraform). Prefer per-user installers (`Scope: user`, or a zip
+with a portable program): PAW users have no admin rights.
+
+With either tool switch on, the session host also gets the machine policies the
+tools need without internet: VS Code updates and telemetry off, Windows long
+paths on.

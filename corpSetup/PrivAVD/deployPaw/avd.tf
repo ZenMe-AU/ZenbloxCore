@@ -103,15 +103,17 @@ resource "azurerm_virtual_desktop_scaling_plan" "pooled" {
   location            = azurerm_resource_group.avd.location
   resource_group_name = azurerm_resource_group.avd.name
   time_zone           = var.TIMEZONE
-  description         = "Deallocates the PAW session host whenever it has no active sessions."
+  description         = "Deallocates the PAW session host when it has no sessions; Start VM on Connect starts it for a user."
   tags                = var.TAGS
 
   schedule {
-    name                                 = "daily"
-    days_of_week                         = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-    ramp_up_start_time                   = "00:00"
-    ramp_up_load_balancing_algorithm     = "BreadthFirst"
-    ramp_up_minimum_hosts_percent        = 1
+    name                             = "daily"
+    days_of_week                     = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    ramp_up_start_time               = "00:00"
+    ramp_up_load_balancing_algorithm = "BreadthFirst"
+    # 0 = the schedule never starts a host by itself (1 started it every night
+    # at 00:00 for half an hour); Start VM on Connect starts it for a user.
+    ramp_up_minimum_hosts_percent        = 0
     ramp_up_capacity_threshold_percent   = 1
     peak_start_time                      = "00:15"
     peak_load_balancing_algorithm        = "BreadthFirst"

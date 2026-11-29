@@ -152,7 +152,7 @@ variable "ARTIFACT_KEEPER_FILE_SHARE" {
 }
 
 variable "ARTIFACT_KEEPER_FILE_SHARE_NAME" {
-  description = "Name of the Artifact Keeper read-only file share; must equal the AK stack's TF_VAR_PRIVATE_FILE_SHARE_NAME. Used by the sign-in tasks (ARTIFACT_KEEPER_FILE_SHARE=true)."
+  description = "Name of the Artifact Keeper read-only file share; must equal the AK stack's TF_VAR_PRIVATE_FILE_SHARE_NAME. Used by the desktop tools (ARTIFACT_KEEPER_FILE_SHARE=true)."
   type        = string
   default     = "paw-approved"
 
@@ -163,7 +163,7 @@ variable "ARTIFACT_KEEPER_FILE_SHARE_NAME" {
 }
 
 variable "ARTIFACT_KEEPER_DRIVE_LETTER" {
-  description = "Drive letter the sign-in task maps the Artifact Keeper file share to for every user (default P). Empty = do not map a drive."
+  description = "Drive letter the desktop shortcuts map the Artifact Keeper file share to, for the session of the user who runs them (default P). Empty = they use the UNC path."
   type        = string
   default     = "P"
 
@@ -174,9 +174,37 @@ variable "ARTIFACT_KEEPER_DRIVE_LETTER" {
 }
 
 variable "PAW_USER_TOOLS" {
-  description = "true (default) = at every sign-in, install the developer tools listed in Installers/paw-user-tools.json on the Artifact Keeper file share for that user, without admin rights. Needs ARTIFACT_KEEPER_FILE_SHARE=true."
+  description = "true (default) = a public-desktop shortcut \"Install developer tools\" installs, for the user who runs it and without admin rights, the tools listed in Installers/paw-user-tools.json on the Artifact Keeper file share. Nothing installs at sign-in. Needs ARTIFACT_KEEPER_FILE_SHARE=true."
   type        = bool
   default     = true
+}
+
+variable "PAW_WINGET_APPS" {
+  description = "false (default) = off. true = session hosts allow winget local manifests (policy EnableLocalManifestFiles), and a public-desktop shortcut \"Install approved apps (winget)\" runs winget install --manifest, per user and without admin rights, for every package in Manifests/ on the Artifact Keeper file share (the AK publish job writes them). Needs ARTIFACT_KEEPER_FILE_SHARE=true. Off by default: on the Windows 11 24H2 multi-session image with App Installer 1.26.509.0 (2026-11-29), winget exits with 0x8A150001 at its download security check (IAttachmentExecute) for every local-manifest install, as SYSTEM and as users; \"Install developer tools\" (PAW_USER_TOOLS) installs the same tools without winget."
+  type        = bool
+  default     = false
+}
+
+variable "SESSION_IDLE_MINUTES" {
+  description = "Minutes a session may stay connected but idle before it is disconnected (0 = no limit). Applies after the session host's next restart."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.SESSION_IDLE_MINUTES >= 0 && var.SESSION_IDLE_MINUTES <= 10080 && floor(var.SESSION_IDLE_MINUTES) == var.SESSION_IDLE_MINUTES
+    error_message = "SESSION_IDLE_MINUTES must be a whole number of minutes from 0 to 10080 (one week)."
+  }
+}
+
+variable "SESSION_DISCONNECTED_MINUTES" {
+  description = "Minutes a disconnected session is kept before it is signed out (0 = never; anything unsaved in it is lost). Closing Windows App only disconnects, and the scaling plan never stops a session host that still holds a session, so this limit is what lets an unused PAW shut down. Applies after the session host's next restart."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.SESSION_DISCONNECTED_MINUTES >= 0 && var.SESSION_DISCONNECTED_MINUTES <= 10080 && floor(var.SESSION_DISCONNECTED_MINUTES) == var.SESSION_DISCONNECTED_MINUTES
+    error_message = "SESSION_DISCONNECTED_MINUTES must be a whole number of minutes from 0 to 10080 (one week)."
+  }
 }
 
 variable "CLIPBOARD_MODE" {
