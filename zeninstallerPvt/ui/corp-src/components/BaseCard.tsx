@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Box, ButtonBase, CircularProgress, Collapse, IconButton, Link, ListItemIcon, ListItemText, Menu, MenuItem, Typography } from "@mui/material";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
@@ -52,7 +52,10 @@ export default function BaseCard<StateId extends string = Lifecycle>({
 }: Props<StateId>) {
   const [localExpanded, setLocalExpanded] = useState(false);
   const isExpanded = expanded ?? localExpanded;
-  const toggle = onToggle ?? (() => setLocalExpanded((value) => !value));
+  const toggle = useCallback(() => {
+    if (onToggle) onToggle();
+    else setLocalExpanded((value) => !value);
+  }, [onToggle]);
   const { cardId, title, summary, lifecycle: cardLifecycle } = baseCardContext;
   const [displayLifecycle, setDisplayLifecycle] = useState<{ source: Lifecycle; current: Lifecycle }>(() => ({
     source: cardLifecycle,
@@ -73,6 +76,25 @@ export default function BaseCard<StateId extends string = Lifecycle>({
   const titleId = `card-title-${cardId}`;
   const contentId = `card-content-${cardId}`;
   const pointerStart = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!isExpanded) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!event.shiftKey || event.key.toLowerCase() !== "c" || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target instanceof HTMLElement && (
+        event.target.isContentEditable
+        || event.target.matches("input, textarea, select")
+        || event.target.closest('[role="dialog"]')
+      )) return;
+      event.preventDefault();
+      if (event.target instanceof Node && document.getElementById(contentId)?.contains(event.target)) {
+        document.getElementById(titleId)?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+      }
+      toggle();
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [contentId, isExpanded, titleId, toggle]);
   const iconColor = colors.icon[colorKey];
   const icon = muted
     ? <BlockIcon aria-hidden="true" sx={{ typography: "caption", color: colors.lockedIcon }} />
