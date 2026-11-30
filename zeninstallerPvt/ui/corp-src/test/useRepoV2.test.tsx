@@ -44,6 +44,25 @@ function getPublishedRepo(store: ReturnType<typeof createAppContext>) {
   return entry?.initialised ? entry : undefined;
 }
 
+it("avoids redundant history updates while still correcting a changed browser URL", () => {
+  const originalUrl = window.location.href;
+  window.history.replaceState({}, "", "/core?repo=example#card");
+  const store = createAppContext({ repo: "example" });
+  const replaceState = vi.spyOn(window.history, "replaceState");
+  try {
+    store.updateUrl({ repo: "example" });
+    expect(replaceState).not.toHaveBeenCalled();
+    window.history.replaceState({}, "", "/core?repo=other#card");
+    replaceState.mockClear();
+    store.updateUrl({ repo: "example" });
+    expect(replaceState).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe("?repo=example");
+  } finally {
+    replaceState.mockRestore();
+    window.history.replaceState({}, "", originalUrl);
+  }
+});
+
 async function waitFor(assertion: () => void) {
   const deadline = Date.now() + 2000;
   for (; ;) {
@@ -169,15 +188,15 @@ it("restores the V2 repository chain from the initial URL params", async () => {
   ]);
   const store = createAppContext({ account: "v2-user", repo: "test-repo", env: "PROD" });
   let latest: UseRepoV2 | undefined;
-  function Harness() {
+  function Harness({ tick }: { tick: number }) {
     const value = useRepoV2(store);
     useEffect(() => { latest = value; }, [value]);
-    return null;
+    return <span>{tick}</span>;
   }
   const root = createRoot(document.createElement("div"));
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   try {
-    await act(async () => root.render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>));
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><Harness tick={0} /></QueryClientProvider>));
     await act(async () => store.update("github_login_v2", {
       title: "GitHub login 2", currentBaseCardStatus: "complete", currentStatus: "signed-in",
       githubAccount: { login: "v2-user" }, githubToken: new SensitiveToken("token"), githubMode: "direct",
@@ -194,6 +213,13 @@ it("restores the V2 repository chain from the initial URL params", async () => {
       repo: "test-repo",
       env: "PROD",
     });
+    const updateUrl = vi.spyOn(store, "updateUrl");
+    try {
+      await act(async () => root.render(<QueryClientProvider client={queryClient}><Harness tick={1} /></QueryClientProvider>));
+      expect(updateUrl).not.toHaveBeenCalled();
+    } finally {
+      updateUrl.mockRestore();
+    }
   } finally {
     await act(async () => root.unmount());
   }

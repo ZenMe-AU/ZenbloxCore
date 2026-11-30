@@ -92,17 +92,17 @@ export function useRepoV2(appStore: AppContext): UseRepoV2 {
     dispatch({ type: "sync", lifecycle, unmetCardPrerequisites });
   }
   const baseCardContext = getBaseCardContext(state, lifecycle === "blocked" ? "Sign in to GitHub login 2" : summary);
+  const selectedRepoName = githubRepo.selectedRepo && !githubRepo.selectedRepo.isNew ? githubRepo.selectedRepo.name : undefined;
   useEffect(() => {
     if ((initialUrlParams.account && !githubRepo.accountsLoaded)
       || (initialUrlParams.repo && !githubRepo.reposLoaded)
       || (initialUrlParams.env && !env.envsLoaded)) return;
-    const selectedRepo = githubRepo.selectedRepo && !githubRepo.selectedRepo.isNew ? githubRepo.selectedRepo : null;
     appStore.updateUrl({
       account: githubRepo.selectedAccount?.login,
-      repo: selectedRepo?.name,
+      repo: selectedRepoName,
       env: env.selectedEnv?.name,
     });
-  }, [appStore, initialUrlParams, githubRepo.accountsLoaded, githubRepo.reposLoaded, env.envsLoaded, githubRepo.selectedAccount?.login, githubRepo.selectedRepo, env.selectedEnv?.name]);
+  }, [appStore, initialUrlParams, githubRepo.accountsLoaded, githubRepo.reposLoaded, env.envsLoaded, githubRepo.selectedAccount?.login, selectedRepoName, env.selectedEnv?.name]);
   useEffect(() => {
     const githubRepository = done && githubRepo.selectedAccount && githubRepo.selectedRepo && env.selectedEnv
       ? {

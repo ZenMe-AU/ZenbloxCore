@@ -92,7 +92,9 @@ export function createAppContext(urlParams: Readonly<Record<string, string>> = {
       if (typeof window !== "undefined") {
         const url = new URL(window.location.href);
         url.search = params.toString();
-        window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+        if (url.href !== window.location.href) {
+          window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+        }
       }
       if (!changed) return;
 
