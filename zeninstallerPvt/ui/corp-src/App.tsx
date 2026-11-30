@@ -59,6 +59,7 @@ import AzureSubscriptionCardV2 from "./cards/AzureSubscriptionV2/AzureSubscripti
 import AzureAppRegistrationCardV2 from "./cards/AzureAppRegistrationV2/AzureAppRegistrationCardV2";
 import CoreInfraCard from "./cards/CoreInfra/CoreInfraCard";
 import CoreInfraV2 from "./cards/CoreInfraV2/CoreInfraV2";
+import DnsVerifyV2 from "./cards/DnsVerifyV2/DnsVerifyV2";
 // import PrivateFrontendInfraCard from "./cards/PrivateFrontendInfra/PrivateFrontendInfraCard"; // Deprecated: now a section of CoreInfraCard, the original is in archive/cards/; kept for reference.
 // import RemoteTerminalInfraCard from "./cards/RemoteTerminalInfra/RemoteTerminalInfraCard"; // Deprecated: now a section of CoreInfraCard, the original is in archive/cards/; kept for reference.
 import PrivateZeninstallerCard from "./cards/PrivateZeninstaller/PrivateZeninstallerCard";
@@ -567,6 +568,7 @@ function AppDashboard() {
               /> */}
 
               <DnsVerifyCard card={cardProps("dns_verify")} dnsVerify={dnsVerify} dnsName={dnsName} />
+              <DnsVerifyV2 appCtxStore={appCtxStore} />
 
               <CreateAdminUsersCard card={cardProps("create_admin_users")} adminUsers={adminUsers} />
 
