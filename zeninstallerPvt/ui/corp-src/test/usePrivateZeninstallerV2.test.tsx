@@ -1,0 +1,240 @@
+/**
+ * @license SPDX-FileCopyrightText: © 2026 Zenme Pty Ltd <info@zenme.com.au>
+ * @license SPDX-License-Identifier: MIT
+ */
+
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import JSZip from "jszip";
+import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
+import { createAppContext } from "../appContext";
+import { canLifecycleTransition, cardId } from "../cards/PrivateZeninstallerV2/stateMachine";
+import { usePrivateZeninstallerV2, type UsePrivateZeninstallerV2 } from "../cards/PrivateZeninstallerV2/usePrivateZeninstallerV2";
+
+const { mocks, githubVariables } = vi.hoisted(() => ({
+  mocks: {
+    fetchStageReport: vi.fn(),
+    triggerWorkflow: vi.fn(),
+    fetchArtifactZip: vi.fn(),
+    fetchDeployedBackend: vi.fn(),
+    findFunctionAppGroup: vi.fn(),
+    getStaticWebsiteUrl: vi.fn(),
+    deployZipToFunctionApp: vi.fn(),
+    updateFunctionAppSettings: vi.fn(),
+    readDeployedSite: vi.fn(),
+    ensureStaticSiteDataReadAccess: vi.fn(),
+    uploadStaticSite: vi.fn(),
+    recordDeployedSite: vi.fn(),
+    ensureCardResourceAccess: vi.fn(),
+  },
+  githubVariables: { values: {} as Record<string, string> },
+}));
+
+vi.mock("../api/github", async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  createGithubApi: () => ({ fetchStageReport: mocks.fetchStageReport, triggerWorkflow: mocks.triggerWorkflow, fetchArtifactZip: mocks.fetchArtifactZip }),
+}));
+vi.mock("../api/azureArm", async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  fetchDeployedBackend: mocks.fetchDeployedBackend,
+  findFunctionAppGroup: mocks.findFunctionAppGroup,
+  getStaticWebsiteUrl: mocks.getStaticWebsiteUrl,
+  deployZipToFunctionApp: mocks.deployZipToFunctionApp,
+  updateFunctionAppSettings: mocks.updateFunctionAppSettings,
+}));
+vi.mock("../api/azureBlob", async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  readDeployedSite: mocks.readDeployedSite,
+  ensureStaticSiteDataReadAccess: mocks.ensureStaticSiteDataReadAccess,
+  uploadStaticSite: mocks.uploadStaticSite,
+  recordDeployedSite: mocks.recordDeployedSite,
+}));
+vi.mock("../hooks/util/useAzureAccessCheck", async (importOriginal) => ({ ...await importOriginal<object>(), ensureCardResourceAccess: mocks.ensureCardResourceAccess }));
+vi.mock("../hooks/useGithubVariablesV2", () => ({
+  useGithubVariablesV2: () => ({ values: githubVariables.values, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn() }),
+}));
+
+async function render(store: ReturnType<typeof createAppContext>) {
+  let latest: UsePrivateZeninstallerV2 | undefined;
+  const states: string[] = [];
+  function Harness() {
+    latest = usePrivateZeninstallerV2(store);
+    states.push(latest.baseCardContext.stateMachine!.currentState);
+    return null;
+  }
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>));
+  return { card: () => latest!, states, unmount: () => act(async () => root.unmount()) };
+}
+
+function completePrerequisites(store: ReturnType<typeof createAppContext>) {
+  const complete = { currentBaseCardStatus: "complete", currentStatus: "complete" } as const;
+  store.update("azure_login_v2", { ...complete, title: "Azure login 2", azureTenantId: "tenant", azureAccount: { homeAccountId: "home", tenantId: "tenant" } as never });
+  store.update("github_login_v2", { ...complete, title: "GitHub login 2", githubAccount: null, githubToken: { reveal: () => "token" } as never, githubMode: "direct" });
+  store.update("repo_v2", { ...complete, title: "Repo 2", githubRepository: { account: { login: "org", id: 1, type: "Organization" }, repository: { id: 2, name: "repo" }, environment: { id: 3, name: "dev" } } as never });
+  store.update("azure_subscription_v2", { ...complete, title: "Subscription 2", azureSubscription: { id: "sub", displayName: "Sub", tenantId: "tenant" } });
+  store.update("core_infra_v2", { ...complete, title: "Private hosting environment 2" });
+}
+
+const build = (version: string, builtAt: number) => ({ version, sha: `${version}sha000`, runId: `${builtAt}`, artifactId: 7, builtAt });
+// What the workflows last recorded, by report task.
+let reports: Record<string, { stage: unknown; createdAt: number } | null>;
+
+let warn: MockInstance<typeof console.warn>;
+beforeEach(() => {
+  vi.clearAllMocks();
+  warn = vi.spyOn(console, "warn");
+  githubVariables.values = { VITE_GITHUB_CLIENT_ID: "client" };
+  reports = { backend: { stage: build("2", 200), createdAt: 200 }, frontend: { stage: build("5", 500), createdAt: 500 } };
+  mocks.fetchStageReport.mockImplementation(async (_account, _repo, _env, dir: string) => reports[dir] ?? null);
+  mocks.triggerWorkflow.mockResolvedValue(undefined);
+  mocks.fetchArtifactZip.mockResolvedValue(new Blob(["zip"]));
+  mocks.ensureCardResourceAccess.mockResolvedValue({ missingRoles: null, unregisteredProviders: [], missingConsent: [], needsElevation: false });
+  // The backend runs an older build; the site already serves its latest.
+  mocks.findFunctionAppGroup.mockResolvedValue("pvt-rg");
+  mocks.fetchDeployedBackend.mockResolvedValue({ version: "1", sha: "1sha000", builtAt: 100, deployedAt: null });
+  mocks.deployZipToFunctionApp.mockImplementation(async (...args: unknown[]) => (args[6] as (phase: string) => void)("deploying"));
+  mocks.updateFunctionAppSettings.mockResolvedValue(undefined);
+  mocks.getStaticWebsiteUrl.mockResolvedValue("https://site.example");
+  mocks.readDeployedSite.mockResolvedValue({ version: "5", sha: "5sha000", builtAt: 500 });
+  mocks.ensureStaticSiteDataReadAccess.mockResolvedValue(undefined);
+  mocks.uploadStaticSite.mockResolvedValue(undefined);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  const offGraph = warn.mock.calls.filter(([message]) => String(message).includes("is not in stateGraph"));
+  warn.mockRestore();
+  expect(offGraph).toEqual([]);
+});
+
+it("returns the two-key card shape and stays blocked until its prerequisites are complete", async () => {
+  const { card, unmount } = await render(createAppContext());
+  try {
+    expect(Object.keys(card())).toEqual(["baseCardContext", "privateContext"]);
+    expect(card().baseCardContext).toMatchObject({ cardId, lifecycle: "blocked" });
+    expect(card().baseCardContext.prerequisiteIds).toEqual(["azure_login_v2", "repo_v2", "azure_subscription_v2", "core_infra_v2"]);
+    expect(mocks.fetchStageReport).not.toHaveBeenCalled();
+  } finally {
+    await unmount();
+  }
+});
+
+it("draws blocked → checking → ready → building or deploying → complete", () => {
+  expect(canLifecycleTransition("blocked", "checking")).toBe(true);
+  expect(canLifecycleTransition("checking", "complete")).toBe(true); // Both already run their latest build.
+  expect(canLifecycleTransition("ready", "deploying")).toBe(true);
+  expect(canLifecycleTransition("building", "deploying")).toBe(true); // The other part deploys while one builds.
+  expect(canLifecycleTransition("complete", "building")).toBe(true);
+  expect(canLifecycleTransition("error", "building")).toBe(true); // The other part, or a retry.
+  expect(canLifecycleTransition("checking", "configure")).toBe(true);
+  expect(canLifecycleTransition("configure", "ready")).toBe(true); // The missing setting was set.
+  expect(canLifecycleTransition("configure", "building")).toBe(true); // The other part builds meanwhile.
+  expect(canLifecycleTransition("complete", "configure")).toBe(true); // A new build of the part missing a setting.
+  expect(canLifecycleTransition("configure", "complete")).toBe(false);
+  expect(canLifecycleTransition("checking", "deploying")).toBe(false);
+});
+
+it("deploys the backend's new build, then is complete with both parts on their latest build", async () => {
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, states, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "Ready to deploy the new build" }));
+    expect(states).toContain("checking");
+    expect(card().privateContext.web).toMatchObject({ done: true, siteUrl: "https://site.example", canDeploy: false });
+    const { backend } = card().privateContext;
+    expect(backend).toMatchObject({ updateAvailable: true, canDeploy: true, showReady: true });
+
+    mocks.fetchDeployedBackend.mockResolvedValue({ version: "2", sha: "2sha000", builtAt: 200, deployedAt: 300 });
+    await act(async () => card().privateContext.backend.deploy());
+    expect(mocks.fetchArtifactZip).toHaveBeenCalledWith(expect.objectContaining({ login: "org" }), "repo", 7, expect.any(Function));
+    expect(mocks.updateFunctionAppSettings).toHaveBeenCalledWith(expect.anything(), "sub", "pvt-rg", expect.any(String), expect.objectContaining({ BACKEND_VERSION: "2" }), "tenant");
+    expect(card().privateContext.backend.steps.map((step) => step.status)).toEqual(["done", "done", "done", "done"]);
+    await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "complete", summary: "Deployed" }));
+    expect(store.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "complete" });
+  } finally {
+    await unmount();
+  }
+});
+
+it("is an error when a part's latest build attempt failed, and links its run", async () => {
+  reports["backend-failure"] = { stage: { runId: "999" }, createdAt: 300 };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "error", summary: "Build error" }));
+    expect(card().privateContext.backend).toMatchObject({ failedBuildRunId: "999", error: "The backend build failed. Check the workflow run in GitHub.", canBuild: true });
+  } finally {
+    await unmount();
+  }
+});
+
+it("builds a part and waits for the workflow's new report", async () => {
+  mocks.readDeployedSite.mockResolvedValue({ version: "4", sha: "4sha000", builtAt: 400 });
+  mocks.fetchDeployedBackend.mockResolvedValue({ version: "2", sha: "2sha000", builtAt: 200, deployedAt: 300 });
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, states, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.backend.canBuild).toBe(true));
+    vi.useFakeTimers();
+    let built: Promise<void> | undefined;
+    await act(async () => { built = card().privateContext.backend.build(); });
+    expect(mocks.triggerWorkflow).toHaveBeenCalledWith(expect.objectContaining({ login: "org" }), "repo", "buildBackend.yml", "dev", "dev");
+    expect(card().baseCardContext).toMatchObject({ lifecycle: "action", summary: "Building backend" });
+    reports.backend = { stage: build("3", 600), createdAt: 600 };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+      await built;
+    });
+    expect(states).toContain("building");
+    expect(card().privateContext.backend).toMatchObject({ building: false, updateAvailable: true, latest: expect.objectContaining({ version: "3" }) });
+  } finally {
+    await unmount();
+  }
+});
+
+it("keeps the frontend from building or deploying until VITE_GITHUB_CLIENT_ID is set", async () => {
+  githubVariables.values = {};
+  mocks.readDeployedSite.mockResolvedValue({ version: "4", sha: "4sha000", builtAt: 400 });
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.web).toMatchObject({ loadingLatest: false, loadingDeployed: false }));
+    expect(card().privateContext.web.summary).toBe("VITE_GITHUB_CLIENT_ID not set");
+    // The backend could deploy, but the card isn't ready until the frontend has what it builds with.
+    expect(card().privateContext.backend.canDeploy).toBe(true);
+    expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "VITE_GITHUB_CLIENT_ID not set" });
+    expect(card().baseCardContext.stateMachine!.currentState).toBe("configure");
+    expect(card().privateContext.web).toMatchObject({ missingGithubClientId: true, canBuild: false, canDeploy: false, updateAvailable: true });
+  } finally {
+    await unmount();
+  }
+});
+
+it("deploys the frontend's new build, then reads the new version back as live", async () => {
+  mocks.fetchDeployedBackend.mockResolvedValue({ version: "2", sha: "2sha000", builtAt: 200, deployedAt: 300 });
+  let live = { version: "4", sha: "4sha000", builtAt: 400 };
+  mocks.readDeployedSite.mockImplementation(async () => live);
+  mocks.recordDeployedSite.mockImplementation(async (_account, _name, site: typeof live) => { live = site; });
+  const zip = new JSZip();
+  zip.file("index.html", "<html></html>");
+  mocks.fetchArtifactZip.mockResolvedValue(await zip.generateAsync({ type: "blob" }));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.web).toMatchObject({ canDeploy: true, summary: "Ready to deploy the new build" }));
+    await act(async () => card().privateContext.web.deploy());
+    expect(card().privateContext.web.error).toBeNull();
+    expect(mocks.recordDeployedSite).toHaveBeenCalledWith(expect.anything(), expect.any(String), { version: "5", sha: "5sha000", builtAt: 500 }, "tenant");
+    await vi.waitFor(() => expect(card().privateContext.web).toMatchObject({ done: true, deployed: { version: "5" } }));
+    expect(card().baseCardContext).toMatchObject({ lifecycle: "complete", summary: "Deployed" });
+  } finally {
+    await unmount();
+  }
+});

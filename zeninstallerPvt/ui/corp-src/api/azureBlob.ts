@@ -119,7 +119,7 @@ export async function recordDeployedSite(account: AzureAccount, accountName: str
 }
 
 export async function readDeployedSite(account: AzureAccount, accountName: string, overrideTenantId?: string): Promise<DeployedSite | null> {
-  const res = await blobFetch(account, accountName, `/${WEB_CONTAINER}?restype=container&comp=metadata`, { method: "GET" }, overrideTenantId, true);
+  const res = await blobFetch(account, accountName, `/${WEB_CONTAINER}?restype=container&comp=metadata`, { method: "GET", cache: "no-store" }, overrideTenantId, true);
   const version = res?.headers.get("x-ms-meta-version");
   const sha = res?.headers.get("x-ms-meta-sha");
   if (!version || !sha) return null;
