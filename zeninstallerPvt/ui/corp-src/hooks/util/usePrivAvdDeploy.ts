@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { fetchStageReport } from "../../api";
-import { useRemoteTerminal, type UseRemoteTerminal } from "../../cards/Stage/useRemoteTerminal";
+import { useRemoteTerminal, type UseRemoteTerminal } from "../../components/RemoteTerminal/useRemoteTerminal";
 import type { Account, CardHook, CardStatus, GhEnv, Stage, StageReport } from "../../types";
 
 export type PrivAvdTarget = {

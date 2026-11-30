@@ -5,6 +5,8 @@ This document describes the card architecture demonstrated by <CardName> and giv
 ## Design Goals
 
 - Each card owns its workflow state machine and domain behavior.
+- Follow domain-driven boundaries: card folders are bounded modules; card-specific domain behavior and dependencies remain inside the owning card unless a cross-card boundary is explicitly required.
+- Shared code is used only in rare situations and requires explicit approval. Do not move card-specific behavior into shared components, hooks, utilities, or types for convenience or anticipated reuse.
 - BaseCard owns shared card presentation: expansion, status chrome, loading and blocked content, force-unlock display, and the optional state diagram.
 - `AppContext` is the only cross-card contract. A card explicitly publishes the smallest typed projection that another card needs. It owns the card registry and the typed shared data cards publish for other cards to consume, including titles and lifecycle/status needed for prerequisite discovery and checks.
 - `baseCardContext` is the public BaseCard state consumed by the entrypoint and card UI.

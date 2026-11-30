@@ -29,7 +29,7 @@ vi.mock("@xterm/xterm", () => ({
   },
 }));
 
-import { useRemoteTerminal } from "../components/baseGithubActions/useRemoteTerminal";
+import { useRemoteTerminal } from "../components/RemoteTerminal/useRemoteTerminal";
 
 it("does not dispatch an abandoned terminal startup after registration finishes", async () => {
   let resolveRegister!: () => void;

@@ -69,7 +69,7 @@ vi.mock("../hooks/util/useProviderRegistration", () => ({
   }),
 }));
 
-vi.mock("../components/baseGithubActions/useRemoteTerminal", () => ({
+vi.mock("../components/RemoteTerminal/useRemoteTerminal", () => ({
   useRemoteTerminal: (options: unknown) => {
     mocks.remoteHook(options);
     return {
@@ -88,7 +88,7 @@ vi.mock("../components/baseGithubActions/useRemoteTerminal", () => ({
   },
 }));
 
-vi.mock("../components/baseGithubActions/RemoteTerminal", () => ({
+vi.mock("../components/RemoteTerminal/RemoteTerminal", () => ({
   default: () => <div data-testid="ga-remote-terminal">Remote terminal</div>,
 }));
 
