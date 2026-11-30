@@ -31,28 +31,28 @@ import type {
 import { createVariable, updateVariable } from "./api";
 import { useAzurePermissions, useServicePrincipalId } from "../../hooks/util/useAzurePermissions";
 import { useCardResourceAccess, type CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
-import { planAppAccess, stageAccess, stageProviders } from "./stageConfig";
+import { planAppAccess, stageAccess, stageProviders } from "./gaConfig";
 import { useUnregisteredProviders, type UnregisteredProviders } from "../../hooks/util/useProviderRegistration";
-import WarningNotice from "../../components/WarningNotice";
-import Caption from "../../components/Caption";
+import WarningNotice from "../WarningNotice";
+import Caption from "../Caption";
 // import { getApiStorageAccountName, getWebPubSubName } from "../../logic/naming"; // Deprecated: the terminal backend now only needs a sign-in to its tenant; kept for reference.
 import { useRemoteTerminal } from "./useRemoteTerminal";
-import { useStageArtifacts } from "./useStageArtifacts";
+import { useGaArtifacts } from "./useGaArtifacts";
 import { assessPrerequisites, isPlanBehind, type PrerequisiteAssessment } from "../../logic/stage";
 import { getVariableDisplayName } from "../../logic/variables";
-import ViewLink from "../../components/ViewLink";
+import ViewLink from "../ViewLink";
 import { getWorkflowRunUrl } from "../../logic/github";
 import { MONO_FONT } from "../../config/styles";
-import Card from "../../components/Card";
-import FieldLabel from "../../components/FieldLabel";
-import InfoTip from "../../components/InfoTip";
+import Card from "../Card";
+import FieldLabel from "../FieldLabel";
+import InfoTip from "../InfoTip";
 import PermissionNotice from "./PermissionNotice";
-import ErrorText from "../../components/ErrorText";
-import StatusText from "../../components/StatusText";
-import StagePlanDetail from "./StagePlanDetail";
+import ErrorText from "../ErrorText";
+import StatusText from "../StatusText";
+import GaPlanDetail from "./GaPlanDetail";
 import RemoteTerminal from "./RemoteTerminal";
-import AzureAccessCheck from "../../components/AzureAccessCheck";
-import CollapsiblePanel from "../../components/CollapsiblePanel";
+import AzureAccessCheck from "../AzureAccessCheck";
+import CollapsiblePanel from "../CollapsiblePanel";
 import type { StageOperation } from "./useDeploymentPlan";
 
 function checkPrerequisite(prereq: Prerequisite, cardStatus: Record<CardId, CardStatus>, variableValues: Record<string, string>): boolean {
@@ -444,7 +444,7 @@ function Action({ repoFullName, runId }: { repoFullName: string | null; runId?: 
   return <ViewLink href={getWorkflowRunUrl(repoFullName, runId)} label="Open plan run in GitHub" />;
 }
 
-function GaStageContent({
+function BaseGithubActionsContent({
   card,
   stageDef,
   stage,
@@ -486,7 +486,7 @@ function GaStageContent({
     readPlanLogPending,
     readDeployLog,
     readDeployLogPending,
-  } = useStageArtifacts({ account, repoName, stage, readingDuringStatusUpdate: statusUpdateRunning });
+  } = useGaArtifacts({ account, repoName, stage, readingDuringStatusUpdate: statusUpdateRunning });
   useEffect(() => {
     if (readPlan) onPlanSummary(readPlan.summary);
   }, [onPlanSummary, readPlan]);
@@ -713,7 +713,7 @@ function GaStageContent({
       <Box role="region" aria-label="Plan" sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         {renderPlanControls()}
         {(hasDetails || accessNotice) && (
-          <StagePlanDetail
+          <GaPlanDetail
             items={readPlan?.items ?? []}
             summary={readPlan?.summary ?? { create: 0, update: 0, delete: 0, replace: 0 }}
             loading={hasDetails && readPlanPending}
@@ -784,7 +784,7 @@ function GaStageContent({
   );
 }
 
-function ArmGaStage(props: Props) {
+function ArmBaseGithubActions(props: Props) {
   const { variableValues } = props;
   const subscriptionId = variableValues.AZURE_SUBSCRIPTION_ID ?? "";
   // START LOADING PHASE - CHECK PREREQUISITES
@@ -807,10 +807,10 @@ function ArmGaStage(props: Props) {
     tenantId: variableValues.AZURE_TENANT_ID || undefined,
   }, stageProviders(props.stageDef.dir));
   // END LOADING PHASE - CHECK PREREQUISITES
-  return <GaStageContent {...props} managementAccess={managementAccess} planAccess={planAccess} planAppError={planApp.error} providers={providers} />;
+  return <BaseGithubActionsContent {...props} managementAccess={managementAccess} planAccess={planAccess} planAppError={planApp.error} providers={providers} />;
 }
 
 // Every deploy runs in the remote terminal, so every stage checks access.
-export default function GaStage(props: Props) {
-  return <ArmGaStage {...props} />;
+export default function BaseGithubActions(props: Props) {
+  return <ArmBaseGithubActions {...props} />;
 }

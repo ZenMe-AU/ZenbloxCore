@@ -6,10 +6,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GhEnv } from "../types";
 import { GA_CLOUDFRONT_CARD_ID, GA_CLOUDFRONT_STAGE } from "../cards/GaCloudFront/config";
-import { createGaStageCardModel } from "../cards/GaStage/createGaStageCardModel";
-import type { UseDeploymentPlan } from "../cards/GaStage/useDeploymentPlan";
+import { createGaCardModel } from "../components/baseGithubActions/createGaCardModel";
+import type { UseDeploymentPlan } from "../components/baseGithubActions/useDeploymentPlan";
 import { GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE } from "../cards/GaSubscriptionBudget/config";
-import type { GaStageDefinition } from "../cards/GaStage/stageDefinitions";
+import type { GaDefinition } from "../components/baseGithubActions/gaDefinitions";
 
 function makePlan(): UseDeploymentPlan {
   return {
@@ -33,7 +33,7 @@ function makePlan(): UseDeploymentPlan {
   };
 }
 
-function configuredVariables(stageDef: GaStageDefinition): Record<string, string> {
+function configuredVariables(stageDef: GaDefinition): Record<string, string> {
   const values: Record<string, string> = {};
   for (const prerequisite of stageDef.prerequisites) {
     if (prerequisite.type === "var") values[prerequisite.key] = "configured";
@@ -44,10 +44,10 @@ function configuredVariables(stageDef: GaStageDefinition): Record<string, string
   return values;
 }
 
-describe("createGaStageCardModel", () => {
+describe("createGaCardModel", () => {
   it("uses the explicit repository prerequisite target when locked", () => {
     const onRequirementClick = vi.fn();
-    const model = createGaStageCardModel({
+    const model = createGaCardModel({
       cardId: GA_SUBSCRIPTION_BUDGET_CARD_ID,
       stageDef: GA_SUBSCRIPTION_BUDGET_STAGE,
       plan: makePlan(),
@@ -76,7 +76,7 @@ describe("createGaStageCardModel", () => {
     const start = vi.fn().mockResolvedValue(true);
     const selectedEnv = { id: 1, name: "PROD", url: "https://github.example/env" } as GhEnv;
     const models = [
-      createGaStageCardModel({
+      createGaCardModel({
         cardId: GA_SUBSCRIPTION_BUDGET_CARD_ID,
         stageDef: GA_SUBSCRIPTION_BUDGET_STAGE,
         plan,
@@ -91,7 +91,7 @@ describe("createGaStageCardModel", () => {
         onToggle,
         onRequirementClick,
       }),
-      createGaStageCardModel({
+      createGaCardModel({
         cardId: GA_CLOUDFRONT_CARD_ID,
         stageDef: GA_CLOUDFRONT_STAGE,
         plan,

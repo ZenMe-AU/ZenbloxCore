@@ -5,8 +5,8 @@
 
 import { Button } from "@mui/material";
 import { GRAPH_PERMISSIONS } from "../../config/azureConfig";
-import Caption from "../../components/Caption";
-import WarningNotice from "../../components/WarningNotice";
+import Caption from "../Caption";
+import WarningNotice from "../WarningNotice";
 
 // Graph permission ids back to the names an admin recognises in Entra.
 const GRAPH_PERMISSION_NAMES: Record<string, string> = Object.fromEntries(Object.entries(GRAPH_PERMISSIONS).map(([name, id]) => [id, name]));

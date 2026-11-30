@@ -15,7 +15,7 @@ type StageArtifactsOptions = {
   readingDuringStatusUpdate: boolean;
 };
 
-export function useStageArtifacts({
+export function useGaArtifacts({
   account,
   repoName,
   stage,

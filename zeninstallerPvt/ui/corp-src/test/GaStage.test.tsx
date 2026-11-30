@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
   remoteHook: vi.fn(),
 }));
 
-vi.mock("../cards/GaStage/api", () => ({
+vi.mock("../components/baseGithubActions/api", () => ({
   createVariable: mocks.createVariable,
   fetchLogArtifact: mocks.fetchLogArtifact,
   fetchPlan: mocks.fetchPlan,
@@ -69,7 +69,7 @@ vi.mock("../hooks/util/useProviderRegistration", () => ({
   }),
 }));
 
-vi.mock("../cards/GaStage/useRemoteTerminal", () => ({
+vi.mock("../components/baseGithubActions/useRemoteTerminal", () => ({
   useRemoteTerminal: (options: unknown) => {
     mocks.remoteHook(options);
     return {
@@ -88,11 +88,11 @@ vi.mock("../cards/GaStage/useRemoteTerminal", () => ({
   },
 }));
 
-vi.mock("../cards/GaStage/RemoteTerminal", () => ({
+vi.mock("../components/baseGithubActions/RemoteTerminal", () => ({
   default: () => <div data-testid="ga-remote-terminal">Remote terminal</div>,
 }));
 
-import GaStage from "../cards/GaStage/GaStage";
+import BaseGithubActions from "../components/baseGithubActions/BaseGithubActions";
 import GaCloudFront from "../cards/GaCloudFront/GaCloudFront";
 import { GA_CLOUDFRONT_CARD_ID } from "../cards/GaCloudFront/config";
 import GaSubscriptionBudget from "../cards/GaSubscriptionBudget/GaSubscriptionBudget";
@@ -118,7 +118,7 @@ const stageDef: StageDefinition = {
   planPermissions: [],
 };
 
-type StageCardProps = React.ComponentProps<typeof GaStage>;
+type StageCardProps = React.ComponentProps<typeof BaseGithubActions>;
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 function TestProviders({ children }: { children: React.ReactNode }) {
@@ -197,7 +197,7 @@ async function renderStage(initialProps: StageCardProps) {
     await act(async () => {
       root.render(
         <TestProviders>
-          <GaStage {...next} />
+          <BaseGithubActions {...next} />
         </TestProviders>
       );
       await Promise.resolve();
@@ -243,7 +243,7 @@ describe("GaStage parity baseline", () => {
       root!.render(
         <TestProviders>
           <StageCard {...legacyProps} trackDeploy={undefined} />
-          <GaStage {...gaProps} />
+          <BaseGithubActions {...gaProps} />
         </TestProviders>
       );
     });

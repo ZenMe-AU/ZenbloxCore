@@ -4,11 +4,11 @@
  */
 
 import type { ComponentProps } from "react";
-import GaStage from "../GaStage/GaStage";
+import BaseGithubActions from "../../components/baseGithubActions/BaseGithubActions";
 import { GA_CLOUDFRONT_STAGE } from "./config";
 
-type Props = Omit<ComponentProps<typeof GaStage>, "stageDef">;
+type Props = Omit<ComponentProps<typeof BaseGithubActions>, "stageDef">;
 
 export default function GaCloudFront(props: Props) {
-  return <GaStage {...props} stageDef={GA_CLOUDFRONT_STAGE} />;
+  return <BaseGithubActions {...props} stageDef={GA_CLOUDFRONT_STAGE} />;
 }

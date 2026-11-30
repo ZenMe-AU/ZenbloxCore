@@ -15,9 +15,9 @@ import { useRepoCard } from "./cards/Repo/useRepoCard";
 import { useGithubVariables } from "./hooks/useGithubVariables";
 import { useGithubVariablesCacheSession } from "./hooks/useGithubVariablesV2";
 import { INITIAL_URL_PARAMS, useUrlRestore, useUrlSync } from "./hooks/useUrlStateManager";
-import { useDeploymentPlan as useGaDeploymentPlan } from "./cards/GaStage/useDeploymentPlan";
-import { createGaStageCardModel } from "./cards/GaStage/createGaStageCardModel";
-import { GA_STAGE_DEFINITIONS } from "./cards/GaStage/stageDefinitions";
+import { useDeploymentPlan as useGaDeploymentPlan } from "./components/baseGithubActions/useDeploymentPlan";
+import { createGaCardModel } from "./components/baseGithubActions/createGaCardModel";
+import { GA_DEFINITIONS } from "./components/baseGithubActions/gaDefinitions";
 import GaCloudFront from "./cards/GaCloudFront/GaCloudFront";
 import { GA_CLOUDFRONT_CARD_ID, GA_CLOUDFRONT_STAGE } from "./cards/GaCloudFront/config";
 import GaSubscriptionBudget from "./cards/GaSubscriptionBudget/GaSubscriptionBudget";
@@ -225,7 +225,7 @@ function AppDashboard() {
   const gaPlan = useGaDeploymentPlan({
     account: githubRepoEnv.repo.selectedAccount,
     repoName: githubRepoEnv.repo.selectedRepo?.name ?? null,
-    stageDefinitions: GA_STAGE_DEFINITIONS,
+    stageDefinitions: GA_DEFINITIONS,
     selectedEnv: githubRepoEnv.env.selectedEnv,
     branches: githubRepoEnv.repo.branchList,
     branchMatchError: githubRepoEnv.env.branchMatchError,
@@ -357,7 +357,7 @@ function AppDashboard() {
   const {
     stageDef: gaSubscriptionBudgetStageDef,
     ...gaSubscriptionBudgetProps
-  } = createGaStageCardModel({
+  } = createGaCardModel({
     ...gaStageCardInputs,
     cardId: GA_SUBSCRIPTION_BUDGET_CARD_ID,
     stageDef: GA_SUBSCRIPTION_BUDGET_STAGE,
@@ -365,7 +365,7 @@ function AppDashboard() {
   const {
     stageDef: gaCloudFrontStageDef,
     ...gaCloudFrontProps
-  } = createGaStageCardModel({
+  } = createGaCardModel({
     ...gaStageCardInputs,
     cardId: GA_CLOUDFRONT_CARD_ID,
     stageDef: GA_CLOUDFRONT_STAGE,

@@ -7,13 +7,13 @@ import type { ReactNode } from "react";
 import { Box, Button, CircularProgress, Typography } from "@mui/material";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import { alpha } from "@mui/material/styles";
-import { ACTION_CONFIG } from "./stageConfig";
+import { ACTION_CONFIG } from "./gaConfig";
 import { getActionType } from "../../logic/stage";
 import type { PlanItem, PlanSummary } from "./types";
 import { MONO_FONT, warningMessageIconSx } from "../../config/styles";
-import ErrorText from "../../components/ErrorText";
-import StatusText from "../../components/StatusText";
-import InfoTip from "../../components/InfoTip";
+import ErrorText from "../ErrorText";
+import StatusText from "../StatusText";
+import InfoTip from "../InfoTip";
 
 function SummaryPill({ label, count, color }: { label: string; count: number; color: "success" | "warning" | "error" | "info" }) {
   return (
@@ -67,7 +67,7 @@ function DeployButton({ onDeploy, disabled }: { onDeploy: () => void; disabled?:
   );
 }
 
-export default function StagePlanDetail({
+export default function GaPlanDetail({
   items,
   summary,
   loading,

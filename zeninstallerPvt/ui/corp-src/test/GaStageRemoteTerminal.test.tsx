@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn().mockResolvedValue(undefined),
   dispatch: vi.fn(),
 }));
-vi.mock("../cards/GaStage/api", () => ({
+vi.mock("../components/baseGithubActions/api", () => ({
   triggerRemoteLogin: mocks.dispatch,
   registerSession: mocks.register,
   deleteSession: mocks.remove,
@@ -29,7 +29,7 @@ vi.mock("@xterm/xterm", () => ({
   },
 }));
 
-import { useRemoteTerminal } from "../cards/GaStage/useRemoteTerminal";
+import { useRemoteTerminal } from "../components/baseGithubActions/useRemoteTerminal";
 
 it("does not dispatch an abandoned terminal startup after registration finishes", async () => {
   let resolveRegister!: () => void;

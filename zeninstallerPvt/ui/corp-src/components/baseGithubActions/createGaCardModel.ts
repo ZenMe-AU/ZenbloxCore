@@ -5,12 +5,12 @@
 
 import type { Account, CardChrome, CardHook, CardId, CardStatus, GhEnv, PlanSummary, Stage } from "./types";
 import type { StageOperation, UseDeploymentPlan } from "./useDeploymentPlan";
-import type { GaStageDefinition } from "./stageDefinitions";
+import type { GaDefinition } from "./gaDefinitions";
 import { assessPrerequisites, getEffectiveStatus, getStageSummaryText, stageToCardStatus, type PrerequisiteAssessment } from "../../logic/stage";
 
-export type GaStageCardModel = {
+export type GaCardModel = {
   card: CardChrome;
-  stageDef: GaStageDefinition;
+  stageDef: GaDefinition;
   stage: Stage;
   prerequisiteAssessment: PrerequisiteAssessment;
   deployDisabled: boolean;
@@ -36,7 +36,7 @@ export type GaStageCardModel = {
   forceError: (kind: "plan" | "deploy") => void;
 };
 
-export function createGaStageCardModel({
+export function createGaCardModel({
   cardId,
   stageDef,
   plan,
@@ -53,7 +53,7 @@ export function createGaStageCardModel({
   onRequirementClick,
 }: {
   cardId: CardId;
-  stageDef: GaStageDefinition;
+  stageDef: GaDefinition;
   plan: UseDeploymentPlan;
   allCards: Record<string, CardHook>;
   repoDone: boolean;
@@ -66,9 +66,9 @@ export function createGaStageCardModel({
   onVariableConfirmed: (key: string, value: string) => void;
   onToggle: (id: CardId) => void;
   onRequirementClick: (id: CardId) => void;
-}): GaStageCardModel {
+}): GaCardModel {
   const cardStatus = Object.fromEntries(Object.entries(allCards).map(([id, hook]) => [id, hook.status])) as Record<CardId, CardStatus>;
-  const stage = plan.stages.find((s) => s.stage === stageDef.dir) ?? {
+  const stage: Stage = plan.stages.find((s) => s.stage === stageDef.dir) ?? {
     stage: stageDef.dir,
     status: "pending" as const,
   };

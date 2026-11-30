@@ -8,17 +8,17 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Account, Branch, GhEnv } from "../types";
-import type { UseDeploymentPlan } from "../cards/GaStage/useDeploymentPlan";
-import { GA_STAGE_DEFINITIONS } from "../cards/GaStage/stageDefinitions";
+import type { UseDeploymentPlan } from "../components/baseGithubActions/useDeploymentPlan";
+import { GA_DEFINITIONS } from "../components/baseGithubActions/gaDefinitions";
 
 const apiMocks = vi.hoisted(() => ({
   triggerWorkflow: vi.fn(),
   fetchStageReport: vi.fn(),
   getPlanEnv: vi.fn(),
 }));
-vi.mock("../cards/GaStage/api", () => apiMocks);
+vi.mock("../components/baseGithubActions/api", () => apiMocks);
 
-const { useDeploymentPlan } = await import("../cards/GaStage/useDeploymentPlan");
+const { useDeploymentPlan } = await import("../components/baseGithubActions/useDeploymentPlan");
 
 const ACCOUNT = { login: "org-one", type: "Organization", id: 1 } as Account;
 const ENV = { id: 1, name: "PROD" } as GhEnv;
@@ -54,7 +54,7 @@ describe("GA stage deployment plan", () => {
       useDeploymentPlan({
         account: ACCOUNT,
         repoName: "repo-one",
-        stageDefinitions: GA_STAGE_DEFINITIONS,
+        stageDefinitions: GA_DEFINITIONS,
         selectedEnv: ENV,
         branches: [{ name: "PROD" }] as Branch[],
         branchMatchError: null,
@@ -83,7 +83,7 @@ describe("GA stage deployment plan", () => {
     root = createRoot(container);
     function Harness() {
       const currentPlan = useDeploymentPlan({
-        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_STAGE_DEFINITIONS,
+        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_DEFINITIONS,
         selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: false,
       });
       useLayoutEffect(() => { plan = currentPlan; }, [currentPlan]);
@@ -126,7 +126,7 @@ describe("GA stage deployment plan", () => {
     root = createRoot(container);
     function Harness() {
       const currentPlan = useDeploymentPlan({
-        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_STAGE_DEFINITIONS,
+        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_DEFINITIONS,
         selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: false,
       });
       useLayoutEffect(() => { plan = currentPlan; }, [currentPlan]);
@@ -170,7 +170,7 @@ describe("GA stage deployment plan", () => {
     root = createRoot(document.createElement("div"));
     function Harness() {
       const currentPlan = useDeploymentPlan({
-        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_STAGE_DEFINITIONS,
+        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_DEFINITIONS,
         selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: true,
       });
       useLayoutEffect(() => { plan = currentPlan; }, [currentPlan]);
@@ -200,7 +200,7 @@ describe("GA stage deployment plan", () => {
     root = createRoot(container);
     function Harness() {
       const currentPlan = useDeploymentPlan({
-        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_STAGE_DEFINITIONS,
+        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_DEFINITIONS,
         selectedEnv, branches: [{ name: "PROD" }, { name: "DEV" }] as Branch[], branchMatchError: null, envReady: true,
       });
       useLayoutEffect(() => { plan = currentPlan; }, [currentPlan]);
@@ -227,7 +227,7 @@ describe("GA stage deployment plan", () => {
     root = createRoot(container);
     function Harness() {
       const currentPlan = useDeploymentPlan({
-        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_STAGE_DEFINITIONS,
+        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_DEFINITIONS,
         selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: true,
       });
       useLayoutEffect(() => { plan = currentPlan; }, [currentPlan]);
@@ -259,7 +259,7 @@ describe("GA stage deployment plan", () => {
     root = createRoot(document.createElement("div"));
     function Harness() {
       const currentPlan = useDeploymentPlan({
-        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_STAGE_DEFINITIONS,
+        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_DEFINITIONS,
         selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: false,
       });
       useLayoutEffect(() => { plan = currentPlan; }, [currentPlan]);

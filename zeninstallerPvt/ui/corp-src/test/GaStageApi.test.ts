@@ -4,7 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { triggerWorkflow } from "../cards/GaStage/api";
+import { triggerWorkflow } from "../components/baseGithubActions/api";
 
 const authRecordKey = "zeninstaller_github_auth";
 const account = { login: "owner", type: "Organization", id: 1 } as const;
