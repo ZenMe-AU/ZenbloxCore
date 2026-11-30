@@ -65,6 +65,7 @@ import DnsVerifyV2 from "./cards/DnsVerifyV2/DnsVerifyV2";
 import PrivateZeninstallerCard from "./cards/PrivateZeninstaller/PrivateZeninstallerCard";
 // import CreateDomainCard from "./cards/CreateDomain/CreateDomainCard"; // Deprecated: now a section of CoreInfraCard, the original is in archive/cards/; kept for reference.
 import CreateAdminUsersCard from "./cards/CreateAdminUsers/CreateAdminUsersCard";
+import CreateAdminUsersV2 from "./cards/CreateAdminUsersV2/CreateAdminUsersV2";
 import DnsVerifyCard from "./cards/DnsVerify/DnsVerifyCard";
 import AccessPassCard from "./cards/AccessPass/AccessPassCard";
 import AccessPassV2 from "./cards/AccessPassV2/AccessPassV2";
@@ -570,6 +571,7 @@ function AppDashboard() {
               <DnsVerifyV2 appCtxStore={appCtxStore} />
 
               <CreateAdminUsersCard card={cardProps("create_admin_users")} adminUsers={adminUsers} />
+              <CreateAdminUsersV2 appCtxStore={appCtxStore} />
 
               <AccessPassCard card={cardProps("access_pass")} accessPass={azureAccessPass} />
               <AccessPassV2 appCtxStore={appCtxStore} />
