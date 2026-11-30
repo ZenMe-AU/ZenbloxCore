@@ -20,7 +20,8 @@ function Intro() {
   );
 }
 
-function CardContentMain({ privateContext }: UseAvdGalleryV2) {
+function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
+  void baseCardContext;
   const { deployment, variables, selectedEnv, fetchLog } = privateContext;
   const target = variables.target;
   return (

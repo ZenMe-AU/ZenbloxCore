@@ -11,23 +11,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { usePartRun, type PartRun } from "./hookTestUtils";
 import { CoreEnvironmentSection } from "../cards/CoreInfra/CoreInfraCard";
 import type { UseTerraformStatePart } from "../cards/CoreInfra/useTerraformStatePart";
-import type { CardResourceAccess } from "../hooks/util/useAzureCardAccess";
 import { useDomainPart, type UseDomainPart } from "../cards/CoreInfra/useDomainPart";
 import type { AzureAccount } from "../types";
 import theme from "../theme";
-import type { UseFrontendPart } from "../cards/CoreInfra/useFrontendPart";
-import type { UseBackendPart } from "../cards/CoreInfra/useBackendPart";
 
-// The private group's parts of the same section, with access in place, so only the core part under test shows its access.
-const readyFrontend = { cardId: "private_frontend_infra", creationAccess: { status: "ready" } } as unknown as UseFrontendPart;
-const readyBackend = { cardId: "remote_terminal_infra", creationAccess: { status: "ready" } } as unknown as UseBackendPart;
-
-// The state backend part of the same block, done and with access in place, so only the domain's access shows.
+// The state backend part of the same block, done.
 const doneStateBackend = {
   cardId: "core_infra", status: "complete", summary: "", done: true, steps: [], running: false, run: async () => true, reset: vi.fn(), runNonce: 0,
-  creationAccess: { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn() } as CardResourceAccess, resourceGroupName: "zbcore-zenblox-rg", lawName: "zbcore-zenblox-law",
+  resourceGroupName: "zbcore-zenblox-rg", lawName: "zbcore-zenblox-law",
   storage: { name: "zbcorezenblox", apply: vi.fn(), check: async () => true, checking: false, error: null },
-  containerName: "tfstate", result: null, resultMatches: false, infraRbacStatus: "unknown",
+  containerName: "tfstate", result: null, resultMatches: false,
 } as unknown as UseTerraformStatePart;
 
 async function waitFor(assertion: () => void, timeoutMs = 2000) {
@@ -49,7 +42,6 @@ async function waitFor(assertion: () => void, timeoutMs = 2000) {
 const { apiMocks } = vi.hoisted(() => ({
   apiMocks: {
     ensureResourceGroupCreationAccess: vi.fn(),
-    getMsal: vi.fn(),
     ensureScopeConsent: vi.fn(),
     getProviderRegistrationState: vi.fn(),
     registerProvider: vi.fn(),
@@ -74,7 +66,6 @@ const { configMocks } = vi.hoisted(() => ({
 }));
 
 vi.mock("../auth/msal", () => ({
-  getMsal: apiMocks.getMsal,
   ensureScopeConsent: apiMocks.ensureScopeConsent,
 }));
 
@@ -118,7 +109,7 @@ function HookHarness(
     onUpdate: (value: PartRun<UseDomainPart>) => void;
   } & Parameters<typeof useDomainPart>[0]
 ) {
-  const value = usePartRun(useDomainPart(props));
+  const value = usePartRun(useDomainPart(props), props);
   useEffect(() => {
     props.onUpdate(value);
   }, [value, props]);
@@ -145,9 +136,6 @@ describe("useDomainPart", () => {
     configMocks.azureClientId = "client-id";
     apiMocks.ensureResourceGroupCreationAccess.mockResolvedValue(undefined);
 
-    apiMocks.getMsal.mockResolvedValue({
-      acquireTokenRedirect: vi.fn().mockResolvedValue(undefined),
-    });
     apiMocks.ensureScopeConsent.mockResolvedValue(false);
     apiMocks.getProviderRegistrationState.mockResolvedValue("Registered");
     apiMocks.ensureDnsZone.mockResolvedValue({ result: "created", nameServers: ["ns1", "ns2"] });
@@ -170,15 +158,15 @@ describe("useDomainPart", () => {
     const root = createRoot(container);
     const props = baseProps();
     function Harness() {
-      const domain = usePartRun(useDomainPart(props));
+      const domain = usePartRun(useDomainPart(props), props);
       useEffect(() => { latest = domain; }, [domain]);
       return (
         <ThemeProvider theme={theme}>
           <CoreEnvironmentSection
             infra={doneStateBackend} createDomain={domain} azureAccount={props.azureAccount} corpName={props.corpName} dnsName={props.dnsName}
-            subscriptionId={props.subscriptionId} tenantId="tenant-1" spClientId="client-a" githubAccount={null} repoName="repo" selectedEnv={null}
+            githubAccount={null} repoName="repo" selectedEnv={null}
             variables={{ values: {}, loading: false, refreshing: false, error: false, onRefresh: async () => {}, onConfirmed: vi.fn() }}
-            frontend={readyFrontend} backend={readyBackend} missing={[]}
+            creationAccess={domain.creationAccess} grantedAccess={domain.grantedAccess} missing={[]}
           />
         </ThemeProvider>
       );
@@ -211,14 +199,13 @@ describe("useDomainPart", () => {
     }
   });
 
-  it("computes resourcesDone from resultMatches and drops stale persisted state", async () => {
+  it("counts a saved result only for the current target", async () => {
     localStorage.setItem(
       "zeninstaller_create_domain_result",
       JSON.stringify({
         corpName: "Zenblox",
         dnsName: "zenblox.io",
         subscriptionId: "sub-1",
-        nameServers: ["old-ns"],
       })
     );
 
@@ -236,7 +223,6 @@ describe("useDomainPart", () => {
       );
     });
 
-    expect(latest?.resourcesDone).toBe(true);
     expect(latest?.done).toBe(true);
 
     await act(async () => {
@@ -251,8 +237,7 @@ describe("useDomainPart", () => {
     });
 
     await waitFor(() => {
-      expect(latest?.resourcesDone).toBe(false);
-      expect(latest?.nameServers).toEqual([]);
+      expect(latest?.done).toBe(false);
       expect(latest?.steps).toEqual([]);
     });
 
@@ -332,7 +317,6 @@ describe("useDomainPart", () => {
       expect(latest?.steps.find((s) => s.id === "txt")?.status).toBe("done");
       expect(apiMocks.createEntraDomain).toHaveBeenCalled();
       expect(apiMocks.ensureDnsTxtRecord).toHaveBeenCalled();
-      expect(latest?.nameServers).toEqual(["ns1", "ns2"]);
       expect(localStorage.getItem("zeninstaller_create_domain_result")).not.toBeNull();
     });
 
@@ -371,39 +355,6 @@ describe("useDomainPart", () => {
     });
   });
 
-  it.skip("asks for every scope up front, one call per resource, before doing any work", async () => {
-    let latest: PartRun<UseDomainPart> | null = null;
-    const root = createRoot(document.createElement("div"));
-
-    await act(async () => {
-      root.render(
-        <HookHarness
-          {...baseProps()}
-          onUpdate={(value) => {
-            latest = value;
-          }}
-        />
-      );
-    });
-
-    await act(async () => {
-      await latest?.run();
-    });
-
-    await waitFor(() => {
-      expect(apiMocks.ensureScopeConsent).toHaveBeenCalledTimes(1);
-    });
-    // ARM consent is already established by the Azure login card, so only Graph is asked for here.
-    expect(apiMocks.ensureScopeConsent.mock.calls[0][1]).toEqual(["domain.scope", "app.scope"]);
-    // Nothing may run before consent is settled — a redirect here must cost no progress.
-    expect(apiMocks.ensureScopeConsent.mock.invocationCallOrder[0]).toBeLessThan(apiMocks.getProviderRegistrationState.mock.invocationCallOrder[0]);
-    expect(latest?.steps.find((s) => s.id === "consent")?.status).toBe("skipped");
-
-    await act(async () => {
-      root.unmount();
-    });
-  });
-
   it("fails run when TXT token is missing", async () => {
     apiMocks.getDomainVerificationTxt.mockResolvedValueOnce("");
     let latest: PartRun<UseDomainPart> | null = null;
@@ -427,41 +378,6 @@ describe("useDomainPart", () => {
     await waitFor(() => {
       expect(latest?.steps.find((s) => s.id === "txt")?.status).toBe("error");
       expect(latest?.steps.find((s) => s.id === "txt")?.detail).toBe("No TXT verification record returned by Microsoft Graph");
-    });
-
-    await act(async () => {
-      root.unmount();
-    });
-  });
-
-  it("routes consent errors in run to domain consent and handles redirect failure", async () => {
-    apiMocks.createEntraDomain.mockRejectedValueOnce(new Error("AADSTS65001"));
-    apiMocks.isConsentError.mockImplementation((msg: string) => msg.includes("AADSTS65001"));
-    apiMocks.getMsal.mockResolvedValueOnce({
-      acquireTokenRedirect: vi.fn().mockRejectedValue(new Error("redirect failed")),
-    });
-
-    let latest: PartRun<UseDomainPart> | null = null;
-    const root = createRoot(document.createElement("div"));
-
-    await act(async () => {
-      root.render(
-        <HookHarness
-          {...baseProps()}
-          onUpdate={(value) => {
-            latest = value;
-          }}
-        />
-      );
-    });
-
-    await act(async () => {
-      await latest?.run();
-    });
-
-    await waitFor(() => {
-      expect(latest?.steps.find((s) => s.id === "domain")?.detail).toBe("Consent redirect failed — try again");
-      expect(apiMocks.getMsal).toHaveBeenCalled();
     });
 
     await act(async () => {
@@ -496,7 +412,6 @@ describe("useDomainPart", () => {
       latest?.reset();
     });
 
-    expect(latest?.nameServers).toEqual([]);
     expect(localStorage.getItem("zeninstaller_create_domain_result")).toBeNull();
 
     await act(async () => {

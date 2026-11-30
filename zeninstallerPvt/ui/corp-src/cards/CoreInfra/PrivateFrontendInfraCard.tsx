@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Box, ButtonBase, Collapse, Typography } from "@mui/material";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import type { UseFrontendPart } from "./useFrontendPart";
@@ -15,11 +15,9 @@ import type { Account, GhEnv } from "../../types";
 
 const PRIVATE_KEYS = [...PRIVATE_FRONTEND_KEYS, ...DEPLOYMENT_TERMINAL_KEYS];
 
-type Props = {
+type ConnectionDetailsProps = {
   frontend: UseFrontendPart;
   backend: UseBackendPart;
-  subscriptionId: string;
-  tenantId?: string;
   githubAccount: Account | null;
   repoName: string;
   selectedEnv: GhEnv | null;
@@ -27,24 +25,12 @@ type Props = {
   githubUrl?: string;
 };
 
-type ConnectionDetailsProps = Omit<Props, "subscriptionId" | "tenantId">;
-
 // The private group's GitHub variables, at the bottom of the card. A finished run fills them in, saves them and opens the panel.
 export function PrivateConnectionDetails({ frontend, backend, githubAccount, repoName, selectedEnv, variables, githubUrl }: ConnectionDetailsProps) {
-  const [varExpanded, setVarExpanded] = useState(false);
-  const [autoSaveCounter, setAutoSaveCounter] = useState(0);
   const runNonce = frontend.runNonce + backend.runNonce;
-  const prevRunNonceRef = useRef(runNonce);
-
-  useEffect(() => {
-    if (runNonce === prevRunNonceRef.current) return;
-    prevRunNonceRef.current = runNonce;
-    const t = setTimeout(() => {
-      setAutoSaveCounter((c) => c + 1);
-      setVarExpanded(true);
-    }, 0);
-    return () => clearTimeout(t);
-  }, [runNonce]);
+  // The user's last toggle holds until the next run finishes, which opens the panel again.
+  const [toggled, setToggled] = useState({ runNonce, open: false });
+  const varExpanded = toggled.runNonce === runNonce ? toggled.open : true;
 
   const populate = {
     ...(frontend.result && frontend.resultMatches
@@ -67,7 +53,7 @@ export function PrivateConnectionDetails({ frontend, backend, githubAccount, rep
       {/* ── Divider (clickable toggle) ── */}
       <ButtonBase
         disableRipple
-        onClick={() => setVarExpanded((expanded) => !expanded)}
+        onClick={() => setToggled({ runNonce, open: !varExpanded })}
         aria-expanded={varExpanded}
         aria-controls="private-hosting-connection-details"
         sx={{
@@ -111,7 +97,7 @@ export function PrivateConnectionDetails({ frontend, backend, githubAccount, rep
           populate={Object.keys(populate).length ? populate : undefined}
           title="Results saved to GitHub"
           githubUrl={githubUrl}
-          autoSaveCounter={autoSaveCounter}
+          autoSaveCounter={runNonce}
         />
       </Collapse>
     </Box>

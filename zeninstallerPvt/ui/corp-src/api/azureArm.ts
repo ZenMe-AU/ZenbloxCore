@@ -1057,6 +1057,15 @@ export async function findFunctionAppGroup(account: AzureAccount, subscriptionId
   return (await findResourceGroupOf(token, subscriptionId, `Microsoft.Web/sites/${name}`)) ?? null;
 }
 
+// The Function App's system-assigned identity, or null while the app or its identity isn't there.
+export async function getFunctionAppPrincipalId(account: AzureAccount, subscriptionId: string, name: string, overrideTenantId?: string): Promise<string | null> {
+  const group = await findFunctionAppGroup(account, subscriptionId, name, overrideTenantId);
+  if (!group) return null;
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const site = await armGet(token, `/subscriptions/${subscriptionId}/resourceGroups/${group}/providers/Microsoft.Web/sites/${name}?api-version=${WEB_API}`);
+  return site?.identity?.principalId ?? null;
+}
+
 export async function functionAppNameAvailable(account: AzureAccount, subscriptionId: string, name: string, overrideTenantId?: string): Promise<boolean> {
   const token = await getToken(account, ARM_SCOPES, overrideTenantId);
   const availability = await gFetch(token, ARM, `/subscriptions/${subscriptionId}/providers/Microsoft.Web/checknameavailability?api-version=${WEB_API}`, {

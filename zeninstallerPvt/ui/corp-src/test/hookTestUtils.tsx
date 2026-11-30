@@ -7,8 +7,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { useEffect } from "react";
 import { useProvisioning, type UseProvisioning } from "../hooks/util/useProvisioning";
+import { useCardResourceAccess, type CardResourceAccess } from "../hooks/util/useAzureCardAccess";
+import { onForbidden } from "../cards/CoreInfra/provisioningParts";
 import type { PlanState, ProvisionModule } from "../logic/provisioning";
-import type { SetupStep } from "../types";
+import type { AzureTarget, CardResourceAccessRequest, SetupStep } from "../types";
 
 export function createHookHarness<T>(hook: () => T, onUpdate: (value: T) => void) {
   function Harness() {
@@ -40,14 +42,20 @@ export async function waitFor(assertion: () => void, timeoutMs = 1500) {
   }
 }
 
-// Runs one part's tasks the way its card does, with the step rows the part tests read.
-export function usePartRun<T extends { provisioning: ProvisionModule }>(part: T) {
-  const runner = useProvisioning([part.provisioning]);
-  const steps = runner.started ? toSetupSteps(part.provisioning, runner.state, runner.plan) : [];
-  return { ...part, run: () => runner.run(true), running: runner.running, steps };
+const NO_ACCESS: CardResourceAccessRequest = { resourceProviders: [], appConsent: [], armRoles: [], entraRoles: [] };
+
+// Runs one part's tasks the way its card does: the card's access check (only with a target), its 403s handed to it, and the step rows the part tests read.
+export function usePartRun<T extends { provisioning: ProvisionModule }>(part: T, target: AzureTarget = { azureAccount: null, subscriptionId: "" }, request = NO_ACCESS) {
+  const creationAccess = useCardResourceAccess(target, request);
+  const provisioning = { ...part.provisioning, onTaskError: onForbidden(creationAccess.reportFailure) };
+  // Idle, as on the card until a run's principals are known.
+  const grantedAccess = useCardResourceAccess({ azureAccount: null, subscriptionId: "" }, NO_ACCESS);
+  const runner = useProvisioning([provisioning]);
+  const steps = runner.started ? toSetupSteps(provisioning, runner.state, runner.plan) : [];
+  return { ...part, creationAccess, grantedAccess, run: () => runner.run(true), running: runner.running, steps };
 }
 
-export type PartRun<T> = T & { run: () => Promise<boolean>; running: boolean; steps: SetupStep[] };
+export type PartRun<T> = T & { creationAccess: CardResourceAccess; grantedAccess: CardResourceAccess; run: () => Promise<boolean>; running: boolean; steps: SetupStep[] };
 
 // One module's tasks as checklist rows.
 function toSetupSteps(module: ProvisionModule, state: PlanState, plan: UseProvisioning["plan"]): SetupStep[] {

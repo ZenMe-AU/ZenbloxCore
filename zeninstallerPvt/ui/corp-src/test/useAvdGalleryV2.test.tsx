@@ -120,6 +120,80 @@ describe("AvdGalleryV2", () => {
     await act(async () => root.unmount());
   });
 
+  it("shows loading lifecycle while deployment variables load", async () => {
+    variablesHook.mockReturnValue({
+      values: {},
+      loading: true,
+      refreshing: false,
+      error: false,
+      onRefresh: vi.fn(),
+      onConfirmed: vi.fn(),
+      api: null,
+      target: null,
+    });
+    let card: ReturnType<typeof useAvdGalleryV2> | undefined;
+    function Harness() {
+      card = useAvdGalleryV2(appStore);
+      return null;
+    }
+
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(<Harness />));
+    expect(card?.baseCardContext).toMatchObject({
+      lifecycle: "loading",
+      summary: "Loading deployment status...",
+    });
+    await act(async () => root.unmount());
+  });
+
+  it("shows an error lifecycle when GitHub variables fail to load", async () => {
+    variablesHook.mockReturnValue({
+      values: {},
+      loading: false,
+      refreshing: false,
+      error: true,
+      onRefresh: vi.fn(),
+      onConfirmed: vi.fn(),
+      api: null,
+      target: null,
+    });
+    let card: ReturnType<typeof useAvdGalleryV2> | undefined;
+    function Harness() {
+      card = useAvdGalleryV2(appStore);
+      return null;
+    }
+
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(<Harness />));
+    expect(card?.baseCardContext).toMatchObject({
+      lifecycle: "error",
+      summary: "Couldn't load GitHub variables",
+      done: false,
+    });
+    await act(async () => root.unmount());
+  });
+
+  it("uses the shared blocked lifecycle for unmet prerequisites", async () => {
+    appStore.update(repoCardId, {
+      title: "Repository & environment 2",
+      prerequisiteIds: ["github_login_v2"],
+      currentBaseCardStatus: "ready",
+      currentStatus: "idle",
+      githubRepository: null,
+    });
+    let card: ReturnType<typeof useAvdGalleryV2> | undefined;
+    function Harness() {
+      card = useAvdGalleryV2(appStore);
+      return null;
+    }
+
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(<Harness />));
+    expect(card?.baseCardContext.lifecycle).toBe("blocked");
+    expect(card?.baseCardContext.unmetCardPrerequisites).toContain(repoCardId);
+    await act(async () => root.unmount());
+  });
+
   it("keeps the legacy Core Infra prerequisite in AppContext", () => {
     appStore.update(coreInfraCardId, {
       title: "Terraform state backend",

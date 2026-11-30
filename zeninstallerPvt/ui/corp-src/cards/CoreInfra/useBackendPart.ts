@@ -5,9 +5,7 @@
 
 import { useMemo, useState } from "react";
 import type { ProvisionModule } from "../../logic/provisioning";
-import { remoteTerminalInfraAccess } from "./config";
-import { FUNCTION_APP_NAME, STORAGE_NAME, WEB_PUBSUB_NAME, backendPart, onForbidden, useResourceName, type ResourceName } from "./provisioningParts";
-import { useCardResourceAccess, type CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
+import { FUNCTION_APP_NAME, STORAGE_NAME, WEB_PUBSUB_NAME, backendPart, useResourceName, type ResourceName } from "./provisioningParts";
 import {
   PRIVATE_APP_INSIGHTS,
   PRIVATE_LOG_ANALYTICS,
@@ -53,7 +51,7 @@ export interface UseBackendPartParams extends AzureTarget {
 export interface UseBackendPart extends Pick<CardHook, "done"> {
   provisioning: ProvisionModule; // This part's tasks, for a card that runs several parts as one graph.
   runProblem: SetupStep | null; // Why a run can't start yet (GitHub target or a name Azure would reject).
-  creationAccess: CardResourceAccess;
+  planName: string; // Named after the Function App.
   storage: ResourceName; // Sessions and the Function App's deployments.
   webPubSub: ResourceName;
   functionApp: ResourceName;
@@ -64,11 +62,7 @@ export interface UseBackendPart extends Pick<CardHook, "done"> {
   runNonce: number;
 }
 
-/*
- * The relay the stage-card terminal runs on: Web PubSub, the session table, and the Function App
- * that issues group-scoped tokens. Mirrors web/deploy-remote-terminal/env, built from the browser
- * instead of Terraform. Every connection is managed identity — nothing here stores a key.
- */
+// The stage terminal's relay (Web PubSub, session table, token-issuing Function App), built from the browser with managed identity only.
 export function useBackendPart({
   azureAccount,
   subscriptionId,
@@ -97,11 +91,6 @@ export function useBackendPart({
   const webPubSubName = webPubSub.name;
   const functionAppName = functionApp.name;
   const planName = `${functionAppName}-plan`;
-  const creationAccess = useCardResourceAccess({ azureAccount, subscriptionId, tenantId }, remoteTerminalInfraAccess({
-    resourceGroup: resourceGroupName, workspace: lawName, storageAccount: storageAccountName,
-    appInsights: appInsightsName, webPubSub: webPubSubName, functionApp: functionAppName, servicePlan: planName,
-  }));
-  const { reportFailure: reportAccessFailure } = creationAccess;
   const pipelineAppName = PRIVATE_PIPELINE_APP;
 
   const resultMatches = !!result && result.subscriptionId === subscriptionId;
@@ -110,7 +99,6 @@ export function useBackendPart({
   const provisioning = useMemo<ProvisionModule>(() => ({
     id: "remote_terminal_infra",
     label: "Backend infrastructure",
-    onTaskError: onForbidden(reportAccessFailure),
     onComplete: (output) => {
       const groupOf = (key: string) => output<{ group: string }>(key).group;
       const finished: RemoteTerminalInfraResult = {
@@ -134,7 +122,7 @@ export function useBackendPart({
       webPubSubName, functionAppName, planName, pipelineAppName, allowedOrigins, githubAccount, githubRepo, githubRepoId, githubEnvName,
     }),
   }), [
-    allowedOrigins, appInsightsName, azureAccount, reportAccessFailure, functionAppName, lawName, location, planName, resourceGroupName,
+    allowedOrigins, appInsightsName, azureAccount, functionAppName, lawName, location, planName, resourceGroupName,
     githubAccount, githubEnvName, githubRepo, githubRepoId, pipelineAppName, storageAccountName, subscriptionId, tenantId, webPubSubName,
   ]);
 
@@ -142,7 +130,7 @@ export function useBackendPart({
 
 
   return {
-    creationAccess,
+    planName,
     provisioning,
     runProblem,
     done,

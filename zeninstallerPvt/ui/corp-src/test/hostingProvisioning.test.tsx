@@ -97,16 +97,16 @@ afterEach(async () => {
 });
 
 describe("private hosting environment as one task graph", () => {
-  it("maps all 39 steps onto unique tasks, sharing each group, workspace and the subscription diagnostic setting", () => {
+  it("maps all 38 steps onto unique tasks, sharing each group, workspace and the subscription diagnostic setting", () => {
     const { plan } = latest.hosting;
     expect(plan.stages.map((stage) => [stage.label, stage.steps.length])).toEqual([
       ["Core infrastructure", 9],
       ["DNS & custom domain", 5],
-      ["Frontend hosting", 10],
+      ["Frontend hosting", 9],
       ["Backend infrastructure", 15],
     ]);
-    // 39 steps (the access check, permissions and provider registration are turned off), minus a second core group, workspace and subscription diagnostic setting, minus a second private group and workspace.
-    expect(plan.tasks.size).toBe(34);
+    // 38 steps, minus a second core group, workspace and subscription diagnostic setting, minus a second private group and workspace.
+    expect(plan.tasks.size).toBe(33);
     const shared = [...plan.tasks.values()].filter((task) => task.stageIds.length > 1).map((task) => [task.label, task.stageIds]);
     expect(shared).toEqual([
       ["Create resource group zbcore-acme-rg", ["core_infra", "create_domain"]],
@@ -148,7 +148,7 @@ describe("private hosting environment as one task graph", () => {
     expect(latest.hosting.state["remote_terminal_infra:app"].status).toBe("skipped");
     // The finished part saves the new name, which the connection details then write to GitHub.
     expect(latest.backend.result?.webPubSubHost).toBe(`${oldName}x.webpubsub.azure.com`);
-    expect(latest.hosting.progress).toMatchObject({ total: 34, settled: 34 });
+    expect(latest.hosting.progress).toMatchObject({ total: 33, settled: 33 });
   });
 });
 

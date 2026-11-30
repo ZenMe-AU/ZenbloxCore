@@ -88,7 +88,6 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
       "Create Log Analytics workspace zeninstaller-private-law",
       `Create storage account ${siteStorage}`,
       "Enable static website hosting and reach the blob service",
-      "Consent to the storage data plane",
       "Grant yourself Storage Blob Data Contributor on it",
       "Send activity and blob writes to the workspace",
       "Create app registration Zeninstaller Private",

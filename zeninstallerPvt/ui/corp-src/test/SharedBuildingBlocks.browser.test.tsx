@@ -136,12 +136,12 @@ describe("shared UI building blocks", () => {
         const resourceName = (name: string) => ({ name, apply: vi.fn(), check: async () => true, checking: false, error: null });
         const infra: UseBackendPart = {
           ...common, done: true,
-          creationAccess: { ...access, status: "checking" },
           webPubSub: resourceName("test-pubsub"), functionApp: resourceName("test-function"), storage: resourceName("teststorage"),
-          appInsightsName: "test-insights", pipelineAppName: "test-pipeline", result: null, resultMatches: false,
+          appInsightsName: "test-insights", pipelineAppName: "test-pipeline", planName: "test-function-plan", result: null, resultMatches: false,
           provisioning: { id: "remote_terminal_infra", label: "Backend infrastructure", tasks: [] }, runProblem: null,
         };
-        const hostingFace = () => hostingEnvironmentFace({ parts: [infra], names: [infra.storage], configured: true, corpName: "corp" });
+        let cardAccess: CardResourceAccess = { ...access, status: "checking" };
+        const hostingFace = () => hostingEnvironmentFace({ parts: [infra], access: cardAccess, grants: { status: "ready" }, names: [infra.storage], configured: true, corpName: "corp" });
         const variables = { values: { AZURE_CLIENT_ID: "client", AZURE_PLAN_CLIENT_ID: "client" }, loading: false, refreshing: false, error: false, onRefresh: async () => {}, onConfirmed: vi.fn() };
         const chrome = { locked: false, requirements: [], unavailable: false, expanded: true, onToggle: vi.fn(), onRequirementClick: vi.fn() };
         const render = () => flushSync(() => root.render(<ThemeProvider theme={theme} defaultMode={mode} modeStorageKey={storageKey}>
@@ -174,7 +174,7 @@ describe("shared UI building blocks", () => {
           appReg.summary = "Check Microsoft Graph service-principal access";
           appReg.running = true;
           appReg.steps = [{ id: "graph-access", label: appReg.summary, status: "running" }];
-          infra.creationAccess = access;
+          cardAccess = access;
           infra.storage = { ...infra.storage, checking: true };
           render();
           await expectColors();

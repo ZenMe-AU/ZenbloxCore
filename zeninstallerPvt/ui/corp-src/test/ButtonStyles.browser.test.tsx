@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { Box, Button, ThemeProvider, ToggleButton } from "@mui/material";
 import CoreInfraCard from "../cards/CoreInfra/CoreInfraCard";
-import { ensureHostingConsent, type UseCoreInfraCard } from "../cards/CoreInfra/useCoreInfraCard";
+import type { UseCoreInfraCard } from "../cards/CoreInfra/useCoreInfraCard";
 import type { UseTerraformStatePart } from "../cards/CoreInfra/useTerraformStatePart";
 import type { UseDomainPart } from "../cards/CoreInfra/useDomainPart";
 import type { UseFrontendPart } from "../cards/CoreInfra/useFrontendPart";
@@ -21,11 +21,10 @@ import theme from "../theme";
 import type { ProvisionModule } from "../logic/provisioning";
 import { useProvisioning } from "../hooks/util/useProvisioning";
 
-const { consentMock } = vi.hoisted(() => ({ consentMock: vi.fn(async () => false) }));
 // No token here, so the card's look-ups in Azure end at once as unknown.
 vi.mock("../auth/msal", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  ensureScopeConsent: consentMock,
+  ensureScopeConsent: async () => false,
   getToken: async () => {
     throw new Error("No Azure token in this test");
   },
@@ -86,12 +85,12 @@ describe("compact button styling", () => {
         const release = { current: () => {} };
         const finishing = new Promise<void>((resolve) => { release.current = resolve; });
         const resourceName = (name: string) => ({ name, apply: vi.fn(), check: async () => true, checking: false, error: null });
+        const readyAccess: CardResourceAccess = { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn() };
         const part = {
           done, status: done ? "complete" as const : "idle" as const,
           steps: [] as SetupStep[], running: false, reset: vi.fn(), runNonce: 0,
           resourceGroupName: "test-rg", lawName: "test-law",
           result: null, resultMatches: false, runProblem: null,
-          creationAccess: { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn() } as CardResourceAccess,
         };
         const card: CardChrome = {
           cardId: "core_infra", status: part.status, locked: false, requirements: [], unavailable: false,
@@ -108,9 +107,9 @@ describe("compact button styling", () => {
 
         function Harness() {
           const provisioning = useProvisioning(modules);
-          // The card hook's first run: consent, then every task.
+          // The card hook's first run: every task.
           const run = async () => {
-            if (!(await ensureHostingConsent({ tenantId: "test-tenant" } as AzureAccount, "test-tenant"))) await provisioning.run(true);
+            await provisioning.run(true);
           };
           return (
             <ThemeProvider theme={theme} defaultMode="light">
@@ -121,12 +120,12 @@ describe("compact button styling", () => {
                 corpName="test" dnsName="test.example.com" subscriptionId="test-subscription" tenantId="test-tenant" spClientId="test-client"
                 githubAccount={null} repoName="test-repo" selectedEnv={null}
                 variables={{ values: {}, loading: false, refreshing: false, error: false, onRefresh: async () => {}, onConfirmed: vi.fn() }}
-                coreInfra={{ done, provisioning, run, reset: provisioning.reset,
+                coreInfra={{ done, provisioning, run, reset: provisioning.reset, creationAccess: readyAccess, grantedAccess: readyAccess,
                 location: "australiaeast", setLocation: vi.fn(), locations: [], locationsLoading: false, locationsError: null, infra: {
-                  ...part, provisioning: modules[0], infraRbacStatus: "unknown", containerName: "terraformstate",
+                  ...part, provisioning: modules[0], containerName: "terraformstate",
                   storage: { ...resourceName("teststate"), error: "This name is taken somewhere in Azure", check: async (name: string) => name === "teststate" },
                 } as unknown as UseTerraformStatePart,
-                createDomain: { ...part, provisioning: modules[1], resourcesDone: done, checkingStatus: false, checkStatusError: null, nameServers: [] } as unknown as UseDomainPart,
+                createDomain: { ...part, provisioning: modules[1], done, checkingStatus: false, checkStatusError: null } as unknown as UseDomainPart,
                 frontend: {
                   ...part, provisioning: modules[2],
                   siteStorage: resourceName("testsite"),
@@ -210,7 +209,6 @@ describe("compact button styling", () => {
           await expect.poll(() => container.querySelector("#core-infra-location")).toBeNull();
 
           create.click();
-          await expect.poll(() => consentMock.mock.calls.length).toBe(2);
           // Running: the stage still waiting opens itself, and a short progress line sits above the resources.
           await expect.poll(() => stageButtons().length).toBe(4);
           await expect.poll(() => [...container.querySelectorAll('[role="status"]')].map((element) => element.textContent).join(" ")).toContain("of 6 tasks done");
@@ -244,7 +242,6 @@ describe("compact button styling", () => {
         } finally {
           flushSync(() => root.unmount());
           container.remove();
-          consentMock.mockClear();
           await page.viewport(1280, 720);
         }
       });
