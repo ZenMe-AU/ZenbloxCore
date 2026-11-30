@@ -3,8 +3,8 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { awsConsoleRoleName, awsSamlProviderName } from "../../config/awsConfig";
-import { APP_SCOPES, CLAIMS_POLICY_SCOPES, GROUPS_SCOPES } from "../../config/azureConfig";
+import { awsConsoleRoleName, awsSamlProviderName } from "../../../config/awsConfig";
+import { APP_SCOPES, CLAIMS_POLICY_SCOPES, GROUPS_SCOPES } from "../../../config/azureConfig";
 
 export const AWS_SSO_TITLE = "AWS App Registration";
 

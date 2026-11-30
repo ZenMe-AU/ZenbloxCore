@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { ensureScopeConsent, hasScopeConsent } from "../../auth/msal";
+import { ensureScopeConsent, hasScopeConsent } from "../../../auth/msal";
 import {
   addAwsSsoSigningCertificate,
   configureAwsSsoApp,
@@ -15,10 +15,10 @@ import {
   getGroupByName,
   hasAwsSsoRoleClaim,
   setAwsSsoClaims,
-} from "../../api/azureGraph";
-import { AWS_SSO_ADMIN_GROUP, AWS_SSO_APP_NAME } from "../../config/awsConfig";
-import { useStepRunner } from "../../hooks/util/useStepRunner";
-import type { AzureAccount, AzureConfigHook, CardHook, CardStatus } from "../../types";
+} from "../../../api/azureGraph";
+import { AWS_SSO_ADMIN_GROUP, AWS_SSO_APP_NAME } from "../../../config/awsConfig";
+import { useStepRunner } from "../../../hooks/util/useStepRunner";
+import type { AzureAccount, AzureConfigHook, CardHook, CardStatus } from "../../../types";
 import { AWS_SSO_SCOPES, awsRoleClaim } from "./config";
 
 // Reuses the active signing certificate, else adds one; true if it added one.

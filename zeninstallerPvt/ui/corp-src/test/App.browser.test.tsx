@@ -17,17 +17,6 @@ vi.mock("../appContext", async (importOriginal) => {
   return { ...actual, createAppContext: vi.fn(actual.createAppContext) };
 });
 
-vi.mock("../cards/GithubSignup/useGithubSignupCard", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../cards/GithubSignup/useGithubSignupCard")>();
-  return {
-    ...actual,
-    useGithubSignupCard: (...args: Parameters<typeof actual.useGithubSignupCard>) => {
-      const card = actual.useGithubSignupCard(...args);
-      return { ...card, shared: { title: "Test shared signup", status: card.status } };
-    },
-  };
-});
-
 describe("App - Home Page", () => {
   it("renders V2 cards without archived legacy cards", async () => {
     const container = document.createElement("div");
@@ -41,7 +30,13 @@ describe("App - Home Page", () => {
       await expect.poll(() => container.querySelector("#card-access_pass")).toBeNull();
       expect(container.querySelector("#card-privavd_gallery")).toBeNull();
       expect(container.querySelector("#card-aws_login")).toBeNull();
+      expect(container.querySelector("#card-aws_sso")).toBeNull();
+      expect(container.querySelector("#card-aws_sso_stack")).toBeNull();
+      expect(container.querySelector("#card-privavd_image")).toBeNull();
+      expect(container.querySelector("#card-privavd_paw")).toBeNull();
       expect(container.querySelectorAll("#card-access_pass_v2")).toHaveLength(1);
+      expect(container.querySelectorAll("#card-paw_image_v2")).toHaveLength(1);
+      expect(container.querySelectorAll("#card-paw_deploy_v2")).toHaveLength(1);
       expect(container.querySelector("#card-title-access_pass_v2")?.textContent).toContain("Access pass 2");
       expect(container.querySelector("#card-title-aws_sso_v2")?.textContent).toContain("AWS App Registration 2");
       expect(container.querySelector("#card-title-aws_sso_stack_v2")?.textContent).toContain("AWS Single Sign-on Stack 2");
@@ -123,23 +118,20 @@ describe("App - Home Page", () => {
       });
       const store = vi.mocked(createAppContext).mock.results.at(-1)!.value;
       expect(store.getSnapshot().cards.repo).toBeUndefined();
-      expect(store.getSnapshot().cards.github_signup).toMatchObject({ initialised: true, title: "Test shared signup" });
+      expect(store.getSnapshot().cards.github_signup).toBeUndefined();
       expect(container.querySelector("#card-title-github_login")?.textContent).toContain("GitHub login");
-      expect(container.querySelector("#card-title-github_login_v2")?.textContent).toContain("GitHub login 2");
+      expect(container.querySelector("#card-title-github_login_v2")?.textContent).toContain("GitHub Login 2");
       expect(store.getSnapshot().cards.github_login).toBeUndefined();
       await expect.poll(() => store.getSnapshot().cards.github_login_v2).toMatchObject({
-        initialised: true, title: "GitHub login 2", status: "ready", githubAccount: null, githubToken: null,
+        initialised: true, title: "GitHub Login 2", currentBaseCardStatus: "ready", currentStatus: "ready", githubAccount: null, githubToken: null,
       });
       expect(container.querySelector("#card-title-repo_v2")?.textContent).toContain("Repository & environment 2");
       await expect.poll(() => store.getSnapshot().cards.repo_v2).toMatchObject({
-        initialised: true, title: "Repository & environment 2", status: "blocked",
+        initialised: true, title: "Repository & environment 2", currentBaseCardStatus: "blocked", currentStatus: "blocked",
       });
       expect(store.getSnapshot().cards.azure_login).toBeUndefined();
-      await expect.poll(() => store.getSnapshot().cards.proto_card, { timeout: 5000 }).toMatchObject({
-        initialised: true,
-        title: "ProtoCard prototype card",
-        status: "ready",
-      });
+      expect(container.querySelector("#card-proto_card")).toBeNull();
+      expect(store.getSnapshot().cards.proto_card).toBeUndefined();
     } finally {
       root.unmount();
       container.remove();

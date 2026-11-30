@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { PrivAvdResource } from "../../components/PrivAvdDeployCard";
+import type { PrivAvdResource } from "../../../components/PrivAvdDeployCard";
 
 export const PRIVAVD_IMAGE_DIR = "buildImage";
 export const PRIVAVD_IMAGE_TITLE = "PAW golden image";

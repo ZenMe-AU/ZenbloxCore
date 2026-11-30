@@ -9,8 +9,8 @@ import JSZip from "jszip";
 import { test, getViewportName } from "../../../../../.playwright/viewportFixture.mjs";
 import { expectSnapshot } from "../../../../../.playwright/testHelper.js";
 import { PRIVAVD_GALLERY_DIR } from "../../../corp-src/cards/AvdGalleryV2/config.ts";
-import { PRIVAVD_IMAGE_DIR } from "../../../corp-src/cards/PawImage/config.ts";
-import { PRIVAVD_PAW_DIR } from "../../../corp-src/cards/PawDeploy/config.ts";
+import { PRIVAVD_IMAGE_DIR } from "../../../corp-src/cards/PawImageV2/config.ts";
+import { PRIVAVD_PAW_DIR } from "../../../corp-src/cards/PawDeployV2/config.ts";
 import { GITHUB_API_URL, MICROSOFT_GRAPH_URL } from "../../testInit.js";
 import { prepareCardMocks, replyJson } from "../util/mockCardSetup.mts";
 

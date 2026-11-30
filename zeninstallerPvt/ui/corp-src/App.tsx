@@ -9,8 +9,8 @@ import { type CardChrome, type CardHook, type CardId } from "./types";
 import { groupSx } from "./config/cardLayout";
 import { createResultStorage } from "./logic/resultStorage";
 import { useGithubLoginCard } from "./cards/GithubLogin/useGithubLoginCard";
-import ProtoCard from "./cards/ProtoCard/ProtoCard";
-import { useGithubSignupCard } from "./cards/GithubSignup/useGithubSignupCard";
+// Prototype only: uncomment this import and the ProtoCard example at the end of the card list to enable it.
+// import ProtoCard from "./cards/ProtoCard/ProtoCard";
 import { useRepoCard } from "./cards/Repo/useRepoCard";
 import { useGithubVariables } from "./hooks/useGithubVariables";
 import { useGithubVariablesCacheSession } from "./hooks/useGithubVariablesV2";
@@ -29,11 +29,6 @@ import { useCreateAdminUsersCard } from "./cards/CreateAdminUsers/useCreateAdmin
 import { useDnsVerifyCard } from "./cards/DnsVerify/useDnsVerifyCard";
 import { useCoreInfraCard } from "./cards/CoreInfra/useCoreInfraCard";
 import { usePrivateZeninstallerCard } from "./cards/PrivateZeninstaller/usePrivateZeninstallerCard";
-import { useAwsSsoCard } from "./cards/AwsSso/useAwsSsoCard";
-import { useAwsSsoStackCard } from "./cards/AwsSsoStack/useAwsSsoStackCard";
-import { isAwsAccountId } from "./config/awsConfig";
-import { AWS_SSO_TITLE } from "./cards/AwsSso/config";
-import { AWS_SSO_STACK_TITLE } from "./cards/AwsSsoStack/config";
 
 import Header from "./components/Header";
 import Footer from "./components/Footer";
@@ -42,7 +37,6 @@ import CardIntro from "./components/CardIntro";
 import ExternalLink from "./components/ExternalLink";
 import GithubLoginCard from "./cards/GithubLogin/GithubLoginCard";
 import GithubLoginV2 from "./cards/GithubLoginV2/GithubLoginV2";
-import GithubSignupCard from "./cards/GithubSignup/GithubSignupCard";
 import RepoCard from "./cards/Repo/RepoCard";
 import RepoV2 from "./cards/RepoV2/RepoV2";
 import AzureLoginCard from "./cards/AzureLogin/AzureLoginCard";
@@ -63,9 +57,7 @@ import CreateAdminUsersCard from "./cards/CreateAdminUsers/CreateAdminUsersCard"
 import CreateAdminUsersV2 from "./cards/CreateAdminUsersV2/CreateAdminUsersV2";
 import DnsVerifyCard from "./cards/DnsVerify/DnsVerifyCard";
 import AccessPassV2 from "./cards/AccessPassV2/AccessPassV2";
-import AwsSsoCard from "./cards/AwsSso/AwsSsoCard";
 import AwsSsoV2 from "./cards/AwsSsoV2/AwsSsoV2";
-import AwsSsoStackCard from "./cards/AwsSsoStack/AwsSsoStackCard";
 import AwsSsoStackV2 from "./cards/AwsSsoStackV2/AwsSsoStackV2";
 import AvdGalleryV2 from "./cards/AvdGalleryV2/AvdGalleryV2";
 import PawImageV2 from "./cards/PawImageV2/PawImageV2";
@@ -91,7 +83,6 @@ function AppDashboard() {
   }
   // ── Hooks ──────────────────────────────────────────────────────────────────
   const githubLogin = addCard(useGithubLoginCard());
-  const githubSignup = addCard(useGithubSignupCard(githubLogin.done));
 
   const githubRepoEnv = addCard(
     useRepoCard({
@@ -136,30 +127,6 @@ function AppDashboard() {
     })
   );
 
-  // AWS console sign-in: the Entra SAML app, then the CloudFormation stack that trusts it.
-  const azureTenantId = azureLogin.confirmedTenantId || azureLogin.account?.tenantId || null;
-  const awsAccountId = githubVariableValues.AWS_ACCOUNT_ID ?? "";
-  const awsSso = addCard(
-    useAwsSsoCard({
-      azureAccount: azureLogin.account,
-      tenantId: azureTenantId,
-      awsAccountId: isAwsAccountId(awsAccountId) ? awsAccountId : null,
-    })
-  );
-  const githubAccount = githubRepoEnv.repo.selectedAccount;
-  const githubRepoId = typeof githubRepoEnv.repo.selectedRepo?.id === "number" ? githubRepoEnv.repo.selectedRepo.id : null;
-  const awsSsoStack = addCard(
-    useAwsSsoStackCard({
-      azureAccount: azureLogin.account,
-      tenantId: azureTenantId,
-      github:
-        githubAccount && githubRepoId !== null
-          ? { org: githubAccount.login, orgId: githubAccount.id, repo: githubRepoEnv.repo.selectedRepo?.name ?? "", repoId: githubRepoId }
-          : null,
-      awsAccountId,
-      roleArn: githubVariableValues.AWS_ROLE_ARN ?? "",
-    })
-  );
   const coreInfra = addCard(
     useCoreInfraCard({
       azureAccount: azureLogin.account,
@@ -359,8 +326,6 @@ function AppDashboard() {
       // ["remote_terminal_infra", "Private Zeninstaller Backend Environment"], // Deprecated: part of the Private hosting environment card; kept for reference.
       // ["private_frontend_infra", "Frontend hosting environment"], // Deprecated: part of the Private hosting environment card; kept for reference.
       ["private_zeninstaller", "Private Zeninstaller"],
-      ["aws_sso", AWS_SSO_TITLE],
-      ["aws_sso_stack", AWS_SSO_STACK_TITLE],
     ] as const).map(([id, title]) => ({
       id,
       title,
@@ -457,12 +422,8 @@ function AppDashboard() {
                 />
               </Box>
 
-              <ProtoCard {...appCtxStore} />
-
               <GithubLoginCard card={cardProps("github_login")} auth={githubLogin} />
               <GithubLoginV2 {...appCtxStore} />
-
-              <GithubSignupCard card={cardProps("github_signup")} signup={githubSignup} onOpenLogin={() => openCard("github_login")} />
 
               <RepoCard card={cardProps("repo")} githubRepo={githubRepoEnv} lockedByPR={false} />
               <RepoV2 appCtxStore={appCtxStore} />
@@ -579,32 +540,14 @@ function AppDashboard() {
               <PawImageV2 {...appCtxStore} />
               <PawDeployV2 {...appCtxStore} />
 
-              <AwsSsoCard
-                card={cardProps("aws_sso")}
-                awsSso={awsSso}
-                githubAccount={githubRepoEnv.repo.selectedAccount}
-                repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-                selectedEnv={githubRepoEnv.env.selectedEnv}
-                variables={githubVariables}
-                githubUrl={githubRepoEnv.githubEnvUrl}
-              />
               <AwsSsoV2 appCtxStore={appCtxStore} />
-
-              <AwsSsoStackCard
-                card={cardProps("aws_sso_stack")}
-                stack={awsSsoStack}
-                tenantId={azureTenantId}
-                repoExists={githubRepoId !== null}
-                githubAccount={githubRepoEnv.repo.selectedAccount}
-                repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-                selectedEnv={githubRepoEnv.env.selectedEnv}
-                variables={githubVariables}
-                githubUrl={githubRepoEnv.githubEnvUrl}
-              />
               <AwsSsoStackV2 appCtxStore={appCtxStore} />
 
               <GaSubscriptionBudget key={GA_SUBSCRIPTION_BUDGET_CARD_ID} {...gaSubscriptionBudgetProps} azureAccount={azureLogin.account} />
               <GaCloudFront key={GA_CLOUDFRONT_CARD_ID} {...gaCloudFrontProps} azureAccount={azureLogin.account} />
+
+              {/* ProtoCard example: uncomment this and the ProtoCard import above to enable the prototype. */}
+              {/* <ProtoCard {...appCtxStore} /> */}
             </Box>
           </Box>
         </Box >

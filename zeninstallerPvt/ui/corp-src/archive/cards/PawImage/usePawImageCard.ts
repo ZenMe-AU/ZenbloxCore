@@ -3,8 +3,8 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { usePrivAvdDeploy, type PrivAvdDeploy, type PrivAvdTarget } from "../../hooks/util/usePrivAvdDeploy";
-import type { CardHook, CardRequirements } from "../../types";
+import { usePrivAvdDeploy, type PrivAvdDeploy, type PrivAvdTarget } from "../../../hooks/util/usePrivAvdDeploy";
+import type { CardHook, CardRequirements } from "../../../types";
 import { PRIVAVD_IMAGE_DIR, PRIVAVD_IMAGE_TITLE } from "./config";
 
 export interface UsePawImageCard extends CardHook, PrivAvdDeploy {

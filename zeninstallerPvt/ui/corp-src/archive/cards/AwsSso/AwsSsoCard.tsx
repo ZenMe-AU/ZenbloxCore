@@ -5,17 +5,17 @@
 
 import { useState, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
-import Caption from "../../components/Caption";
-import Card from "../../components/Card";
-import ErrorText from "../../components/ErrorText";
-import StatusText from "../../components/StatusText";
-import WarningNotice from "../../components/WarningNotice";
-import StepRow from "../StepRow";
-import CloudVariableDetail from "../CloudVariableDetail";
-import { AWS_SSO_ADMIN_GROUP, AWS_SSO_APP_NAME, isAwsAccountId } from "../../config/awsConfig";
-import { AWS_SSO_KEYS } from "../../logic/variables";
-import type { UseGithubVariables } from "../../hooks/useGithubVariables";
-import type { Account, CardChrome, GhEnv } from "../../types";
+import Caption from "../../../components/Caption";
+import Card from "../../../components/Card";
+import ErrorText from "../../../components/ErrorText";
+import StatusText from "../../../components/StatusText";
+import WarningNotice from "../../../components/WarningNotice";
+import StepRow from "../../../cards/StepRow";
+import CloudVariableDetail from "../../../cards/CloudVariableDetail";
+import { AWS_SSO_ADMIN_GROUP, AWS_SSO_APP_NAME, isAwsAccountId } from "../../../config/awsConfig";
+import { AWS_SSO_KEYS } from "../../../logic/variables";
+import type { UseGithubVariables } from "../../../hooks/useGithubVariables";
+import type { Account, CardChrome, GhEnv } from "../../../types";
 import { AWS_SSO_STACK_TITLE } from "../AwsSsoStack/config";
 import { AWS_SSO_SCOPES, AWS_SSO_TITLE } from "./config";
 import type { UseAwsSsoCard } from "./useAwsSsoCard";

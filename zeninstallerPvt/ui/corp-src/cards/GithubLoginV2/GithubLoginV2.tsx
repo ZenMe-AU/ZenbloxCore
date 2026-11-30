@@ -16,6 +16,7 @@ import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import type { AppContext } from "../../appContext";
 import type { UseGithubLoginV2 } from "./useGithubLoginV2";
 import { useGithubLoginV2 } from "./useGithubLoginV2";
+import { GITHUB_SIGNUP_URL } from "../../logic/github";
 
 function Intro() {
   const docsUrl = import.meta.env.VITE_DOCS_URL || "";
@@ -39,7 +40,10 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
     login: onLogin,
     logout: onLogout,
     mode,
-    setMode,
+    selection,
+    setSelection,
+    signupEmail,
+    setSignupEmail,
     backendAvailable,
     token: pat,
     setToken: setPat,
@@ -62,9 +66,9 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
     }
   };
 
-  const handleModeChange = (_: unknown, next: "backend" | "direct" | null) => {
+  const handleModeChange = (_: unknown, next: "backend" | "direct" | "signup" | null) => {
     if (!next) return;
-    setMode(next);
+    setSelection(next);
   };
 
   const handlePatSubmit = () => {
@@ -85,29 +89,24 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
           <Intro />
         </Box>
 
-        {/* Mode toggle — hidden once logged in, and when PAT is the only mode there is nothing to pick */}
-        {!user && backendAvailable && (
+        {!user && (
           <Box sx={{ mb: 2 }}>
-            <Typography color="text.muted" sx={{ mb: 1 }}>
-              <Box component="span" sx={{ fontWeight: 600 }}>
-                Backend
-              </Box>{" "}
-              signs you in through GitHub's OAuth flow and routes GitHub API requests through ZenInstaller's backend; your access token stays in this browser session
-              and is sent with those requests, but is not stored on the server.{" "}
-              <Box component="span" sx={{ fontWeight: 600 }}>
-                Direct (PAT)
-              </Box>{" "}
-              skips the backend entirely; paste your own Personal Access Token and the browser talks to GitHub directly.
-            </Typography>
             <ToggleButtonGroup
-              value={mode}
+              value={selection}
               exclusive
               onChange={handleModeChange}
               size="small"
             >
-              <ToggleButton value="backend">Backend</ToggleButton>
+              {backendAvailable && <ToggleButton value="backend">Backend</ToggleButton>}
               <ToggleButton value="direct">Direct (PAT)</ToggleButton>
+              <ToggleButton value="signup">Sign-Up</ToggleButton>
             </ToggleButtonGroup>
+            {selection === "backend" && (
+              <Typography color="text.muted" sx={{ mt: 1 }}>
+                Backend signs you in through GitHub's OAuth flow and routes GitHub API requests through ZenInstaller's backend; your access token stays in this
+                browser session and is sent with those requests, but is not stored on the server.
+              </Typography>
+            )}
           </Box>
         )}
 
@@ -117,7 +116,36 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
             <Typography color="text.muted">{signingIn ? "Signing you in..." : "Verifying access..."}</Typography>
           </Box>
         ) : !user ? (
-          mode === "direct" ? (
+          selection === "signup" ? (
+            <Box
+              component="form"
+              action={GITHUB_SIGNUP_URL}
+              method="get"
+              target="_blank"
+              rel="noopener noreferrer"
+              sx={{ display: "flex", flexDirection: "column", gap: 2, maxWidth: 480 }}
+            >
+              <Typography color="text.secondary">
+                Enter your email to open GitHub signup in a new tab with it prefilled. Complete the remaining signup steps on GitHub, then return and connect
+                using Backend or Direct (PAT).
+              </Typography>
+              <TextField
+                label="Email address"
+                name="user_email"
+                type="email"
+                autoComplete="email"
+                required
+                fullWidth
+                size="small"
+                value={signupEmail}
+                onChange={(event) => setSignupEmail(event.target.value)}
+                helperText="Your email is sent to GitHub only when you continue. No account is created automatically."
+              />
+              <Button type="submit" variant="contained" sx={{ alignSelf: "flex-start" }}>
+                Continue to GitHub signup
+              </Button>
+            </Box>
+          ) : selection === "direct" ? (
             <Box
               component="form"
               // Gives the browser's password manager a real submit to detect, so it can offer to save the token.
@@ -193,7 +221,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
               disabled={signingIn}
               startIcon={signingIn ? <CircularProgress size={14} sx={{ color: "text.disabled" }} /> : undefined}
             >
-              {signingIn ? "Connecting..." : "Sign in with GitHub"}
+              {signingIn ? "Connecting..." : "Connect with Backend"}
             </Button>
           )
         ) : (

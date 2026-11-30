@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { PrivAvdResource } from "../../components/PrivAvdDeployCard";
+import type { PrivAvdResource } from "../../../components/PrivAvdDeployCard";
 
 export const PRIVAVD_PAW_DIR = "deployPaw";
 export const PRIVAVD_PAW_TITLE = "PAW Azure Virtual Desktop";

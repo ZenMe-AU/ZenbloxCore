@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import PrivAvdDeployCard, { type PrivAvdDeployCardProps } from "../../components/PrivAvdDeployCard";
+import PrivAvdDeployCard, { type PrivAvdDeployCardProps } from "../../../components/PrivAvdDeployCard";
 import { PRIVAVD_IMAGE_DESCRIPTION, PRIVAVD_IMAGE_RESOURCES, PRIVAVD_IMAGE_TITLE } from "./config";
 
 export default function PawImageCard(props: PrivAvdDeployCardProps) {

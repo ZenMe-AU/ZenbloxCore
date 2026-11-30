@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { AWS_SSO_APP_NAME, GITHUB_OIDC_THUMBPRINTS, GITHUB_OIDC_URL, awsConsoleRoleName, awsSamlProviderName } from "../../config/awsConfig";
+import { AWS_SSO_APP_NAME, GITHUB_OIDC_THUMBPRINTS, GITHUB_OIDC_URL, awsConsoleRoleName, awsSamlProviderName } from "../../../config/awsConfig";
 import { AWS_SSO_STACK_TITLE, GITHUB_ROLE_NAME, GITHUB_ROLE_OUTPUT } from "./config";
 
 const consoleRole = (logicalId: string, roleName: string, policy: string) => `

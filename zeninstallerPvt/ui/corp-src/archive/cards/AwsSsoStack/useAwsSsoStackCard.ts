@@ -4,11 +4,11 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { findAwsSsoApp, getAwsSsoSigningCertificate } from "../../api/azureGraph";
-import { AWS_SSO_APP_NAME, isAwsAccountId } from "../../config/awsConfig";
-import { getFederatedSubject } from "../../logic/naming";
-import { PIPELINE } from "../../logic/pipeline";
-import type { AzureAccount, CardHook, CardStatus } from "../../types";
+import { findAwsSsoApp, getAwsSsoSigningCertificate } from "../../../api/azureGraph";
+import { AWS_SSO_APP_NAME, isAwsAccountId } from "../../../config/awsConfig";
+import { getFederatedSubject } from "../../../logic/naming";
+import { PIPELINE } from "../../../logic/pipeline";
+import type { AzureAccount, CardHook, CardStatus } from "../../../types";
 import { GITHUB_ROLE_NAME, GITHUB_ROLE_OUTPUT } from "./config";
 import { samlStackTemplate } from "./samlStackTemplate";
 
