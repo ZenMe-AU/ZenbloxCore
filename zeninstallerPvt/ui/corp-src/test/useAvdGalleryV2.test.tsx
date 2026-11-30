@@ -69,7 +69,7 @@ describe("AvdGalleryV2", () => {
       },
     });
     appStore.update(coreInfraCardId, {
-      title: "Terraform state backend",
+      title: "Private hosting environment 2",
       currentBaseCardStatus: "complete",
       currentStatus: "complete",
     });
@@ -194,11 +194,11 @@ describe("AvdGalleryV2", () => {
     await act(async () => root.unmount());
   });
 
-  it("keeps the legacy Core Infra prerequisite in AppContext", () => {
+  it("waits for Private hosting environment 2 in AppContext", () => {
     appStore.update(coreInfraCardId, {
-      title: "Terraform state backend",
+      title: "Private hosting environment 2",
       currentBaseCardStatus: "ready",
-      currentStatus: "idle",
+      currentStatus: "ready",
     });
     expect(checkPrerequisites(appStore.getSnapshot(), initialCardContext)).toEqual([coreInfraCardId]);
   });
@@ -218,6 +218,6 @@ describe("AvdGalleryV2", () => {
       unmetCardPrerequisites: [],
     });
     expect(ready.lifecycle).toBe("ready");
-    expect(ready.baseCardContext.prerequisiteIds).toEqual(["github_login_v2", "repo_v2", "core_infra"]);
+    expect(ready.baseCardContext.prerequisiteIds).toEqual(["github_login_v2", "repo_v2", "core_infra_v2"]);
   });
 });
