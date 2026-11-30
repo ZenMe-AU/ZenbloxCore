@@ -41,8 +41,12 @@ describe("App - Home Page", () => {
       await expect.poll(() => container.querySelectorAll("#card-access_pass").length).toBe(1);
       expect(container.querySelectorAll("#card-access_pass_v2")).toHaveLength(1);
       expect(container.querySelector("#card-title-access_pass_v2")?.textContent).toContain("Access pass 2");
+      expect(container.querySelector("#card-title-aws_sso_stack_v2")?.textContent).toContain("AWS Single Sign-on Stack 2");
       const store = vi.mocked(createAppContext).mock.results.at(-1)!.value;
       expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({
+        initialised: true, currentBaseCardStatus: "blocked", currentStatus: "blocked",
+      });
+      expect(store.getSnapshot().cards.aws_sso_stack_v2).toMatchObject({
         initialised: true, currentBaseCardStatus: "blocked", currentStatus: "blocked",
       });
     } finally {

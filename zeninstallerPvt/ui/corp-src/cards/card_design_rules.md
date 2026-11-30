@@ -238,7 +238,7 @@ From `zeninstallerPvt/ui`, run the shared focused suites and type/lint checks:
 pnpm exec tsc -b
 pnpm exec eslint corp-src/cards/<CardName> corp-src/components/BaseCard.tsx
 pnpm exec vitest run corp-src/test/basecardlifecycle.test.ts
-pnpm exec vitest run corp-src/test/<CardName>PrerequisiteSelect.test.tsx
+pnpm exec vitest run corp-src/cards/<CardName>/test
 ```
 
 <CardName> also has colocated tests and a local Vitest config. Run those with:
@@ -247,4 +247,4 @@ pnpm exec vitest run corp-src/test/<CardName>PrerequisiteSelect.test.tsx
 pnpm exec vitest run --config corp-src/cards/<CardName>/vitest.config.ts
 ```
 
-When migrating another card, add its tests to the normal discovered test suite where practical so CI runs them with the standard UI test command.
+Keep card-specific tests in the card's `test` folder so the normal UI Vitest configuration discovers them. Cross-card tests remain in `corp-src/test`.

@@ -16,8 +16,8 @@ export default defineConfig({
         },
         test: {
           name: "unit",
-          include: ["*-src/test/**/*.test.{ts,tsx,js,jsx}"],
-          exclude: ["*-src/test/**/*.browser.test.{ts,tsx,js,jsx}"],
+          include: ["*-src/test/**/*.test.{ts,tsx,js,jsx}", "*-src/cards/*/test/**/*.test.{ts,tsx,js,jsx}"],
+          exclude: ["**/*.browser.test.{ts,tsx,js,jsx}"],
           environment: "jsdom",
           setupFiles: ["./vitest.setup.js"],
           globals: true,
@@ -30,7 +30,7 @@ export default defineConfig({
         },
         test: {
           name: "web",
-          include: ["*-src/test/**/*.browser.test.{ts,tsx,js,jsx}"],
+          include: ["*-src/test/**/*.browser.test.{ts,tsx,js,jsx}", "*-src/cards/*/test/**/*.browser.test.{ts,tsx,js,jsx}"],
           browser: {
             enabled: true,
             provider: playwright(),

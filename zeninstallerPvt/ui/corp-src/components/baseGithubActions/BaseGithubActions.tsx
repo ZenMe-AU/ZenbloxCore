@@ -41,7 +41,8 @@ import { assessPrerequisites, isPlanBehind, type PrerequisiteAssessment } from "
 import { getVariableDisplayName } from "../../logic/variables";
 import ViewLink from "../ViewLink";
 import { getWorkflowRunUrl } from "../../logic/github";
-import Card from "../Card";
+import BaseCard from "../BaseCard";
+import type { BaseCardContext, Lifecycle } from "../basecardlifecycle";
 import FieldLabel from "../FieldLabel";
 import InfoTip from "../InfoTip";
 import PermissionNotice from "./PermissionNotice";
@@ -320,6 +321,15 @@ type Props = {
 function Action({ repoFullName, runId }: { repoFullName: string | null; runId?: string }) {
   if (!repoFullName || !runId) return null;
   return <ViewLink href={getWorkflowRunUrl(repoFullName, runId)} label="Open plan run in GitHub" />;
+}
+
+function toBaseCardLifecycle(card: CardChrome, accessError: boolean): Lifecycle {
+  if (card.locked) return "blocked";
+  if (accessError || card.status === "error" || card.status === "unavailable") return "error";
+  if (card.status === "loading") return "loading";
+  if (card.status === "complete") return "complete";
+  if (card.status === "warning") return "action";
+  return "ready";
 }
 
 function BaseGithubActionsContent({
@@ -643,14 +653,54 @@ function BaseGithubActionsContent({
     );
   };
 
+  const lifecycle = toBaseCardLifecycle(card, accessError);
+  const baseCardContext: BaseCardContext = {
+    cardId: card.cardId as BaseCardContext["cardId"],
+    title: stageDef.label,
+    lifecycle,
+    prerequisiteIds: card.requirements.map(({ target }) => target) as BaseCardContext["prerequisiteIds"],
+    unmetCardPrerequisites: lifecycle === "blocked"
+      ? card.requirements.map(({ target }) => target) as BaseCardContext["unmetCardPrerequisites"]
+      : [],
+    summary: !card.locked && !card.unavailable && accessError ? "Insufficient permissions to deploy" : card.summary,
+  };
+
   return (
-    <Card
-      title={stageDef.label}
-      action={<Action repoFullName={repoFullName} runId={stage.runId} />}
-      lockedIntro={renderOperationIntro()}
-      {...card}
-      status={!card.locked && !card.unavailable && accessError ? "error" : card.status}
-      summary={!card.locked && !card.unavailable && accessError ? "Insufficient permissions to deploy" : card.summary}
+    <BaseCard
+      baseCardContext={baseCardContext}
+      expanded={card.expanded}
+      onToggle={card.onToggle}
+      action={!card.locked && !card.unavailable
+        ? <Action repoFullName={repoFullName} runId={stage.runId} />
+        : undefined}
+      blockedIntro={renderOperationIntro()}
+      blockedContent={(
+        <>
+          <Typography sx={{ typography: "body1", color: "text.secondary" }}>
+            Complete these setup steps first.
+          </Typography>
+          {card.requirements.map((requirement) => (
+            <Typography
+              key={requirement.target}
+              className="req-label"
+              component="button"
+              type="button"
+              onClick={() => card.onRequirementClick(requirement.target)}
+              sx={{
+                alignSelf: "flex-start",
+                fontWeight: 500,
+                color: "primary.main",
+                border: 0,
+                p: 0,
+                background: "none",
+                cursor: "pointer",
+              }}
+            >
+              {requirement.label}
+            </Typography>
+          ))}
+        </>
+      )}
     >
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         {renderOperationIntro()}
@@ -658,7 +708,7 @@ function BaseGithubActionsContent({
         {renderPlanSection()}
         {renderLastDeployment()}
       </Box>
-    </Card>
+    </BaseCard>
   );
 }
 
