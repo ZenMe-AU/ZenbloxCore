@@ -8,7 +8,7 @@ import { expect, type BrowserContext, type Locator, type Page, type TestInfo } f
 import JSZip from "jszip";
 import { test, getViewportName } from "../../../../../.playwright/viewportFixture.mjs";
 import { expectSnapshot } from "../../../../../.playwright/testHelper.js";
-import { PRIVAVD_GALLERY_DIR } from "../../../corp-src/cards/AvdGallery/config.ts";
+import { PRIVAVD_GALLERY_DIR } from "../../../corp-src/cards/AvdGalleryV2/config.ts";
 import { PRIVAVD_IMAGE_DIR } from "../../../corp-src/cards/PawImage/config.ts";
 import { PRIVAVD_PAW_DIR } from "../../../corp-src/cards/PawDeploy/config.ts";
 import { GITHUB_API_URL, MICROSOFT_GRAPH_URL } from "../../testInit.js";

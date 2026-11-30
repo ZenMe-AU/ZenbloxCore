@@ -29,12 +29,6 @@ import { useCreateAdminUsersCard } from "./cards/CreateAdminUsers/useCreateAdmin
 import { useDnsVerifyCard } from "./cards/DnsVerify/useDnsVerifyCard";
 import { useCoreInfraCard } from "./cards/CoreInfra/useCoreInfraCard";
 import { usePrivateZeninstallerCard } from "./cards/PrivateZeninstaller/usePrivateZeninstallerCard";
-import { useAccessPassCard } from "./cards/AccessPass/useAccessPassCard";
-// AWS login is unused since the AWS console sign-in stack replaced AWS setup.
-// import { useAwsLoginCard } from "./cards/AwsLogin/useAwsLoginCard";
-import { useAvdGalleryCard } from "./cards/AvdGallery/useAvdGalleryCard";
-import { usePawImageCard } from "./cards/PawImage/usePawImageCard";
-import { usePawDeployCard } from "./cards/PawDeploy/usePawDeployCard";
 import { useAwsSsoCard } from "./cards/AwsSso/useAwsSsoCard";
 import { useAwsSsoStackCard } from "./cards/AwsSsoStack/useAwsSsoStackCard";
 import { isAwsAccountId } from "./config/awsConfig";
@@ -67,15 +61,10 @@ import PrivateZeninstallerCard from "./cards/PrivateZeninstaller/PrivateZeninsta
 import CreateAdminUsersCard from "./cards/CreateAdminUsers/CreateAdminUsersCard";
 import CreateAdminUsersV2 from "./cards/CreateAdminUsersV2/CreateAdminUsersV2";
 import DnsVerifyCard from "./cards/DnsVerify/DnsVerifyCard";
-import AccessPassCard from "./cards/AccessPass/AccessPassCard";
 import AccessPassV2 from "./cards/AccessPassV2/AccessPassV2";
-// import AwsLoginCard from "./cards/AwsLogin/AwsLoginCard";
 import AwsSsoCard from "./cards/AwsSso/AwsSsoCard";
 import AwsSsoStackCard from "./cards/AwsSsoStack/AwsSsoStackCard";
 import AwsSsoStackV2 from "./cards/AwsSsoStackV2/AwsSsoStackV2";
-import AvdGalleryCard from "./cards/AvdGallery/AvdGalleryCard";
-import PawImageCard from "./cards/PawImage/PawImageCard";
-import PawDeployCard from "./cards/PawDeploy/PawDeployCard";
 import AvdGalleryV2 from "./cards/AvdGalleryV2/AvdGalleryV2";
 import PawImageV2 from "./cards/PawImageV2/PawImageV2";
 import PawDeployV2 from "./cards/PawDeployV2/PawDeployV2";
@@ -123,22 +112,12 @@ function AppDashboard() {
       savedTenantId: githubVariableValues.AZURE_TENANT_ID ?? "",
     })
   );
-  // AWS login is unused since the AWS console sign-in stack replaced AWS setup.
-  // const awsLogin = addCard(useAwsLoginCard());
-
   const azureSubscription = addCard(
     useAzureSubscriptionCard({
       azureAccount: azureLogin.account,
       confirmedTenantId: azureLogin.confirmedTenantId,
       manualTenantId: azureLogin.manualTenantId,
       savedSubscriptionId: githubVariableValues.AZURE_SUBSCRIPTION_ID ?? "",
-    })
-  );
-  const azureAccessPass = addCard(
-    useAccessPassCard({
-      azureAccount: azureLogin.account,
-      subscriptionId: azureSubscription.selectedSubscriptionId,
-      confirmedTenantId: azureLogin.confirmedTenantId,
     })
   );
   const azureAppSetup = addCard(
@@ -233,15 +212,6 @@ function AppDashboard() {
     branchMatchError: githubRepoEnv.env.branchMatchError,
     envReady: githubRepoEnv.done,
   });
-
-  const privAvdTarget = {
-    account: githubRepoEnv.repo.selectedAccount,
-    repoName: githubRepoEnv.repo.selectedRepo?.name ?? "",
-    selectedEnv: githubRepoEnv.env.selectedEnv,
-  };
-  const avdGallery = addCard(useAvdGalleryCard(privAvdTarget));
-  const pawImage = addCard(usePawImageCard(privAvdTarget));
-  const pawDeploy = addCard(usePawDeployCard(privAvdTarget));
 
   // ── URL restore + sync ───────────────────────────────────────────────────────
   const urlRestore = useUrlRestore([
@@ -387,7 +357,6 @@ function AppDashboard() {
       // ["remote_terminal_infra", "Private Zeninstaller Backend Environment"], // Deprecated: part of the Private hosting environment card; kept for reference.
       // ["private_frontend_infra", "Frontend hosting environment"], // Deprecated: part of the Private hosting environment card; kept for reference.
       ["private_zeninstaller", "Private Zeninstaller"],
-      // ["aws_login", "AWS login"],
       ["aws_sso", AWS_SSO_TITLE],
       ["aws_sso_stack", AWS_SSO_STACK_TITLE],
     ] as const).map(([id, title]) => ({
@@ -407,18 +376,6 @@ function AppDashboard() {
       title: gaCloudFrontStageDef.label,
       done: gaCloudFrontProps.card.status === "complete",
       chrome: gaCloudFrontProps.card,
-    },
-    ...[avdGallery, pawImage, pawDeploy].map(({ cardId, cardDependencyLabel, done }) => ({
-      id: cardId,
-      title: cardDependencyLabel,
-      done,
-      chrome: cardProps(cardId),
-    })),
-    {
-      id: "access_pass" as const,
-      title: "Access pass",
-      done: allCards.access_pass.done,
-      chrome: cardProps("access_pass"),
     },
   ];
   const completedCount = progressCards.filter((item) => item.done).length;
@@ -574,7 +531,6 @@ function AppDashboard() {
               <CreateAdminUsersCard card={cardProps("create_admin_users")} adminUsers={adminUsers} />
               <CreateAdminUsersV2 appCtxStore={appCtxStore} />
 
-              <AccessPassCard card={cardProps("access_pass")} accessPass={azureAccessPass} />
               <AccessPassV2 appCtxStore={appCtxStore} />
 
               {/* <RemoteTerminalInfraCard // Deprecated: now a section of the Private hosting environment card; kept for reference.
@@ -616,30 +572,9 @@ function AppDashboard() {
                 }
               />
 
-              <AvdGalleryCard
-                card={cardProps("privavd_gallery")}
-                privAvd={avdGallery}
-                {...privAvdTarget}
-                variables={githubVariables}
-              />
-              <PawImageCard
-                card={cardProps("privavd_image")}
-                privAvd={pawImage}
-                {...privAvdTarget}
-                variables={githubVariables}
-              />
-              <PawDeployCard
-                card={cardProps("privavd_paw")}
-                privAvd={pawDeploy}
-                {...privAvdTarget}
-                variables={githubVariables}
-              />
-
               <AvdGalleryV2 {...appCtxStore} />
               <PawImageV2 {...appCtxStore} />
               <PawDeployV2 {...appCtxStore} />
-
-              {/* <AwsLoginCard card={cardProps("aws_login")} awsLogin={awsLogin} /> */}
 
               <AwsSsoCard
                 card={cardProps("aws_sso")}

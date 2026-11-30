@@ -29,7 +29,7 @@ vi.mock("../cards/GithubSignup/useGithubSignupCard", async (importOriginal) => {
 });
 
 describe("App - Home Page", () => {
-  it("renders the original and V2 Access Pass cards alongside each other", async () => {
+  it("renders V2 cards without archived legacy cards", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -38,7 +38,9 @@ describe("App - Home Page", () => {
       await act(async () => root.render(
         <QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><App /></ThemeProvider></QueryClientProvider>
       ));
-      await expect.poll(() => container.querySelectorAll("#card-access_pass").length).toBe(1);
+      await expect.poll(() => container.querySelector("#card-access_pass")).toBeNull();
+      expect(container.querySelector("#card-privavd_gallery")).toBeNull();
+      expect(container.querySelector("#card-aws_login")).toBeNull();
       expect(container.querySelectorAll("#card-access_pass_v2")).toHaveLength(1);
       expect(container.querySelector("#card-title-access_pass_v2")?.textContent).toContain("Access pass 2");
       expect(container.querySelector("#card-title-aws_sso_stack_v2")?.textContent).toContain("AWS Single Sign-on Stack 2");
