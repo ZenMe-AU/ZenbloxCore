@@ -12,7 +12,7 @@ import { ensureScopeConsent } from "../../auth/msal";
 import { scopeResource } from "../../logic/consent";
 import { MissingAccessError } from "../../logic/azureAccess";
 import { ROLE_READ_SCOPES } from "../../config/azureConfig";
-import { ensureCardResourceAccess, type CardAccessGaps, type SubscriptionAccess } from "./useAzureAccessCheck";
+import { ensureCardResourceAccess, useAccessElevation, type CardAccessGaps, type SubscriptionAccess } from "./useAzureAccessCheck";
 import { useProviderRegistration } from "./useProviderRegistration";
 import type { AzureTarget, CardResourceAccessRequest } from "../../types";
 
@@ -71,7 +71,10 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
         })
         : null,
     ]);
-    return { missingRoles: found?.missingRoles ?? null, missingEntra, unregisteredProviders: found?.unregisteredProviders ?? [], missingConsent: found?.missingConsent ?? [] };
+    return {
+      missingRoles: found?.missingRoles ?? null, missingEntra, unregisteredProviders: found?.unregisteredProviders ?? [],
+      missingConsent: found?.missingConsent ?? [], needsElevation: found?.needsElevation ?? false,
+    };
   }, [requestKey]);
 
   const enabled = !!azureAccount && !!subscriptionId;
@@ -134,6 +137,8 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
   const missingEntra = current?.missingEntra ?? null;
   const unregisteredProviders = current?.unregisteredProviders ?? [];
   const missingConsent = current?.missingConsent ?? [];
+  const needsElevation = current?.needsElevation ?? false;
+  const { elevated, elevating, elevateAccess } = useAccessElevation(target, rerun, reportFailure);
   const { ensureRegistered } = useProviderRegistration(target);
   const [registeringProviders, setRegisteringProviders] = useState(false);
   // A click: registering is an Azure write, so it never runs on its own.
@@ -174,6 +179,10 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
     registerProviders,
     missingConsent,
     grantConsent,
+    needsElevation,
+    elevated,
+    elevating,
+    elevateAccess,
   };
 }
 
