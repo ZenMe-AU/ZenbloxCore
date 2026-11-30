@@ -33,7 +33,10 @@ export default defineConfig({
           include: ["*-src/test/**/*.browser.test.{ts,tsx,js,jsx}", "*-src/cards/*/test/**/*.browser.test.{ts,tsx,js,jsx}"],
           browser: {
             enabled: true,
-            provider: playwright(),
+            ui: false,
+            provider: playwright({
+              launchOptions: { args: ["--window-size=1280,900"] },
+            }),
             instances: [{ browser: "chromium" }],
           },
           globals: true,

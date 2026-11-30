@@ -10,7 +10,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { findAwsSsoApp, getAwsSsoSigningCertificate } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
 import { checkPrerequisites } from "../../../components/useBaseCard";
-import { azureLoginCardId, cardId, initialCardContext, initialState, reducer, repoCardId } from "../stateMachine";
+import { awsSsoCardId, cardId, initialCardContext, initialState, reducer, repoCardId } from "../stateMachine";
 import { useAwsSsoStackV2 } from "../useAwsSsoStackV2";
 
 const variableState = vi.hoisted(() => ({
@@ -42,7 +42,7 @@ const repository = {
 } as const;
 
 function completePrerequisites(store: ReturnType<typeof createAppContext>) {
-  store.update(azureLoginCardId, {
+  store.update("azure_login_v2", {
     title: "Azure login 2",
     prerequisiteIds: [],
     currentBaseCardStatus: "complete",
@@ -61,6 +61,12 @@ function completePrerequisites(store: ReturnType<typeof createAppContext>) {
     currentBaseCardStatus: "complete",
     currentStatus: "complete",
     githubRepository: repository,
+  });
+  store.update(awsSsoCardId, {
+    title: "AWS App Registration 2",
+    prerequisiteIds: ["azure_login_v2", "repo_v2"],
+    currentBaseCardStatus: "complete",
+    currentStatus: "complete",
   });
 }
 
@@ -99,10 +105,10 @@ it("returns the exact card shape and stays blocked until v2 prerequisites are co
     expect(rendered.card().baseCardContext).toMatchObject({
       cardId,
       lifecycle: "blocked",
-      unmetCardPrerequisites: [azureLoginCardId, repoCardId],
+      unmetCardPrerequisites: [awsSsoCardId, repoCardId],
       done: false,
     });
-    expect(checkPrerequisites(store.getSnapshot(), initialCardContext)).toEqual([azureLoginCardId, repoCardId]);
+    expect(checkPrerequisites(store.getSnapshot(), initialCardContext)).toEqual([awsSsoCardId, repoCardId]);
   } finally {
     await rendered.unmount();
   }
@@ -183,6 +189,6 @@ it("keeps prerequisite ids while syncing lifecycle state", () => {
     lifecycle: "action",
     unmetCardPrerequisites: [],
   });
-  expect(next.baseCardContext.prerequisiteIds).toEqual([azureLoginCardId, repoCardId]);
+  expect(next.baseCardContext.prerequisiteIds).toEqual([awsSsoCardId, repoCardId]);
   expect(next.baseCardContext.unmetCardPrerequisites).toEqual([]);
 });

@@ -63,6 +63,7 @@ import CreateAdminUsersV2 from "./cards/CreateAdminUsersV2/CreateAdminUsersV2";
 import DnsVerifyCard from "./cards/DnsVerify/DnsVerifyCard";
 import AccessPassV2 from "./cards/AccessPassV2/AccessPassV2";
 import AwsSsoCard from "./cards/AwsSso/AwsSsoCard";
+import AwsSsoV2 from "./cards/AwsSsoV2/AwsSsoV2";
 import AwsSsoStackCard from "./cards/AwsSsoStack/AwsSsoStackCard";
 import AwsSsoStackV2 from "./cards/AwsSsoStackV2/AwsSsoStackV2";
 import AvdGalleryV2 from "./cards/AvdGalleryV2/AvdGalleryV2";
@@ -585,6 +586,7 @@ function AppDashboard() {
                 variables={githubVariables}
                 githubUrl={githubRepoEnv.githubEnvUrl}
               />
+              <AwsSsoV2 appCtxStore={appCtxStore} />
 
               <AwsSsoStackCard
                 card={cardProps("aws_sso_stack")}

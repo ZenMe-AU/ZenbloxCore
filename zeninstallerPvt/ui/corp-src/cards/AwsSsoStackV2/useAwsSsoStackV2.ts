@@ -14,7 +14,6 @@ import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/use
 import { getFederatedSubject } from "../../logic/naming";
 import { PIPELINE } from "../../logic/pipeline";
 import {
-  azureLoginCardId,
   cardId,
   deriveLifecycle,
   getBaseCardContext,
@@ -50,12 +49,12 @@ function errorText(error: unknown): string {
 
 export function useAwsSsoStackV2(appStore: AppContext): UseAwsSsoStackV2 {
   const [state, dispatch] = useReducer(reducer, initialState);
-  const { appContext, prerequisites, unmet, blockedSummary } = useCardAppContext(appStore, initialCardContext);
-  const azureLogin = prerequisites?.[azureLoginCardId];
-  const repo = prerequisites?.[repoCardId];
-  const account = azureLogin?.azureAccount ?? null;
-  const tenantId = azureLogin?.azureTenantId ?? null;
-  const target = repo?.githubRepository ?? null;
+  const { appContext, unmet, blockedSummary } = useCardAppContext(appStore, initialCardContext);
+  const azureLogin = appContext.cards.azure_login_v2;
+  const repo = appContext.cards[repoCardId];
+  const account = azureLogin?.initialised ? azureLogin.azureAccount : null;
+  const tenantId = azureLogin?.initialised ? azureLogin.azureTenantId : null;
+  const target = repo?.initialised ? repo.githubRepository : null;
 
   const certificateQuery = useQuery({
     queryKey: ["aws_sso_stack_v2", "certificate", account?.homeAccountId, tenantId],

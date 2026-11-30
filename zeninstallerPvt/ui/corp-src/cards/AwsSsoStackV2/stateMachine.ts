@@ -21,13 +21,13 @@ declare module "../../appContext" {
   }
 }
 
-export const azureLoginCardId = "azure_login_v2" satisfies BaseCardContext["cardId"];
+export const awsSsoCardId = "aws_sso_v2" satisfies BaseCardContext["cardId"];
 export const repoCardId = "repo_v2" satisfies BaseCardContext["cardId"];
 
 export const initialCardContext = {
   cardId,
   title: AWS_SSO_STACK_V2_TITLE,
-  prerequisiteIds: [azureLoginCardId, repoCardId],
+  prerequisiteIds: [awsSsoCardId, repoCardId],
 } satisfies Omit<BaseCardContext, "lifecycle">;
 
 export type Lifecycle = "blocked" | "loading" | "ready" | "action" | "complete" | "error";
@@ -46,7 +46,7 @@ export type Event = {
 
 export const stateGraph = {
   blocked: {
-    label: "Waiting for Azure login 2 and Repository & environment 2",
+    label: "Waiting for AWS App Registration 2 and Repository & environment 2",
     baseCardLifecycle: "blocked",
     transitions: ["loading", "ready", "action", "complete", "error"],
   },
