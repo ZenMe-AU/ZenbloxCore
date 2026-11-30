@@ -85,7 +85,7 @@ describe("compact button styling", () => {
         const release = { current: () => {} };
         const finishing = new Promise<void>((resolve) => { release.current = resolve; });
         const resourceName = (name: string) => ({ name, apply: vi.fn(), check: async () => true, checking: false, error: null, taken: false });
-        const readyAccess: CardResourceAccess = { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn() };
+        const readyAccess: CardResourceAccess = { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn(), needsElevation: false, elevated: false, elevating: false, elevateAccess: async () => {}, };
         const part = {
           done, status: done ? "complete" as const : "idle" as const,
           steps: [] as SetupStep[], running: false, reset: vi.fn(), runNonce: 0,

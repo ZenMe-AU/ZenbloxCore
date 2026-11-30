@@ -15,7 +15,7 @@ const { mocks } = vi.hoisted(() => ({
       error: null as string | null,
       failureKind: null as "permission" | "authentication" | "request" | null,
       retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(),
-      missingRoles: null, missingEntra: null, unregisteredProviders: [] as string[], registeringProviders: false, registerProviders: async () => {}, missingConsent: [] as string[], grantConsent: vi.fn(),
+      missingRoles: null, missingEntra: null, unregisteredProviders: [] as string[], registeringProviders: false, registerProviders: async () => {}, missingConsent: [] as string[], grantConsent: vi.fn(), needsElevation: false, elevated: false, elevating: false, elevateAccess: async () => {},
     },
     fetchArtifactZip: vi.fn(),
     fetchStageReport: vi.fn(),

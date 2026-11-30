@@ -39,7 +39,7 @@ describe("ensureCardResourceAccess scopes", () => {
 
   it("skips createActions once the resource exists", async () => {
     stubAzure(["/subscriptions/s/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/sa"]);
-    await expect(check([storage])).resolves.toEqual({ missingRoles: null, unregisteredProviders: [], missingConsent: [] });
+    await expect(check([storage])).resolves.toEqual({ missingRoles: null, unregisteredProviders: [], missingConsent: [], needsElevation: false });
   });
 
   it("checks a missing resource in the group of the resource it locates by", async () => {
@@ -73,7 +73,7 @@ describe("ensureCardResourceAccess scopes", () => {
     }));
     const request = { resourceProviders: ["Microsoft.Web", "Microsoft.Storage", "Microsoft.Insights"], appConsent: [], entraRoles: [],
       armRoles: [{ scope: { resourceGroup: "rg-a" }, actions: ["Microsoft.Web/sites/write"] }, { scope: { resourceGroup: "rg-b" }, actions: ["Microsoft.Web/sites/write"] }] };
-    await expect(ensureCardResourceAccess(account, "s", request)).resolves.toEqual({ missingRoles: null, unregisteredProviders: [], missingConsent: [] });
+    await expect(ensureCardResourceAccess(account, "s", request)).resolves.toEqual({ missingRoles: null, unregisteredProviders: [], missingConsent: [], needsElevation: false });
     // Three providers and two groups, none waiting on another.
     expect(most).toBeGreaterThanOrEqual(5);
   });
@@ -85,14 +85,14 @@ describe("ensureCardResourceAccess scopes", () => {
       return json({ registrationState: path.endsWith("/Microsoft.AAD") ? "NotRegistered" : "Registered" });
     }));
     await expect(ensureCardResourceAccess(account, "s", { resourceProviders: ["Microsoft.Web", "Microsoft.AAD"], appConsent: [], armRoles: [], entraRoles: [] }))
-      .resolves.toEqual({ missingRoles: null, unregisteredProviders: ["Microsoft.AAD"], missingConsent: [] });
+      .resolves.toEqual({ missingRoles: null, unregisteredProviders: ["Microsoft.AAD"], missingConsent: [], needsElevation: false });
   });
 
   it("returns only the scopes without consent", async () => {
     stubAzure([]);
     const scopes = ["https://graph.microsoft.com/Application.ReadWrite.All", "https://graph.microsoft.com/Mail.Send"];
     await expect(ensureCardResourceAccess(account, "s", { resourceProviders: [], appConsent: scopes, armRoles: [], entraRoles: [] }))
-      .resolves.toEqual({ missingRoles: null, unregisteredProviders: [], missingConsent: ["https://graph.microsoft.com/Mail.Send"] });
+      .resolves.toEqual({ missingRoles: null, unregisteredProviders: [], missingConsent: ["https://graph.microsoft.com/Mail.Send"], needsElevation: false });
   });
 
   it("reports missing roles, providers and consent together", async () => {
@@ -104,6 +104,29 @@ describe("ensureCardResourceAccess scopes", () => {
       missingRoles: expect.stringContaining("Missing permissions: Microsoft.Resources/subscriptions/providers/read, Microsoft.AAD/register/action, Microsoft.Web/sites/write"),
       unregisteredProviders: ["Microsoft.AAD"],
       missingConsent: ["https://graph.microsoft.com/Mail.Send"],
+      needsElevation: false,
     });
+  });
+
+  const ROOT = "/providers/Microsoft.Management/managementGroups/t";
+  const tenantRole: ArmRole = { scope: "tenant", actions: ["Microsoft.Authorization/roleAssignments/write"] };
+  // The caller holds Owner on the subscription only; the root answers as given.
+  const stubRoot = (root: () => Response) => vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+    new URL(url).pathname.startsWith(ROOT) ? root() : json({ value: [{ actions: ["*"] }] })));
+
+  it("needs elevation when the tenant root is missing, also when Azure denies reading it", async () => {
+    for (const root of [() => json({ value: [] }), () => new Response("denied", { status: 403 })]) {
+      stubRoot(root);
+      await expect(check([{ scope: "subscription", actions: ["Microsoft.Authorization/roleAssignments/write"] }, tenantRole]))
+        .resolves.toMatchObject({ missingRoles: expect.stringContaining(`Azure access required at ${ROOT}`), needsElevation: true });
+    }
+  });
+
+  it("doesn't need elevation when the root is granted or only another scope is missing", async () => {
+    stubRoot(() => json({ value: [{ actions: ["Microsoft.Authorization/*"] }] }));
+    await expect(check([tenantRole])).resolves.toMatchObject({ missingRoles: null, needsElevation: false });
+    vi.stubGlobal("fetch", vi.fn(async () => json({ value: [] })));
+    await expect(check([{ scope: "subscription", actions: ["Microsoft.Authorization/roleAssignments/write"] }]))
+      .resolves.toMatchObject({ missingRoles: expect.any(String), needsElevation: false });
   });
 });

@@ -29,7 +29,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("ensureCardResourceAccess for another principal", () => {
   it("counts a role inherited from a management group", async () => {
     stubAssignments(["/providers/Microsoft.Management/managementGroups/root"]);
-    await expect(check(request)).resolves.toEqual({ missingRoles: null, unregisteredProviders: [], missingConsent: [] });
+    await expect(check(request)).resolves.toEqual({ missingRoles: null, unregisteredProviders: [], missingConsent: [], needsElevation: false });
   });
 
   it("ignores a role held only on a resource group below the scope", async () => {
@@ -40,7 +40,7 @@ describe("ensureCardResourceAccess for another principal", () => {
   it("checks a child under the principal's resource for the same principal", async () => {
     stubAssignments(["/subscriptions/s"]);
     await expect(check([{ scope: { resourceGroup: "rg", resource: "Microsoft.Storage/storageAccounts/sa" }, objectId: "sp", actions: ["*/read"], children: [{ path: "blobServices/default", actions: ["*/read"] }] }]))
-      .resolves.toEqual({ missingRoles: null, unregisteredProviders: [], missingConsent: [] });
+      .resolves.toEqual({ missingRoles: null, unregisteredProviders: [], missingConsent: [], needsElevation: false });
   });
 
   it("still checks the signed-in user's roles in the same request against the user", async () => {

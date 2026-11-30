@@ -59,7 +59,7 @@ describe("shared UI building blocks", () => {
         access: {
           status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(),
           missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false,
-          registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn(),
+          registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn(), needsElevation: false, elevated: false, elevating: false, elevateAccess: async () => {},
         },
         consentRequired: false, requestAccessPassConsent: async () => {}, running: false, reset: vi.fn(), runForUser: async () => null,
         result: { accessPassValue: "test-pass", tenantId: "tenant", targetUserId: "user-1", tapMethodId: "tap-1" },
@@ -124,7 +124,7 @@ describe("shared UI building blocks", () => {
         const root = createRoot(container);
         const storageKey = `setup-activity-${mode}-${width}`;
         localStorage.removeItem(storageKey);
-        const access: CardResourceAccess = { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn() };
+        const access: CardResourceAccess = { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn(), needsElevation: false, elevated: false, elevating: false, elevateAccess: async () => {}, };
         const common = { status: "warning" as CardStatus, summary: "", done: false, steps: [] as SetupStep[], plannedSteps: [] as SetupStep[], running: false, run: async () => {}, reset: vi.fn(), runNonce: 0, cardRequirements: [], cardDependencyLabel: "Set up" };
         const appReg: UseAzureAppRegistrationCard = {
           ...common, cardId: "azure_app_registration", summary: "Create app registration", managementAccess: access,
@@ -303,7 +303,7 @@ describe("shared UI building blocks", () => {
         localStorage.removeItem(storageKey);
         const access: CardResourceAccess = {
           status: "error", failureKind: "permission", error: "Activate the required Azure role", retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(),
-          missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn(),
+          missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn(), needsElevation: false, elevated: false, elevating: false, elevateAccess: async () => {},
         };
         const latest = { version: "2", sha: "123456789", runId: "12", artifactId: 4, builtAt: 20 };
         const variables = { values: { VITE_GITHUB_CLIENT_ID: "client" }, loading: false, refreshing: false, error: false, onRefresh: async () => {}, onConfirmed: vi.fn() };

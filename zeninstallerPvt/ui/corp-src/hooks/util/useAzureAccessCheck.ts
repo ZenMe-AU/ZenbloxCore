@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { getAzureAccessFailureKind, type AzureAccessFailureKind } from "../../logic/azureAccessFailure";
 import { getToken, hasScopeConsent } from "../../auth/msal";
 import {
-  armExists, ensureManagementAccess, ensureResourceGroupCreationAccess, findResourceGroupOf, formatAzureAccessError, getProviderRegistrationState,
+  armExists, elevateAzureAccess, ensureManagementAccess, ensureResourceGroupCreationAccess, findResourceGroupOf, formatAzureAccessError, getProviderRegistrationState,
   listRoleAssignments, readPermissionsAtScope, readRolePermissions, subscriptionScope, type ArmPermission, type ManagementAccessRequirement,
 } from "../../api/azureArm";
 import { ARM_SCOPES, RESOURCE_GROUP_ACCESS } from "../../config/azureConfig";
@@ -69,6 +69,40 @@ export function useSubscriptionAccess(
   return { status, error, failureKind: current ? result.failureKind : null, retry: () => setAttempt((previous) => previous + 1) };
 }
 
+// Only a Global Administrator may elevate; anyone else needs a role assigned at the root.
+function formatElevationError(error: unknown): string {
+  const details = error instanceof Error ? error.message : String(error);
+  if (!/^403\b/.test(details)) return formatAzureAccessError(error);
+  return `Azure didn't elevate your access. Only a Global Administrator can. Otherwise, ask someone with Owner or User Access Administrator on the tenant root management group to assign you a role there, then recheck.\n\nDetails: ${details}`;
+}
+
+// The Elevate access button for a check that found the tenant root missing; the access hooks of both card generations share it.
+export function useAccessElevation(
+  { azureAccount, tenantId }: Pick<AzureTarget, "azureAccount" | "tenantId">,
+  rerun: () => void,
+  reportFailure: (error: unknown, format: (error: unknown) => string) => void,
+) {
+  // Kept per account and tenant, so the button doesn't come back while Azure applies the elevation.
+  const [elevatedFor, setElevatedFor] = useState<string | null>(null);
+  const [elevating, setElevating] = useState(false);
+  const elevated = elevatedFor === `${azureAccount?.homeAccountId}|${tenantId}`;
+  // A click: elevating changes the caller's Azure access tenant-wide, so it never runs on its own. Rechecks once it's done.
+  const elevateAccess = async () => {
+    if (!azureAccount) return;
+    setElevating(true);
+    try {
+      await elevateAzureAccess(azureAccount, tenantId);
+      setElevatedFor(`${azureAccount.homeAccountId}|${tenantId}`);
+      rerun();
+    } catch (error) {
+      reportFailure(error, formatElevationError);
+    } finally {
+      setElevating(false);
+    }
+  };
+  return { elevated, elevating, elevateAccess };
+}
+
 export function useAzureAccessCheck(target: AzureTarget): ResourceGroupCreationAccess {
   return useSubscriptionAccess(target, ensureResourceGroupCreationAccess);
 }
@@ -81,7 +115,8 @@ type CardAccessCheck = {
 };
 
 // What the checks found missing, all at once: roles (the message per principal), providers to register, scopes to consent to.
-export type CardAccessGaps = { missingRoles: string | null; unregisteredProviders: string[]; missingConsent: string[] };
+// needsElevation: the signed-in user is missing access at the tenant root management group, which a Global Administrator gets by elevating.
+export type CardAccessGaps = { missingRoles: string | null; unregisteredProviders: string[]; missingConsent: string[]; needsElevation: boolean };
 
 // Missing resources are checked at their existing parent; missing groups need subscription access.
 export async function ensureCardResourceAccess(
@@ -104,20 +139,27 @@ export async function ensureCardResourceAccess(
   // Requirements per principal, in the request's order: "" is the signed-in user, else an Entra object id.
   const byPrincipal = new Map([["", providers.requirements]]);
   for (const { objectId, requirements } of roles) byPrincipal.set(objectId, [...byPrincipal.get(objectId) ?? [], ...requirements]);
+  const root = tenantRootScope(check);
+  // Azure may deny reading your permissions at the root when you hold no role there; that means none.
+  const read = (scope: string, objectId: string) => permissionsAt(check, scope, objectId).catch((err: unknown) => {
+    if (!objectId && scope === root && err instanceof Error && err.message.startsWith("403")) return [];
+    throw err;
+  });
   // Missing roles are kept, not thrown, so providers and consent are still reported; a check that can't run still throws.
-  const missingRoles = (await Promise.all([...byPrincipal].map(([objectId, requirements]) =>
-    ensureManagementAccess(account, requirements, overrideTenantId, (scope) => permissionsAt(check, scope, objectId), objectId
+  const gaps = (await Promise.all([...byPrincipal].map(([objectId, requirements]) =>
+    ensureManagementAccess(account, requirements, overrideTenantId, (scope) => read(scope, objectId), objectId
       ? `Principal ${objectId} needs these. Assign it a role that includes them at the listed scopes in Access control (IAM), then recheck.`
       : undefined
-    ).then(() => "", (err: unknown) => {
+    ).then(() => null, (err: unknown) => {
       if (!(err instanceof MissingAccessError)) throw err;
-      return err.message;
+      return { objectId, error: err };
     })
-  ))).filter(Boolean);
+  ))).filter((gap) => gap !== null);
   return {
-    missingRoles: missingRoles.join("\n\n") || null,
+    missingRoles: gaps.map((gap) => gap.error.message).join("\n\n") || null,
     unregisteredProviders: providers.unregistered,
     missingConsent: request.appConsent.filter((_, index) => !consented[index]),
+    needsElevation: gaps.some((gap) => !gap.objectId && gap.error.scopes.includes(root)),
   };
 }
 
@@ -163,6 +205,9 @@ const groupExists = (check: CardAccessCheck, group: string) =>
 const locateGroup = (check: CardAccessCheck, resource: string) =>
   cached(check, `locate ${resource.split("/").slice(0, 3).join("/")}`, async () => findResourceGroupOf(await armToken(check), check.subscriptionId, resource));
 
+// The tenant root management group, which shares the tenant's id.
+const tenantRootScope = (check: CardAccessCheck) => `/providers/Microsoft.Management/managementGroups/${check.overrideTenantId || check.account.tenantId}`;
+
 // Children are checked like roles of their own, under the parent resource.
 function withChildren({ children = [], ...role }: ArmRole): ArmRole[] {
   const { scope } = role;
@@ -175,7 +220,7 @@ function withChildren({ children = [], ...role }: ArmRole): ArmRole[] {
 // Creating the group adds its own requirement to requirements.
 async function resolveScope(check: CardAccessCheck, scope: ArmScope, requirements: ManagementAccessRequirement[]): Promise<string> {
   if (scope === "subscription") return check.sub;
-  if (scope === "tenant") return `/providers/Microsoft.Management/managementGroups/${check.overrideTenantId || check.account.tenantId}`;
+  if (scope === "tenant") return tenantRootScope(check);
   const { resource, mustExist } = scope;
   const missing = (path: string) => new Error(`Azure resource ${path} does not exist. Run its environment setup card first.`);
   const ownGroup = `${check.sub}/resourceGroups/${scope.resourceGroup}`;
