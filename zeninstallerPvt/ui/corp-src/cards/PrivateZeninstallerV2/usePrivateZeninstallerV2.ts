@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useMemo, useReducer, useRef } from "react";
+import { useEffect, useMemo, useReducer } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
@@ -14,7 +14,6 @@ import { functionAppFromApiUrl, getFunctionAppName, getWebStorageAccountName } f
 import { zeninstallerPvtAccess } from "./config";
 import {
   azureLoginCardId,
-  canLifecycleTransition,
   cardId,
   deriveStatus,
   getBaseCardContext,
@@ -23,6 +22,7 @@ import {
   initialState,
   reducer,
   repoCardId,
+  sameIds,
   subscriptionCardId,
   type Lifecycle,
 } from "./stateMachine";
@@ -42,7 +42,7 @@ type PrivateContext = {
 };
 
 export interface UsePrivateZeninstallerV2 {
-  baseCardContext: BaseCardContext<Lifecycle>;
+  baseCardContext: BaseCardContext<Lifecycle> & { done: boolean };
   privateContext: PrivateContext;
 }
 
@@ -76,29 +76,17 @@ export function usePrivateZeninstallerV2(appStore: AppContext): UsePrivateZenins
   const backend = useBackendPart(target, appName);
   const web = useWebPart(target, storageAccountName, variables.values);
 
-  const prerequisitesMet = !!prerequisites;
-  const status = deriveStatus(state, {
-    prerequisitesMet,
+  const { lifecycle, summary } = deriveStatus(state.lifecycle, {
+    prerequisitesMet: !!prerequisites,
     blockedSummary,
     checking: variables.loading || [backend, web].some((part) => part.loadingLatest || part.loadingDeployed)
       || access.status === "checking" || access.status === "idle",
     parts: [backend, web],
   });
-  const { lifecycle, firstCheckDone } = status;
-  const baseCardContext = getBaseCardContext(status, unmet);
-  useEffect(() => {
-    if (!prerequisitesMet) dispatch({ type: "blocked" });
-    else if (firstCheckDone) dispatch({ type: "first-check-finished" });
-  }, [prerequisitesMet, firstCheckDone]);
-  // The graph documents the derived moves; flag one it doesn't list so the diagram gets fixed, not the card blocked.
-  const previousLifecycleRef = useRef(lifecycle);
-  useEffect(() => {
-    const previous = previousLifecycleRef.current;
-    previousLifecycleRef.current = lifecycle;
-    if (import.meta.env.DEV && previous !== lifecycle && !canLifecycleTransition(previous, lifecycle)) {
-      console.warn(`${cardId}: ${previous} → ${lifecycle} is not in stateGraph`);
-    }
-  }, [lifecycle]);
+  if (state.lifecycle !== lifecycle || !sameIds(state.baseCardContext.unmetCardPrerequisites, unmet)) {
+    dispatch({ type: "sync", lifecycle, unmetCardPrerequisites: unmet });
+  }
+  const baseCardContext = getBaseCardContext(state, summary);
 
   useEffect(() => {
     appStore.update(cardId, {

@@ -4,7 +4,13 @@
  */
 
 import type { AppContextCardId } from "../../appContext";
-import type { Lifecycle as BaseCardLifecycle, BaseCardContext, BaseCardStateGraph } from "../../components/basecardlifecycle";
+import type {
+  BaseCardContext,
+  BaseCardState,
+  BaseCardStateGraph,
+  BaseCardStateMachine,
+  Lifecycle as BaseCardLifecycle,
+} from "../../components/basecardlifecycle";
 import type { CardStatus, SetupStep } from "../../types";
 
 export const cardId = "private_zeninstaller_v2" as const;
@@ -30,7 +36,8 @@ export const initialCardContext = {
 // One card over two parts, the backend and the frontend; each builds and deploys on its own, and both can run at once.
 export type Lifecycle = "blocked" | "checking" | "configure" | "ready" | "building" | "deploying" | "complete" | "error";
 
-// Losing a prerequisite blocks the card from anywhere; that move isn't drawn.
+// The path one part takes. The card shows whichever part leads, so with both running it can jump between any of these after checking;
+// those moves aren't drawn, and only leaving blocked is guarded. The parts' own commands are guarded by partGraph.
 export const stateGraph = {
   blocked: {
     label: "Blocked",
@@ -43,40 +50,39 @@ export const stateGraph = {
     baseCardLifecycle: "loading",
     transitions: ["configure", "ready", "complete", "error"],
   },
-  // A part not yet on its latest build is missing a setting it builds with; the other part can still build or deploy.
+  // A part is missing a setting it builds with, even if what is live was built before it went missing.
   configure: {
     label: "Configure",
     baseCardLifecycle: "ready",
-    transitions: ["ready", "building", "deploying", "error"],
+    transitions: ["ready", "complete"],
   },
   // A part has a build to make or deploy.
   ready: {
     label: "Ready",
     baseCardLifecycle: "ready",
-    transitions: ["configure", "building", "deploying", "complete", "error"],
+    transitions: ["building", "deploying"],
   },
-  // While one part builds, the other can deploy; deploying is shown first.
   building: {
     label: "Building",
     baseCardLifecycle: "action",
-    transitions: ["configure", "ready", "deploying", "complete", "error"],
+    transitions: ["ready", "error"],
   },
   deploying: {
     label: "Deploying",
     baseCardLifecycle: "action",
-    transitions: ["configure", "ready", "building", "complete", "error"],
+    transitions: ["complete", "error"],
   },
   // Both parts run their latest build. A new build makes it ready again.
   complete: {
     label: "Deployed",
     baseCardLifecycle: "complete",
-    transitions: ["configure", "ready", "building", "deploying", "error"],
+    transitions: ["building", "ready", "configure"],
   },
-  // A part's build or deploy failed, or a read or the Azure access check couldn't run. Either part can still build or deploy.
+  // A part's build or deploy failed, or a read or the Azure access check couldn't run. Building or deploying again retries it.
   error: {
     label: "Error",
     baseCardLifecycle: "error",
-    transitions: ["configure", "ready", "building", "deploying", "complete"],
+    transitions: ["building", "deploying"],
   },
 } as const satisfies BaseCardStateGraph<Lifecycle>;
 
@@ -84,20 +90,19 @@ export function toBaseCardLifecycle(state: Lifecycle): BaseCardLifecycle {
   return stateGraph[state].baseCardLifecycle;
 }
 
-export function canLifecycleTransition(from: Lifecycle, to: Lifecycle): boolean {
-  return to === "blocked" || stateGraph[from].transitions.some((lifecycle) => lifecycle === to);
-}
-
 // ─── A part's state ───────────────────────────────────────────────────────────
 
 // A failure as the part shows it: the detail in its body, the few words in its header.
 export type PartError = { message: string; summary: string };
 
-// What only the card decides for one part. Its builds and what is live are what GitHub and Azure say, never stored here.
+// What the card is running on one part. A part starts in configure and leaves it once its build settings are set;
+// the backend has none, so it passes straight through. Its builds and what is live are what GitHub and Azure say, never stored or guarded here.
+export type PartLifecycle = "configure" | "idle" | "building" | "deploying";
+
+// What only the card decides for one part.
 export type PartState = {
-  building: boolean;
+  lifecycle: PartLifecycle;
   buildError: PartError | null; // The build couldn't start, or its report didn't come in time.
-  deploying: boolean;
   steps: SetupStep[];
   deployError: string | null;
 };
@@ -107,18 +112,42 @@ export type PartEvent =
   | { type: "build-finished"; error?: PartError }
   | { type: "deploy-started"; steps: SetupStep[] }
   | { type: "step-updated"; stepId: string; status: SetupStep["status"]; detail?: string; progress?: number }
-  | { type: "deploy-finished"; error?: string }; // A failed deploy marks the step it was on.
+  | { type: "deploy-finished"; error?: string } // A failed deploy marks the step it was on.
+  | { type: "configuration-missing" }
+  | { type: "configuration-set" };
 
-export const initialPartState: PartState = { building: false, buildError: null, deploying: false, steps: [], deployError: null };
+export const initialPartState: PartState = { lifecycle: "configure", buildError: null, steps: [], deployError: null };
+
+// A part runs one command at a time: build or deploy starts only when idle, and a command's progress and end come only while it runs.
+// A missing setting holds the part in configure; one that goes missing mid-run takes effect once the run ends.
+export const partGraph = {
+  "configuration-missing": { from: "idle", to: "configure" },
+  "configuration-set": { from: "configure", to: "idle" },
+  "build-started": { from: "idle", to: "building" },
+  "build-finished": { from: "building", to: "idle" },
+  "deploy-started": { from: "idle", to: "deploying" },
+  "step-updated": { from: "deploying", to: "deploying" },
+  "deploy-finished": { from: "deploying", to: "idle" },
+} as const satisfies Record<PartEvent["type"], { from: PartLifecycle; to: PartLifecycle }>;
+
+// The Build and Deploy buttons ask this too, so a disabled button isn't the only guard.
+export function canPartTransition(state: PartState, event: PartEvent["type"]): boolean {
+  return state.lifecycle === partGraph[event].from;
+}
 
 export function partReducer(state: PartState, event: PartEvent): PartState {
+  if (!canPartTransition(state, event.type)) throw new Error(`${cardId}: a part cannot take ${event.type} while ${state.lifecycle}`);
+  const lifecycle = partGraph[event.type].to;
   switch (event.type) {
+    case "configuration-missing":
+    case "configuration-set":
+      return { ...state, lifecycle };
     case "build-started":
-      return { ...state, building: true, buildError: null, deployError: null };
+      return { ...state, lifecycle, buildError: null, deployError: null };
     case "build-finished":
-      return { ...state, building: false, buildError: event.error ?? null };
+      return { ...state, lifecycle, buildError: event.error ?? null };
     case "deploy-started":
-      return { ...state, deploying: true, steps: event.steps, deployError: null, buildError: null };
+      return { ...state, lifecycle, steps: event.steps, deployError: null, buildError: null };
     case "step-updated":
       return {
         ...state,
@@ -128,7 +157,7 @@ export function partReducer(state: PartState, event: PartEvent): PartState {
       const { error } = event;
       return {
         ...state,
-        deploying: false,
+        lifecycle,
         deployError: error ?? null,
         steps: error ? state.steps.map((step) => (step.status === "running" ? { ...step, status: "error", detail: error } : step)) : state.steps,
       };
@@ -138,19 +167,40 @@ export function partReducer(state: PartState, event: PartEvent): PartState {
 
 // ─── Card state ───────────────────────────────────────────────────────────────
 
-export type State = { firstCheckDone: boolean }; // The first check since the card was last blocked has finished.
+// The lifecycle is what GitHub, Azure and the parts' runs say; the hook syncs it here each render.
+export type State = BaseCardState<Lifecycle> & {
+  baseCardContext: Omit<BaseCardContext<Lifecycle>, "lifecycle"> & {
+    unmetCardPrerequisites: AppContextCardId[];
+  };
+};
 
-export type Event = { type: "first-check-finished" } | { type: "blocked" };
+export type Event = { type: "sync"; lifecycle: Lifecycle; unmetCardPrerequisites: readonly AppContextCardId[] };
 
-export const initialState: State = { firstCheckDone: false };
+export const initialState: State = {
+  lifecycle: "blocked",
+  baseCardContext: {
+    ...initialCardContext,
+    unmetCardPrerequisites: [...initialCardContext.prerequisiteIds],
+  },
+};
+
+export const sameIds = (left: readonly string[], right: readonly string[]) =>
+  left.length === right.length && left.every((id, index) => id === right[index]);
+
+// The card's lifecycle follows its parts, so the one rule it keeps is not leaving blocked while a prerequisite is unmet.
+export function canTransition(state: State, lifecycle: Lifecycle): boolean {
+  return lifecycle === "blocked" || state.baseCardContext.unmetCardPrerequisites.length === 0;
+}
 
 export function reducer(state: State, event: Event): State {
-  switch (event.type) {
-    case "first-check-finished":
-      return state.firstCheckDone ? state : { firstCheckDone: true };
-    case "blocked":
-      return state.firstCheckDone ? initialState : state;
+  const baseCardContext = sameIds(state.baseCardContext.unmetCardPrerequisites, event.unmetCardPrerequisites)
+    ? state.baseCardContext
+    : { ...state.baseCardContext, unmetCardPrerequisites: [...event.unmetCardPrerequisites] };
+  if (!canTransition({ ...state, baseCardContext }, event.lifecycle)) {
+    throw new Error(`${cardId}: cannot move to ${event.lifecycle} with unmet prerequisites ${event.unmetCardPrerequisites.join(", ")}`);
   }
+  if (state.lifecycle === event.lifecycle && baseCardContext === state.baseCardContext) return state;
+  return { lifecycle: event.lifecycle, baseCardContext };
 }
 
 // ─── Lifecycle and messages ───────────────────────────────────────────────────
@@ -165,36 +215,43 @@ export type StatusInput = {
   parts: readonly PartStatus[];
 };
 
-export type Status = { lifecycle: Lifecycle; summary: string; firstCheckDone: boolean };
+export type Status = { lifecycle: Lifecycle; summary: string };
 
-export function deriveStatus(state: State, input: StatusInput): Status {
-  // Reported back to the reducer, which latches it; until then the card is checking.
-  const firstCheckDone = input.prerequisitesMet && (state.firstCheckDone || !input.checking);
+// Checking only until the first reads since the card was blocked are in; a later reread keeps the card where it is.
+export function deriveStatus(previous: Lifecycle, input: StatusInput): Status {
   const { parts } = input;
   const failed = parts.find((part) => part.status === "error");
-  const unconfigured = parts.find((part) => part.needsConfiguration && !part.done);
+  const unconfigured = parts.find((part) => part.needsConfiguration);
   const lifecycle: Lifecycle = !input.prerequisitesMet ? "blocked"
-    : !state.firstCheckDone ? "checking"
+    : (previous === "blocked" || previous === "checking") && input.checking ? "checking"
     : parts.some((part) => part.deploying) ? "deploying"
     : parts.some((part) => part.building) ? "building"
     : failed ? "error"
-    : parts.every((part) => part.done) ? "complete"
     : unconfigured ? "configure"
+    : parts.every((part) => part.done) ? "complete"
     : "ready";
   // The header speaks for the part the lifecycle names: one deploying or building, else a failed one, else one missing a setting, else the first not yet deployed.
   const pending = parts.find((part) => part.deploying) ?? parts.find((part) => part.building) ?? failed ?? unconfigured ?? parts.find((part) => !part.done);
   const summary = lifecycle === "blocked" ? input.blockedSummary
     : lifecycle === "checking" ? "Checking build and deployment"
     : pending?.summary ?? "Deployed";
-  return { lifecycle, summary, firstCheckDone };
+  return { lifecycle, summary };
 }
 
-export function getBaseCardContext({ lifecycle, summary }: Status, unmetCardPrerequisites: readonly AppContextCardId[]): BaseCardContext<Lifecycle> {
+export function getBaseCardContext(state: State, summary: string): BaseCardContext<Lifecycle> & { done: boolean } {
   return {
-    ...initialCardContext,
-    unmetCardPrerequisites,
+    ...state.baseCardContext,
+    lifecycle: toBaseCardLifecycle(state.lifecycle),
     summary,
-    lifecycle: toBaseCardLifecycle(lifecycle),
-    stateMachine: { graph: stateGraph, currentState: lifecycle },
+    done: state.lifecycle === "complete" && state.baseCardContext.unmetCardPrerequisites.length === 0,
+    stateMachine: { graph: stateGraph, currentState: state.lifecycle },
   };
 }
+
+export const stateMachine: BaseCardStateMachine<Lifecycle, State, Event> = {
+  graph: stateGraph,
+  initialState,
+  reducer,
+  canTransition,
+  toBaseCardLifecycle,
+};

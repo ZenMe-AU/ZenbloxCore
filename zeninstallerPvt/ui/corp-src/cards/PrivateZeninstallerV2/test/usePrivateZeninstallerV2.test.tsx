@@ -7,10 +7,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import JSZip from "jszip";
-import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
-import { createAppContext } from "../appContext";
-import { canLifecycleTransition, cardId } from "../cards/PrivateZeninstallerV2/stateMachine";
-import { usePrivateZeninstallerV2, type UsePrivateZeninstallerV2 } from "../cards/PrivateZeninstallerV2/usePrivateZeninstallerV2";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createAppContext } from "../../../appContext";
+import { canPartTransition, canTransition, cardId, deriveStatus, initialPartState, initialState, partReducer, reducer, type Lifecycle } from "../stateMachine";
+import { usePrivateZeninstallerV2, type UsePrivateZeninstallerV2 } from "../usePrivateZeninstallerV2";
 
 const { mocks, githubVariables } = vi.hoisted(() => ({
   mocks: {
@@ -31,11 +31,11 @@ const { mocks, githubVariables } = vi.hoisted(() => ({
   githubVariables: { values: {} as Record<string, string> },
 }));
 
-vi.mock("../api/github", async (importOriginal) => ({
+vi.mock("../../../api/github", async (importOriginal) => ({
   ...await importOriginal<object>(),
   createGithubApi: () => ({ fetchStageReport: mocks.fetchStageReport, triggerWorkflow: mocks.triggerWorkflow, fetchArtifactZip: mocks.fetchArtifactZip }),
 }));
-vi.mock("../api/azureArm", async (importOriginal) => ({
+vi.mock("../../../api/azureArm", async (importOriginal) => ({
   ...await importOriginal<object>(),
   fetchDeployedBackend: mocks.fetchDeployedBackend,
   findFunctionAppGroup: mocks.findFunctionAppGroup,
@@ -43,15 +43,15 @@ vi.mock("../api/azureArm", async (importOriginal) => ({
   deployZipToFunctionApp: mocks.deployZipToFunctionApp,
   updateFunctionAppSettings: mocks.updateFunctionAppSettings,
 }));
-vi.mock("../api/azureBlob", async (importOriginal) => ({
+vi.mock("../../../api/azureBlob", async (importOriginal) => ({
   ...await importOriginal<object>(),
   readDeployedSite: mocks.readDeployedSite,
   ensureStaticSiteDataReadAccess: mocks.ensureStaticSiteDataReadAccess,
   uploadStaticSite: mocks.uploadStaticSite,
   recordDeployedSite: mocks.recordDeployedSite,
 }));
-vi.mock("../hooks/util/useAzureAccessCheck", async (importOriginal) => ({ ...await importOriginal<object>(), ensureCardResourceAccess: mocks.ensureCardResourceAccess }));
-vi.mock("../hooks/useGithubVariablesV2", () => ({
+vi.mock("../../../hooks/util/useAzureAccessCheck", async (importOriginal) => ({ ...await importOriginal<object>(), ensureCardResourceAccess: mocks.ensureCardResourceAccess }));
+vi.mock("../../../hooks/useGithubVariablesV2", () => ({
   useGithubVariablesV2: () => ({ values: githubVariables.values, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn() }),
 }));
 
@@ -82,10 +82,8 @@ const build = (version: string, builtAt: number) => ({ version, sha: `${version}
 // What the workflows last recorded, by report task.
 let reports: Record<string, { stage: unknown; createdAt: number } | null>;
 
-let warn: MockInstance<typeof console.warn>;
 beforeEach(() => {
   vi.clearAllMocks();
-  warn = vi.spyOn(console, "warn");
   githubVariables.values = { VITE_GITHUB_CLIENT_ID: "client" };
   reports = { backend: { stage: build("2", 200), createdAt: 200 }, frontend: { stage: build("5", 500), createdAt: 500 } };
   mocks.fetchStageReport.mockImplementation(async (_account, _repo, _env, dir: string) => reports[dir] ?? null);
@@ -104,10 +102,10 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
-  const offGraph = warn.mock.calls.filter(([message]) => String(message).includes("is not in stateGraph"));
-  warn.mockRestore();
-  expect(offGraph).toEqual([]);
 });
+
+// The card at a lifecycle with its prerequisites met.
+const at = (lifecycle: Lifecycle) => ({ lifecycle, baseCardContext: { ...initialState.baseCardContext, unmetCardPrerequisites: [] } });
 
 it("returns the two-key card shape and stays blocked until its prerequisites are complete", async () => {
   const { card, unmount } = await render(createAppContext());
@@ -121,19 +119,36 @@ it("returns the two-key card shape and stays blocked until its prerequisites are
   }
 });
 
-it("draws blocked → checking → ready → building or deploying → complete", () => {
-  expect(canLifecycleTransition("blocked", "checking")).toBe(true);
-  expect(canLifecycleTransition("checking", "complete")).toBe(true); // Both already run their latest build.
-  expect(canLifecycleTransition("ready", "deploying")).toBe(true);
-  expect(canLifecycleTransition("building", "deploying")).toBe(true); // The other part deploys while one builds.
-  expect(canLifecycleTransition("complete", "building")).toBe(true);
-  expect(canLifecycleTransition("error", "building")).toBe(true); // The other part, or a retry.
-  expect(canLifecycleTransition("checking", "configure")).toBe(true);
-  expect(canLifecycleTransition("configure", "ready")).toBe(true); // The missing setting was set.
-  expect(canLifecycleTransition("configure", "building")).toBe(true); // The other part builds meanwhile.
-  expect(canLifecycleTransition("complete", "configure")).toBe(true); // A new build of the part missing a setting.
-  expect(canLifecycleTransition("configure", "complete")).toBe(false);
-  expect(canLifecycleTransition("checking", "deploying")).toBe(false);
+it("follows its parts once its prerequisites are met, and never leaves blocked while one is unmet", () => {
+  expect(canTransition(at("blocked"), "ready")).toBe(true); // Reads already cached skip checking.
+  expect(canTransition(at("building"), "deploying")).toBe(true); // The other part deploys while one builds.
+  expect(canTransition(at("complete"), "blocked")).toBe(true);
+  expect(canTransition(initialState, "checking")).toBe(false);
+  expect(reducer(initialState, { type: "sync", lifecycle: "checking", unmetCardPrerequisites: [] })).toMatchObject({ lifecycle: "checking" });
+  expect(() => reducer(at("ready"), { type: "sync", lifecycle: "ready", unmetCardPrerequisites: ["repo_v2"] })).toThrow("cannot move to ready with unmet prerequisites repo_v2");
+});
+
+it("asks for a missing setting even when the part is already deployed", () => {
+  const deployedPart = { status: "complete" as const, summary: "Deployed abc1234", done: true, building: false, deploying: false, needsConfiguration: false };
+  const unconfigured = { ...deployedPart, status: "warning" as const, summary: "VITE_GITHUB_CLIENT_ID not set", needsConfiguration: true };
+  const input = { prerequisitesMet: true, blockedSummary: "", checking: false };
+  expect(deriveStatus("complete", { ...input, parts: [deployedPart, unconfigured] })).toEqual({ lifecycle: "configure", summary: "VITE_GITHUB_CLIENT_ID not set" });
+  expect(deriveStatus("configure", { ...input, parts: [deployedPart, deployedPart] })).toEqual({ lifecycle: "complete", summary: "Deployed" });
+});
+
+it("runs one command at a time on a part", () => {
+  expect(canPartTransition(initialPartState, "build-started")).toBe(false); // Its settings are checked first.
+  const idle = partReducer(initialPartState, { type: "configuration-set" });
+  const building = partReducer(idle, { type: "build-started" });
+  expect(building.lifecycle).toBe("building");
+  expect(canPartTransition(building, "deploy-started")).toBe(false);
+  expect(() => partReducer(building, { type: "deploy-started", steps: [] })).toThrow("a part cannot take deploy-started while building");
+  expect(() => partReducer(idle, { type: "deploy-finished" })).toThrow("a part cannot take deploy-finished while idle");
+  expect(partReducer(building, { type: "build-finished" }).lifecycle).toBe("idle");
+  const configure = partReducer(idle, { type: "configuration-missing" });
+  expect(canPartTransition(configure, "build-started")).toBe(false);
+  expect(() => partReducer(building, { type: "configuration-missing" })).toThrow("a part cannot take configuration-missing while building");
+  expect(partReducer(configure, { type: "configuration-set" }).lifecycle).toBe("idle");
 });
 
 it("deploys the backend's new build, then is complete with both parts on their latest build", async () => {

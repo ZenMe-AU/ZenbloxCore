@@ -9,8 +9,8 @@ import { getStaticWebsiteUrl } from "../../api/azureArm";
 import { readDeployedSite, type DeployedSite } from "../../api/azureBlob";
 import { getDeployCardPresentation } from "../../logic/buildStatus";
 import { WEB_BUILD_WORKFLOW } from "./config";
-import { deployWeb, runDeploy, useLiveReadFailure, webSteps, type Part, type PartTarget } from "./deploy";
-import { cardId, initialPartState, partReducer, type PartError } from "./stateMachine";
+import { deployWeb, runDeploy, syncConfiguration, useLiveReadFailure, webSteps, type Part, type PartTarget } from "./deploy";
+import { canPartTransition, cardId, initialPartState, partReducer, type PartError } from "./stateMachine";
 import { useLatestBuild, type Build } from "./useLatestBuild";
 
 // What the workflow baked in, so drift since then is visible without rebuilding to find out.
@@ -48,30 +48,33 @@ export function useWebPart({ azureAccount, subscriptionId, tenantId, api, reposi
   const done = !!deployed && !!latest && deployed.version === latest.version;
   const updateAvailable = !!latest && !done;
   const loadingDeployed = deployedQuery.isLoading;
-  const busy = state.building || state.deploying;
-  const canBuild = ready && !builds.loading && !busy && !missingGithubClientId;
-  const canDeploy = ready && updateAvailable && !builds.loading && !loadingDeployed && !busy && !missingGithubClientId && access.status === "ready";
+  syncConfiguration(state, dispatch, missingGithubClientId);
+  const building = state.lifecycle === "building";
+  const deploying = state.lifecycle === "deploying";
+  const canBuild = ready && !builds.loading && canPartTransition(state, "build-started");
+  const canDeploy = ready && updateAvailable && !builds.loading && !loadingDeployed && canPartTransition(state, "deploy-started") && access.status === "ready";
   const deploy = async () => {
     if (!canDeploy || !latest || !azureAccount || !api || !repository) return;
     const { artifactId } = latest;
-    if (artifactId == null) return dispatch({ type: "deploy-finished", error: "The latest build did not publish a site artifact." });
-    await runDeploy(dispatch, access, webSteps(storageAccountName), (updateStep) =>
-      deployWeb({ azureAccount, subscriptionId, tenantId, api, repository, storageAccountName, build: { ...latest, artifactId }, checkAccess: access.check, reportAccessFailure: access.reportFailure, updateStep }));
+    await runDeploy(dispatch, access, webSteps(storageAccountName), async (updateStep) => {
+      if (artifactId == null) throw new Error("The latest build did not publish a site artifact.");
+      await deployWeb({ azureAccount, subscriptionId, tenantId, api, repository, storageAccountName, build: { ...latest, artifactId }, checkAccess: access.check, reportAccessFailure: access.reportFailure, updateStep });
+    });
     void queryClient.invalidateQueries({ queryKey: deployedKey });
   };
 
   const error: PartError | null = state.deployError ? { message: state.deployError, summary: "Deployment error" }
-    : state.buildError ?? (state.building ? null : builds.error) ?? liveError;
+    : state.buildError ?? (building ? null : builds.error) ?? liveError;
   const presentation = getDeployCardPresentation({
     ready, errorSummary: error?.summary, inputWarning: missingGithubClientId ? "VITE_GITHUB_CLIENT_ID not set" : undefined, access,
-    busySummary: state.building ? "Building frontend" : state.deploying ? "Deploying frontend" : builds.loading || loadingDeployed ? "Checking build and deployment" : undefined,
+    busySummary: building ? "Building frontend" : deploying ? "Deploying frontend" : builds.loading || loadingDeployed ? "Checking build and deployment" : undefined,
     done, doneSummary: `Deployed ${latest?.sha.slice(0, 7)}`, updateAvailable, buildSummary: "Build the frontend",
   });
   return {
-    ...presentation, done, building: state.building, deploying: state.deploying, needsConfiguration: missingGithubClientId,
+    ...presentation, done, building, deploying, needsConfiguration: state.lifecycle === "configure",
     latest, deployed, loadingLatest: builds.loading, loadingDeployed, updateAvailable,
     build: async () => { if (canBuild) await builds.build(); }, canBuild, deploy, canDeploy, steps: state.steps,
-    error: error?.message ?? null, failedBuildRunId: state.building ? null : builds.failedRunId,
+    error: error?.message ?? null, failedBuildRunId: building ? null : builds.failedRunId,
     siteUrl: deployedQuery.data?.siteUrl ?? null, missingGithubClientId, staleVariables,
   };
 }

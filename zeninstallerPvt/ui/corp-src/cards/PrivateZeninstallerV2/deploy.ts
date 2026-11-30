@@ -14,7 +14,7 @@ import { getAzureAccessFailureKind } from "../../logic/azureAccessFailure";
 import type { DeployCardPresentation } from "../../logic/buildStatus";
 import { PRIVATE_RESOURCE_GROUP } from "../../logic/naming";
 import type { AzureAccount, SetupStep } from "../../types";
-import type { PartError, PartEvent, PartStatus } from "./stateMachine";
+import { canPartTransition, type PartError, type PartEvent, type PartState, type PartStatus } from "./stateMachine";
 import type { Build, GithubTarget } from "./useLatestBuild";
 
 export type PartTarget = {
@@ -54,6 +54,12 @@ export async function runDeploy(dispatch: (event: PartEvent) => void, access: Ca
     if (getAzureAccessFailureKind(error) !== "request") access.reportFailure(error);
     dispatch({ type: "deploy-finished", error: messageOf(error) });
   }
+}
+
+// A part's build settings live in GitHub, so it follows them each render: held in configure while one is missing.
+export function syncConfiguration(state: PartState, dispatch: (event: PartEvent) => void, missingSetting: boolean) {
+  if (missingSetting && canPartTransition(state, "configuration-missing")) dispatch({ type: "configuration-missing" });
+  if (!missingSetting && canPartTransition(state, "configuration-set")) dispatch({ type: "configuration-set" });
 }
 
 // A read of what is live that Azure denied goes to the access check; any other failure is the part's.
