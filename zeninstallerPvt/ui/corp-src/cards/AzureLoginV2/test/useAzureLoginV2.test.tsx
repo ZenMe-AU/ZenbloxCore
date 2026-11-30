@@ -24,6 +24,10 @@ vi.mock("../../../auth/msal", () => ({
   LOGIN_AUTHORITY: "https://login.microsoftonline.com/common",
   PINNED_TENANT_ID: undefined,
   cleanTenantId: (tenant?: string | null) => tenant?.trim() || undefined,
+  isSessionExpired: () => false, // These tests are about consent; msalSession.test covers an expired sign-in.
+  reportSessionExpired: vi.fn(),
+  renewSession: vi.fn(),
+  sessionExpiry: { subscribe: () => () => {}, getSnapshot: () => null },
 }));
 
 vi.mock("../../../api/azureGraph", () => ({ listTenants: msalMocks.listTenants }));
@@ -112,7 +116,8 @@ describe("useAzureLoginV2", () => {
     expect(Object.keys(card.latest)).toEqual(["baseCardContext", "privateContext"]);
     expect(Object.keys(card.latest.privateContext)).toEqual([
       "appContext", "signedInUsername", "loginError", "tenants", "tenantsLoaded", "tenantsRefreshing", "tenantsError",
-      "tenantPinned", "manualTenantId", "tenantIdError", "login", "logout", "refresh", "setManualTenantId", "selectTenant",
+      "tenantPinned", "manualTenantId", "tenantIdError", "expiredUsername", "renewing", "renewError", "signInAgain",
+      "login", "logout", "refresh", "setManualTenantId", "selectTenant",
     ]);
     expect(card.latest.privateContext.appContext.cards.azure_login_v2).toMatchObject({ initialised: true });
     expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("selecting-tenant");

@@ -11,6 +11,7 @@ import ViewLink from "../../components/ViewLink";
 import { getEntraOverviewUrl } from "../../logic/consoleUrls";
 import ConfigErrorNotice from "../../components/ConfigErrorNotice";
 import ErrorText from "../../components/ErrorText";
+import WarningNotice from "../../components/WarningNotice";
 import ExternalLink from "../../components/ExternalLink";
 import FieldLabel from "../../components/FieldLabel";
 import StatusText from "../../components/StatusText";
@@ -47,6 +48,10 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
     tenants,
     manualTenantId,
     tenantIdError,
+    expiredUsername,
+    renewing,
+    renewError,
+    signInAgain,
     tenantsLoaded,
     tenantPinned,
     login,
@@ -61,6 +66,17 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
       <Intro />
+
+      {expiredUsername && (
+        <WarningNotice
+          message={<>Your Azure sign-in for <Box component="span" data-sensitive="true">{expiredUsername}</Box> has run out. Sign in again to keep working; you'll come back to this page.</>}
+        >
+          <Button variant="contained" size="small" onClick={() => void signInAgain()} disabled={renewing} aria-busy={renewing} sx={{ alignSelf: "flex-start" }}>
+            Sign in again
+          </Button>
+          {renewError && <ErrorText>{renewError}</ErrorText>}
+        </WarningNotice>
+      )}
 
       {!signedInUsername ? (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
