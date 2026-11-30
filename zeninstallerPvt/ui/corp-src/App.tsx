@@ -57,6 +57,7 @@ import DnsVerifyV2 from "./cards/DnsVerifyV2/DnsVerifyV2";
 // import PrivateFrontendInfraCard from "./cards/PrivateFrontendInfra/PrivateFrontendInfraCard"; // Deprecated: now a section of CoreInfraCard, the original is in archive/cards/; kept for reference.
 // import RemoteTerminalInfraCard from "./cards/RemoteTerminalInfra/RemoteTerminalInfraCard"; // Deprecated: now a section of CoreInfraCard, the original is in archive/cards/; kept for reference.
 import PrivateZeninstallerCard from "./cards/PrivateZeninstaller/PrivateZeninstallerCard";
+import PrivateZeninstallerV2 from "./cards/PrivateZeninstallerV2/PrivateZeninstallerV2";
 // import CreateDomainCard from "./cards/CreateDomain/CreateDomainCard"; // Deprecated: now a section of CoreInfraCard, the original is in archive/cards/; kept for reference.
 import CreateAdminUsersCard from "./cards/CreateAdminUsers/CreateAdminUsersCard";
 import CreateAdminUsersV2 from "./cards/CreateAdminUsersV2/CreateAdminUsersV2";
@@ -572,6 +573,7 @@ function AppDashboard() {
                     : null
                 }
               />
+              <PrivateZeninstallerV2 appCtxStore={appCtxStore} />
 
               <AvdGalleryV2 {...appCtxStore} />
               <PawImageV2 {...appCtxStore} />
