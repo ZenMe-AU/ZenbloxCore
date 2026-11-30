@@ -11,7 +11,7 @@ import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { warningMessageIconSx } from "../../config/styles";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
-import Prerequisites from "../../components/Prerequisites";
+import CollapsiblePanel from "../../components/CollapsiblePanel";
 import type { Account, CardChrome, GhEnv } from "../../types";
 import type { UseAzureAppRegistrationCard } from "./useAzureAppRegistrationCard";
 import type { UseGithubVariables } from "../../hooks/useGithubVariables";
@@ -143,7 +143,7 @@ export default function AzureAppRegistrationCard({ card, appReg, githubAccount, 
   const keyErrors = spNotFound ? { AZURE_CLIENT_ID: "Not found in the selected tenant", AZURE_PLAN_CLIENT_ID: "Not found in the selected tenant" } : undefined;
 
   return (
-    <Card title="Create an app registration in Azure" action={<Action clientId={appReg.spClientId} />} lockedIntro={<Intro />} {...card}>
+    <Card title="GitHub App Registration" action={<Action clientId={appReg.spClientId} />} lockedIntro={<Intro />} {...card}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         {/* ── Result banner (shown after create+auto-save completes) ── */}
         {bannerState !== "none" && (
@@ -328,10 +328,10 @@ export default function AzureAppRegistrationCard({ card, appReg, githubAccount, 
                 </Box>
               )}
 
-              {(appReg.managementAccess.status === "checking" || appReg.managementAccess.status === "error") && (
-                <Prerequisites id="azure-app-registration-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
+              {(appReg.managementAccess.status === "warning" || appReg.managementAccess.status === "error") && (
+                <CollapsiblePanel label="Prerequisites" id="azure-app-registration-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
                   <AzureAccessCheck access={appReg.managementAccess} resourceAccess errorStyle />
-                </Prerequisites>
+                </CollapsiblePanel>
               )}
             </Box>
           )}

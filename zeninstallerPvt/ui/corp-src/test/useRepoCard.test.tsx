@@ -124,6 +124,7 @@ describe("useRepoCard", () => {
     try {
       await act(async () => root.render(<HookHarness user={{ login: "org-one" } as HookUser} onUpdate={(value) => { latest = value; }} />));
       expect(latest).toMatchObject({ status, summary, done: false });
+      expect(latest).not.toHaveProperty("shared");
     } finally {
       await act(async () => root.unmount());
     }

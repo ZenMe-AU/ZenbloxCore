@@ -12,9 +12,9 @@ import Card from "../../components/Card";
 import ErrorText from "../../components/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
-import Prerequisites from "../../components/Prerequisites";
+import CollapsiblePanel from "../../components/CollapsiblePanel";
 import StatusText from "../../components/StatusText";
-import WarningNotice from "../../components/WarningNotice";
+// import WarningNotice from "../../components/WarningNotice"; // Deprecated: only the commented-out consent notice used it; kept for reference.
 import StepRow from "../StepRow";
 import { warningMessageIconSx } from "../../config/styles";
 import type { CardChrome } from "../../types";
@@ -32,7 +32,7 @@ type Props = {
 };
 
 const INTRO_POINTS = [
-  "Creates the security groups, with their nesting and roles.",
+  "Creates the security groups and their roles.",
   "Each admin gets a cloud-only user account and a privileged adm_ account.",
   "Needs Global Administrator in Entra, and Owner or User Access Administrator on the subscription and the tenant root management group.",
 ];
@@ -55,12 +55,13 @@ function Intro() {
 }
 
 export default function CreateAdminUsersCard({ card, adminUsers }: Props) {
-  const { admins, rowErrors, addAdmin, missingGroups, existingAdmins, entraLicence, roleTarget, usePim, setUsePim, access, steps, running, canRun, run, reset, consentRequired, requestConsent, error } = adminUsers;
+  const { admins, rowErrors, rowIssues, addAdmin, missingGroups, existingAdmins, waitingAdmins, checking, recheck, entraLicence, roleTarget, usePim, setUsePim, access, steps, running, canRun, run, reset, error } = adminUsers;
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(() => admins[0]?.key ?? null);
   const [editKey, setEditKey] = useState<string | null>(null);
   const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   const incomplete = admins.filter((a) => rowErrors[a.key]).length;
+  const clashing = admins.some((admin) => rowIssues[admin.key]?.some((issue) => issue.kind === "conflict")); // Red only then; an empty field is unfinished, so amber.
   const groupSummary = error ? "Couldn't read Entra" : !missingGroups ? "Checking..." : `${missingGroups.length} to create · ${ADMIN_GROUPS.length - missingGroups.length} existing`;
   const toggle = (key: string) => setOpenKey(openKey === key ? null : key);
 
@@ -68,14 +69,15 @@ export default function CreateAdminUsersCard({ card, adminUsers }: Props) {
     <Card title={CREATE_ADMIN_USERS_TITLE} lockedIntro={<Intro />} {...card}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <Intro />
-        {consentRequired && (
-          <WarningNotice message="ZenInstaller needs your consent to manage Entra groups, users and directory roles.">
-            <Button size="small" variant="outlined" onClick={() => void requestConsent()} sx={{ alignSelf: "flex-start" }}>
-              Grant permissions
-            </Button>
-          </WarningNotice>
-        )}
-
+        {
+          // {consentRequired && ( // Deprecated: the access check's Grant consent covers these scopes; kept for reference.
+          //   <WarningNotice message="ZenInstaller needs your consent to manage Entra groups, users and directory roles.">
+          //     <Button size="small" variant="outlined" onClick={() => void requestConsent()} sx={{ alignSelf: "flex-start" }}>
+          //       Grant permissions
+          //     </Button>
+          //   </WarningNotice>
+          // )}
+        }
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
           <Typography color="text.muted">Is Entra Privileged Identity Management (PIM) available?</Typography>
           <LicenceOption
@@ -110,14 +112,23 @@ export default function CreateAdminUsersCard({ card, adminUsers }: Props) {
             <Typography variant="sectionLabel">User accounts</Typography>
             <Typography color="text.muted">
               {admins.length} to add ·{" "}
-              <Box component="span" sx={incomplete ? { color: "error.main" } : undefined}>
+              <Box component="span" sx={{ color: clashing ? "error.main" : incomplete ? "warning.dark" : undefined }}>
                 {incomplete} incomplete
               </Box>
               {existingAdmins?.length ? ` · ${existingAdmins.length} existing` : ""}
+              {waitingAdmins.length ? ` · ${waitingAdmins.length} waiting for Entra` : ""}
             </Typography>
+            {waitingAdmins.some((admin) => admin.status === "unlisted") && (
+              <Button size="small" onClick={recheck} disabled={checking} sx={{ py: 0 }}>
+                {checking ? "Checking..." : "Recheck"}
+              </Button>
+            )}
           </Box>
           {existingAdmins?.map((x) => (
             <ExistingAdminRow key={x.user.id} admin={x} open={openKey === x.user.id} onToggle={() => toggle(x.user.id)} />
+          ))}
+          {waitingAdmins.map((admin) => (
+            <ExistingAdminRow key={admin.user.id} admin={admin} status={admin.status} checking={checking} open={openKey === admin.user.id} onToggle={() => toggle(admin.user.id)} />
           ))}
           {admins.map((a, index) => (
             <AdminUserRow
@@ -156,6 +167,13 @@ export default function CreateAdminUsersCard({ card, adminUsers }: Props) {
                 <Typography color="error.main">Insufficient permissions to continue</Typography>
               </Box>
             )}
+            {/* Why Create can't run yet; the rows say what's missing. */}
+            {incomplete > 0 && (
+              <Box role="note" sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                <ErrorOutlineIcon aria-hidden="true" sx={{ ...warningMessageIconSx, color: "error.main" }} />
+                <Typography color="error.main">{incomplete} incomplete</Typography>
+              </Box>
+            )}
             {admins.length === 0 && (
               <Box role="note" sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
                 <InfoOutlinedIcon aria-hidden="true" sx={{ ...warningMessageIconSx, color: "info.main" }} />
@@ -177,10 +195,10 @@ export default function CreateAdminUsersCard({ card, adminUsers }: Props) {
             )}
           </Box>
         )}
-        {(access.status === "checking" || access.status === "error") && (
-          <Prerequisites id="create-admin-users-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
+        {(access.status === "warning" || access.status === "error") && (
+          <CollapsiblePanel label="Prerequisites" id="create-admin-users-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
             <AzureAccessCheck access={access} resourceAccess errorStyle />
-          </Prerequisites>
+          </CollapsiblePanel>
         )}
       </Box>
     </Card>
