@@ -25,6 +25,7 @@ vi.mock("../api/azureGraph", () => mocks);
 vi.mock("../auth/msal", () => ({ getMsal: mocks.getMsal }));
 
 const account = { homeAccountId: "home", environment: "login.microsoftonline.com", tenantId: "tenant-1", localAccountId: "local", username: "manager@example.com" };
+const readyMessage = "Access to backup administrators have been verified, we are ready to lock down the environment.";
 function login(store: AppContext) {
   store.update("azure_login_v2", {
     title: "Azure login 2", currentBaseCardStatus: "complete", currentStatus: "tenant-confirmed", azureAccount: account, azureTenantId: "tenant-1",
@@ -92,13 +93,17 @@ describe("AccessPassV2 UI", () => {
         await userEvent.click(Array.from(details.querySelectorAll("button")).find((button) => button.textContent === "Mark Complete")!);
       };
       expect(cardButton().disabled).toBe(true);
+      expect(container.textContent).not.toContain(readyMessage);
       await createFor("user-1");
       expect(cardButton().disabled).toBe(true);
+      expect(container.textContent).not.toContain(readyMessage);
       await createFor("user-2");
       await expect.poll(() => cardButton().disabled).toBe(false);
+      expect(cardButton().parentElement?.textContent).toContain(readyMessage);
       expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
       await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
       await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
+      expect(container.textContent).not.toContain(readyMessage);
   });
   it("shows blocked prerequisites and force unlock independently of completion", async () => {
     const store = createAppContext();
@@ -179,6 +184,7 @@ describe("AccessPassV2 UI", () => {
       await userEvent.click(page.getByRole("checkbox", { name: /Confirm that the person has signed in/ }));
       await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
       expect(cardCompleteButton().disabled).toBe(true);
+      expect(container.textContent).not.toContain(readyMessage);
       await userEvent.click(page.getByRole("button", { name: "Create Again", exact: true }));
       expect(container.querySelector<HTMLInputElement>("#access-pass-v2-photo-id-user-1")!.checked).toBe(false);
       expect(Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Create Again")!.disabled).toBe(true);
@@ -200,6 +206,7 @@ describe("AccessPassV2 UI", () => {
     await userEvent.click(page.getByRole("button", { name: "Mark Complete", exact: true }));
     expect(container.textContent).toContain("Completed");
     expect(page.getByRole("button", { name: "Mark Card Complete" }).element().hasAttribute("disabled")).toBe(true);
+    expect(container.textContent).not.toContain(readyMessage);
     expect(store.getSnapshot().cards.access_pass_v2).not.toMatchObject({ currentBaseCardStatus: "complete" });
   });
 

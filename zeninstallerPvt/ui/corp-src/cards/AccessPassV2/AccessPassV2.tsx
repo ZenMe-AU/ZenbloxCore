@@ -194,7 +194,12 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
           </Box>
         )}
       </Box>
-      <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 1.5 }}>
+        {canMarkCardComplete && (
+          <Typography role="status" color="text.primary">
+            Access to backup administrators have been verified, we are ready to lock down the environment.
+          </Typography>
+        )}
         <Button variant="contained" disabled={!canMarkCardComplete} onClick={markCardComplete}>
           {baseCardContext.lifecycle === "complete" ? "Card Complete" : "Mark Card Complete"}
         </Button>
