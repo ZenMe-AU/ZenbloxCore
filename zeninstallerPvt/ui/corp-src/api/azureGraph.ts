@@ -214,7 +214,10 @@ export async function createServicePrincipal(account: AzureAccount, appId: strin
 
 // ── Federated credentials ──────────────────────────────────────────────────────
 
-// Resolves to whether a credential was created; false means one with this subject already existed.
+// A subject without its owner and repo IDs, e.g. repo:org/repo:environment:test.
+const withoutIds = (subject: string) => subject.replace(/@\d+/g, "");
+
+// Resolves to whether a credential was created or repointed; false means one with this subject already existed.
 export async function ensureFederatedCredential(
   account: AzureAccount,
   appObjectId: string,
@@ -224,7 +227,19 @@ export async function ensureFederatedCredential(
 ): Promise<boolean> {
   const token = await getToken(account, APP_SCOPES, overrideTenantId);
   const existing = await gFetch(token, GRAPH, `/applications/${appObjectId}/federatedIdentityCredentials`);
-  if (existing?.value?.some((c: { subject: string }) => c.subject === subject)) return false;
+  const credentials: { id: string; name: string; subject: string }[] = existing?.value ?? [];
+  if (credentials.some((credential) => credential.subject === subject)) return false;
+  const sameName = credentials.find((credential) => credential.name === name);
+  if (sameName) {
+    if (withoutIds(sameName.subject) !== withoutIds(subject)) {
+      throw new Error(`The federated credential ${name} already links ${sameName.subject}. Remove or rename it in Entra, then try again.`);
+    }
+    await gFetch(token, GRAPH, `/applications/${appObjectId}/federatedIdentityCredentials/${sameName.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ subject }),
+    });
+    return true;
+  }
   await gFetch(token, GRAPH, `/applications/${appObjectId}/federatedIdentityCredentials`, {
     method: "POST",
     body: JSON.stringify({
