@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchStageReport as fetchGaResult, getPlanEnv, triggerWorkflow } from "./api";
+import type { GithubSession } from "./api";
 import type { Account, Branch, GaResult, GhEnv, PlanSummary, Stage } from "./types";
 import type { GaDefinition, GaKey } from "./gaDefinitions";
 
@@ -52,9 +53,10 @@ async function readGaResults(
   repoName: string,
   envName: string,
   stageDefinitions: readonly GaDefinition[],
+  githubSession?: GithubSession | null,
 ): Promise<GaResults> {
   const readResult = (stageKey: GaKey, kind: "plan" | "deploy") =>
-    fetchGaResult(account, repoName, envName, stageKey, kind).catch((error) => {
+    fetchGaResult(account, repoName, envName, stageKey, kind, githubSession).catch((error) => {
       console.error(`Failed to fetch the ${kind} result for "${stageKey}":`, error);
       return null;
     });
@@ -93,6 +95,8 @@ export function useDeploymentPlan(opts: {
   branches: Branch[];
   branchMatchError: string | null;
   envReady: boolean;
+  githubSession?: GithubSession | null;
+  githubSessionKey?: string | null;
 }): UseDeploymentPlan {
   const accountRef = useRef(opts.account);
   const repoNameRef = useRef(opts.repoName);
@@ -113,15 +117,15 @@ export function useDeploymentPlan(opts: {
   const matchedBranchName = opts.branches.find(
     (branch) => branch.name.toLowerCase() === opts.selectedEnv?.name.toLowerCase(),
   )?.name;
-  const canReadResults = !!opts.account && !!opts.repoName && !!opts.selectedEnv && !!matchedBranchName && !opts.branchMatchError;
+  const canReadResults = opts.githubSession !== null && !!opts.account && !!opts.repoName && !!opts.selectedEnv && !!matchedBranchName && !opts.branchMatchError;
   const gaResultsQueryKey = [
-    "ga-stage", "results", opts.account?.login, opts.repoName, opts.selectedEnv?.name,
+    "ga-stage", "results", opts.githubSessionKey, opts.account?.login, opts.repoName, opts.selectedEnv?.name,
     opts.stageDefinitions.map(({ dir }) => dir),
   ];
   const resultsQuery = useQuery({
     queryKey: gaResultsQueryKey,
     enabled: canReadResults,
-    queryFn: () => readGaResults(opts.account!, opts.repoName!, opts.selectedEnv!.name, opts.stageDefinitions),
+    queryFn: () => readGaResults(opts.account!, opts.repoName!, opts.selectedEnv!.name, opts.stageDefinitions, opts.githubSession),
   });
   const results = useMemo(() => resultsQuery.data ?? new Map<GaKey, { plan: GaResult | null; deploy: GaResult | null }>(), [resultsQuery.data]);
   const stages = useMemo(() => mergeGaResults(opts.stageDefinitions, results), [opts.stageDefinitions, results]);
@@ -134,11 +138,11 @@ export function useDeploymentPlan(opts: {
 
   const environmentId = reportedEnvironmentId(results);
   const deployedEnvironmentQuery = useQuery({
-    queryKey: ["ga-stage", "deployed-environment", opts.account?.login, opts.repoName, environmentId],
-    enabled: !!opts.account && !!opts.repoName && !!environmentId,
+    queryKey: ["ga-stage", "deployed-environment", opts.githubSessionKey, opts.account?.login, opts.repoName, environmentId],
+    enabled: canReadResults && !!environmentId,
     staleTime: Infinity,
     retry: false,
-    queryFn: () => getPlanEnv(opts.account!, opts.repoName!, environmentId!),
+    queryFn: () => getPlanEnv(opts.account!, opts.repoName!, environmentId!, opts.githubSession),
   });
   const deployedEnv = deployedEnvironmentQuery.data ?? null;
 
@@ -147,9 +151,9 @@ export function useDeploymentPlan(opts: {
     const entry = summaryEntries[stage.stage as GaKey];
     return entry && entry.resultKey === gaResultKey(stage) ? [[stage.stage, entry.summary]] : [];
   })), [stages, summaryEntries]);
-  const environmentKey = opts.selectedEnv?.id ?? null;
+  const environmentKey = JSON.stringify([opts.githubSessionKey, opts.account?.id, opts.repoName, opts.selectedEnv?.id]);
   const [runState, setRunState] = useState<{
-    environmentKey: number | null;
+    environmentKey: string;
     runs: Partial<Record<GaKey, StageRun>>;
   }>({ environmentKey, runs: {} });
   const runs = runState.environmentKey === environmentKey ? runState.runs : {};
@@ -246,7 +250,7 @@ export function useDeploymentPlan(opts: {
     const definitions = stageDefinitionsRef.current;
     if (!account || !repoName || !envName) return;
 
-    void readGaResults(account, repoName, envName, definitions).then((byKey) => {
+    void readGaResults(account, repoName, envName, definitions, opts.githubSession).then((byKey) => {
       if (generations.current[poll.stageKey] !== poll.generation) {
         trace(poll.stageKey, "ignored stale result response", poll.generation);
         return;
@@ -288,7 +292,7 @@ export function useDeploymentPlan(opts: {
       }
       delete operationNames.current[dir];
     });
-  }, [opts.selectedEnv?.id]);
+  }, [opts.selectedEnv?.id, opts.account?.id, opts.repoName, opts.githubSession]);
 
   const runPlan = async (stageKey: GaKey, forced: boolean) => {
     const acc = accountRef.current;
@@ -309,7 +313,7 @@ export function useDeploymentPlan(opts: {
     });
     const triggerTime = Date.now();
     try {
-      await triggerWorkflow(acc, repo, stage.workflowId, env.name, env.name, stage.dir);
+      await triggerWorkflow(acc, repo, stage.workflowId, env.name, env.name, stage.dir, opts.githubSession);
     } catch (e) {
       console.error("Failed to trigger workflow:", e);
       fail(stageKey, generation, "plan", "Failed to trigger workflow");

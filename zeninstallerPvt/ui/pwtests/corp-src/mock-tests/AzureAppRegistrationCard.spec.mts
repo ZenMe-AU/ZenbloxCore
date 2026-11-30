@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-// UI component: ../../../corp-src/cards/AzureAppRegistration/AzureAppRegistrationCard.tsx
+// UI component: ../../../corp-src/archive/cards/AzureAppRegistration/AzureAppRegistrationCard.tsx
 import { expect } from "@playwright/test";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
 import { CORP_URL, GITHUB_API_URL, MICROSOFT_GRAPH_URL } from "../../testInit";

@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-// UI component: ../../../corp-src/cards/CoreInfra/PrivateFrontendInfraCard.tsx
+// UI component: ../../../corp-src/archive/cards/CoreInfra/PrivateFrontendInfraCard.tsx
 import { expect, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 import { test, getViewportName } from "../../../../../.playwright/viewportFixture.mjs";
 import { expectSnapshot } from "../../../../../.playwright/testHelper.js";

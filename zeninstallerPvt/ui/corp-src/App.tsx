@@ -3,18 +3,18 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Box, Button, LinearProgress, Link, Typography } from "@mui/material";
-import { type CardChrome, type CardHook, type CardId } from "./types";
+import { type CardId } from "./types";
 import { groupSx } from "./config/cardLayout";
 import { createResultStorage } from "./logic/resultStorage";
-import { useGithubLoginCard } from "./cards/GithubLogin/useGithubLoginCard";
 // Prototype only: uncomment this import and the ProtoCard example at the end of the card list to enable it.
 // import ProtoCard from "./cards/ProtoCard/ProtoCard";
-import { useRepoCard } from "./cards/Repo/useRepoCard";
-import { useGithubVariables } from "./hooks/useGithubVariables";
-import { useGithubVariablesCacheSession } from "./hooks/useGithubVariablesV2";
-import { INITIAL_URL_PARAMS, useUrlRestore, useUrlSync } from "./hooks/useUrlStateManager";
+import { useGithubVariablesCacheSession, useGithubVariablesV2 } from "./hooks/useGithubVariablesV2";
+import { INITIAL_URL_PARAMS } from "./hooks/useUrlStateManager";
+import { createGithubApi } from "./api/github";
+import { createRepoApi } from "./cards/RepoV2/api";
 import { useDeploymentPlan as useGaDeploymentPlan } from "./components/baseGithubActions/useDeploymentPlan";
 import { createGaCardModel } from "./components/baseGithubActions/createGaCardModel";
 import { GA_DEFINITIONS } from "./components/baseGithubActions/gaDefinitions";
@@ -22,40 +22,20 @@ import GaCloudFront from "./cards/GaCloudFront/GaCloudFront";
 import { GA_CLOUDFRONT_CARD_ID, GA_CLOUDFRONT_STAGE } from "./cards/GaCloudFront/config";
 import GaSubscriptionBudget from "./cards/GaSubscriptionBudget/GaSubscriptionBudget";
 import { GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE } from "./cards/GaSubscriptionBudget/config";
-import { useAzureLoginCard } from "./cards/AzureLogin/useAzureLoginCard";
-import { useAzureAppRegistrationCard } from "./cards/AzureAppRegistration/useAzureAppRegistrationCard";
-import { useAzureSubscriptionCard } from "./cards/AzureSubscription/useAzureSubscriptionCard";
-import { useCreateAdminUsersCard } from "./cards/CreateAdminUsers/useCreateAdminUsersCard";
-import { useDnsVerifyCard } from "./cards/DnsVerify/useDnsVerifyCard";
-import { useCoreInfraCard } from "./cards/CoreInfra/useCoreInfraCard";
-import { usePrivateZeninstallerCard } from "./cards/PrivateZeninstaller/usePrivateZeninstallerCard";
 
 import Header from "./components/Header";
 import Footer from "./components/Footer";
-import RestoreToast from "./components/RestoreToast";
 import CardIntro from "./components/CardIntro";
 import ExternalLink from "./components/ExternalLink";
-import GithubLoginCard from "./cards/GithubLogin/GithubLoginCard";
 import GithubLoginV2 from "./cards/GithubLoginV2/GithubLoginV2";
-import RepoCard from "./cards/Repo/RepoCard";
 import RepoV2 from "./cards/RepoV2/RepoV2";
-import AzureLoginCard from "./cards/AzureLogin/AzureLoginCard";
 import AzureLoginV2 from "./cards/AzureLoginV2/AzureLoginV2";
-import AzureAppRegistrationCard from "./cards/AzureAppRegistration/AzureAppRegistrationCard";
-import AzureSubscriptionCard from "./cards/AzureSubscription/AzureSubscriptionCard";
 import AzureSubscriptionCardV2 from "./cards/AzureSubscriptionV2/AzureSubscriptionV2";
 import AzureAppRegistrationCardV2 from "./cards/AzureAppRegistrationV2/AzureAppRegistrationCardV2";
-import CoreInfraCard from "./cards/CoreInfra/CoreInfraCard";
 import CoreInfraV2 from "./cards/CoreInfraV2/CoreInfraV2";
 import DnsVerifyV2 from "./cards/DnsVerifyV2/DnsVerifyV2";
-// import PrivateFrontendInfraCard from "./cards/PrivateFrontendInfra/PrivateFrontendInfraCard"; // Deprecated: now a section of CoreInfraCard, the original is in archive/cards/; kept for reference.
-// import RemoteTerminalInfraCard from "./cards/RemoteTerminalInfra/RemoteTerminalInfraCard"; // Deprecated: now a section of CoreInfraCard, the original is in archive/cards/; kept for reference.
-import PrivateZeninstallerCard from "./cards/PrivateZeninstaller/PrivateZeninstallerCard";
 import PrivateZeninstallerV2 from "./cards/PrivateZeninstallerV2/PrivateZeninstallerV2";
-// import CreateDomainCard from "./cards/CreateDomain/CreateDomainCard"; // Deprecated: now a section of CoreInfraCard, the original is in archive/cards/; kept for reference.
-import CreateAdminUsersCard from "./cards/CreateAdminUsers/CreateAdminUsersCard";
 import CreateAdminUsersV2 from "./cards/CreateAdminUsersV2/CreateAdminUsersV2";
-import DnsVerifyCard from "./cards/DnsVerify/DnsVerifyCard";
 import AccessPassV2 from "./cards/AccessPassV2/AccessPassV2";
 import AwsSsoV2 from "./cards/AwsSsoV2/AwsSsoV2";
 import AwsSsoStackV2 from "./cards/AwsSsoStackV2/AwsSsoStackV2";
@@ -75,143 +55,39 @@ const { save: saveExpandedCards, load: loadExpandedCards } = createResultStorage
 function AppDashboard() {
   const [appCtxStore] = useState(() => createAppContext(Object.fromEntries(INITIAL_URL_PARAMS.entries())));
   useGithubVariablesCacheSession(appCtxStore);
-  const allCards: Record<string, CardHook> = {};
-
-  function addCard<T extends CardHook>(newCard: T): T {
-    allCards[newCard.cardId] = newCard;
-    return newCard;
-  }
-  // ── Hooks ──────────────────────────────────────────────────────────────────
-  const githubLogin = addCard(useGithubLoginCard());
-
-  const githubRepoEnv = addCard(
-    useRepoCard({
-      user: githubLogin.account,
-    })
-  );
-  const githubVariables = useGithubVariables({
-    account: githubRepoEnv.repo.selectedAccount,
-    repoName: githubRepoEnv.repo.selectedRepo?.name ?? null,
-    envName: githubRepoEnv.env.branchMatchError ? null : (githubRepoEnv.env.selectedEnv?.name ?? null),
+  const appContext = useSyncExternalStore(appCtxStore.subscribe, appCtxStore.getSnapshot, appCtxStore.getSnapshot);
+  const login = appContext.cards.github_login_v2;
+  const githubToken = login?.initialised && login.currentBaseCardStatus === "complete" ? login.githubToken : null;
+  const githubMode = login?.initialised && login.currentBaseCardStatus === "complete" ? login.githubMode : null;
+  const githubSession = useMemo(() => githubToken && githubMode ? { token: githubToken, mode: githubMode } : null, [githubToken, githubMode]);
+  const githubSessionKey = useMemo(() => githubSession ? crypto.randomUUID() : null, [githubSession]);
+  const repoCard = appContext.cards.repo_v2;
+  const repository = repoCard?.initialised && repoCard.currentBaseCardStatus === "complete" ? repoCard.githubRepository : null;
+  const azureCard = appContext.cards.azure_login_v2;
+  const azureAccount = azureCard?.initialised && azureCard.currentBaseCardStatus === "complete" ? azureCard.azureAccount : null;
+  const githubApi = useMemo(() => githubToken ? createGithubApi(githubToken.reveal()) : null, [githubToken]);
+  const repoApi = useMemo(() => githubSession ? createRepoApi(githubSession.token, githubSession.mode) : null, [githubSession]);
+  const githubVariables = useGithubVariablesV2({ target: repository, api: githubApi });
+  const branchQuery = useQuery({
+    queryKey: ["ga-stage", "branches", githubSessionKey, repository?.account.id, repository?.repository.name],
+    enabled: !!repoApi && !!repository,
+    retry: false,
+    queryFn: () => repoApi!.fetchBranches(repository!.account, repository!.repository.name),
   });
-  const githubVariableValues = githubVariables.values;
-
-  const corpName = githubVariableValues.NAME ?? "";
-  const dnsName = githubVariableValues.DNS ?? "";
-
-  // The Azure sign-in session, shared by the login / subscription / app-registration / access-pass cards.
-  const azureLogin = addCard(
-    useAzureLoginCard({
-      savedTenantId: githubVariableValues.AZURE_TENANT_ID ?? "",
-    })
-  );
-  const azureSubscription = addCard(
-    useAzureSubscriptionCard({
-      azureAccount: azureLogin.account,
-      confirmedTenantId: azureLogin.confirmedTenantId,
-      manualTenantId: azureLogin.manualTenantId,
-      savedSubscriptionId: githubVariableValues.AZURE_SUBSCRIPTION_ID ?? "",
-    })
-  );
-  const azureAppSetup = addCard(
-    useAzureAppRegistrationCard({
-      azureAccount: azureLogin.account,
-      githubAccount: githubRepoEnv.repo.selectedAccount,
-      githubRepo: githubRepoEnv.repo.selectedRepo?.name ?? "",
-      githubRepoId: typeof githubRepoEnv.repo.selectedRepo?.id === "number" ? githubRepoEnv.repo.selectedRepo.id : null,
-      subscriptionId: azureSubscription.selectedSubscriptionId,
-      subscriptionLabel: azureSubscription.subscriptionLabel,
-      tenantId: azureLogin.confirmedTenantId || undefined,
-      variableValues: githubVariableValues,
-      manualTenantId: azureLogin.manualTenantId,
-    })
-  );
-
-  const coreInfra = addCard(
-    useCoreInfraCard({
-      azureAccount: azureLogin.account,
-      subscriptionId: azureSubscription.selectedSubscriptionId,
-      tenantId: githubVariableValues.AZURE_TENANT_ID ?? "",
-      corpName,
-      dnsName,
-      spClientId: githubVariableValues.AZURE_CLIENT_ID ?? "",
-      variableValues: githubVariableValues,
-      appOrigin: window.location.origin,
-      githubAccount: githubRepoEnv.repo.selectedAccount,
-      githubRepo: githubRepoEnv.repo.selectedRepo?.name ?? "",
-      githubRepoId: typeof githubRepoEnv.repo.selectedRepo?.id === "number" ? githubRepoEnv.repo.selectedRepo.id : null,
-      githubEnvName: githubRepoEnv.env.selectedEnv?.name ?? null,
-    })
-  );
-  // One card over both deploys; the card lays out each one as its own section.
-  const privateZeninstaller = addCard(
-    usePrivateZeninstallerCard({
-      azureAccount: azureLogin.account,
-      subscriptionId: azureSubscription.selectedSubscriptionId,
-      tenantId: githubVariableValues.AZURE_TENANT_ID ?? "",
-      githubAccount: githubRepoEnv.repo.selectedAccount,
-      repoName: githubRepoEnv.repo.selectedRepo?.name ?? "",
-      selectedEnv: githubRepoEnv.env.selectedEnv,
-      variableValues: githubVariableValues,
-    })
-  );
-  const dnsVerify = addCard(
-    useDnsVerifyCard({
-      azureAccount: azureLogin.account,
-      subscriptionId: azureSubscription.selectedSubscriptionId,
-      tenantId: githubVariableValues.AZURE_TENANT_ID ?? "",
-      dnsName,
-    })
-  );
-  const adminUsers = addCard(
-    useCreateAdminUsersCard({
-      azureAccount: azureLogin.account,
-      tenantId: azureLogin.confirmedTenantId,
-      subscriptionId: azureSubscription.selectedSubscriptionId,
-      dnsName,
-    })
-  );
+  const selectedEnv = repository ? { ...repository.environment, url: repository.environment.settingsUrl } : null;
+  const repoReady = !!repository && !!githubSession && branchQuery.isSuccess;
 
   const gaPlan = useGaDeploymentPlan({
-    account: githubRepoEnv.repo.selectedAccount,
-    repoName: githubRepoEnv.repo.selectedRepo?.name ?? null,
+    account: repository?.account ?? null,
+    repoName: repository?.repository.name ?? null,
     stageDefinitions: GA_DEFINITIONS,
-    selectedEnv: githubRepoEnv.env.selectedEnv,
-    branches: githubRepoEnv.repo.branchList,
-    branchMatchError: githubRepoEnv.env.branchMatchError,
-    envReady: githubRepoEnv.done,
+    selectedEnv,
+    branches: branchQuery.data ?? [],
+    branchMatchError: branchQuery.isError ? "Unable to load repository branches" : null,
+    envReady: repoReady,
+    githubSession,
+    githubSessionKey,
   });
-
-  // ── URL restore + sync ───────────────────────────────────────────────────────
-  const urlRestore = useUrlRestore([
-    {
-      active: githubLogin.status === "complete",
-      fields: {
-        account: githubRepoEnv.repo.restore.account,
-        repo: githubRepoEnv.repo.restore.repo,
-        env: githubRepoEnv.env.restore.env,
-      },
-    },
-    {
-      active: !!azureLogin.account,
-      disabled: azureLogin.status === "unavailable",
-      fields: {
-        tenant: azureLogin.restore.tenant,
-        subscription: azureSubscription.restore.subscription,
-      },
-    },
-  ]);
-  const selectedRepo = githubRepoEnv.repo.selectedRepo;
-  useUrlSync(
-    {
-      account: githubRepoEnv.repo.selectedAccount?.login,
-      repo: selectedRepo && !selectedRepo.isNew ? selectedRepo.name : undefined,
-      env: githubRepoEnv.env.selectedEnv?.name,
-      tenant: azureLogin.confirmedTenantId || undefined,
-      subscription: azureSubscription.selectedSubscriptionId || undefined,
-    },
-    urlRestore.completed && !githubLogin.loggingIn
-  );
 
   // ── Accordion + completion flags ───────────────────────────────────────────
   // A Set, not a single id, so multiple cards can stay expanded at once. Persisted so
@@ -246,51 +122,27 @@ function AppDashboard() {
     });
   // Jumping to a prerequisite adds it to the expanded set rather than replacing it, so the card
   // you came from stays open too.
-  const openCard = (id: CardId) => {
-    setExpandedIds((cur) => new Set(cur).add(id));
+  const openCard = (id: string) => {
+    if (id.startsWith("stage_")) setExpandedIds((cur) => new Set(cur).add(id as CardId));
     requestAnimationFrame(() => {
       const card = document.getElementById(`card-${id}`);
-      card?.querySelector<HTMLButtonElement>("h3 button")?.focus({ preventScroll: true });
+      const button = card?.querySelector<HTMLButtonElement>("h3 button");
+      if (!id.startsWith("stage_") && button?.getAttribute("aria-expanded") === "false") button.click();
+      button?.focus({ preventScroll: true });
       card?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "center" });
     });
   };
 
-  const cardPropsFor = (id: CardId, card: CardHook): CardChrome => {
-    const misconfigured = card.status === "unavailable";
-    const requirementsForCard = (card.cardRequirements ?? [])
-      .filter((reqCardId) => !allCards[reqCardId]?.done)
-      .map((reqCardId) => ({
-        label: allCards[reqCardId].cardDependencyLabel,
-        target: reqCardId,
-      }));
-    const requirements = misconfigured ? [] : requirementsForCard;
-    const locked = requirements.length > 0;
-    return {
-      cardId: id,
-      // A locked card's hook computed its status assuming prerequisites were already met —
-      // override to "idle" so it doesn't show e.g. a stale "warning" for work it can't do yet.
-      status: locked ? "idle" : card.status,
-      summary: card.summary,
-      locked,
-      requirements,
-      unavailable: misconfigured,
-      expanded: expandedIds.has(id),
-      onToggle: () => toggle(id),
-      onRequirementClick: openCard,
-    };
-  };
-  const cardProps = (id: CardId): CardChrome => cardPropsFor(id, allCards[id]);
-
   const gaStageCardInputs = {
     plan: gaPlan,
-    allCards,
-    repoDone: githubRepoEnv.done,
-    repoDependencyLabel: githubRepoEnv.cardDependencyLabel,
+    allCards: {},
+    repoDone: repoReady,
+    repoDependencyLabel: branchQuery.isError ? "Unable to load repository branches" : repoCard?.initialised ? repoCard.title : "Repository & environment 2",
     expandedIds,
-    account: githubRepoEnv.repo.selectedAccount,
-    repoName: githubRepoEnv.repo.selectedRepo?.name ?? "",
-    selectedEnv: githubRepoEnv.env.selectedEnv,
-    variableValues: githubVariableValues,
+    account: repository?.account ?? null,
+    repoName: repository?.repository.name ?? "",
+    selectedEnv,
+    variableValues: githubVariables.values,
     onVariableConfirmed: githubVariables.onConfirmed,
     onToggle: toggle,
     onRequirementClick: openCard,
@@ -312,41 +164,35 @@ function AppDashboard() {
     stageDef: GA_CLOUDFRONT_STAGE,
   });
 
-  const progressCards: { id: CardId; title: string; done: boolean; chrome: CardChrome }[] = [
+  const progressCards = [
     ...([
-      ["github_login", "GitHub login"],
-      ["repo", "Repository & environment"],
-      ["azure_login", "Azure login"],
-      ["azure_subscription", "Choose Azure subscription"],
-      ["azure_app_registration", "Create an app registration in Azure"],
-      ["core_infra", "Private hosting environment"],
-      ["dns_verify", "Verify DNS domain"],
-      // ["create_domain", "Core domain"], // Deprecated: part of the Private hosting environment card; kept for reference.
-      ["create_admin_users", "Create admin users"],
-      // ["remote_terminal_infra", "Private Zeninstaller Backend Environment"], // Deprecated: part of the Private hosting environment card; kept for reference.
-      // ["private_frontend_infra", "Frontend hosting environment"], // Deprecated: part of the Private hosting environment card; kept for reference.
-      ["private_zeninstaller", "Private Zeninstaller"],
+      ["github_login_v2", "GitHub Login 2"],
+      ["repo_v2", "Repository & environment 2"],
+      ["azure_login_v2", "Azure login 2"],
+      ["azure_subscription_v2", "Choose Azure subscription 2"],
+      ["azure_app_registration_v2", "Azure app registration 2"],
+      ["core_infra_v2", "Private hosting environment 2"],
+      ["dns_verify_v2", "Verify DNS domain 2"],
+      ["create_admin_users_v2", "Create admin users 2"],
+      ["private_zeninstaller_v2", "Private Zeninstaller 2"],
     ] as const).map(([id, title]) => ({
       id,
       title,
-      done: allCards[id].done,
-      chrome: cardProps(id),
+      lifecycle: appContext.cards[id]?.initialised ? appContext.cards[id].currentBaseCardStatus : "loading",
     })),
     {
       id: GA_SUBSCRIPTION_BUDGET_CARD_ID,
       title: gaSubscriptionBudgetStageDef.label,
-      done: gaSubscriptionBudgetProps.card.status === "complete",
-      chrome: gaSubscriptionBudgetProps.card,
+      lifecycle: gaSubscriptionBudgetProps.card.locked ? "blocked" : gaSubscriptionBudgetProps.card.status,
     },
     {
       id: GA_CLOUDFRONT_CARD_ID,
       title: gaCloudFrontStageDef.label,
-      done: gaCloudFrontProps.card.status === "complete",
-      chrome: gaCloudFrontProps.card,
+      lifecycle: gaCloudFrontProps.card.locked ? "blocked" : gaCloudFrontProps.card.status,
     },
   ];
-  const completedCount = progressCards.filter((item) => item.done).length;
-  const nextStep = progressCards.find((item) => !item.done && !item.chrome.locked && !item.chrome.unavailable && item.chrome.status !== "loading");
+  const completedCount = progressCards.filter((item) => item.lifecycle === "complete").length;
+  const nextStep = progressCards.find((item) => !["complete", "blocked", "loading", "unavailable"].includes(item.lifecycle));
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
@@ -411,7 +257,7 @@ function AppDashboard() {
                     onClick={() => nextStep && openCard(nextStep.id)}
                     sx={{ flexShrink: 0 }}
                   >
-                    {nextStep ? `Next step: ${nextStep.title}` : "All setup tasks complete"}
+                    {nextStep ? `Next step: ${nextStep.title}` : completedCount === progressCards.length ? "All setup tasks complete" : "No available setup tasks"}
                   </Button>
                 </Box>
                 <LinearProgress
@@ -420,120 +266,18 @@ function AppDashboard() {
                   value={(completedCount / progressCards.length) * 100}
                   sx={{ gridColumn: "1 / -1", height: 6, borderRadius: 3 }}
                 />
+                {branchQuery.isError && <Button onClick={() => void branchQuery.refetch()}>Retry loading repository branches</Button>}
               </Box>
 
-              <GithubLoginCard card={cardProps("github_login")} auth={githubLogin} />
               <GithubLoginV2 {...appCtxStore} />
-
-              <RepoCard card={cardProps("repo")} githubRepo={githubRepoEnv} lockedByPR={false} />
               <RepoV2 appCtxStore={appCtxStore} />
-
-              <AzureLoginCard card={cardProps("azure_login")} azureLogin={azureLogin} />
               <AzureLoginV2 appCtxStore={appCtxStore} />
-
-              <AzureSubscriptionCard
-                card={cardProps("azure_subscription")}
-                azure={azureLogin}
-                subscription={azureSubscription}
-                githubAccount={githubRepoEnv.repo.selectedAccount}
-                repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-                selectedEnv={githubRepoEnv.env.selectedEnv}
-                variables={githubVariables}
-                githubUrl={githubRepoEnv.githubEnvUrl}
-                onOpenAzureLogin={() => openCard("azure_login")}
-                onUserInteract={() => urlRestore.cancel(["tenant", "subscription"])}
-              />
               <AzureSubscriptionCardV2 appCtxStore={appCtxStore} />
-
-              <AzureAppRegistrationCard
-                card={cardProps("azure_app_registration")}
-                appReg={azureAppSetup}
-                githubAccount={githubRepoEnv.repo.selectedAccount}
-                repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-                selectedEnv={githubRepoEnv.env.selectedEnv}
-                subscriptionId={azureSubscription.selectedSubscriptionId}
-                variables={githubVariables}
-                githubUrl={githubRepoEnv.githubEnvUrl}
-              />
               <AzureAppRegistrationCardV2 appCtxStore={appCtxStore} />
-
-              <CoreInfraCard
-                card={cardProps("core_infra")}
-                coreInfra={coreInfra}
-                azureAccount={azureLogin.account}
-                corpName={corpName}
-                dnsName={dnsName}
-                subscriptionId={azureSubscription.selectedSubscriptionId}
-                tenantId={githubVariableValues.AZURE_TENANT_ID ?? ""}
-                spClientId={azureAppSetup.spClientId}
-                githubAccount={githubRepoEnv.repo.selectedAccount}
-                repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-                selectedEnv={githubRepoEnv.env.selectedEnv}
-                variables={githubVariables}
-                githubUrl={githubRepoEnv.githubEnvUrl}
-              />
               <CoreInfraV2 appCtxStore={appCtxStore} />
-
-              {/* <CreateDomainCard // Deprecated: now a section of the Private hosting environment card; kept for reference.
-                card={cardProps("create_domain")}
-                createDomain={createDomain}
-                azureAccount={azureLogin.account}
-                corpName={corpName}
-                dnsName={dnsName}
-                subscriptionId={azureSubscription.selectedSubscriptionId}
-                githubAccount={githubRepoEnv.repo.selectedAccount}
-                repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-                selectedEnv={githubRepoEnv.env.selectedEnv}
-                variables={githubVariables}
-                githubUrl={githubRepoEnv.githubEnvUrl}
-              /> */}
-
-              <DnsVerifyCard card={cardProps("dns_verify")} dnsVerify={dnsVerify} dnsName={dnsName} />
               <DnsVerifyV2 appCtxStore={appCtxStore} />
-
-              <CreateAdminUsersCard card={cardProps("create_admin_users")} adminUsers={adminUsers} />
               <CreateAdminUsersV2 appCtxStore={appCtxStore} />
-
               <AccessPassV2 appCtxStore={appCtxStore} />
-
-              {/* <RemoteTerminalInfraCard // Deprecated: now a section of the Private hosting environment card; kept for reference.
-                card={cardProps("remote_terminal_infra")}
-                infra={remoteTerminalInfra}
-                subscriptionId={azureSubscription.selectedSubscriptionId}
-                tenantId={githubVariableValues.AZURE_TENANT_ID}
-                githubAccount={githubRepoEnv.repo.selectedAccount}
-                repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-                selectedEnv={githubRepoEnv.env.selectedEnv}
-                variables={githubVariables}
-                githubUrl={githubRepoEnv.githubEnvUrl}
-              /> */}
-
-              {/* <PrivateFrontendInfraCard // Deprecated: now a section of the Private hosting environment card; kept for reference.
-                card={cardProps("private_frontend_infra")}
-                infra={privateFrontendInfra}
-                subscriptionId={azureSubscription.selectedSubscriptionId}
-                tenantId={githubVariableValues.AZURE_TENANT_ID ?? ""}
-                githubAccount={githubRepoEnv.repo.selectedAccount}
-                repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-                selectedEnv={githubRepoEnv.env.selectedEnv}
-                variables={githubVariables}
-                githubUrl={githubRepoEnv.githubEnvUrl}
-              /> */}
-
-              <PrivateZeninstallerCard
-                card={cardProps("private_zeninstaller")}
-                zeninstaller={privateZeninstaller}
-                githubAccount={githubRepoEnv.repo.selectedAccount}
-                repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-                selectedEnv={githubRepoEnv.env.selectedEnv}
-                variables={githubVariables}
-                githubUrl={githubRepoEnv.githubEnvUrl}
-                repoFullName={
-                  githubRepoEnv.repo.selectedAccount && githubRepoEnv.repo.selectedRepo
-                    ? `${githubRepoEnv.repo.selectedAccount.login}/${githubRepoEnv.repo.selectedRepo.name}`
-                    : null
-                }
-              />
               <PrivateZeninstallerV2 appCtxStore={appCtxStore} />
 
               <AvdGalleryV2 {...appCtxStore} />
@@ -543,8 +287,8 @@ function AppDashboard() {
               <AwsSsoV2 appCtxStore={appCtxStore} />
               <AwsSsoStackV2 appCtxStore={appCtxStore} />
 
-              <GaSubscriptionBudget key={GA_SUBSCRIPTION_BUDGET_CARD_ID} {...gaSubscriptionBudgetProps} azureAccount={azureLogin.account} />
-              <GaCloudFront key={GA_CLOUDFRONT_CARD_ID} {...gaCloudFrontProps} azureAccount={azureLogin.account} />
+              <GaSubscriptionBudget key={GA_SUBSCRIPTION_BUDGET_CARD_ID} {...gaSubscriptionBudgetProps} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
+              <GaCloudFront key={GA_CLOUDFRONT_CARD_ID} {...gaCloudFrontProps} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
 
               {/* ProtoCard example: uncomment this and the ProtoCard import above to enable the prototype. */}
               {/* <ProtoCard {...appCtxStore} /> */}
@@ -554,7 +298,6 @@ function AppDashboard() {
         <Footer />
       </Box >
 
-      <RestoreToast loading={urlRestore.restoring} warnings={urlRestore.warnings} onDismiss={urlRestore.dismissWarnings} />
     </>
   );
 }

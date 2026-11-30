@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Account, Branch, GhEnv } from "../types";
 import type { UseDeploymentPlan } from "../components/baseGithubActions/useDeploymentPlan";
 import { GA_DEFINITIONS } from "../components/baseGithubActions/gaDefinitions";
+import { SensitiveToken } from "../appContext";
 
 const apiMocks = vi.hoisted(() => ({
   triggerWorkflow: vi.fn(),
@@ -22,6 +23,7 @@ const { useDeploymentPlan } = await import("../components/baseGithubActions/useD
 
 const ACCOUNT = { login: "org-one", type: "Organization", id: 1 } as Account;
 const ENV = { id: 1, name: "PROD" } as GhEnv;
+const SESSION = { token: new SensitiveToken("v2-token"), mode: "backend" as const };
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 function TestProviders({ children }: { children: React.ReactNode }) {
@@ -59,12 +61,14 @@ describe("GA stage deployment plan", () => {
         branches: [{ name: "PROD" }] as Branch[],
         branchMatchError: null,
         envReady: true,
+        githubSession: SESSION,
       });
       return null;
     }
 
     await act(async () => root!.render(<TestProviders><Harness /></TestProviders>));
     await expect.poll(() => apiMocks.fetchStageReport).toHaveBeenCalledTimes(4);
+    expect(apiMocks.fetchStageReport).toHaveBeenCalledWith(ACCOUNT, "repo-one", "PROD", "CloudFront", "plan", SESSION);
     const queriedStages = apiMocks.fetchStageReport.mock.calls.map(([, , , dir, kind]) => `${dir}:${kind}`).sort();
     expect(queriedStages).toEqual([
       "CloudFront:deploy",
@@ -84,7 +88,7 @@ describe("GA stage deployment plan", () => {
     function Harness() {
       const currentPlan = useDeploymentPlan({
         account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_DEFINITIONS,
-        selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: false,
+        selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: false, githubSession: SESSION,
       });
       useLayoutEffect(() => { plan = currentPlan; }, [currentPlan]);
       return null;
@@ -92,7 +96,7 @@ describe("GA stage deployment plan", () => {
     await act(async () => root!.render(<TestProviders><Harness /></TestProviders>));
     let dispatch!: Promise<void>;
     await act(async () => { dispatch = plan.forcePlan("SubscriptionBudget"); });
-    expect(apiMocks.triggerWorkflow).toHaveBeenCalledWith(ACCOUNT, "repo-one", expect.any(String), "PROD", "PROD", "SubscriptionBudget");
+    expect(apiMocks.triggerWorkflow).toHaveBeenCalledWith(ACCOUNT, "repo-one", expect.any(String), "PROD", "PROD", "SubscriptionBudget", SESSION);
     expect(plan.runs.SubscriptionBudget).toMatchObject({ state: "active", kind: "plan" });
     await act(async () => {
       plan.forceError("CloudFront", "deploy");

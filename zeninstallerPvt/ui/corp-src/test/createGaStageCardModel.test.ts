@@ -64,9 +64,9 @@ describe("createGaCardModel", () => {
       onRequirementClick,
     });
 
-    expect(model.card.requirements).toEqual([{ label: "Repository setup", target: "repo" }]);
-    model.card.onRequirementClick("repo");
-    expect(onRequirementClick).toHaveBeenCalledWith("repo");
+    expect(model.card.requirements).toEqual([{ label: "Repository setup", target: "repo_v2" }]);
+    model.card.onRequirementClick("repo_v2");
+    expect(onRequirementClick).toHaveBeenCalledWith("repo_v2");
   });
 
   it("uses explicit card identities and stage directories for expansion, planning, and deployment", async () => {

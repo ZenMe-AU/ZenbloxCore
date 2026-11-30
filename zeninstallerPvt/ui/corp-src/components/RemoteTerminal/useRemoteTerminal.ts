@@ -7,6 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useColorScheme } from "@mui/material/styles";
 import { Terminal } from "@xterm/xterm";
 import { deleteSession, negotiateSession, registerSession, triggerRemoteLogin } from "../baseGithubActions/api";
+import type { GithubSession } from "../baseGithubActions/api";
 import { TERMINAL_COLS, TERMINAL_ROWS, TERMINAL_THEME, type TerminalMode } from "../../config/remoteTerminal";
 import { createSessionCredentials, parseSocketEvent, parseWebPubSubUrl } from "../../logic/remoteTerminal";
 import type { Cloud, RunnerMessage, SessionCredentials, TerminalStatus } from "../../logic/remoteTerminal";
@@ -39,6 +40,7 @@ export function useRemoteTerminal(opts: {
   dir: string;
   planRunId: string | undefined;
   selectedEnv: GhEnv | null;
+  githubSession?: GithubSession | null;
 }): UseRemoteTerminal {
   const { mode } = useColorScheme();
   const terminalMode: TerminalMode = mode === "dark" ? "dark" : "light";
@@ -158,6 +160,10 @@ export function useRemoteTerminal(opts: {
     setDeviceCode(null);
   }, [disconnect, sendToGroup]);
 
+  useEffect(() => {
+    stop();
+  }, [stop, opts.githubSession, opts.account?.id, opts.repoName, opts.selectedEnv?.id]);
+
   const handleRunnerMessage = (message: RunnerMessage) => {
     setRunnerJoined(true);
     switch (message.type) {
@@ -271,7 +277,7 @@ export function useRemoteTerminal(opts: {
   });
 
   const start = useCallback(async (isCurrent: () => boolean = () => true): Promise<boolean> => {
-    const { account, repoName, workflowId, dir, planRunId, selectedEnv } = optsRef.current;
+    const { account, repoName, workflowId, dir, planRunId, selectedEnv, githubSession } = optsRef.current;
     if (!account || !repoName || !selectedEnv) return false;
 
     teardown();
@@ -310,7 +316,7 @@ export function useRemoteTerminal(opts: {
         sessionId: creds.sessionId,
         dir,
         planRunId,
-      });
+      }, githubSession);
     } catch (e) {
       console.error("Failed to start the remote login session:", e);
       if (credsRef.current !== creds || stoppedRef.current) return false;

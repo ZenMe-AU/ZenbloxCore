@@ -1,4 +1,4 @@
-// UI component: ../../../corp-src/cards/CoreInfra/CreateDomainCard.tsx
+// UI component: ../../../corp-src/archive/cards/CoreInfra/CreateDomainCard.tsx
 import { expect } from "@playwright/test";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
 import { AZURE_MANAGEMENT_URL, CORP_URL, MICROSOFT_GRAPH_URL } from "../../testInit";

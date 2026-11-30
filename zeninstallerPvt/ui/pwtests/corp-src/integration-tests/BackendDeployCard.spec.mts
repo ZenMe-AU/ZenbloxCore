@@ -1,5 +1,5 @@
 /// <reference types="node" />
-// UI component: ../../../corp-src/cards/PrivateZeninstaller/PrivateZeninstallerCard.tsx
+// UI component: ../../../corp-src/archive/cards/PrivateZeninstaller/PrivateZeninstallerCard.tsx
 import { expect } from "@playwright/test";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
 import { CORP_URL } from "../../testInit";

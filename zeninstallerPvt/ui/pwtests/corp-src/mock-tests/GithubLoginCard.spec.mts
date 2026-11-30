@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-// UI component: ../../../corp-src/cards/GithubLogin/GithubLoginCard.tsx
+// UI component: ../../../corp-src/archive/cards/GithubLogin/GithubLoginCard.tsx
 import { expect } from "@playwright/test";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
 import { GITHUB_API_URL } from "../../testInit";

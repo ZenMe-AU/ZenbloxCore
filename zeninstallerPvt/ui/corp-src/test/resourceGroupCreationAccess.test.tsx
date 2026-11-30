@@ -10,26 +10,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePartRun, type PartRun } from "./hookTestUtils";
 import { ensureManagementAccess, ensureResourceGroupCreationAccess, findStorageAccountGroup } from "../api/azureArm";
 // import { ensureInstallerSubscriptionAccess } from "../api/azureArm";
-// import { INSTALLER_SUBSCRIPTION_ACTIONS } from "../cards/AzureSubscription/config";
+// import { INSTALLER_SUBSCRIPTION_ACTIONS } from "../archive/cards/AzureSubscription/config";
 import { getAzureAccessFailureKind, MissingAzureAccessError } from "../logic/azureAccessFailure";
 import { useSubscriptionAccess, type SubscriptionAccess } from "../hooks/util/useAzureAccessCheck";
 import { useCardResourceAccess, type CardResourceAccess } from "../hooks/util/useAzureCardAccess";
-import { coreInfraAccess } from "../cards/CoreInfra/config";
+import { coreInfraAccess } from "../archive/cards/CoreInfra/config";
 import { ARM_SCOPES } from "../config/azureConfig";
 import { AZURE_PIM_ACTIVATION_URL } from "../logic/consoleUrls";
-import { useTerraformStatePart } from "../cards/CoreInfra/useTerraformStatePart";
-import { useDomainPart } from "../cards/CoreInfra/useDomainPart";
-import { useFrontendPart, type UseFrontendPart } from "../cards/CoreInfra/useFrontendPart";
-import { PrivateConnectionDetails } from "../cards/CoreInfra/PrivateFrontendInfraCard";
-import { CoreEnvironmentSection } from "../cards/CoreInfra/CoreInfraCard";
-import type { UseTerraformStatePart } from "../cards/CoreInfra/useTerraformStatePart";
-import type { UseDomainPart } from "../cards/CoreInfra/useDomainPart";
-import { useBackendPart, type UseBackendPart } from "../cards/CoreInfra/useBackendPart";
+import { useTerraformStatePart } from "../archive/cards/CoreInfra/useTerraformStatePart";
+import { useDomainPart } from "../archive/cards/CoreInfra/useDomainPart";
+import { useFrontendPart, type UseFrontendPart } from "../archive/cards/CoreInfra/useFrontendPart";
+import { PrivateConnectionDetails } from "../archive/cards/CoreInfra/PrivateFrontendInfraCard";
+import { CoreEnvironmentSection } from "../archive/cards/CoreInfra/CoreInfraCard";
+import type { UseTerraformStatePart } from "../archive/cards/CoreInfra/useTerraformStatePart";
+import type { UseDomainPart } from "../archive/cards/CoreInfra/useDomainPart";
+import { useBackendPart, type UseBackendPart } from "../archive/cards/CoreInfra/useBackendPart";
 import { DEPLOYMENT_TERMINAL_KEYS } from "../logic/variables";
 import theme from "../theme";
 import type { AzureAccount, SetupStep } from "../types";
 // import type { ResourceGroupCreationAccess } from "../hooks/util/useResourceGroupCreationAccess"; // Deprecated: renamed to useAzureAccessCheck, and cards now expose CardResourceAccess; kept for reference.
-import { zeninstallerPvtAccess } from "../cards/PrivateZeninstaller/config";
+import { zeninstallerPvtAccess } from "../archive/cards/PrivateZeninstaller/config";
 
 const mocks = vi.hoisted(() => ({
   getToken: vi.fn(),

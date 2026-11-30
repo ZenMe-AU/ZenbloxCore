@@ -85,7 +85,7 @@ export function createGaCardModel({
     : [
         {
           label: repoDependencyLabel ?? "Repository & environment",
-          target: "repo" as CardId,
+          target: "repo_v2" as CardId,
         },
       ];
   const locked = requirements.length > 0;

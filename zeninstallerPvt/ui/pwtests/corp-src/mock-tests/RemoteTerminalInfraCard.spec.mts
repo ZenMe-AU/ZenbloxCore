@@ -1,5 +1,5 @@
 /// <reference types="node" />
-// UI component: ../../../corp-src/cards/CoreInfra/RemoteTerminalInfraCard.tsx
+// UI component: ../../../corp-src/archive/cards/CoreInfra/RemoteTerminalInfraCard.tsx
 import { expect, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
 import { CORP_URL } from "../../testInit";

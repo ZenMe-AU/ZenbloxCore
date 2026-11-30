@@ -7,7 +7,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
 import { expect, it, vi } from "vitest";
-import EnvBranchDetail from "../cards/Repo/EnvBranchDetail";
+import EnvBranchDetail from "../archive/cards/Repo/EnvBranchDetail";
 import EnvBranchDetailV2 from "../cards/RepoV2/EnvBranchDetail";
 import theme from "../theme";
 

@@ -18,6 +18,7 @@ import type {
   StageDefinition,
 } from "../types";
 import theme from "../theme";
+import { SensitiveToken } from "../appContext";
 
 const mocks = vi.hoisted(() => ({
   createVariable: vi.fn(),
@@ -107,6 +108,7 @@ const azureAccount = {
   username: "user@example.com",
 } as AzureAccount;
 const selectedEnv = { id: 1, name: "PROD", url: "https://github.example/env" } as GhEnv;
+const githubSession = { token: new SensitiveToken("v2-token"), mode: "backend" as const };
 const stageDef: StageDefinition = {
   dir: "SubscriptionBudget",
   label: "Azure subscription budget",
@@ -177,6 +179,7 @@ function props(overrides: Partial<StageCardProps> = {}): StageCardProps {
     statusUpdateDisabled: true,
     runError: null,
     azureAccount,
+    githubSession,
     operation: { state: "idle" },
     forcePlan: vi.fn(),
     forceDeploy: vi.fn(),
@@ -325,7 +328,7 @@ describe("GaStage parity baseline", () => {
     });
     await act(async () => buttonNamed(rendered.container, "Update 1 variable")?.click());
 
-    expect(mocks.updateVariable).toHaveBeenCalledWith(account, "repo", "CONTACT_EMAILS", "new@example.com", "PROD");
+    expect(mocks.updateVariable).toHaveBeenCalledWith(account, "repo", "CONTACT_EMAILS", "new@example.com", "PROD", githubSession);
     expect(onVariableConfirmed).toHaveBeenCalledWith("CONTACT_EMAILS", "new@example.com");
   });
 
@@ -369,7 +372,7 @@ describe("GaStage parity baseline", () => {
     }));
     root = rendered.root;
 
-    expect(mocks.fetchPlan).toHaveBeenCalledWith("artifact-1", account, "repo");
+    expect(mocks.fetchPlan).toHaveBeenCalledWith("artifact-1", account, "repo", githubSession);
     await expect.poll(() => onPlanSummary).toHaveBeenCalledWith({ create: 0, update: 0, delete: 0, replace: 0 });
     await expect.poll(() => rendered.container.textContent).toContain("No changes detected.");
 
@@ -427,7 +430,7 @@ describe("GaStage parity baseline", () => {
       variableValues: { ...props().variableValues, CONTACT_EMAILS: "owner@example.com" },
     }));
     root = planFailure.root;
-    expect(mocks.fetchLogArtifact).toHaveBeenCalledWith(account, "repo", 42);
+    expect(mocks.fetchLogArtifact).toHaveBeenCalledWith(account, "repo", 42, githubSession);
     await act(async () => buttonNamed(planFailure.container, "view result")?.click());
     expect(planFailure.container.textContent).toContain("failure output");
     await act(async () => planFailure.root.unmount());
@@ -447,7 +450,7 @@ describe("GaStage parity baseline", () => {
       variableValues: { ...props().variableValues, CONTACT_EMAILS: "owner@example.com" },
     }));
     root = deployFailure.root;
-    expect(mocks.fetchLogArtifact).toHaveBeenCalledWith(account, "repo", 43);
+    expect(mocks.fetchLogArtifact).toHaveBeenCalledWith(account, "repo", 43, githubSession);
     expect(deployFailure.container.textContent).toContain("Last Deploy");
     await expect.poll(() => deployFailure.container.textContent).toContain("failure output");
   });

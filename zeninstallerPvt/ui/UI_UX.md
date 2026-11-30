@@ -156,6 +156,12 @@ Key behaviours:
 
 ## 4. Dependency graph and card catalogue
 
+The graph and catalogue below document the legacy implementation, not the current dashboard.
+The dashboard now renders the V2 login, repository, Azure, hosting, DNS, administrator and
+private Zeninstaller cards, plus the two GitHub Actions cards. Their current prerequisites
+are declared in their V2 card state machines. Legacy cards, including GlobalGroups, are in
+`corp-src/archive/cards` and are not rendered by the app.
+
 ### 4.1 Prerequisites
 
 ```mermaid
@@ -225,18 +231,18 @@ Edges mean "must be complete before". Declared in each `use*Card` hook's `cardRe
 
 | # | `cardId` | Title | Requires | Purpose | Source |
 |---|---|---|---|---|---|
-| 1 | `github_login` | GitHub login | none | PAT or OAuth sign-in; shows signed-in user; sign-out | [GithubLogin](corp-src/cards/GithubLogin) |
+| 1 | `github_login` | GitHub login | none | PAT or OAuth sign-in; shows signed-in user; sign-out | [GithubLogin](corp-src/archive/cards/GithubLogin) |
 | — | `github_signup` | GitHub Sign Up | none; optional | Opens GitHub signup in a new tab with the entered email; signup is completed on GitHub. The email is sent only when the user submits; this helper is not included in setup progress. | [GithubSignup](corp-src/cards/GithubSignup) |
-| 2 | `repo` | Repository & environment | `github_login` | Select account, repo (or create from template, optionally all branches / auto-create PROD+TEST envs), pick environment/branch; shows PR state | [Repo](corp-src/cards/Repo) |
-| 3 | `azure_login` | Azure login | none | MSAL sign-in, tenant selection (or manual tenant id), sign-out | [AzureLogin](corp-src/cards/AzureLogin) |
-| 4 | `azure_subscription` | Choose Azure subscription | `azure_login`, `repo` | Pick subscription; saves ids as GitHub variables; drift detection | [AzureSubscription](corp-src/cards/AzureSubscription) |
-| 5 | `azure_app_registration` | Create an app registration in Azure | `github_login`, `azure_login`, `repo`, `azure_subscription` | Creates the GitHub-Actions service principal and federated credential; RBAC check | [AzureAppRegistration](corp-src/cards/AzureAppRegistration) |
-| 6 | `core_infra` | Private hosting environment | `azure_login`, `repo`, `azure_subscription`, `azure_app_registration` | One card, one Core environment section over two resource groups: company short code and DNS domain (in a Prerequisites panel that stays open until both are set), Terraform state storage, DNS zone and Entra custom domain, plus frontend hosting and backend. One button runs both groups in parallel; one location row for all four parts; created resources link to the portal | [CoreInfra](corp-src/cards/CoreInfra) |
-| 6a | `create_domain` | Core domain (part of 6) | `azure_login`, `repo`, `azure_subscription`, `core_infra` | Creates the DNS zone and adds the custom domain to Entra ID; runs after the Terraform state part. Verification is the `dns_verify` card | [CreateDomain](corp-src/cards/CoreInfra/CoreInfraCard.tsx) |
-| 6b | `remote_terminal_infra` | Backend environment (private Zeninstaller block of 6) | `azure_login`, `azure_subscription` | Provisions relay for the remote terminal; runs after frontend hosting; connection details | [RemoteTerminalInfra](corp-src/cards/CoreInfra/PrivateFrontendInfraCard.tsx) |
-| 7 | `dns_verify` | Verify DNS domain | `azure_login`, `create_domain` | Shows the Azure DNS name servers to set at the registrar, verifies the domain in Entra ID and, if chosen, sets it as the primary domain. `create_admin_users` waits for it | [DnsVerify](corp-src/cards/DnsVerify) |
+| 2 | `repo` | Repository & environment | `github_login` | Select account, repo (or create from template, optionally all branches / auto-create PROD+TEST envs), pick environment/branch; shows PR state | [Repo](corp-src/archive/cards/Repo) |
+| 3 | `azure_login` | Azure login | none | MSAL sign-in, tenant selection (or manual tenant id), sign-out | [AzureLogin](corp-src/archive/cards/AzureLogin) |
+| 4 | `azure_subscription` | Choose Azure subscription | `azure_login`, `repo` | Pick subscription; saves ids as GitHub variables; drift detection | [AzureSubscription](corp-src/archive/cards/AzureSubscription) |
+| 5 | `azure_app_registration` | Create an app registration in Azure | `github_login`, `azure_login`, `repo`, `azure_subscription` | Creates the GitHub-Actions service principal and federated credential; RBAC check | [AzureAppRegistration](corp-src/archive/cards/AzureAppRegistration) |
+| 6 | `core_infra` | Private hosting environment | `azure_login`, `repo`, `azure_subscription`, `azure_app_registration` | One card, one Core environment section over two resource groups: company short code and DNS domain (in a Prerequisites panel that stays open until both are set), Terraform state storage, DNS zone and Entra custom domain, plus frontend hosting and backend. One button runs both groups in parallel; one location row for all four parts; created resources link to the portal | [CoreInfra](corp-src/archive/cards/CoreInfra) |
+| 6a | `create_domain` | Core domain (part of 6) | `azure_login`, `repo`, `azure_subscription`, `core_infra` | Creates the DNS zone and adds the custom domain to Entra ID; runs after the Terraform state part. Verification is the `dns_verify` card | [CreateDomain](corp-src/archive/cards/CoreInfra/CoreInfraCard.tsx) |
+| 6b | `remote_terminal_infra` | Backend environment (private Zeninstaller block of 6) | `azure_login`, `azure_subscription` | Provisions relay for the remote terminal; runs after frontend hosting; connection details | [RemoteTerminalInfra](corp-src/archive/cards/CoreInfra/PrivateFrontendInfraCard.tsx) |
+| 7 | `dns_verify` | Verify DNS domain | `azure_login`, `create_domain` | Shows the Azure DNS name servers to set at the registrar, verifies the domain in Entra ID and, if chosen, sets it as the primary domain. `create_admin_users` waits for it | [DnsVerify](corp-src/archive/cards/DnsVerify) |
 | 9 | `backend_deploy` | Private Zeninstaller Backend | `github_login`, `repo`, `azure_login`, `remote_terminal_infra` | Build and deploy the Function App backend; reports build/deployment state and links to a failed build run | [BackendDeploy](corp-src/cards/BackendDeploy) |
-| 6c | `private_frontend_infra` | Frontend hosting (private Zeninstaller block of 6) | `azure_login`, `azure_subscription` | Storage static site / hosting infra | [PrivateFrontendInfra](corp-src/cards/CoreInfra/PrivateFrontendInfraCard.tsx) |
+| 6c | `private_frontend_infra` | Frontend hosting (private Zeninstaller block of 6) | `azure_login`, `azure_subscription` | Storage static site / hosting infra | [PrivateFrontendInfra](corp-src/archive/cards/CoreInfra/PrivateFrontendInfraCard.tsx) |
 | 11 | `web_deploy` | Private Zeninstaller Frontend | `github_login`, `repo`, `azure_login`, `private_frontend_infra` | Build and upload the frontend; records build configuration for drift checks and links to a failed build run | [WebDeploy](corp-src/cards/WebDeploy) |
 | 12 | `aws_login` | AWS login | none | Bootstrap access key, MFA code | [AwsLogin](corp-src/cards/AwsLogin) |
 | 13 | `aws_setup` | AWS setup | `aws_login`, `repo` | Creates IAM role for GitHub OIDC; connection details | [AwsSetup](corp-src/cards/AwsSetup) |
@@ -248,7 +254,7 @@ Edges mean "must be complete before". Declared in each `use*Card` hook's `cardRe
 
 Notes:
 
-- `global_groups` ([GlobalGroups](corp-src/cards/GlobalGroups)) has a hook and component but is **not rendered** in `App.tsx`; the same groups are now created by the `create_admin_users` card ([CreateAdminUsers](corp-src/cards/CreateAdminUsers)).
+- `global_groups` ([GlobalGroups](corp-src/archive/cards/GlobalGroups)) has a hook and component but is **not rendered** in `App.tsx`; the same groups are now created by the `create_admin_users` card ([CreateAdminUsers](corp-src/archive/cards/CreateAdminUsers)).
 - Stage definitions live in [logic/pipeline.ts](corp-src/logic/pipeline.ts): `SubscriptionBudget`, `UserAccounts`, `AwsEntraSso`, `AwsEntraSsoP2`, `CloudFront`.
 
 ---

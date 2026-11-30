@@ -14,6 +14,7 @@ import { readBlobWithProgress } from "../../logic/download";
 import { getStoredToken } from "../../logic/tokenStore";
 import { toStageReport } from "../../logic/stage";
 import type { SessionCredentials } from "../../logic/remoteTerminal";
+import type { SensitiveToken } from "../../appContext";
 
 const GH = "https://api.github.com";
 const url = import.meta.env.VITE_API_URL;
@@ -22,6 +23,7 @@ const MS_AUTHED = { msScopes: ARM_SCOPES };
 const AUTH_RECORD_KEY = "zeninstaller_github_auth";
 
 type GithubAuthRecord = { mode: "direct"; token: string } | { mode: "backend" };
+export type GithubSession = { token: SensitiveToken; mode: "direct" | "backend" };
 type RemoteLoginDispatch = {
   workflowId: string;
   githubEnvName: string;
@@ -32,7 +34,9 @@ type RemoteLoginDispatch = {
 };
 type AuthedInit = RequestInit & { msScopes?: string[] };
 
-function getDirectToken(): string | null {
+function getDirectToken(session?: GithubSession | null): string | null {
+  if (session === null) throw new Error("GitHub sign-in is required");
+  if (session !== undefined) return session?.mode === "direct" ? session.token.reveal() : null;
   const raw = sessionStorage.getItem(AUTH_RECORD_KEY);
   if (!raw) return null;
   try {
@@ -43,13 +47,15 @@ function getDirectToken(): string | null {
   }
 }
 
-function getGithubToken(): string | null {
+function getGithubToken(session?: GithubSession | null): string | null {
+  if (session === null) throw new Error("GitHub sign-in is required");
+  if (session !== undefined) return session?.token.reveal() ?? null;
   return getDirectToken() ?? getStoredToken(GITHUB_TOKEN_KEYS);
 }
 
-async function fetchWithAuth(input: string, init: AuthedInit = {}): Promise<Response> {
+async function fetchWithAuth(input: string, init: AuthedInit = {}, session?: GithubSession | null): Promise<Response> {
   const { msScopes, ...requestInit } = init;
-  const token = getGithubToken();
+  const token = msScopes ? null : getGithubToken(session);
   const headers: Record<string, string> = {
     ...((requestInit.headers as Record<string, string>) ?? {}),
     ...(token ? { "Zb.Github.Authorization": `Bearer ${token}` } : {}),
@@ -57,7 +63,7 @@ async function fetchWithAuth(input: string, init: AuthedInit = {}): Promise<Resp
     ...((requestInit.method ?? "GET").toUpperCase() === "POST" ? { "X-CSRF-Token": "1" } : {}),
   };
   const res = await fetch(input, { ...requestInit, headers });
-  if (res.status === 401 && !msScopes) window.dispatchEvent(new CustomEvent("auth:session-expired"));
+  if (res.status === 401 && !msScopes) window.dispatchEvent(new CustomEvent(session === undefined ? "auth:session-expired" : "auth:session-expired:github_login_v2"));
   return res;
 }
 
@@ -84,21 +90,21 @@ async function downloadGithubZip(token: string, account: Account, repo: string, 
   return JSZip.loadAsync(await readBlobWithProgress(res));
 }
 
-async function downloadBackendZip(account: Account, repo: string, artifactId: string | number): Promise<JSZip> {
+async function downloadBackendZip(account: Account, repo: string, artifactId: string | number, session?: GithubSession | null): Promise<JSZip> {
   const params = new URLSearchParams({
     artifacts_id: String(artifactId),
     owner: account.login,
     type: account.type,
     repo,
   });
-  const res = await fetchWithAuth(`${url}/downloadArtifacts?${params}`);
+  const res = await fetchWithAuth(`${url}/downloadArtifacts?${params}`, {}, session);
   if (!res.ok) throw new Error(`Failed to fetch plan for ${artifactId}`);
   const data = await res.json();
   return JSZip.loadAsync(data.content as string, { base64: true });
 }
 
-export async function createVariable(account: Account, repo: string, name: string, value: string, envName: string): Promise<void> {
-  const token = getDirectToken();
+export async function createVariable(account: Account, repo: string, name: string, value: string, envName: string, session?: GithubSession | null): Promise<void> {
+  const token = getDirectToken(session);
   if (token) {
     const res = await fetchGithub(token, `/repos/${account.login}/${repo}/environments/${encodeURIComponent(envName)}/variables`, {
       method: "POST",
@@ -111,12 +117,12 @@ export async function createVariable(account: Account, repo: string, name: strin
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ owner: account.login, repo, name, value, env: envName }),
-  });
+  }, session);
   if (!res.ok) throw new Error(`Failed to create variable "${name}": ${res.status}`);
 }
 
-export async function updateVariable(account: Account, repo: string, name: string, value: string, envName: string): Promise<void> {
-  const token = getDirectToken();
+export async function updateVariable(account: Account, repo: string, name: string, value: string, envName: string, session?: GithubSession | null): Promise<void> {
+  const token = getDirectToken(session);
   if (token) {
     const res = await fetchGithub(token, `/repos/${account.login}/${repo}/environments/${encodeURIComponent(envName)}/variables/${name}`, {
       method: "PATCH",
@@ -129,7 +135,7 @@ export async function updateVariable(account: Account, repo: string, name: strin
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ owner: account.login, repo, name, value, env: envName }),
-  });
+  }, session);
   if (!res.ok) throw new Error(`Failed to update variable "${name}": ${res.status}`);
 }
 
@@ -139,8 +145,9 @@ export async function fetchStageReport(
   envName: string,
   dir: string,
   kind: "plan" | "deploy" | "build",
+  session?: GithubSession | null,
 ): Promise<StageReport | null> {
-  const token = getDirectToken();
+  const token = getDirectToken(session);
   if (token) {
     const params = new URLSearchParams({ environment: envName, task: `${kind}:${dir}`, per_page: "1" });
     const res = await fetchGithub(token, `/repos/${account.login}/${repo}/deployments?${params}`);
@@ -156,19 +163,19 @@ export async function fetchStageReport(
     task: `${kind}:${dir}`,
     per_page: "1",
   });
-  const res = await fetchWithAuth(`${url}/getDeployments?${params}`);
+  const res = await fetchWithAuth(`${url}/getDeployments?${params}`, {}, session);
   if (!res.ok) throw new Error(`Failed to fetch the report for "${dir}": ${res.status}`);
   const { deployments } = await res.json();
   const latest = deployments?.[0];
   return latest ? toStageReport(latest.payload, latest.created_at, latest.sha) : null;
 }
 
-export async function getPlanEnv(account: Account, repo: string, envId: number): Promise<Record<string, string> | null> {
+export async function getPlanEnv(account: Account, repo: string, envId: number, session?: GithubSession | null): Promise<Record<string, string> | null> {
+  const token = getDirectToken(session);
   try {
-    const token = getDirectToken();
     const zip = token
       ? await downloadGithubZip(token, account, repo, envId)
-      : await downloadBackendZip(account, repo, envId);
+      : await downloadBackendZip(account, repo, envId, session);
     const file = zip.file("corp.env");
     return file ? parse(await file.async("string")) : null;
   } catch {
@@ -176,12 +183,12 @@ export async function getPlanEnv(account: Account, repo: string, envId: number):
   }
 }
 
-export async function fetchLogArtifact(account: Account, repo: string, logId: number): Promise<string | null> {
+export async function fetchLogArtifact(account: Account, repo: string, logId: number, session?: GithubSession | null): Promise<string | null> {
+  const token = getDirectToken(session);
   try {
-    const token = getDirectToken();
     const zip = token
       ? await downloadGithubZip(token, account, repo, logId)
-      : await downloadBackendZip(account, repo, logId);
+      : await downloadBackendZip(account, repo, logId, session);
     const file = Object.values(zip.files).find((entry) => !entry.dir);
     return file ? file.async("string") : null;
   } catch {
@@ -189,8 +196,8 @@ export async function fetchLogArtifact(account: Account, repo: string, logId: nu
   }
 }
 
-export async function fetchPlan(id: string, account: Account, repo: string) {
-  const token = getDirectToken();
+export async function fetchPlan(id: string, account: Account, repo: string, session?: GithubSession | null) {
+  const token = getDirectToken(session);
   let zip: JSZip;
   if (token) {
     zip = await downloadGithubZip(token, account, repo, Number(id));
@@ -202,7 +209,7 @@ export async function fetchPlan(id: string, account: Account, repo: string) {
       repo,
       ref: "dev",
     });
-    const res = await fetchWithAuth(`${url}/downloadArtifacts?${params}`);
+    const res = await fetchWithAuth(`${url}/downloadArtifacts?${params}`, {}, session);
     if (!res.ok) throw new Error(`Failed to fetch plan for ${id}`);
     const data = await res.json();
     zip = await JSZip.loadAsync(data.content as string, { base64: true });
@@ -219,8 +226,9 @@ export async function triggerWorkflow(
   githubEnvName: string,
   ref: string,
   dir?: string,
+  session?: GithubSession | null,
 ): Promise<void> {
-  const token = getDirectToken();
+  const token = getDirectToken(session);
   if (token) {
     const res = await fetchGithub(token, `/repos/${account.login}/${repo}/actions/workflows/${workflowId}/dispatches`, {
       method: "POST",
@@ -241,12 +249,12 @@ export async function triggerWorkflow(
       github_env_name: githubEnvName,
       dir,
     }),
-  });
+  }, session);
   if (!res.ok) throw new Error(`Failed to trigger workflow: ${res.status}`);
 }
 
-export async function triggerRemoteLogin(account: Account, repo: string, opts: RemoteLoginDispatch): Promise<void> {
-  const token = getDirectToken();
+export async function triggerRemoteLogin(account: Account, repo: string, opts: RemoteLoginDispatch, session?: GithubSession | null): Promise<void> {
+  const token = getDirectToken(session);
   if (token) {
     const res = await fetchGithub(token, `/repos/${account.login}/${repo}/actions/workflows/${opts.workflowId}/dispatches`, {
       method: "POST",
@@ -276,7 +284,7 @@ export async function triggerRemoteLogin(account: Account, repo: string, opts: R
       dir: opts.dir,
       plan_run_id: opts.planRunId,
     }),
-  });
+  }, session);
   if (!res.ok) throw new Error(`Failed to start the remote login workflow: ${res.status}`);
 }
 

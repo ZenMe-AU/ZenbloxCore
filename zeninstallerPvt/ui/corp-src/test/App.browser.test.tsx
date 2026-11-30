@@ -34,6 +34,12 @@ describe("App - Home Page", () => {
       expect(container.querySelector("#card-aws_sso_stack")).toBeNull();
       expect(container.querySelector("#card-privavd_image")).toBeNull();
       expect(container.querySelector("#card-privavd_paw")).toBeNull();
+      for (const id of ["github_login", "repo", "azure_login", "azure_subscription", "azure_app_registration", "core_infra", "dns_verify", "create_admin_users", "private_zeninstaller", "global_groups"]) {
+        expect(container.querySelector(`#card-${id}`)).toBeNull();
+      }
+      for (const id of ["github_login_v2", "repo_v2", "azure_login_v2", "azure_subscription_v2", "azure_app_registration_v2", "core_infra_v2", "dns_verify_v2", "create_admin_users_v2", "private_zeninstaller_v2"]) {
+        expect(container.querySelectorAll(`#card-${id}`)).toHaveLength(1);
+      }
       expect(container.querySelectorAll("#card-access_pass_v2")).toHaveLength(1);
       expect(container.querySelectorAll("#card-paw_image_v2")).toHaveLength(1);
       expect(container.querySelectorAll("#card-paw_deploy_v2")).toHaveLength(1);
@@ -88,6 +94,7 @@ describe("App - Home Page", () => {
           </QueryClientProvider>
         );
       });
+
       await expect.poll(() => container.querySelectorAll("#card-stage_GA_SubscriptionBudget").length).toBe(1);
       expect(container.querySelectorAll("#card-stage_GA_CloudFront")).toHaveLength(1);
       expect(container.querySelector("#card-stage_SubscriptionBudget")).toBeNull();
@@ -99,6 +106,30 @@ describe("App - Home Page", () => {
       container.remove();
       if (previousExpanded === null) localStorage.removeItem(expandedKey);
       else localStorage.setItem(expandedKey, previousExpanded);
+    }
+  });
+
+  it("opens the V2 repository from an Actions prerequisite", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const queryClient = new QueryClient();
+    try {
+      await act(async () => root.render(
+        <QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><App /></ThemeProvider></QueryClientProvider>
+      ));
+      const repoButton = container.querySelector<HTMLButtonElement>("#card-title-repo_v2 button")!;
+      if (repoButton.getAttribute("aria-expanded") === "true") await act(async () => repoButton.click());
+      await act(async () => container.querySelector<HTMLButtonElement>("#card-title-stage_GA_SubscriptionBudget button")?.click());
+      const requirement = [...container.querySelectorAll<HTMLButtonElement>("#card-stage_GA_SubscriptionBudget button")]
+        .find((button) => button.textContent?.includes("Repository & environment 2"));
+      expect(requirement).toBeDefined();
+      await act(async () => requirement!.click());
+      await expect.poll(() => repoButton.getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      await act(async () => root.unmount());
+      queryClient.clear();
+      container.remove();
     }
   });
 
@@ -119,7 +150,7 @@ describe("App - Home Page", () => {
       const store = vi.mocked(createAppContext).mock.results.at(-1)!.value;
       expect(store.getSnapshot().cards.repo).toBeUndefined();
       expect(store.getSnapshot().cards.github_signup).toBeUndefined();
-      expect(container.querySelector("#card-title-github_login")?.textContent).toContain("GitHub login");
+      expect(container.querySelector("#card-title-github_login")).toBeNull();
       expect(container.querySelector("#card-title-github_login_v2")?.textContent).toContain("GitHub Login 2");
       expect(store.getSnapshot().cards.github_login).toBeUndefined();
       await expect.poll(() => store.getSnapshot().cards.github_login_v2).toMatchObject({

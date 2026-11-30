@@ -28,6 +28,7 @@ import type {
   StageDefinition,
 } from "./types";
 import { createVariable, updateVariable } from "./api";
+import type { GithubSession } from "./api";
 import { useAzurePermissions, useServicePrincipalId } from "../../hooks/util/useAzurePermissions";
 import { useCardResourceAccess, type CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
 import { planAppAccess, stageAccess, stageProviders } from "./gaConfig";
@@ -108,6 +109,7 @@ function StageVarEditor({
   selectedEnv,
   onVariableConfirmed,
   idPrefix,
+  githubSession,
 }: {
   prereq: PrerequisiteStageVar;
   savedValues: Record<string, string>;
@@ -117,6 +119,7 @@ function StageVarEditor({
   selectedEnv: GhEnv | null;
   onVariableConfirmed: (key: string, value: string) => void;
   idPrefix: string;
+  githubSession?: GithubSession | null;
 }) {
   const descriptionPrefix = useId();
   const [localValues, setLocalValues] = useState<Record<string, string>>(savedValues);
@@ -146,7 +149,7 @@ function StageVarEditor({
       const value = localValues[key] ?? "";
       const isNew = !savedValues[key];
       try {
-        await (isNew ? createVariable : updateVariable)(account, repo, key, value, selectedEnv.name);
+        await (isNew ? createVariable : updateVariable)(account, repo, key, value, selectedEnv.name, githubSession);
         statuses.push({ key, status: "success" });
         onVariableConfirmed(key, value);
       } catch (e) {
@@ -316,6 +319,8 @@ type Props = {
   forceDeploy: (start: (isCurrent: () => boolean) => Promise<boolean>) => Promise<void>;
   forceIdle: () => void;
   forceError: (kind: "plan" | "deploy") => void;
+  githubSession?: GithubSession | null;
+  githubSessionKey?: string | null;
 };
 
 function Action({ repoFullName, runId }: { repoFullName: string | null; runId?: string }) {
@@ -359,6 +364,8 @@ function BaseGithubActionsContent({
   forceDeploy,
   forceIdle,
   forceError,
+  githubSession,
+  githubSessionKey,
   managementAccess,
   planAccess,
   planAppError,
@@ -374,7 +381,7 @@ function BaseGithubActionsContent({
     readPlanLogPending,
     readDeployLog,
     readDeployLogPending,
-  } = useGaArtifacts({ account, repoName, stage, readingDuringStatusUpdate: statusUpdateRunning });
+  } = useGaArtifacts({ account, repoName, stage, readingDuringStatusUpdate: statusUpdateRunning, githubSession, githubSessionKey });
   useEffect(() => {
     if (readPlan) onPlanSummary(readPlan.summary);
   }, [onPlanSummary, readPlan]);
@@ -394,6 +401,7 @@ function BaseGithubActionsContent({
     dir: stageDef.dir,
     planRunId: stage.runId,
     selectedEnv,
+    githubSession,
   });
   // Deploying is both halves: the terminal dispatches the run and carries the sign-in, then
   // trackDeploy starts polling for the report it will eventually record.
@@ -480,6 +488,7 @@ function BaseGithubActionsContent({
                   selectedEnv={selectedEnv}
                   onVariableConfirmed={onVariableConfirmed}
                   idPrefix={card.cardId}
+                  githubSession={githubSession}
                 />
               );
             }

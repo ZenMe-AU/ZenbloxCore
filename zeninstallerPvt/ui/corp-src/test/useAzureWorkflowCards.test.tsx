@@ -7,9 +7,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useAzureAppRegistrationCard, type UseAzureAppRegistrationCard } from "../cards/AzureAppRegistration/useAzureAppRegistrationCard";
-import { useTerraformStatePart, type UseTerraformStatePart } from "../cards/CoreInfra/useTerraformStatePart";
-import { useDomainPart, type UseDomainPart } from "../cards/CoreInfra/useDomainPart";
+import { useAzureAppRegistrationCard, type UseAzureAppRegistrationCard } from "../archive/cards/AzureAppRegistration/useAzureAppRegistrationCard";
+import { useTerraformStatePart, type UseTerraformStatePart } from "../archive/cards/CoreInfra/useTerraformStatePart";
+import { useDomainPart, type UseDomainPart } from "../archive/cards/CoreInfra/useDomainPart";
 import type { AzureAccount } from "../types";
 
 const { apiMocks } = vi.hoisted(() => ({
@@ -114,7 +114,7 @@ vi.mock("../config/azureConfig", async (importOriginal) => ({
   GRAPH_PERMISSIONS: { DomainReadWriteAll: "Domain.ReadWrite.All" },
 }));
 
-vi.mock("../cards/AzureAppRegistration/useRbacCheck", () => ({
+vi.mock("../archive/cards/AzureAppRegistration/useRbacCheck", () => ({
   useRbacCheck: vi.fn(() => ({ status: "ready", missingRoles: [] })),
 }));
 
