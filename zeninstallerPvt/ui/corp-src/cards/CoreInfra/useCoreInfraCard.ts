@@ -50,14 +50,6 @@ type FaceInput = {
   hosting?: Pick<UseProvisioning, "plan" | "state" | "running">;
 };
 
-export const coreInfraAppContextId = "core_infra" as const;
-
-declare module "../../appContext" {
-  interface SharedCardDataById {
-    [coreInfraAppContextId]: Record<never, never>;
-  }
-}
-
 // The card's face over its four parts; while the card runs, the run speaks first.
 export function hostingEnvironmentFace({ parts, access, grants, names = [], setup = { checking: false, missing: false }, configured, corpName, hosting }: FaceInput): Pick<CardHook, "done" | "status" | "summary"> {
   const partsDone = parts.every((part) => part.done);

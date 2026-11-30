@@ -538,7 +538,6 @@ function AppDashboard() {
               <CoreInfraCard
                 card={cardProps("core_infra")}
                 coreInfra={coreInfra}
-                appCtxStore={appCtxStore}
                 azureAccount={azureLogin.account}
                 corpName={corpName}
                 dnsName={dnsName}

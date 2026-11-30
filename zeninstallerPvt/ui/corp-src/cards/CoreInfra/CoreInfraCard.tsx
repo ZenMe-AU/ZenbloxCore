@@ -3,12 +3,12 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { warningMessageIconSx } from "../../config/styles";
-import { coreInfraAppContextId, type UseCoreInfraCard } from "./useCoreInfraCard";
+import type { UseCoreInfraCard } from "./useCoreInfraCard";
 import type { UseTerraformStatePart } from "./useTerraformStatePart";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
 import CollapsiblePanel from "../../components/CollapsiblePanel";
@@ -22,7 +22,6 @@ import { getVariableDisplayName, isDomainName, CORP_NAME_KEYS, TFSTATE_BACKEND_K
 import CloudVariableDetail from "../CloudVariableDetail";
 import type { UseGithubVariables } from "../../hooks/useGithubVariables";
 import type { Account, CardChrome, AzureAccount, GhEnv } from "../../types";
-import type { AppContext } from "../../appContext";
 import type { UseDomainPart } from "./useDomainPart";
 import type { UseFrontendPart } from "./useFrontendPart";
 import type { UseBackendPart } from "./useBackendPart";
@@ -58,7 +57,6 @@ type CoreSectionProps = Pick<Parts, "infra" | "createDomain"> & GithubTarget & {
 
 type Props = GithubTarget & {
   card: CardChrome;
-  appCtxStore?: AppContext;
   coreInfra: UseCoreInfraCard;
   azureAccount: AzureAccount | null;
   corpName: string;
@@ -195,7 +193,7 @@ export function CoreEnvironmentSection({
   );
 }
 
-export default function CoreInfraCard({ card, appCtxStore, coreInfra, ...rest }: Props) {
+export default function CoreInfraCard({ card, coreInfra, ...rest }: Props) {
   const { infra, createDomain, frontend, backend, provisioning: hosting } = coreInfra;
   const sectionProps = { ...rest, infra, createDomain, creationAccess: coreInfra.creationAccess, grantedAccess: coreInfra.grantedAccess };
   const { azureAccount, corpName, dnsName, subscriptionId, spClientId, githubAccount, repoName, selectedEnv, variables, githubUrl } = rest;
@@ -218,24 +216,6 @@ export default function CoreInfraCard({ card, appCtxStore, coreInfra, ...rest }:
     && coreInfra.creationAccess.status === "ready";
 
   const rowOfTask = (taskId: string) => groups.flatMap((group) => group.rows).find((row) => row.taskIds.includes(taskId))?.key;
-
-  useEffect(() => {
-    if (!appCtxStore) return;
-    const currentBaseCardStatus = card.locked
-      ? "blocked"
-      : coreInfra.status === "loading"
-        ? "loading"
-        : coreInfra.status === "error"
-          ? "error"
-          : coreInfra.done
-            ? "complete"
-            : "ready";
-    appCtxStore.update(coreInfraAppContextId, {
-      title: "Private hosting environment",
-      currentBaseCardStatus,
-      currentStatus: coreInfra.status,
-    });
-  }, [appCtxStore, card.locked, coreInfra.done, coreInfra.status]);
 
   return (
     <Card title="Private hosting environment" lockedIntro={<Intro />} {...card}>
