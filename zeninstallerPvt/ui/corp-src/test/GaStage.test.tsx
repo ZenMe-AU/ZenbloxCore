@@ -97,7 +97,6 @@ import GaCloudFront from "../cards/GaCloudFront/GaCloudFront";
 import { GA_CLOUDFRONT_CARD_ID } from "../cards/GaCloudFront/config";
 import GaSubscriptionBudget from "../cards/GaSubscriptionBudget/GaSubscriptionBudget";
 import { GA_SUBSCRIPTION_BUDGET_CARD_ID } from "../cards/GaSubscriptionBudget/config";
-import StageCard from "../cards/Stage/StageCard";
 
 const account = { id: 1, login: "owner", type: "Organization" } as Account;
 const azureAccount = {
@@ -226,43 +225,6 @@ describe("GaStage parity baseline", () => {
     await act(async () => root?.unmount());
     root = undefined;
     document.body.replaceChildren();
-  });
-
-  it("mounts independently beside the legacy card", async () => {
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    root = createRoot(container);
-    const legacyToggle = vi.fn();
-    const gaToggle = vi.fn();
-    const legacyProps = props({
-      card: cardChrome({ cardId: "stage_SubscriptionBudget", onToggle: legacyToggle }),
-    });
-    const gaProps = props({ card: cardChrome({ onToggle: gaToggle }) });
-
-    await act(async () => {
-      root!.render(
-        <TestProviders>
-          <StageCard {...legacyProps} trackDeploy={undefined} />
-          <BaseGithubActions {...gaProps} />
-        </TestProviders>
-      );
-    });
-
-    expect(container.querySelector("#card-stage_SubscriptionBudget")).not.toBeNull();
-    expect(container.querySelector("#card-stage_GA_SubscriptionBudget")).not.toBeNull();
-    await act(async () => {
-      [...container.querySelectorAll<HTMLButtonElement>("button")]
-        .filter((button) => button.textContent?.includes("Prerequisites"))
-        .forEach((button) => button.click());
-    });
-    expect(container.querySelector("#variable-CONTACT_EMAILS")).not.toBeNull();
-    expect(container.querySelector("#stage_GA_SubscriptionBudget-variable-CONTACT_EMAILS")).not.toBeNull();
-
-    await act(async () => container.querySelector<HTMLButtonElement>("#card-title-stage_SubscriptionBudget button")?.click());
-    await act(async () => container.querySelector<HTMLButtonElement>("#card-title-stage_GA_SubscriptionBudget button")?.click());
-    expect(legacyToggle).toHaveBeenCalledOnce();
-    expect(gaToggle).toHaveBeenCalledOnce();
-    expect(mocks.remoteHook).toHaveBeenCalledOnce();
   });
 
   it("keeps concrete card anchors and remote-terminal dispatch identities distinct", async () => {

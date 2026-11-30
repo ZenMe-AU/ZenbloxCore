@@ -34,8 +34,8 @@ import SecretsCard from "../components/SecretsCard";
 import StatusText from "../components/StatusText";
 import VariablesCard from "../components/VariablesCard";
 import StepRow from "../cards/StepRow";
-import { FailureLog } from "../cards/Stage/StageCard";
-import StagePlanDetail from "../cards/Stage/StagePlanDetail";
+import FailureLog from "../components/baseGithubActions/FailureLog";
+import GaPlanDetail from "../components/baseGithubActions/GaPlanDetail";
 import { getVariableDisplayName } from "../logic/variables";
 import theme from "../theme";
 
@@ -376,7 +376,7 @@ describe("shared UI building blocks", () => {
         <VariablesCard requiredKeys={["CONTACT_EMAILS", "EDITED"]} descriptions={{ CONTACT_EMAILS: "Separate email addresses with commas" }}
           savedValues={{ CONTACT_EMAILS: "saved", EDITED: "old" }} localValues={{ CONTACT_EMAILS: "saved", EDITED: "new" }}
           deployedValues={{ CONTACT_EMAILS: "planned" }} overwriteWarning upsertStatuses={[]} onChange={() => {}} onRevert={() => {}} />
-        <StagePlanDetail items={[]} summary={{ create: 0, update: 0, delete: 0, replace: 0 }} loading={false} error={null} behind planSha="123456789" latestSha="987654321" />
+        <GaPlanDetail items={[]} summary={{ create: 0, update: 0, delete: 0, replace: 0 }} loading={false} error={null} behind planSha="123456789" latestSha="987654321" />
       </ThemeProvider>));
       const input = container.querySelector<HTMLInputElement>("#variable-CONTACT_EMAILS")!;
       expect(document.getElementById(input.getAttribute("aria-describedby")!)?.textContent).toBe("Separate email addresses with commas");
