@@ -20,7 +20,7 @@ import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
 import { ensureScopeConsent, hasScopeConsent } from "../../auth/msal";
 import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
-import { AWS_SSO_ADMIN_GROUP, AWS_SSO_APP_NAME, isAwsAccountId } from "../../config/awsConfig";
+import { AWS_SSO_APP_NAME, isAwsAccountId } from "../../config/awsConfig";
 import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useStepRunner } from "../../hooks/util/useStepRunner";
 import type { AzureAccount, SetupStep } from "../../types";
@@ -35,7 +35,7 @@ import {
   repoCardId,
   type Lifecycle,
 } from "./stateMachine";
-import { AWS_SSO_SCOPES, awsRoleClaim } from "./config";
+import { AWS_SSO_ADMIN_GROUPS, AWS_SSO_SCOPES, awsRoleClaim } from "./config";
 
 type Precheck = "checking" | "needs-consent" | "needs-group" | "ready";
 
@@ -49,6 +49,7 @@ type PrivateContext = {
   error: string | null;
   precheck: Precheck;
   precheckError: string | null;
+  missingGroups: string[];
   grant: () => Promise<void>;
   recheck: () => Promise<void>;
   awsAccountId: string;
@@ -91,20 +92,20 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
 
   const precheckQuery = useQuery({
     queryKey: ["aws_sso_v2", "precheck", scopeKey],
-    enabled: !!scopeKey && !!account && !!tenantId && !!adminClaim,
+    enabled: !!scopeKey && !!account && !!tenantId && !!adminClaim && !!readOnlyClaim,
     staleTime: Infinity,
     retry: false,
-    refetchOnWindowFocus: "always",
-    queryFn: async (): Promise<{ precheck: Precheck; done: boolean }> => {
+    queryFn: async (): Promise<{ precheck: Precheck; done: boolean; missingGroups: string[] }> => {
       if (!(await hasScopeConsent(account!, AWS_SSO_SCOPES, tenantId!))) {
-        return { precheck: "needs-consent", done: false };
+        return { precheck: "needs-consent", done: false, missingGroups: [] };
       }
-      const group = await getGroupByName(account!, AWS_SSO_ADMIN_GROUP, tenantId!);
+      const groups = await Promise.all(AWS_SSO_ADMIN_GROUPS.map((name) => getGroupByName(account!, name, tenantId!)));
+      const missingGroups = AWS_SSO_ADMIN_GROUPS.filter((_, index) => !groups[index]);
       const app = await findAwsSsoApp(account!, AWS_SSO_APP_NAME, tenantId!);
-      const done = !!app
+      const done = !!app && missingGroups.length === 0
         && !!(await getAwsSsoSigningCertificate(account!, app.spId, tenantId!))
-        && await hasAwsSsoRoleClaim(account!, app.spId, adminClaim!, tenantId!);
-      return { precheck: group ? "ready" : "needs-group", done };
+        && await hasAwsSsoRoleClaim(account!, app.spId, { readOnly: readOnlyClaim!, admin: adminClaim!, adminGroupIds: groups.map((group) => group!.id) }, tenantId!);
+      return { precheck: missingGroups.length === 0 ? "ready" : "needs-group", done, missingGroups };
     },
   });
 
@@ -132,9 +133,9 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
     loading: "Checking AWS sign-in setup...",
     configure: validAwsAccount ? "Create the AWS console sign-in app" : "Save the AWS account ID first",
     "needs-consent": "Grant Microsoft Graph permissions",
-    "needs-group": `Create the ${AWS_SSO_ADMIN_GROUP} group`,
+    "needs-group": `Create the ${(precheckQuery.data?.missingGroups ?? AWS_SSO_ADMIN_GROUPS).join(", ")} group`,
     running: "Configuring AWS sign-in...",
-    complete: `${AWS_SSO_ADMIN_GROUP} can open ${AWS_SSO_APP_NAME}`,
+    complete: `${AWS_SSO_ADMIN_GROUPS.join(", ")} can open ${AWS_SSO_APP_NAME}`,
     error: error ?? "AWS sign-in setup failed",
   } satisfies Record<Lifecycle, string>;
   const baseCardContext = getBaseCardContext(state, baseSummary[lifecycle]);
@@ -162,7 +163,7 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
       { id: "app", label: `Create the ${AWS_SSO_APP_NAME} enterprise app`, status: "pending" },
       { id: "saml", label: "Turn on SAML sign-in", status: "pending" },
       { id: "cert", label: "Create the SAML signing certificate", status: "pending" },
-      { id: "group", label: `Let ${AWS_SSO_ADMIN_GROUP} open the app`, status: "pending" },
+      { id: "group", label: `Let ${AWS_SSO_ADMIN_GROUPS.join(", ")} open the app`, status: "pending" },
       { id: "claims", label: "Send the AWS roles in the SAML sign-in", status: "pending" },
     ]);
     let current = "app";
@@ -184,15 +185,20 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
 
       current = "group";
       updateStep("group", "running");
-      const group = await getGroupByName(account, AWS_SSO_ADMIN_GROUP, tenantId);
-      if (!group) throw new Error(`No ${AWS_SSO_ADMIN_GROUP} group in this tenant: run the Organisation security groups stage first`);
-      const assigned = await ensureAwsSsoGroupAssignment(account, app.spId, group.id, tenantId);
-      updateStep("group", assigned ? "done" : "skipped", assigned ? "Assigned" : "Already assigned");
+      const groupIds: string[] = [];
+      let assigned = 0;
+      for (const name of AWS_SSO_ADMIN_GROUPS) {
+        const group = await getGroupByName(account, name, tenantId);
+        if (!group) throw new Error(`No ${name} group in this tenant: run Create admin users first`);
+        if (await ensureAwsSsoGroupAssignment(account, app.spId, group.id, tenantId)) assigned += 1;
+        groupIds.push(group.id);
+      }
+      updateStep("group", assigned ? "done" : "skipped", assigned ? `Assigned ${assigned} of ${groupIds.length}` : "Already assigned");
 
       current = "claims";
       updateStep("claims", "running");
-      await setAwsSsoClaims(account, app.spId, { readOnly: readOnlyClaim, admin: adminClaim, adminGroupId: group.id }, tenantId);
-      updateStep("claims", "done", `${AWS_SSO_ADMIN_GROUP} gets the admin role, anyone else assigned gets read-only`);
+      await setAwsSsoClaims(account, app.spId, { readOnly: readOnlyClaim, admin: adminClaim, adminGroupIds: groupIds }, tenantId);
+      updateStep("claims", "done", `${AWS_SSO_ADMIN_GROUPS.join(", ")} get the admin role, anyone else assigned gets read-only`);
 
       setResult({ scopeKey, done: true, error: null });
     } catch (cause) {
@@ -230,6 +236,7 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
       error,
       precheck,
       precheckError,
+      missingGroups: precheckQuery.data?.missingGroups ?? [],
       grant,
       recheck,
       awsAccountId,

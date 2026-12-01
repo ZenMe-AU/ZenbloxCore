@@ -4,6 +4,8 @@
  */
 
 import type { PrivAvdResource } from "../../components/PrivAvdDeployCard";
+import { readWrite } from "../../config/azureConfig";
+import type { CardResourceAccessRequest } from "../../types";
 
 export const PRIVAVD_IMAGE_DIR = "buildImage";
 export const PRIVAVD_IMAGE_TITLE = "PAW golden image";
@@ -19,3 +21,35 @@ export const PRIVAVD_IMAGE_RESOURCES = [
     hint: "Major.minor — each build appends a timestamp as the patch number",
   },
 ] as const satisfies readonly PrivAvdResource[];
+
+// Packer builds in a resource group of its own, made and removed each build: a Windows VM it reaches over WinRM, with the certificate in a Key Vault.
+const PACKER_BUILD = [
+  "Microsoft.Resources/subscriptions/resourceGroups/write",
+  "Microsoft.Resources/subscriptions/resourceGroups/delete",
+  "Microsoft.Resources/deployments/write",
+  "Microsoft.Compute/virtualMachines/write",
+  "Microsoft.Compute/virtualMachines/delete",
+  "Microsoft.Compute/virtualMachines/deallocate/action",
+  "Microsoft.Compute/virtualMachines/generalize/action",
+  "Microsoft.Compute/disks/delete",
+  "Microsoft.Network/virtualNetworks/write",
+  "Microsoft.Network/publicIPAddresses/write",
+  "Microsoft.Network/networkInterfaces/write",
+  "Microsoft.KeyVault/vaults/write",
+];
+
+// What buildImage runs as: the build itself, the packages it uploads to a storage account in the gallery's group with the account key,
+// and the image version it publishes to the gallery (named after its group).
+export const pawImageAccess = (galleryGroup: string, imageName: string): CardResourceAccessRequest => ({
+  resourceProviders: ["Microsoft.Compute", "Microsoft.Network", "Microsoft.Storage", "Microsoft.KeyVault"],
+  appConsent: [],
+  armRoles: [
+    { scope: "subscription", actions: PACKER_BUILD },
+    { scope: { resourceGroup: galleryGroup }, actions: [...readWrite("Microsoft.Storage/storageAccounts"), "Microsoft.Storage/storageAccounts/listKeys/action"] },
+    {
+      scope: { resourceGroup: galleryGroup, resource: `Microsoft.Compute/galleries/${galleryGroup}/images/${imageName}`, mustExist: true },
+      actions: readWrite("Microsoft.Compute/galleries/images/versions"),
+    },
+  ],
+  entraRoles: [],
+});

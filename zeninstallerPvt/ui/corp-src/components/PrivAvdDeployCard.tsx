@@ -8,16 +8,16 @@ import { Box, Button, Typography } from "@mui/material";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import BlockIcon from "@mui/icons-material/Block";
-import { createVariable, fetchLogArtifact, updateVariable } from "../api";
 import { getWorkflowRunUrl } from "../logic/github";
-import Card from "./Card";
 import ErrorText from "./ErrorText";
 import ViewLink from "./ViewLink";
+import RefreshButton from "./RefreshButton";
+import { useRefreshIndicator } from "../hooks/util/useRefreshIndicator";
 import { EditableNameRow } from "./ResourceRows";
 import FailureLog from "./baseGithubActions/FailureLog";
 import RemoteTerminal from "./RemoteTerminal/RemoteTerminal";
 import type { UseGithubVariables } from "../hooks/useGithubVariables";
-import type { PrivAvdDeploy, PrivAvdTarget } from "../hooks/util/usePrivAvdDeploy";
+import type { PrivAvdDeploy, PrivAvdTarget } from "../hooks/util/usePrivAvdDeployV2";
 import type { CardChrome } from "../types";
 
 export type PrivAvdResource = {
@@ -38,10 +38,10 @@ export type PrivAvdDeployCardProps = PrivAvdTarget & {
 type SaveVariable = (key: string, value: string, savedValue: string | undefined) => Promise<void>;
 
 type PrivAvdDeployContentProps = Omit<PrivAvdDeployCardProps, "card"> & {
-  description: string;
   resources: readonly PrivAvdResource[];
   fetchLog: (account: NonNullable<PrivAvdTarget["account"]>, repoName: string, logId: number) => Promise<string | null>;
   saveVariable: SaveVariable;
+  deployBlocked: boolean; // The card holds Deploy back, e.g. until its own checks pass.
 };
 
 function ResourceRow({
@@ -92,48 +92,7 @@ function ResourceRow({
   );
 }
 
-export default function PrivAvdDeployCard({
-  title,
-  description,
-  resources,
-  card,
-  privAvd,
-  account,
-  repoName,
-  selectedEnv,
-  variables,
-}: PrivAvdDeployCardProps & { title: string; description: string; resources: readonly PrivAvdResource[] }) {
-  const saveVariable: SaveVariable = (key, value, savedValue) => {
-    if (!account || !selectedEnv) throw new Error("Select a GitHub environment before saving variables");
-    return (savedValue ? updateVariable : createVariable)(account, repoName, key, value, selectedEnv.name);
-  };
-  const contentProps = {
-    description,
-    resources,
-    privAvd,
-    account,
-    repoName,
-    selectedEnv,
-    variables,
-    fetchLog: fetchLogArtifact,
-    saveVariable,
-  };
-
-  const intro = (
-    <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.7 }}>
-      {description}
-    </Typography>
-  );
-
-  return (
-    <Card title={title} lockedIntro={intro} {...card}>
-      <PrivAvdDeployContent {...contentProps} />
-    </Card>
-  );
-}
-
 export function PrivAvdDeployContent({
-  description,
   resources,
   privAvd,
   account,
@@ -142,8 +101,10 @@ export function PrivAvdDeployContent({
   variables,
   fetchLog,
   saveVariable,
+  deployBlocked,
 }: PrivAvdDeployContentProps) {
   const { report } = privAvd;
+  const { refreshResult, markClicked } = useRefreshIndicator(variables.refreshing, variables.error);
   const [deployLog, setDeployLog] = useState<{ id: number; text: string | null } | null>(null);
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [editingKeys, setEditingKeys] = useState<string[]>([]);
@@ -180,20 +141,22 @@ export function PrivAvdDeployContent({
   };
 
   const repoFullName = account && repoName ? `${account.login}/${repoName}` : null;
-  const intro = (
-    <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.7 }}>
-      {description}
-    </Typography>
-  );
-
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-      {intro}
-
       <Box>
-        <Typography variant="sectionLabel" sx={{ mb: 0.75 }}>
-          Resources
-        </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, mb: 0.75 }}>
+          <Typography variant="sectionLabel">Resources</Typography>
+          {/* Variables are not refetched on window focus; the user reloads them from GitHub here. */}
+          <RefreshButton
+            busy={variables.refreshing}
+            result={refreshResult}
+            disabled={!selectedEnv || variables.loading || variables.refreshing}
+            onClick={() => {
+              markClicked();
+              void variables.onRefresh();
+            }}
+          />
+        </Box>
         <Box sx={{ borderLeft: "2px solid", borderColor: "divider", pl: 1.5, display: "flex", flexDirection: "column", gap: 0.25 }}>
           {resources.map((resource) => (
             <ResourceRow
@@ -212,7 +175,7 @@ export function PrivAvdDeployContent({
         <Button
           variant="contained"
           onClick={() => void deploy()}
-          disabled={privAvd.deploying || variables.loading || editingKeys.length > 0 || !selectedEnv}
+          disabled={privAvd.deploying || variables.loading || editingKeys.length > 0 || !selectedEnv || deployBlocked}
           sx={{ py: 0.85, px: 2.5 }}
         >
           {privAvd.deploying ? "Deploying..." : privAvd.done ? "Re-deploy" : "Deploy"}

@@ -24,6 +24,7 @@ declare module "../../appContext" {
 export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["cardId"];
 export const repoCardId = "repo_v2" satisfies BaseCardContext["cardId"];
 export const coreInfraCardId = "core_infra_v2" satisfies BaseCardContext["cardId"];
+export const azureLoginCardId = "azure_login_v2" satisfies BaseCardContext["cardId"];
 
 export const initialCardContext = {
   cardId,

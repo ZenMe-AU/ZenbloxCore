@@ -284,7 +284,6 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
     enabled: !!scopeKey && !!account && !!lookupName,
     staleTime: Infinity,
     retry: false,
-    refetchOnWindowFocus: "always",
     // A new name keeps showing the last lookup for this scope, so the card doesn't drop to loading (and unmount the
     // name field) while it refetches. The run only reuses a lookup made for its own name.
     placeholderData: (previous: AppRegistrationDiscovery | undefined, previousQuery) =>
