@@ -11,6 +11,8 @@ import BlockIcon from "@mui/icons-material/Block";
 import { getWorkflowRunUrl } from "../logic/github";
 import ErrorText from "./ErrorText";
 import ViewLink from "./ViewLink";
+import RefreshButton from "./RefreshButton";
+import { useRefreshIndicator } from "../hooks/util/useRefreshIndicator";
 import { EditableNameRow } from "./ResourceRows";
 import FailureLog from "./baseGithubActions/FailureLog";
 import RemoteTerminal from "./RemoteTerminal/RemoteTerminal";
@@ -102,6 +104,7 @@ export function PrivAvdDeployContent({
   deployBlocked,
 }: PrivAvdDeployContentProps) {
   const { report } = privAvd;
+  const { refreshResult, markClicked } = useRefreshIndicator(variables.refreshing, variables.error);
   const [deployLog, setDeployLog] = useState<{ id: number; text: string | null } | null>(null);
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [editingKeys, setEditingKeys] = useState<string[]>([]);
@@ -141,9 +144,19 @@ export function PrivAvdDeployContent({
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
       <Box>
-        <Typography variant="sectionLabel" sx={{ mb: 0.75 }}>
-          Resources
-        </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, mb: 0.75 }}>
+          <Typography variant="sectionLabel">Resources</Typography>
+          {/* Variables are not refetched on window focus; the user reloads them from GitHub here. */}
+          <RefreshButton
+            busy={variables.refreshing}
+            result={refreshResult}
+            disabled={!selectedEnv || variables.loading || variables.refreshing}
+            onClick={() => {
+              markClicked();
+              void variables.onRefresh();
+            }}
+          />
+        </Box>
         <Box sx={{ borderLeft: "2px solid", borderColor: "divider", pl: 1.5, display: "flex", flexDirection: "column", gap: 0.25 }}>
           {resources.map((resource) => (
             <ResourceRow
