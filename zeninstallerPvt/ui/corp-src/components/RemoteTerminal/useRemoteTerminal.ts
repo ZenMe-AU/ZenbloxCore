@@ -6,8 +6,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useColorScheme } from "@mui/material/styles";
 import { Terminal } from "@xterm/xterm";
-import { deleteSession, negotiateSession, registerSession, triggerRemoteLogin } from "../baseGithubActions/api";
+import { triggerRemoteLogin } from "../baseGithubActions/api";
+import { deleteSession, negotiateSession, registerSession } from "./api";
 import type { GithubSession } from "../baseGithubActions/api";
+import type { AzureTokenGetter } from "../../auth/msal";
 import { TERMINAL_COLS, TERMINAL_ROWS, TERMINAL_THEME, type TerminalMode } from "../../config/remoteTerminal";
 import { createSessionCredentials, parseSocketEvent, parseWebPubSubUrl } from "../../logic/remoteTerminal";
 import type { Cloud, RunnerMessage, SessionCredentials, TerminalStatus } from "../../logic/remoteTerminal";
@@ -41,6 +43,7 @@ export function useRemoteTerminal(opts: {
   planRunId: string | undefined;
   selectedEnv: GhEnv | null;
   githubSession?: GithubSession | null;
+  getAzureToken?: AzureTokenGetter; // The relay checks the Microsoft identity; called per request, so reconnects hours later get a live token.
 }): UseRemoteTerminal {
   const { mode } = useColorScheme();
   const terminalMode: TerminalMode = mode === "dark" ? "dark" : "light";
@@ -112,7 +115,7 @@ export function useRemoteTerminal(opts: {
       closeSocket(closeDelayMs);
       const creds = credsRef.current;
       credsRef.current = null;
-      if (creds) void deleteSession(creds.sessionId);
+      if (creds) void deleteSession(creds.sessionId, optsRef.current.getAzureToken);
     },
     [closeSocket]
   );
@@ -220,7 +223,7 @@ export function useRemoteTerminal(opts: {
     setStatus("negotiating");
     let clientUrl: string;
     try {
-      clientUrl = await negotiateSession(creds);
+      clientUrl = await negotiateSession(creds, optsRef.current.getAzureToken);
     } catch (e) {
       console.error("Failed to negotiate the terminal session:", e);
       if (credsRef.current === creds) scheduleReconnect();
@@ -302,10 +305,10 @@ export function useRemoteTerminal(opts: {
     setSessionId(creds.sessionId);
 
     try {
-      await registerSession(creds);
+      await registerSession(creds, optsRef.current.getAzureToken);
       if (credsRef.current !== creds || stoppedRef.current || !isCurrent()) {
         if (credsRef.current === creds) stop();
-        else await deleteSession(creds.sessionId);
+        else await deleteSession(creds.sessionId, optsRef.current.getAzureToken);
         return false;
       }
       setStatus("dispatching");
