@@ -51,6 +51,17 @@ import { createAppContext } from "./appContext";
 
 const EXPANDED_CARDS_KEY = "zeninstaller_corp_expanded_cards";
 const { save: saveExpandedCards, load: loadExpandedCards } = createResultStorage<CardId[]>(EXPANDED_CARDS_KEY);
+const CORE_PROGRESS_CARDS = [
+  ["github_login_v2", "GitHub Login 2"],
+  ["repo_v2", "Repository & environment 2"],
+  ["azure_login_v2", "Azure login 2"],
+  ["azure_subscription_v2", "Choose Azure subscription 2"],
+  ["azure_app_registration_v2", "Azure app registration 2"],
+  ["core_infra_v2", "Private hosting environment 2"],
+  ["dns_verify_v2", "Verify DNS domain 2"],
+  ["create_admin_users_v2", "Create admin users 2"],
+  ["private_zeninstaller_v2", "Private Zeninstaller 2"],
+] as const;
 
 function AppDashboard() {
   const [appCtxStore] = useState(() => createAppContext(Object.fromEntries(INITIAL_URL_PARAMS.entries())));
@@ -165,17 +176,7 @@ function AppDashboard() {
   });
 
   const progressCards = [
-    ...([
-      ["github_login_v2", "GitHub Login 2"],
-      ["repo_v2", "Repository & environment 2"],
-      ["azure_login_v2", "Azure login 2"],
-      ["azure_subscription_v2", "Choose Azure subscription 2"],
-      ["azure_app_registration_v2", "Azure app registration 2"],
-      ["core_infra_v2", "Private hosting environment 2"],
-      ["dns_verify_v2", "Verify DNS domain 2"],
-      ["create_admin_users_v2", "Create admin users 2"],
-      ["private_zeninstaller_v2", "Private Zeninstaller 2"],
-    ] as const).map(([id, title]) => ({
+    ...CORE_PROGRESS_CARDS.map(([id, title]) => ({
       id,
       title,
       lifecycle: appContext.cards[id]?.initialised ? appContext.cards[id].currentBaseCardStatus : "loading",
@@ -192,6 +193,32 @@ function AppDashboard() {
     },
   ];
   const completedCount = progressCards.filter((item) => item.lifecycle === "complete").length;
+  const uninitialisedCards = CORE_PROGRESS_CARDS.filter(([id]) => !appContext.cards[id]?.initialised);
+  const activeRefreshingCards = progressCards.filter((item) => item.lifecycle === "loading");
+  const refreshActive = uninitialisedCards.length > 0
+    || activeRefreshingCards.length > 0
+    || branchQuery.isFetching;
+  const [refreshHold, setRefreshHold] = useState(true);
+  const [startupRefreshComplete, setStartupRefreshComplete] = useState(false);
+  // ponytail: temporary quiet-period hold because card state is published in effects one card at a time.
+  // Replace with an explicit page-refresh lifecycle when card publication is coordinated.
+  useEffect(() => {
+    if (refreshActive) {
+      const timer = window.setTimeout(() => setRefreshHold(true), 0);
+      return () => window.clearTimeout(timer);
+    }
+    const timer = window.setTimeout(() => {
+      setRefreshHold(false);
+      setStartupRefreshComplete(true);
+    }, startupRefreshComplete ? 300 : 750);
+    return () => window.clearTimeout(timer);
+  }, [refreshActive, startupRefreshComplete]);
+  const refreshing = refreshActive || refreshHold;
+  const refreshingCardTitles = Array.from(new Set([
+    ...uninitialisedCards.map(([, title]) => title),
+    ...activeRefreshingCards.map((item) => item.title),
+    ...(branchQuery.isFetching ? ["Repository & environment 2"] : []),
+  ]));
   const nextStep = progressCards.find((item) => !["complete", "blocked", "loading", "unavailable"].includes(item.lifecycle));
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -248,22 +275,30 @@ function AppDashboard() {
           <Box sx={groupSx}>
             <Box component="section" aria-label="Deployment setup progress" sx={{ ...groupSx, mt: 3 }}>
               <Box sx={{ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "1fr", alignItems: "center", gap: 0.5, mb: 1 }}>
-                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
-                  <Typography component="h2" variant="sectionLabel">Deployment setup progress</Typography>
-                  <Button
-                    size="small"
-                    variant="text"
-                    disabled={!nextStep}
-                    onClick={() => nextStep && openCard(nextStep.id)}
-                    sx={{ flexShrink: 0 }}
-                  >
-                    {nextStep ? `Next step: ${nextStep.title}` : completedCount === progressCards.length ? "All setup tasks complete" : "No available setup tasks"}
-                  </Button>
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, minWidth: 0 }}>
+                  <Typography component="h2" variant="sectionLabel" sx={{ flexShrink: 0 }}>
+                    {refreshing ? "Refreshing latest state" : "Deployment setup progress"}
+                  </Typography>
+                  {refreshing ? (
+                    <Typography role="status" aria-live="polite" color="text.muted" sx={{ fontWeight: 500, textAlign: "right", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {refreshingCardTitles.length > 0 ? refreshingCardTitles.join(", ") : "Finalising refreshed state"}
+                    </Typography>
+                  ) : (
+                    <Button
+                      size="small"
+                      variant="text"
+                      disabled={!nextStep}
+                      onClick={() => nextStep && openCard(nextStep.id)}
+                      sx={{ flexShrink: 0 }}
+                    >
+                      {nextStep ? `Next step: ${nextStep.title}` : completedCount === progressCards.length ? "All setup tasks complete" : "No available setup tasks"}
+                    </Button>
+                  )}
                 </Box>
                 <LinearProgress
-                  aria-label="Deployment setup progress"
-                  variant="determinate"
-                  value={(completedCount / progressCards.length) * 100}
+                  aria-label={refreshing ? `Refreshing latest state for ${refreshingCardTitles.join(", ")}` : "Deployment setup progress"}
+                  variant={refreshing ? "indeterminate" : "determinate"}
+                  value={refreshing ? undefined : (completedCount / progressCards.length) * 100}
                   sx={{ gridColumn: "1 / -1", height: 6, borderRadius: 3 }}
                 />
                 {branchQuery.isError && <Button onClick={() => void branchQuery.refetch()}>Retry loading repository branches</Button>}

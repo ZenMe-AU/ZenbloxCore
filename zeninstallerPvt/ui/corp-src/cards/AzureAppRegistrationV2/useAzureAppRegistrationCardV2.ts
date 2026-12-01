@@ -57,6 +57,7 @@ export type PrivateContext = {
   rbacStatus: RbacCheckStatus;
   rbacMissingRoles: string[];
   rbacError: string | null;
+  discoveryError: string | null;
   planClientIdMismatch: boolean; // AZURE_PLAN_CLIENT_ID has drifted from AZURE_CLIENT_ID (a run always keeps them equal).
   managementAccess: CardResourceAccessV2;
 
@@ -368,13 +369,14 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
     : variables.loading ? "Loading GitHub variables" : null;
   const differsFromGithub = !!ran && (savedClientId !== ran.clientId || savedPlanClientId !== ran.clientId);
   const verified = !!savedClientId && savedPlanClientId === savedClientId && rbacStatus === "ready" && managementAccess.status === "ready";
+  const discoveryError = discoveryQuery.error instanceof Error ? discoveryQuery.error.message : null;
   const baseCardContext = getBaseCardContext(state, {
     unmetCardPrerequisites: unmet,
     blockedSummary,
     prerequisitesMet: !!target,
     checkingMessage: activity,
     managementAccessStatus: managementAccess.status,
-    discoveryError: discoveryQuery.error instanceof Error ? discoveryQuery.error.message : null,
+    discoveryError,
     rbacStatus,
     rbacError,
     differsFromGithub,
@@ -420,6 +422,7 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
       rbacStatus,
       rbacMissingRoles,
       rbacError,
+      discoveryError,
       planClientIdMismatch,
       managementAccess: {
         ...managementAccess,

@@ -10,6 +10,7 @@ import { PRIVATE_RESOURCE_GROUP } from "../../logic/naming";
 const DOCS_BASE = import.meta.env.VITE_DOCS_URL ?? "";
 
 export const GITHUB_OAUTH_DOC = `${DOCS_BASE}/Allow_access_to_GitHub`;
+export const GITHUB_OAUTH_NEW_APP = "https://github.com/settings/applications/new";
 
 const RESOURCE_PROVIDERS: readonly string[] = [];
 const ENTRA_ROLES: readonly string[] = [];

@@ -162,7 +162,7 @@ it("uses the V2 shared session, tracks its lifecycle, and clears selections on l
     let resolveCheck!: (value: { templateName: string }) => void;
     api.checkTemplate.mockReturnValueOnce(new Promise((resolve) => { resolveCheck = resolve; }));
     await act(async () => latest?.privateContext.repo.setSelectedRepo({ id: 9, name: "another-repo" }));
-    expect(getPublishedRepo(store)?.currentBaseCardStatus).toBe("action");
+    expect(getPublishedRepo(store)?.currentBaseCardStatus).toBe("loading");
     expect(getPublishedRepo(store)?.githubRepository).toBeNull();
     expect(latest?.privateContext.env.selectedEnv).toBeNull();
     await act(async () => store.update("github_login_v2", {
@@ -341,7 +341,7 @@ it("ignores an old account request after switching GitHub sessions", async () =>
   try {
     await act(async () => root.render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>));
     await act(async () => publish("old-user"));
-    expect(getPublishedRepo(store)?.currentBaseCardStatus).toBe("action");
+    expect(getPublishedRepo(store)?.currentBaseCardStatus).toBe("loading");
     await act(async () => publish("new-user"));
     await waitFor(() => expect(latest?.privateContext.repo.selectedAccount?.login).toBe("v2-user"));
     await act(async () => resolveOld([{ id: 5, login: "old-user", type: "User" }]));

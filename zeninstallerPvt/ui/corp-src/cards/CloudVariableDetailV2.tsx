@@ -24,6 +24,7 @@ type Props = {
   variables: UseGithubVariablesV2;
   populate?: Record<string, string>;
   title?: string;
+  showNotConfigured?: boolean;
   disabled?: boolean;
   /** Refresh clean fields from saved values but keep local edits; remount when the account/repo/environment scope changes. */
   preserveDirtyOnSync?: boolean;
@@ -46,6 +47,7 @@ export default function CloudVariableDetailV2({
   variables,
   populate,
   title = "Variables",
+  showNotConfigured = true,
   disabled,
   preserveDirtyOnSync,
   onComplete,
@@ -128,7 +130,7 @@ export default function CloudVariableDetailV2({
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
           <Typography variant="sectionLabel">{title}</Typography>
           {variables.loading && <CircularProgress aria-label="Loading variables" size={12} sx={{ color: "text.muted" }} />}
-          {!variables.loading && notConfigured > 0 && (
+          {showNotConfigured && !variables.loading && notConfigured > 0 && (
             <Box role="status" aria-live="polite" sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
               <ErrorOutlineIcon aria-hidden="true" sx={{ typography: "caption", color: "warning.light" }} />
               <Typography color="warning.light">{notConfigured} not configured</Typography>
