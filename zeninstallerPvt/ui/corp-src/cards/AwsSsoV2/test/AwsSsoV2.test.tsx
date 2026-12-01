@@ -46,6 +46,11 @@ vi.mock("../../../api/azureGraph", async (importOriginal) => ({
   hasAwsSsoRoleClaim: vi.fn(),
   setAwsSsoClaims: vi.fn(),
 }));
+// Two groups, so the tests cover the card handling a list rather than one name.
+vi.mock("../config", async (importOriginal) => {
+  const groups = ["PrivilegedAccounts", "CloudAdmins"];
+  return { ...await importOriginal<object>(), AWS_SSO_ADMIN_GROUPS: groups };
+});
 vi.mock("../../../hooks/useGithubVariablesV2", () => ({
   useGithubVariablesV2: ({ target }: { target: unknown }) => ({
     ...variables,
@@ -84,6 +89,11 @@ function completePrerequisites(store: ReturnType<typeof createAppContext>) {
     currentStatus: "complete",
     githubRepository: repository,
   });
+  store.update("create_admin_users_v2", {
+    title: "Create admin users 2",
+    currentBaseCardStatus: "complete",
+    currentStatus: "complete",
+  });
 }
 
 async function render(store: ReturnType<typeof createAppContext>) {
@@ -108,7 +118,7 @@ beforeEach(() => {
   variables.error = false;
   vi.mocked(hasScopeConsent).mockResolvedValue(true);
   vi.mocked(ensureScopeConsent).mockResolvedValue(true);
-  vi.mocked(getGroupByName).mockResolvedValue({ id: "group-id", displayName: "AWS administrators" } as never);
+  vi.mocked(getGroupByName).mockImplementation(async (_account, name) => ({ id: `id-${name}`, displayName: name }) as never);
   vi.mocked(findAwsSsoApp).mockResolvedValue(null);
   vi.mocked(getAwsSsoSigningCertificate).mockResolvedValue(null);
   vi.mocked(hasAwsSsoRoleClaim).mockResolvedValue(false);
@@ -121,7 +131,7 @@ it("returns the exact card shape and stays blocked until v2 prerequisites are co
     expect(rendered.card().baseCardContext).toMatchObject({
       cardId,
       lifecycle: "blocked",
-      unmetCardPrerequisites: ["azure_login_v2", "repo_v2"],
+      unmetCardPrerequisites: ["azure_login_v2", "repo_v2", "create_admin_users_v2"],
       done: false,
     });
   } finally {
@@ -195,7 +205,11 @@ it("runs the card-owned setup steps and publishes completion", async () => {
       await rendered.card().privateContext.run();
     });
     expect(configureAwsSsoApp).toHaveBeenCalled();
-    expect(setAwsSsoClaims).toHaveBeenCalled();
+    expect(ensureAwsSsoGroupAssignment).toHaveBeenCalledWith(expect.anything(), "sp", "id-PrivilegedAccounts", "tenant");
+    expect(ensureAwsSsoGroupAssignment).toHaveBeenCalledWith(expect.anything(), "sp", "id-CloudAdmins", "tenant");
+    expect(setAwsSsoClaims).toHaveBeenCalledWith(expect.anything(), "sp", expect.objectContaining({
+      adminGroupIds: ["id-PrivilegedAccounts", "id-CloudAdmins"],
+    }), "tenant");
     expect(rendered.card().privateContext.steps.map((step) => step.status)).toEqual([
       "done", "done", "done", "done", "done",
     ]);
@@ -211,6 +225,61 @@ it("syncs prerequisites without replacing the public card context", () => {
     lifecycle: "configure",
     unmetCardPrerequisites: [],
   });
-  expect(ready.baseCardContext.prerequisiteIds).toEqual(["azure_login_v2", "repo_v2"]);
+  expect(ready.baseCardContext.prerequisiteIds).toEqual(["azure_login_v2", "repo_v2", "create_admin_users_v2"]);
   expect(ready.baseCardContext.unmetCardPrerequisites).toEqual([]);
+});
+
+it("stays blocked until Create admin users 2 completes, then looks up PrivilegedAccounts", async () => {
+  variables.values = { AWS_ACCOUNT_ID: "123456789012" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  store.update("create_admin_users_v2", { title: "Create admin users 2", currentBaseCardStatus: "ready", currentStatus: "ready" });
+  const rendered = await render(store);
+  try {
+    expect(rendered.card().baseCardContext).toMatchObject({ lifecycle: "blocked", unmetCardPrerequisites: ["create_admin_users_v2"] });
+    await act(async () => store.update("create_admin_users_v2", { title: "Create admin users 2", currentBaseCardStatus: "complete", currentStatus: "complete" }));
+    await vi.waitFor(() => expect(getGroupByName).toHaveBeenCalledWith(expect.anything(), "PrivilegedAccounts", "tenant"));
+  } finally {
+    await rendered.unmount();
+  }
+});
+
+it("names the missing admin groups and holds setup back until every group exists", async () => {
+  variables.values = { AWS_ACCOUNT_ID: "123456789012" };
+  vi.mocked(getGroupByName).mockImplementation(async (_account, name) => (name === "CloudAdmins" ? null : { id: `id-${name}`, displayName: name }) as never);
+  const store = createAppContext();
+  completePrerequisites(store);
+  const rendered = await render(store);
+  try {
+    await act(async () => {
+      await expect.poll(() => rendered.card().privateContext.precheck).toBe("needs-group");
+    });
+    expect(rendered.card().privateContext.missingGroups).toEqual(["CloudAdmins"]);
+    expect(rendered.card().baseCardContext.summary).toBe("Create the CloudAdmins group");
+  } finally {
+    await rendered.unmount();
+  }
+});
+
+it("isn't complete while the claim lacks a listed group", async () => {
+  variables.values = { AWS_ACCOUNT_ID: "123456789012" };
+  vi.mocked(findAwsSsoApp).mockResolvedValue({ appObjectId: "app", spId: "sp" });
+  vi.mocked(getAwsSsoSigningCertificate).mockResolvedValue("CERTIFICATE");
+  vi.mocked(hasAwsSsoRoleClaim).mockResolvedValue(false);
+  const store = createAppContext();
+  completePrerequisites(store);
+  const rendered = await render(store);
+  try {
+    await act(async () => {
+      await expect.poll(() => rendered.card().privateContext.precheck).toBe("ready");
+    });
+    expect(hasAwsSsoRoleClaim).toHaveBeenLastCalledWith(expect.anything(), "sp", {
+      readOnly: expect.stringContaining("readonly"),
+      admin: expect.stringContaining("admin"),
+      adminGroupIds: ["id-PrivilegedAccounts", "id-CloudAdmins"],
+    }, "tenant");
+    expect(rendered.card().baseCardContext.done).toBe(false);
+  } finally {
+    await rendered.unmount();
+  }
 });

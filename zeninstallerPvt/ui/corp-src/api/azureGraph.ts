@@ -1034,7 +1034,7 @@ export async function ensureAwsSsoGroupAssignment(account: AzureAccount, spId: s
 }
 
 // Role claim values: "<role ARN>,<SAML provider ARN>".
-export type AwsSsoRoleClaims = { readOnly: string; admin: string; adminGroupId: string };
+export type AwsSsoRoleClaims = { readOnly: string; admin: string; adminGroupIds: string[] };
 
 const userAttribute = (id: string) => ({ "@odata.type": "#microsoft.graph.sourcedAttribute", id, source: "user", isExtensionAttribute: false });
 const fixedValue = (value: string) => ({ "@odata.type": "#microsoft.graph.valueBasedAttribute", value });
@@ -1075,7 +1075,7 @@ export async function setAwsSsoClaims(account: AzureAccount, spId: string, roles
         samlClaim(AWS_SAML_ATTRIBUTES, "Role", [
           { attribute: fixedValue(roles.readOnly) },
           {
-            condition: { "@odata.type": "#microsoft.graph.customClaimCondition", userType: "members", memberOf: [`oid:${roles.adminGroupId}`] },
+            condition: { "@odata.type": "#microsoft.graph.customClaimCondition", userType: "members", memberOf: roles.adminGroupIds.map((id) => `oid:${id}`) },
             attribute: fixedValue(roles.admin),
           },
         ]),
@@ -1084,11 +1084,12 @@ export async function setAwsSsoClaims(account: AzureAccount, spId: string, roles
   });
 }
 
-// Whether the claims policy already has this Role value.
-export async function hasAwsSsoRoleClaim(account: AzureAccount, spId: string, roleClaim: string, overrideTenantId?: string): Promise<boolean> {
+// Whether the claims policy already sends these roles, the admin one to every one of these groups (what setAwsSsoClaims writes).
+export async function hasAwsSsoRoleClaim(account: AzureAccount, spId: string, roles: AwsSsoRoleClaims, overrideTenantId?: string): Promise<boolean> {
   const token = await getToken(account, [...APP_SCOPES, ...CLAIMS_POLICY_SCOPES], overrideTenantId);
   const policy = await gFetch(token, GRAPH_BETA, `/servicePrincipals/${spId}/claimsPolicy`).catch(() => null);
-  return JSON.stringify(policy ?? {}).includes(roleClaim);
+  const text = JSON.stringify(policy ?? {});
+  return [roles.readOnly, roles.admin, ...roles.adminGroupIds.map((id) => `oid:${id}`)].every((value) => text.includes(value));
 }
 
 // ── Entra role actions ────────────────────────────────────────────────────────

@@ -12,11 +12,11 @@ import ErrorText from "../../components/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
 import StatusText from "../../components/StatusText";
 import WarningNotice from "../../components/WarningNotice";
-import { AWS_SSO_ADMIN_GROUP, AWS_SSO_APP_NAME, isAwsAccountId } from "../../config/awsConfig";
+import { AWS_SSO_APP_NAME, isAwsAccountId } from "../../config/awsConfig";
 import { AWS_SSO_KEYS } from "../../logic/variables";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import StepRow from "../StepRow";
-import { AWS_SSO_SCOPES } from "./config";
+import { AWS_SSO_ADMIN_GROUPS, AWS_SSO_SCOPES } from "./config";
 import { useAwsSsoV2, type UseAwsSsoV2 } from "./useAwsSsoV2";
 
 type Props = { appCtxStore: AppContext };
@@ -25,7 +25,7 @@ function Intro() {
   return (
     <Typography variant="body1" color="text.secondary">
       Creates the {AWS_SSO_APP_NAME} enterprise app in Entra, so people in your organisation can sign in to the AWS console with their Microsoft account. It
-      lets the {AWS_SSO_ADMIN_GROUP} group open the app and tells AWS which role each person gets. Assigning a group needs a Microsoft Entra ID P1 or P2
+      lets the {AWS_SSO_ADMIN_GROUPS.join(", ")} groups open the app and tells AWS which role each person gets. Assigning a group needs a Microsoft Entra ID P1 or P2
       licence.
     </Typography>
   );
@@ -49,6 +49,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAwsSsoV2) {
     error,
     precheck,
     precheckError,
+    missingGroups,
     grant,
     recheck,
     awsAccountId,
@@ -87,7 +88,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAwsSsoV2) {
           <SmallButton onClick={() => void recheck()}>Check again</SmallButton>
         </WarningNotice>
       ) : precheck === "checking" ? (
-        <WarningNotice message={`Checking your Microsoft Graph permissions and the ${AWS_SSO_ADMIN_GROUP} group...`} />
+        <WarningNotice message={`Checking your Microsoft Graph permissions and the ${AWS_SSO_ADMIN_GROUPS.join(", ")} groups...`} />
       ) : precheck === "needs-consent" ? (
         <WarningNotice message="ZenInstaller needs these Microsoft Graph permissions before it can set up AWS sign-in. An administrator has to grant them.">
           <Caption>{AWS_SSO_SCOPES.map((scope) => scope.split("/").pop()).join(", ")}</Caption>
@@ -96,7 +97,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAwsSsoV2) {
           </SmallButton>
         </WarningNotice>
       ) : precheck === "needs-group" ? (
-        <WarningNotice message={`There is no ${AWS_SSO_ADMIN_GROUP} group in this tenant yet. Run the Organisation security groups stage first.`}>
+        <WarningNotice message={`These groups aren't in this tenant yet: ${missingGroups.join(", ")}. Run Create admin users 2 first.`}>
           <SmallButton onClick={() => void recheck()}>Check again</SmallButton>
         </WarningNotice>
       ) : null}
@@ -127,7 +128,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAwsSsoV2) {
 
       {done && (
         <Typography color="text.secondary">
-          Next, create the AWS Single Sign-on Stack 2. After that, members of {AWS_SSO_ADMIN_GROUP} open {AWS_SSO_APP_NAME} from My Apps to reach the AWS
+          Next, create the AWS Single Sign-on Stack 2. After that, members of {AWS_SSO_ADMIN_GROUPS.join(", ")} open {AWS_SSO_APP_NAME} from My Apps to reach the AWS
           console.
         </Typography>
       )}
