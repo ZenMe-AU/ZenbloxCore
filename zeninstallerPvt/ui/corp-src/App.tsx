@@ -299,7 +299,15 @@ function AppDashboard() {
                   aria-label={refreshing ? `Refreshing latest state for ${refreshingCardTitles.join(", ")}` : "Deployment setup progress"}
                   variant={refreshing ? "indeterminate" : "determinate"}
                   value={refreshing ? undefined : (completedCount / progressCards.length) * 100}
-                  sx={{ gridColumn: "1 / -1", height: 6, borderRadius: 3 }}
+                  sx={{
+                    gridColumn: "1 / -1",
+                    height: 6,
+                    borderRadius: 3,
+                    ...(refreshing && {
+                      backgroundColor: "action.hover",
+                      "& .MuiLinearProgress-bar": { backgroundColor: "text.disabled" },
+                    }),
+                  }}
                 />
                 {branchQuery.isError && <Button onClick={() => void branchQuery.refetch()}>Retry loading repository branches</Button>}
               </Box>

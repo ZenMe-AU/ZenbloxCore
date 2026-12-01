@@ -47,7 +47,8 @@ export default function StateDiagram<StateId extends string, BaseLifecycle exten
     const nodeHeight = layout?.nodeHeight ?? defaultNodeHeight;
     const horizontalGap = 72;
     const verticalGap = 48;
-    const padding = 32;
+    const horizontalPadding = 32;
+    const verticalPadding = 16;
     const incoming = new Set(states.flatMap((state) => graph[state].transitions));
     const roots = states.filter((state) => !incoming.has(state));
     const ranks = new Map<StateId, number>();
@@ -79,14 +80,14 @@ export default function StateDiagram<StateId extends string, BaseLifecycle exten
     });
     const layerCount = layers.size;
     const largestLayer = Math.max(1, ...[...layers.values()].map((layer) => layer.length));
-    const width = layout?.width ?? padding * 2 + layerCount * nodeWidth + Math.max(0, layerCount - 1) * horizontalGap;
-    const height = layout?.height ?? padding * 2 + largestLayer * nodeHeight + Math.max(0, largestLayer - 1) * verticalGap;
+    const width = layout?.width ?? horizontalPadding * 2 + layerCount * nodeWidth + Math.max(0, layerCount - 1) * horizontalGap;
+    const height = layout?.height ?? verticalPadding * 2 + largestLayer * nodeHeight + Math.max(0, largestLayer - 1) * verticalGap;
     const positions = new Map<StateId, Point>();
     layers.forEach((layer, rank) => {
         const layerHeight = layer.length * nodeHeight + Math.max(0, layer.length - 1) * verticalGap;
         layer.forEach((state, index) => {
             positions.set(state, {
-                x: padding + nodeWidth / 2 + rank * (nodeWidth + horizontalGap),
+                x: horizontalPadding + nodeWidth / 2 + rank * (nodeWidth + horizontalGap),
                 y: (height - layerHeight) / 2 + nodeHeight / 2 + index * (nodeHeight + verticalGap),
             });
         });
@@ -136,7 +137,7 @@ export default function StateDiagram<StateId extends string, BaseLifecycle exten
     }
 
     return (
-        <Box sx={{ mb: 2, pb: 1.5, borderBottom: "1px solid", borderColor: "divider" }}>
+        <Box sx={{ mb: 1, pb: 0.5, borderBottom: "1px solid", borderColor: "divider" }}>
             <Box sx={{ overflowX: "auto" }}>
                 <Box sx={{ minWidth: width, width, maxWidth: "100%" }}>
                     <svg
