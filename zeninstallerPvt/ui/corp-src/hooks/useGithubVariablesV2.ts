@@ -98,7 +98,7 @@ export function useGithubVariablesV2({ target, api }: UseGithubVariablesV2Params
     enabled: !!target && !!api,
     staleTime: Infinity,
     retry: false,
-    refetchOnWindowFocus: "always",
+    refetchOnWindowFocus: false,
     queryFn: () => api!.fetchVariables(target!.account, target!.repository.name, target!.environment.name),
   });
 

@@ -94,7 +94,6 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
     enabled: !!scopeKey && !!account && !!tenantId && !!adminClaim,
     staleTime: Infinity,
     retry: false,
-    refetchOnWindowFocus: "always",
     queryFn: async (): Promise<{ precheck: Precheck; done: boolean }> => {
       if (!(await hasScopeConsent(account!, AWS_SSO_SCOPES, tenantId!))) {
         return { precheck: "needs-consent", done: false };
