@@ -25,55 +25,55 @@ https://github.com/marketplace?query=zeninstaller
 
 ## Step 2 — Create the OAuth App
 
-1. Go to [https://github.com/settings/developers](https://github.com/settings/developers) (or your GitHub organization's **Settings → Developer settings**, if the app should belong to an org).
-2. Click **OAuth Apps → New OAuth App**.
-3. Fill in:
+We do not need your GitHub Client Secret in ZenInstaller, but we do need a **Client ID** to allow your private ZenInstaller to communicate with your private GitHub repository. Here's how to create an OAuth app registration:
 
-	| Field                      | Value                                                           |
-	| -------------------------- | --------------------------------------------------------------- |
-	| Application name           | e.g. `ZenInstaller`                                             |
-	| Homepage URL               | Your deployed frontend URL, e.g. `https://www.zeninstaller.com` |
-	| Authorization callback URL | The same frontend URL, e.g. `https://www.zeninstaller.com`      |
+1. **Navigate to GitHub Developer Settings:**
+   - Go to [https://github.com/settings/applications/new](https://github.com/settings/applications/new) in your browser.
+   - If this OAuth app should belong to your GitHub organization instead of your personal account, go to your organization's **Settings → Developer settings** instead.
 
-4. Click **Register application**.
+2. **Create a new OAuth App:**
+   - In the left sidebar, click **OAuth Apps**.
+   - Click the **New OAuth App** button.
 
-> The callback URL is the **frontend** origin, not the Function App. The frontend sends `redirect_uri` as its own `window.location.origin`, and GitHub requires the two to match exactly. For local development, use the origin shown in your browser: `http://localhost:5173`. Register a second OAuth App if the local callback differs from your deployed app's callback.
+3. **Fill in the application details:**
+   - **Application name:** A descriptive name for your app, e.g. `ZenInstaller` or `ZenInstaller Private`.
+   - **Homepage URL:** Use the full origin shown in your browser's address bar when accessing this ZenInstaller UI — for example, `https://zeninstaller.your-company.example` or `http://localhost:5173`.
+   - **Application description (optional):** Add a note like "OAuth app for private ZenInstaller deployment" to help you identify it later.
+   - **Authorization callback URL:** Enter the same origin you used for **Homepage URL** exactly (including the scheme and port, if one is shown).
 
-> You don't configure scopes here (scopes are the permissions the app asks GitHub to grant). The frontend requests `read:user`, `user:email`, and `repo` in the authorize URL (`GITHUB_SCOPES` in `corp-src/config/githubConfig.ts`).
+   > **Important:** Use the URL through which you are accessing this UI, whether it is a local development URL or the URL on your private network. The origin is the scheme, host, and port without the path after the host. GitHub requires the callback URL to match the frontend's URL exactly.
+
+4. **Register the application:**
+   - Click the **Register application** button.
+   - GitHub will redirect you to your new app's settings page.
+
+> **About OAuth scopes:** You don't configure scopes during OAuth app registration. Scopes (permissions that grant access to specific GitHub resources) are requested by the frontend when asking the user to authorize ZenInstaller. The frontend requests `read:user`, `user:email`, and `repo` scopes, which are configured in `corp-src/config/githubConfig.ts`.
 
 ---
 
-## Step 3 — Generate a Client Secret
+## Step 3 — Copy your Client ID
 
-1. On the app's page, copy the **Client ID** shown at the top.
-2. Click **Generate a new client secret**, then copy the value immediately — GitHub only shows it once.
+1. **On your OAuth app's settings page**, look at the top section. You'll see your **Client ID** displayed (a long string of characters like `0v231kd55skxQZcs1HE`).
+2. **Copy the Client ID** and paste it into ZenInstaller's **OAuth App Client ID** field under **Build settings**.
+
+   > The Client ID is public and safe to share — it's intended to be in your frontend code and seen by browsers. Never confuse it with the Client Secret (which you do not need for ZenInstaller).
 
 ---
 
-## Step 4 — Put the values where each side needs them
+## Step 4 — Where to put the Client ID
 
-The Client ID is public and belongs to the frontend; the Client Secret is not and belongs to the backend.
+The Client ID is public and belongs in the frontend build configuration.
 
-`web/.env`:
+**In ZenInstaller's Build settings:**
+- Paste the Client ID you copied from Step 3 into the **OAuth App Client ID** field.
+- When you click **Build**, the frontend build bakes this Client ID into the application bundle.
 
-```
-VITE_GITHUB_CLIENT_ID=<the Client ID from Step 3>
-```
+You do not need to create, copy, or paste a Client Secret.
 
-`deploy/.env`:
-
-```
-GITHUB_OAUTH_CLIENT_SECRET=<the Client Secret from Step 3>
-```
-
-For deployment, the deploy script pushes into Key Vault (Azure's service for storing secrets), never into Terraform state (Terraform's record of managed infrastructure). Terraform then wires that Key Vault reference into the Function App as an app setting of the same name, which is what `getGhToken` reads.
-
-> Never put the Client Secret in a frontend `.env` file — anything with a `VITE_` prefix is compiled into the bundle and served to every visitor.
-
-For local development, ensure the Functions app's `ALLOWED_ORIGINS` includes the origin shown in the browser.
+Whenever the address you use to access this UI changes, update both OAuth app URLs to that new origin.
 
 ---
 
 ## Step 5 — Update the callback URL if the frontend URL ever changes
 
-Go back to the OAuth App's settings on GitHub and update **Authorization callback URL** whenever the frontend moves to a different origin — a custom domain, a new Pages URL, a different local port — otherwise sign-in fails with a redirect URI mismatch.
+Go back to the OAuth App's settings on GitHub and update **Homepage URL** and **Authorization callback URL** whenever the URL you use to access this UI changes. Otherwise sign-in fails with a redirect URI mismatch.

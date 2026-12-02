@@ -470,8 +470,8 @@ export async function ensureManagementAccess(account: AzureAccount, requirements
     dataActions.forEach((action) => required.dataActions.add(action));
     byScope.set(scope, required);
   }
-  const missing: string[] = [];
-  for (const [scope, { actions, dataActions }] of byScope) {
+  // Every scope is read at once; the messages keep the requirements' order.
+  const missing = (await Promise.all([...byScope].map(async ([scope, { actions, dataActions }]) => {
     let permissions: ArmPermission[];
     try {
       permissions = await read(scope);
@@ -480,12 +480,15 @@ export async function ensureManagementAccess(account: AzureAccount, requirements
     }
     const denied = [...actions].filter((action) => !grantsArmAction(permissions, action));
     const deniedData = [...dataActions].filter((action) => !grantsArmAction(permissions, action, true));
-    if (denied.length || deniedData.length) {
-      missing.push(`Azure access required at ${scope}${denied.length ? `\n\nMissing permissions: ${denied.join(", ")}` : ""}${deniedData.length ? `\n\nMissing data permissions: ${deniedData.join(", ")}` : ""}`);
-    }
-  }
+    return denied.length || deniedData.length
+      ? { scope, message: `Azure access required at ${scope}${denied.length ? `\n\nMissing permissions: ${denied.join(", ")}` : ""}${deniedData.length ? `\n\nMissing data permissions: ${deniedData.join(", ")}` : ""}` }
+      : null;
+  }))).filter((gap) => gap !== null);
   if (missing.length) {
-    throw new MissingAccessError(`${missing.join("\n\n")}\n\nAsk an administrator for the required access at the listed scopes or activate eligible roles in PIM at ${AZURE_PIM_ACTIVATION_URL} and recheck.\nRecent role changes may take time to propagate. If prompted, sign in again.`);
+    throw new MissingAccessError(
+      `${missing.map((gap) => gap.message).join("\n\n")}\n\n${guidance}\nRecent role changes may take time to propagate. If prompted, sign in again.`,
+      missing.map((gap) => gap.scope),
+    );
   }
 }
 
@@ -1002,6 +1005,15 @@ export async function ensureRbacRoleEligibility(
     }),
   });
   return "created";
+}
+
+// Gives the caller, who must be a Global Administrator, User Access Administrator at the root scope "/", over every management group and subscription.
+// Turned off again in Microsoft Entra ID's Properties. Azure answers with an empty body, which azFetch doesn't take.
+export async function elevateAzureAccess(account: AzureAccount, overrideTenantId?: string): Promise<void> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const path = "/providers/Microsoft.Authorization/elevateAccess?api-version=2016-07-01";
+  const res = await fetch(`${ARM}${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error(`${res.status} ${path}: ${await res.text().catch(() => "")}`);
 }
 
 export function storageAccountScope(subscriptionId: string, resourceGroup: string, storageAccountName: string): string {

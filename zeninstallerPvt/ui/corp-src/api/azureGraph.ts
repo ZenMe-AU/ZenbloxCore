@@ -214,7 +214,10 @@ export async function createServicePrincipal(account: AzureAccount, appId: strin
 
 // ── Federated credentials ──────────────────────────────────────────────────────
 
-// Resolves to whether a credential was created; false means one with this subject already existed.
+// A subject without its owner and repo IDs, e.g. repo:org/repo:environment:test.
+const withoutIds = (subject: string) => subject.replace(/@\d+/g, "");
+
+// Resolves to whether a credential was created or repointed; false means one with this subject already existed.
 export async function ensureFederatedCredential(
   account: AzureAccount,
   appObjectId: string,
@@ -224,7 +227,19 @@ export async function ensureFederatedCredential(
 ): Promise<boolean> {
   const token = await getToken(account, APP_SCOPES, overrideTenantId);
   const existing = await gFetch(token, GRAPH, `/applications/${appObjectId}/federatedIdentityCredentials`);
-  if (existing?.value?.some((c: { subject: string }) => c.subject === subject)) return false;
+  const credentials: { id: string; name: string; subject: string }[] = existing?.value ?? [];
+  if (credentials.some((credential) => credential.subject === subject)) return false;
+  const sameName = credentials.find((credential) => credential.name === name);
+  if (sameName) {
+    if (withoutIds(sameName.subject) !== withoutIds(subject)) {
+      throw new Error(`The federated credential ${name} already links ${sameName.subject}. Remove or rename it in Entra, then try again.`);
+    }
+    await gFetch(token, GRAPH, `/applications/${appObjectId}/federatedIdentityCredentials/${sameName.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ subject }),
+    });
+    return true;
+  }
   await gFetch(token, GRAPH, `/applications/${appObjectId}/federatedIdentityCredentials`, {
     method: "POST",
     body: JSON.stringify({
@@ -1019,7 +1034,7 @@ export async function ensureAwsSsoGroupAssignment(account: AzureAccount, spId: s
 }
 
 // Role claim values: "<role ARN>,<SAML provider ARN>".
-export type AwsSsoRoleClaims = { readOnly: string; admin: string; adminGroupId: string };
+export type AwsSsoRoleClaims = { readOnly: string; admin: string; adminGroupIds: string[] };
 
 const userAttribute = (id: string) => ({ "@odata.type": "#microsoft.graph.sourcedAttribute", id, source: "user", isExtensionAttribute: false });
 const fixedValue = (value: string) => ({ "@odata.type": "#microsoft.graph.valueBasedAttribute", value });
@@ -1060,7 +1075,7 @@ export async function setAwsSsoClaims(account: AzureAccount, spId: string, roles
         samlClaim(AWS_SAML_ATTRIBUTES, "Role", [
           { attribute: fixedValue(roles.readOnly) },
           {
-            condition: { "@odata.type": "#microsoft.graph.customClaimCondition", userType: "members", memberOf: [`oid:${roles.adminGroupId}`] },
+            condition: { "@odata.type": "#microsoft.graph.customClaimCondition", userType: "members", memberOf: roles.adminGroupIds.map((id) => `oid:${id}`) },
             attribute: fixedValue(roles.admin),
           },
         ]),
@@ -1069,11 +1084,12 @@ export async function setAwsSsoClaims(account: AzureAccount, spId: string, roles
   });
 }
 
-// Whether the claims policy already has this Role value.
-export async function hasAwsSsoRoleClaim(account: AzureAccount, spId: string, roleClaim: string, overrideTenantId?: string): Promise<boolean> {
+// Whether the claims policy already sends these roles, the admin one to every one of these groups (what setAwsSsoClaims writes).
+export async function hasAwsSsoRoleClaim(account: AzureAccount, spId: string, roles: AwsSsoRoleClaims, overrideTenantId?: string): Promise<boolean> {
   const token = await getToken(account, [...APP_SCOPES, ...CLAIMS_POLICY_SCOPES], overrideTenantId);
   const policy = await gFetch(token, GRAPH_BETA, `/servicePrincipals/${spId}/claimsPolicy`).catch(() => null);
-  return JSON.stringify(policy ?? {}).includes(roleClaim);
+  const text = JSON.stringify(policy ?? {});
+  return [roles.readOnly, roles.admin, ...roles.adminGroupIds.map((id) => `oid:${id}`)].every((value) => text.includes(value));
 }
 
 // ── Entra role actions ────────────────────────────────────────────────────────

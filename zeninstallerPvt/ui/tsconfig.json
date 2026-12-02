@@ -17,6 +17,10 @@
     "vite.config.ts"
   ],
   "exclude": [
-    "corp-src/archive"
+    "corp-src/archive",
+    "corp-src/test",
+    "corp-src/cards/*/test",
+    "**/*.test.ts",
+    "**/*.test.tsx"
   ]
 }

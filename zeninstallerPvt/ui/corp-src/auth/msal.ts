@@ -3,7 +3,13 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { InteractionRequiredAuthError, PublicClientApplication } from "@azure/msal-browser";
+import {
+  BrowserAuthError,
+  BrowserAuthErrorCodes,
+  InteractionRequiredAuthError,
+  InteractionRequiredAuthErrorCodes,
+  PublicClientApplication,
+} from "@azure/msal-browser";
 import { AZURE_CLIENT_ID } from "../config/azureConfig";
 import { appUrl } from "../logic/oauth";
 import type { AzureAccount } from "../types";
@@ -56,6 +62,11 @@ export async function ensureScopeConsent(account: AzureAccount, scopes: string[]
     await msal.acquireTokenSilent(request);
     return false;
   } catch (err) {
+    // Signing in again leaves the page, so the Azure Login 2 card asks the user first.
+    if (isSessionExpired(err)) {
+      reportSessionExpired({ account, scopes, authority });
+      throw new SessionExpiredError(err);
+    }
     //TODO: Interpret the error to identify what went wrong and better communicate it to the user.
     // https://learn.microsoft.com/en-us/javascript/api/@azure/msal-node/interactionrequiredautherror?view=msal-js-latest
     if (!(err instanceof InteractionRequiredAuthError)) throw err;
@@ -73,12 +84,75 @@ export async function hasScopeConsent(account: AzureAccount, scopes: string[], o
     await getToken(account, scopes, overrideTenantId);
     return true;
   } catch (err) {
-    if (err instanceof InteractionRequiredAuthError) return false;
+    // An expired sign-in says nothing about consent; the caller shows it as such.
+    if (err instanceof InteractionRequiredAuthError && !isSessionExpired(err)) return false;
     throw err;
   }
 }
 
 // ── Tokens ────────────────────────────────────────────────────────────────────
+
+const EXPIRED_SESSION_CODES: readonly string[] = [
+  InteractionRequiredAuthErrorCodes.loginRequired,
+  InteractionRequiredAuthErrorCodes.noTokensFound,
+  InteractionRequiredAuthErrorCodes.refreshTokenExpired,
+];
+
+// What a card sees when an Azure call's sign-in ran out; the MSAL error stays as its cause, so access checks still read it as authentication.
+export class SessionExpiredError extends Error {
+  constructor(cause: unknown) {
+    super("Your Azure sign-in expired. Sign in again on the Azure login 2 card.", { cause });
+    this.name = "SessionExpiredError";
+  }
+}
+
+// The 24-hour refresh token a single-page app gets has run out, and MSAL's hidden-iframe renewal failed or timed out (browsers block its cookies).
+// Missing consent fails differently (invalid_grant or consent_required).
+export function isSessionExpired(err: unknown): boolean {
+  if (err instanceof SessionExpiredError) return true;
+  if (err instanceof InteractionRequiredAuthError) return EXPIRED_SESSION_CODES.includes(err.errorCode);
+  return err instanceof BrowserAuthError && err.errorCode === BrowserAuthErrorCodes.timedOut;
+}
+
+// A sign-in that ran out, waiting for the user to sign in again from the Azure Login 2 card.
+export type ExpiredSession = {
+  account: AzureAccount;
+  scopes: string[];
+  authority?: string;
+  beforeRedirect?: () => void; // What the caller needs back after the round trip, e.g. the tenant it was confirming.
+};
+
+let expiredSession: ExpiredSession | null = null;
+const expiryListeners = new Set<() => void>();
+const notifyExpiry = () => expiryListeners.forEach((listener) => listener());
+
+// Calls whose tokens run out together report once; a report with something to bring back (a tenant being confirmed) takes over.
+export function reportSessionExpired(session: ExpiredSession) {
+  if (expiredSession && !session.beforeRedirect) return;
+  expiredSession = session;
+  notifyExpiry();
+}
+
+// For useSyncExternalStore in the Azure Login 2 card.
+export const sessionExpiry = {
+  subscribe(listener: () => void) {
+    expiryListeners.add(listener);
+    return () => { expiryListeners.delete(listener); };
+  },
+  getSnapshot: () => expiredSession,
+};
+
+// A sign-in round trip for a new refresh token, started by the user from the card; Entra's own session usually lets it through without a prompt. Navigates away.
+export async function renewSession({ account, scopes, authority, beforeRedirect }: ExpiredSession): Promise<void> {
+  const msal = await getMsal();
+  if (!msal) return;
+  beforeRedirect?.();
+  await msal.acquireTokenRedirect({ scopes, account, loginHint: account.username, ...(authority ? { authority } : {}) });
+}
+
+// A token for the given scopes as one chosen identity, acquired per call; a caller holding a sign-in passes this instead of the identity.
+export type AzureTokenGetter = (scopes: string[]) => Promise<string>;
+
 export async function getToken(account: AzureAccount, scopes: string[], overrideTenantId?: string, forceRefresh = false): Promise<string> {
   const msal = await getMsal();
   if (!msal) throw new Error("MSAL not configured");
@@ -91,13 +165,24 @@ export async function getToken(account: AzureAccount, scopes: string[], override
   const tenant = PINNED_TENANT_ID ?? cleanTenantId(overrideTenantId) ?? account.tenantId;
   const authority = tenant && tenant !== MSA_TENANT ? `https://login.microsoftonline.com/${tenant}` : undefined;
 
-  const res = await msal.acquireTokenSilent({
-    scopes,
-    account,
-    forceRefresh,
-    ...(authority ? { authority } : {}),
-  });
-  return res.accessToken;
+  try {
+    const res = await msal.acquireTokenSilent({
+      scopes,
+      account,
+      forceRefresh,
+      ...(authority ? { authority } : {}),
+    });
+    // A token means the sign-in works again, e.g. after signing out and in.
+    if (expiredSession) {
+      expiredSession = null;
+      notifyExpiry();
+    }
+    return res.accessToken;
+  } catch (err) {
+    if (!isSessionExpired(err)) throw err;
+    reportSessionExpired({ account, scopes, authority });
+    throw new SessionExpiredError(err);
+  }
 }
 
 let activeAccount: AzureAccount | null = null;

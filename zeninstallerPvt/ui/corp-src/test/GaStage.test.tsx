@@ -18,6 +18,7 @@ import type {
   StageDefinition,
 } from "../types";
 import theme from "../theme";
+import { SensitiveToken } from "../appContext";
 
 const mocks = vi.hoisted(() => ({
   createVariable: vi.fn(),
@@ -28,7 +29,7 @@ const mocks = vi.hoisted(() => ({
   remoteHook: vi.fn(),
 }));
 
-vi.mock("../cards/GaStage/api", () => ({
+vi.mock("../components/baseGithubActions/api", () => ({
   createVariable: mocks.createVariable,
   fetchLogArtifact: mocks.fetchLogArtifact,
   fetchPlan: mocks.fetchPlan,
@@ -69,7 +70,7 @@ vi.mock("../hooks/util/useProviderRegistration", () => ({
   }),
 }));
 
-vi.mock("../cards/GaStage/useRemoteTerminal", () => ({
+vi.mock("../components/RemoteTerminal/useRemoteTerminal", () => ({
   useRemoteTerminal: (options: unknown) => {
     mocks.remoteHook(options);
     return {
@@ -88,16 +89,15 @@ vi.mock("../cards/GaStage/useRemoteTerminal", () => ({
   },
 }));
 
-vi.mock("../cards/GaStage/RemoteTerminal", () => ({
+vi.mock("../components/RemoteTerminal/RemoteTerminal", () => ({
   default: () => <div data-testid="ga-remote-terminal">Remote terminal</div>,
 }));
 
-import GaStage from "../cards/GaStage/GaStage";
+import BaseGithubActions from "../components/baseGithubActions/BaseGithubActions";
 import GaCloudFront from "../cards/GaCloudFront/GaCloudFront";
 import { GA_CLOUDFRONT_CARD_ID } from "../cards/GaCloudFront/config";
 import GaSubscriptionBudget from "../cards/GaSubscriptionBudget/GaSubscriptionBudget";
 import { GA_SUBSCRIPTION_BUDGET_CARD_ID } from "../cards/GaSubscriptionBudget/config";
-import StageCard from "../cards/Stage/StageCard";
 
 const account = { id: 1, login: "owner", type: "Organization" } as Account;
 const azureAccount = {
@@ -108,6 +108,7 @@ const azureAccount = {
   username: "user@example.com",
 } as AzureAccount;
 const selectedEnv = { id: 1, name: "PROD", url: "https://github.example/env" } as GhEnv;
+const githubSession = { token: new SensitiveToken("v2-token"), mode: "backend" as const };
 const stageDef: StageDefinition = {
   dir: "SubscriptionBudget",
   label: "Azure subscription budget",
@@ -118,7 +119,7 @@ const stageDef: StageDefinition = {
   planPermissions: [],
 };
 
-type StageCardProps = React.ComponentProps<typeof GaStage>;
+type StageCardProps = React.ComponentProps<typeof BaseGithubActions>;
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 function TestProviders({ children }: { children: React.ReactNode }) {
@@ -178,6 +179,7 @@ function props(overrides: Partial<StageCardProps> = {}): StageCardProps {
     statusUpdateDisabled: true,
     runError: null,
     azureAccount,
+    githubSession,
     operation: { state: "idle" },
     forcePlan: vi.fn(),
     forceDeploy: vi.fn(),
@@ -197,7 +199,7 @@ async function renderStage(initialProps: StageCardProps) {
     await act(async () => {
       root.render(
         <TestProviders>
-          <GaStage {...next} />
+          <BaseGithubActions {...next} />
         </TestProviders>
       );
       await Promise.resolve();
@@ -226,43 +228,6 @@ describe("GaStage parity baseline", () => {
     await act(async () => root?.unmount());
     root = undefined;
     document.body.replaceChildren();
-  });
-
-  it("mounts independently beside the legacy card", async () => {
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    root = createRoot(container);
-    const legacyToggle = vi.fn();
-    const gaToggle = vi.fn();
-    const legacyProps = props({
-      card: cardChrome({ cardId: "stage_SubscriptionBudget", onToggle: legacyToggle }),
-    });
-    const gaProps = props({ card: cardChrome({ onToggle: gaToggle }) });
-
-    await act(async () => {
-      root!.render(
-        <TestProviders>
-          <StageCard {...legacyProps} trackDeploy={undefined} />
-          <GaStage {...gaProps} />
-        </TestProviders>
-      );
-    });
-
-    expect(container.querySelector("#card-stage_SubscriptionBudget")).not.toBeNull();
-    expect(container.querySelector("#card-stage_GA_SubscriptionBudget")).not.toBeNull();
-    await act(async () => {
-      [...container.querySelectorAll<HTMLButtonElement>("button")]
-        .filter((button) => button.textContent?.includes("Prerequisites"))
-        .forEach((button) => button.click());
-    });
-    expect(container.querySelector("#variable-CONTACT_EMAILS")).not.toBeNull();
-    expect(container.querySelector("#stage_GA_SubscriptionBudget-variable-CONTACT_EMAILS")).not.toBeNull();
-
-    await act(async () => container.querySelector<HTMLButtonElement>("#card-title-stage_SubscriptionBudget button")?.click());
-    await act(async () => container.querySelector<HTMLButtonElement>("#card-title-stage_GA_SubscriptionBudget button")?.click());
-    expect(legacyToggle).toHaveBeenCalledOnce();
-    expect(gaToggle).toHaveBeenCalledOnce();
-    expect(mocks.remoteHook).toHaveBeenCalledOnce();
   });
 
   it("keeps concrete card anchors and remote-terminal dispatch identities distinct", async () => {
@@ -363,7 +328,7 @@ describe("GaStage parity baseline", () => {
     });
     await act(async () => buttonNamed(rendered.container, "Update 1 variable")?.click());
 
-    expect(mocks.updateVariable).toHaveBeenCalledWith(account, "repo", "CONTACT_EMAILS", "new@example.com", "PROD");
+    expect(mocks.updateVariable).toHaveBeenCalledWith(account, "repo", "CONTACT_EMAILS", "new@example.com", "PROD", githubSession);
     expect(onVariableConfirmed).toHaveBeenCalledWith("CONTACT_EMAILS", "new@example.com");
   });
 
@@ -407,7 +372,7 @@ describe("GaStage parity baseline", () => {
     }));
     root = rendered.root;
 
-    expect(mocks.fetchPlan).toHaveBeenCalledWith("artifact-1", account, "repo");
+    expect(mocks.fetchPlan).toHaveBeenCalledWith("artifact-1", account, "repo", githubSession);
     await expect.poll(() => onPlanSummary).toHaveBeenCalledWith({ create: 0, update: 0, delete: 0, replace: 0 });
     await expect.poll(() => rendered.container.textContent).toContain("No changes detected.");
 
@@ -465,7 +430,7 @@ describe("GaStage parity baseline", () => {
       variableValues: { ...props().variableValues, CONTACT_EMAILS: "owner@example.com" },
     }));
     root = planFailure.root;
-    expect(mocks.fetchLogArtifact).toHaveBeenCalledWith(account, "repo", 42);
+    expect(mocks.fetchLogArtifact).toHaveBeenCalledWith(account, "repo", 42, githubSession);
     await act(async () => buttonNamed(planFailure.container, "view result")?.click());
     expect(planFailure.container.textContent).toContain("failure output");
     await act(async () => planFailure.root.unmount());
@@ -485,7 +450,7 @@ describe("GaStage parity baseline", () => {
       variableValues: { ...props().variableValues, CONTACT_EMAILS: "owner@example.com" },
     }));
     root = deployFailure.root;
-    expect(mocks.fetchLogArtifact).toHaveBeenCalledWith(account, "repo", 43);
+    expect(mocks.fetchLogArtifact).toHaveBeenCalledWith(account, "repo", 43, githubSession);
     expect(deployFailure.container.textContent).toContain("Last Deploy");
     await expect.poll(() => deployFailure.container.textContent).toContain("failure output");
   });

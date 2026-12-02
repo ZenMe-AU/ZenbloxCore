@@ -11,7 +11,6 @@ import type {
   BaseCardStateMachine,
   Lifecycle as BaseCardLifecycle,
 } from "../../components/basecardlifecycle";
-import { coreInfraAppContextId } from "../CoreInfra/useCoreInfraCard";
 import { AVD_GALLERY_V2_TITLE } from "./config";
 
 export const cardId = "avd_gallery_v2" as const;
@@ -24,7 +23,8 @@ declare module "../../appContext" {
 
 export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["cardId"];
 export const repoCardId = "repo_v2" satisfies BaseCardContext["cardId"];
-export const coreInfraCardId = coreInfraAppContextId satisfies BaseCardContext["cardId"];
+export const coreInfraCardId = "core_infra_v2" satisfies BaseCardContext["cardId"];
+export const azureLoginCardId = "azure_login_v2" satisfies BaseCardContext["cardId"];
 
 export const initialCardContext = {
   cardId,
@@ -48,7 +48,7 @@ export type Event = {
 
 export const stateGraph = {
   loading: { label: "Loading deployment status", baseCardLifecycle: "loading", transitions: ["blocked", "ready", "action", "complete", "error"] },
-  blocked: { label: "Waiting for GitHub login 2, repository 2 and Terraform state backend", baseCardLifecycle: "blocked", transitions: ["loading", "ready", "action", "complete", "error"] },
+  blocked: { label: "Waiting for GitHub login 2, repository 2 and Private hosting environment 2", baseCardLifecycle: "blocked", transitions: ["loading", "ready", "action", "complete", "error"] },
   ready: { label: "Ready to deploy", baseCardLifecycle: "ready", transitions: ["loading", "blocked", "action", "complete", "error"] },
   action: { label: "Deploying image gallery", baseCardLifecycle: "action", transitions: ["loading", "blocked", "ready", "complete", "error"] },
   complete: { label: "Image gallery deployed", baseCardLifecycle: "complete", transitions: ["loading", "blocked", "ready", "action", "error"] },

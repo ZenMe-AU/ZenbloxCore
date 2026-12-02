@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-// UI component: ../../../corp-src/cards/CoreInfra/CoreInfraCard.tsx
+// UI component: ../../../corp-src/archive/cards/CoreInfra/CoreInfraCard.tsx
 import { expect } from "@playwright/test";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
 import { CORP_URL, SUBSCRIPTION_ID, TEST_REPO_MAIN } from "../../testInit";

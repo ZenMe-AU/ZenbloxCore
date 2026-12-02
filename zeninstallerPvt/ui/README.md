@@ -57,14 +57,15 @@ Card completion is saved for the selected account and tenant. Its saved flag rem
 Focused validation:
 
 ```powershell
-pnpm exec vitest run --project unit corp-src\test\accessPassV2StateMachine.test.ts corp-src\test\useAccessPassV2.test.tsx corp-src\test\useAccessPassCard.test.tsx corp-src\test\basecardlifecycle.test.ts
-pnpm exec vitest run --project web corp-src\test\accessPassV2.browser.test.tsx
+pnpm exec vitest run --project unit corp-src\cards\AccessPassV2\test\accessPassV2StateMachine.test.ts corp-src\cards\AccessPassV2\test\useAccessPassV2.test.tsx corp-src\cards\AccessPass\test\useAccessPassCard.test.tsx corp-src\test\basecardlifecycle.test.ts
+pnpm exec vitest run --project web corp-src\cards\AccessPassV2\test\accessPassV2.browser.test.tsx
 ```
 
 ## Test automation
 
 - Stable UI test hooks and the muted-title-only axe exception above remain part of the test contract; no axe rules are disabled.
 - Vitest uses the `unit` (jsdom) and `web` (Chromium) projects. The root Playwright configuration retains the existing Chromium project; setting `UX_BROWSERS=1` enables `ux-firefox` and `ux-webkit`, restricted to tagged `@ux-smoke` cases in the accessibility spec. Existing Chromium snapshot baselines are not shared across engines.
+- Card-specific Vitest tests live in each card's `test` folder; shared and cross-card tests remain in `corp-src/test`. Neither is included in the TypeScript build.
 - `BASE_URL` overrides the Playwright test URL and web-server readiness URL/port consistently. Responsive smoke screenshots are retained artifacts, not replacement snapshot baselines. Capture expanded cards after their collapse transition has completed.
 - Scheme-sensitive browser assertions wait for observable computed styles to settle rather than relying on fixed sleeps.
 - See [UI_UX.md verification](UI_UX.md#10-verification-map) for dated results, reproducible opt-in commands and known test/lint limitations. Automated checks do not replace manual platform or assistive-technology validation.

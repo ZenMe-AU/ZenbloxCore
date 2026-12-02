@@ -9,7 +9,7 @@ import { flushSync } from "react-dom";
 import { ThemeProvider } from "@mui/material";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import RepoDetail from "../cards/Repo/RepoDetail";
+import RepoDetail from "../archive/cards/Repo/RepoDetail";
 import RepoDetailV2 from "../cards/RepoV2/RepoDetail";
 import type { RepoOption } from "../types";
 import theme from "../theme";

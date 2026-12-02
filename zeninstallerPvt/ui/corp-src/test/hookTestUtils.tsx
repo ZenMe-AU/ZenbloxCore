@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { useEffect } from "react";
 import { useProvisioning, type UseProvisioning } from "../hooks/util/useProvisioning";
 import { useCardResourceAccess, type CardResourceAccess } from "../hooks/util/useAzureCardAccess";
-import { onForbidden } from "../cards/CoreInfra/provisioningParts";
+import { onForbidden } from "../archive/cards/CoreInfra/provisioningParts";
 import type { PlanState, ProvisionModule } from "../logic/provisioning";
 import type { AzureTarget, CardResourceAccessRequest, SetupStep } from "../types";
 

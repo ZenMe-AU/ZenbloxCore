@@ -5,6 +5,8 @@ This document describes the card architecture demonstrated by <CardName> and giv
 ## Design Goals
 
 - Each card owns its workflow state machine and domain behavior.
+- Follow domain-driven boundaries: card folders are bounded modules; card-specific domain behavior and dependencies remain inside the owning card unless a cross-card boundary is explicitly required.
+- Shared code is used only in rare situations and requires explicit approval. Do not move card-specific behavior into shared components, hooks, utilities, or types for convenience or anticipated reuse.
 - BaseCard owns shared card presentation: expansion, status chrome, loading and blocked content, force-unlock display, and the optional state diagram.
 - `AppContext` is the only cross-card contract. A card explicitly publishes the smallest typed projection that another card needs. It owns the card registry and the typed shared data cards publish for other cards to consume, including titles and lifecycle/status needed for prerequisite discovery and checks.
 - `baseCardContext` is the public BaseCard state consumed by the entrypoint and card UI.
@@ -173,6 +175,16 @@ Use `.tsx` for the hook file only if it contains JSX; otherwise use `.ts`. For e
 - Keep `CardEntrypoint` small: call the card hook, render BaseCard, and pass normal content as children. Do not put reducer logic or whole panel implementations in the entrypoint.
 - Pass `baseCardContext` to panels that need the standard BaseCard lifecycle or metadata.
 - Pass `privateContext` to card components that need internal query/UI state, commands, dispatch, or runtime services.
+- Compose normal card content in this order: intro, prerequisites panel, action content, results panel.
+- Prerequisites contain inputs and access/consent checks needed before an operation. Action content contains the operation button plus its run progress, step output, failures, and retry controls. Run output is not the Results panel.
+- Results contain persistent outputs, such as variables saved to the selected GitHub environment, along with their save/refresh controls and validation.
+- Use `CollapsiblePanel` for prerequisite and results panels. Each panel expands automatically when it has outstanding actions and otherwise defaults to collapsed, except for the completion and error rules below. When the relevant lifecycle or attention state changes, apply its expansion default; allow manual toggling while that state is unchanged.
+- When a card is initially rendered in `complete` (green), including after reload, its Results panel opens by default so the user can inspect the confirmed outputs, even when no work remains. Reopen Results on every transition into `complete`, including after the user previously collapsed it. Allow manual collapse while the card remains complete. Completion takes precedence over the normal collapse-with-no-outstanding-actions default.
+- For errors, reveal the section owning the error: open Results for card-result errors (including persistence or result-verification failures), open Prerequisites for prerequisite errors, and keep operation-step errors visible in the action content. Do not open Results solely because an unrelated prerequisite or step failed, move step output into Results, or imply that saving results failed when the operation has not produced any.
+- While an intermediate step has failed but automatic retries remain, keep the card in its in-progress lifecycle and show the step error and retry progress in the action content. Enter the card-level `error` state (red) only when retries are exhausted or the failure is terminal/non-retryable. This rule does not require adding automatic retries to a workflow that does not have them.
+- In the ProtoCard simulation, `ready` represents prerequisite work, `commit` represents results awaiting confirmation, and `complete` reveals the confirmed results. Its generic `error` simulation represents a card-result error and opens Results. Real cards derive attention from their own missing inputs, access gaps, unsaved outputs, or invalid saved results, and apply the completion/error-ownership defaults separately.
+- Missing generated results before the operation has run are an empty state, not an error or an unsaved-results warning. Show save/missing-output warnings only for generated output awaiting persistence or existing saved configuration needing repair.
+- Keep panels mounted while collapsed so draft state and automatic saving continue to work.
 - Keep card-specific UI in small components such as prerequisite panels, results, intro, and actions.
 - Always provide `blockedIntro={<Intro />}`. Use BaseCard's `blockedContent` and `loadingContent` slots rather than copying shared blocked/loading controls into each card.
 - State diagrams should reflect the card's state graph. A custom diagram layout is optional; the default StateDiagram layout can be used when no card-specific arrangement is needed.
@@ -193,8 +205,8 @@ function CardContentMain({ baseCardContext, privateContext }: UseCard) {
     <>
       <Intro />
       <PrerequisitesPanel baseCardContext={baseCardContext} privateContext={privateContext} />
-      <ResultsPanel baseCardContext={baseCardContext} privateContext={privateContext} />
       {/* Card-specific action content */}
+      <ResultsPanel baseCardContext={baseCardContext} privateContext={privateContext} />
     </>
   );
 }
@@ -236,7 +248,7 @@ From `zeninstallerPvt/ui`, run the shared focused suites and type/lint checks:
 pnpm exec tsc -b
 pnpm exec eslint corp-src/cards/<CardName> corp-src/components/BaseCard.tsx
 pnpm exec vitest run corp-src/test/basecardlifecycle.test.ts
-pnpm exec vitest run corp-src/test/<CardName>PrerequisiteSelect.test.tsx
+pnpm exec vitest run corp-src/cards/<CardName>/test
 ```
 
 <CardName> also has colocated tests and a local Vitest config. Run those with:
@@ -245,4 +257,4 @@ pnpm exec vitest run corp-src/test/<CardName>PrerequisiteSelect.test.tsx
 pnpm exec vitest run --config corp-src/cards/<CardName>/vitest.config.ts
 ```
 
-When migrating another card, add its tests to the normal discovered test suite where practical so CI runs them with the standard UI test command.
+Keep card-specific tests in the card's `test` folder so the normal UI Vitest configuration discovers them. Cross-card tests remain in `corp-src/test`.

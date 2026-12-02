@@ -6,25 +6,34 @@
 import { useEffect, useReducer } from "react";
 import type { AppContext } from "../../appContext";
 import { useCardAppContext } from "../../components/useBaseCard";
-import { usePrivAvdDeployV2 } from "../../hooks/util/usePrivAvdDeployV2";
+import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
+import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
+import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
+import { usePrivAvdDeployV2, type PrivAvdDeploy } from "../../hooks/util/usePrivAvdDeployV2";
 import {
+  canTransition,
   cardId,
   getBaseCardContext,
   initialCardContext,
   initialState,
   reducer,
   type Lifecycle,
+  azureLoginCardId,
+  githubLoginCardId,
+  repoCardId,
 } from "./stateMachine";
-import { PRIVAVD_GALLERY_DIR } from "./config";
+import { avdGalleryAccess, GALLERY_GROUP_DEFAULT, PRIVAVD_GALLERY_DIR } from "./config";
 
 export interface UseAvdGalleryV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
   privateContext: {
     appContext: ReturnType<AppContext["getSnapshot"]>;
-    deployment: ReturnType<typeof usePrivAvdDeployV2>["deployment"];
-    variables: ReturnType<typeof usePrivAvdDeployV2>["variables"];
-    selectedEnv: ReturnType<typeof usePrivAvdDeployV2>["selectedEnv"];
-    fetchLog: ReturnType<typeof usePrivAvdDeployV2>["fetchLog"];
+    deployment: PrivAvdDeploy;
+    variables: UseGithubVariablesV2;
+    selectedEnv: ReturnType<typeof useGithubTargetV2>["selectedEnv"];
+    fetchLog: ReturnType<typeof useGithubTargetV2>["fetchLog"];
+    access: CardResourceAccessV2;
+    deployAllowed: boolean;
   };
 }
 
@@ -54,11 +63,26 @@ function deriveLifecycle({
 export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   const [state, dispatch] = useReducer(reducer, initialState);
   const { appContext, unmet, blockedSummary } = useCardAppContext(appStore, initialCardContext);
-  const runtime = usePrivAvdDeployV2(appContext, PRIVAVD_GALLERY_DIR);
-  const { deployment, variables } = runtime;
+  const { githubApi, githubSession, fetchLog, target, selectedEnv } = useGithubTargetV2(appContext, { githubLoginCardId, repoCardId }, unmet.length === 0);
+  const { azureAccount, tenantId, getAzureToken } = useAzureTokenV2(appContext, azureLoginCardId, unmet.length === 0);
+  const deployment = usePrivAvdDeployV2({
+    dir: PRIVAVD_GALLERY_DIR,
+    account: target?.account ?? null,
+    repoName: target?.repository.name ?? "",
+    selectedEnv,
+    githubApi,
+    githubSession,
+    getAzureToken,
+  });
+  const variables = useGithubVariablesV2({ target, api: githubApi });
+  const { values } = variables;
+  // Checked as Azure login 2's account against the subscription and names the workflow reads from the environment, once they are in.
+  const subscriptionId = variables.loading ? "" : values.AZURE_SUBSCRIPTION_ID ?? "";
+  const tfState = { resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "" };
+  const access = useCardResourceAccessV2({ azureAccount, subscriptionId, tenantId }, avdGalleryAccess(values.TF_VAR_GALLERY_RG || GALLERY_GROUP_DEFAULT, tfState));
   const lifecycle = deriveLifecycle({
     unmet,
-    loading: deployment.status === "loading" || variables.loading,
+    loading: deployment.status === "loading" || variables.loading || access.status === "checking",
     deploying: deployment.deploying,
     error: deployment.error,
     variablesError: variables.error,
@@ -93,8 +117,10 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
     });
   }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle]);
 
+  // Deploy is offered only where the graph lets the card move to action, once its Azure access check passed.
+  const deployAllowed = canTransition(state, "action") && access.status === "ready";
   return {
     baseCardContext,
-    privateContext: { appContext, ...runtime },
+    privateContext: { appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed },
   };
 }
