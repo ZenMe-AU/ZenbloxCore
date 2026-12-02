@@ -50,9 +50,9 @@ Its reducer owns photo-ID confirmation, the ordered Graph workflow, delivery/com
 
 The V2 card uses its own account-and-tenant-scoped local storage key, `zeninstaller_corp_access_pass_v2`, and validates saved passes before showing them. It does not share results, confirmation flags or checkbox IDs with the original card. An account/tenant change clears the current private workflow and prevents further steps in an in-flight run; already completed Graph operations cannot be rolled back.
 
-The bottom message is always shown when the card content is visible. **Mark Card Complete** is a manual toggle, available after Azure login 2 whenever no access pass workflow is running. It does not require any managed users, individual user completion, or internal membership. Click **Mark Card Incomplete** to undo it.
+The bottom readiness message is shown when the card content is visible unless a non-internal-user or membership-error warning is displayed. **Mark Card Complete** is a manual toggle, available after Azure login 2 whenever no access pass workflow is running and the signed-in user is a verified internal tenant member. It does not require any managed users or individual user completion. Non-internal users see a warning directly above the bottom button; pending or failed membership checks prevent marking complete, with a retry action on failure. Click **Mark Card Incomplete** to undo it; undoing completion does not require internal membership.
 
-Card completion is saved for the selected account and tenant. It remains complete through user-list changes, delivery changes, pass creation and refreshes; changing the signed-in account or tenant resets the active completion state. The message is static guidance, not the result of an automated verification.
+Card completion is saved for the selected account and tenant. Its saved flag remains through user-list changes, delivery changes, pass creation and refreshes, but the card only reports complete while internal membership is verified. Changing the signed-in account or tenant resets the active completion state. The message is static guidance, not the result of an automated verification.
 
 Focused validation:
 

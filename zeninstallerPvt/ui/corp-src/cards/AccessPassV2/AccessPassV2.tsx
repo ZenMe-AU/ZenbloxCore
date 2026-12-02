@@ -15,6 +15,7 @@ import ErrorText from "../../components/ErrorText";
 import ExternalLink from "../../components/ExternalLink";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
 import ViewLink from "../../components/ViewLink";
+import WarningNotice from "../../components/WarningNotice";
 import { borderTint } from "../../config/styles";
 import { getEntraUsersUrl } from "../../logic/consoleUrls";
 import StepRow from "../StepRow";
@@ -35,6 +36,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
   const {
     managerUsers, managerUsersError, currentPage, pageInput, totalPages, visiblePages, selectedUserId, confirmationUserId,
     photoIdConfirmed, passes, deliveryConfirmed, completed, cardCompleted, steps, running, error, consentRequired,
+    membership, membershipError, retryMembershipCheck,
     dispatch, canCreate, canConfirmUser, canMarkCardComplete, markCardComplete, confirmUser, createPass, requestAccessPassConsent, refresh, goToPage,
   } = privateContext;
   const pagedUsers = managerUsers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
@@ -185,13 +187,25 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
           </Box>
         )}
       </Box>
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 1.5 }}>
-        <Typography role="status" color="text.primary">
-          Access to backup administrators have been verified, we are ready to lock down the environment.
-        </Typography>
-        <Button variant="contained" disabled={!canMarkCardComplete} onClick={markCardComplete}>
-          {cardCompleted ? "Mark Card Incomplete" : "Mark Card Complete"}
-        </Button>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+        {membership === "external" && (
+          <WarningNotice message="Please login with one of the above internal admin accounts to mark this card as complete." />
+        )}
+        {membership === "error" && (
+          <WarningNotice message={`Could not verify internal membership. Marking the card complete is disabled. ${membershipError ?? ""}`}>
+            <Button onClick={retryMembershipCheck}>Retry membership check</Button>
+          </WarningNotice>
+        )}
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 1.5 }}>
+          {membership !== "external" && membership !== "error" && (
+            <Typography role="status" color="text.primary">
+              Access to backup administrators have been verified, we are ready to lock down the environment.
+            </Typography>
+          )}
+          <Button variant="contained" disabled={!canMarkCardComplete} onClick={markCardComplete}>
+            {cardCompleted ? "Mark Card Incomplete" : "Mark Card Complete"}
+          </Button>
+        </Box>
       </Box>
     </Box>
   );

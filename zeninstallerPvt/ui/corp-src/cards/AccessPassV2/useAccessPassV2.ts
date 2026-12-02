@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { AppContext } from "../../appContext";
 import {
   createTemporaryAccessPassForUser, deleteUserAuthenticationMethod, ensureTemporaryAccessPassEnabled,
-  listUserAuthenticationMethods, listUsersManagedBySignedInUser, resetUserPassword, temporaryAccessPassMethodExists,
+  isSignedInUserInternalMember, listUserAuthenticationMethods, listUsersManagedBySignedInUser, resetUserPassword, temporaryAccessPassMethodExists,
 } from "../../api/azureGraph";
 import { getMsal } from "../../auth/msal";
 import { checkPrerequisites } from "../../components/useBaseCard";
@@ -48,6 +48,8 @@ export interface UseAccessPassV2 {
     canConfirmUser: boolean;
     canMarkCardComplete: boolean;
     markCardComplete: () => void;
+    membershipError: string | null;
+    retryMembershipCheck: () => void;
     totalPages: number;
     visiblePages: number[];
     confirmUser: (userId: string) => void;
@@ -86,6 +88,22 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
   });
   const managerUsers = readyIdentity ? usersQuery.data ?? [] : [];
   const managerUsersError = readyIdentity && usersQuery.error ? toTapErrorMessage(usersQuery.error, "users") : null;
+  const membershipQuery = useQuery({
+    queryKey: [cardId, "internal-member", identityKey],
+    enabled: !!readyIdentity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      if (!readyIdentity) throw new Error("Sign in with Azure login 2 before checking membership");
+      const internal = await isSignedInUserInternalMember(readyIdentity.account, readyIdentity.tenantId);
+      signal.throwIfAborted();
+      return internal;
+    },
+  });
+  const membership = !readyIdentity || membershipQuery.isPending || membershipQuery.isFetching ? "checking"
+    : membershipQuery.isError ? "error" : membershipQuery.data === true ? "internal" : "external";
+  if (membership !== state.privateContext.membership) dispatch({ type: "membership-checked", membership });
+  const membershipError = membership === "error" && membershipQuery.error
+    ? toTapErrorMessage(membershipQuery.error, "users") : null;
   const validationQuery = useQuery({
     queryKey: [cardId, "validate-passes", identityKey],
     enabled: !!readyIdentity && state.privateContext.validationPending,
@@ -224,10 +242,13 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     if (!Number.isInteger(page) || page < 1) reportUiError(new Error("Enter a valid page number"));
     else dispatch({ type: "page", page, totalPages });
   };
-  const canMarkCardComplete = !!readyIdentity && state.lifecycle !== "loading" && !isRunning(state.lifecycle);
+  const canMarkCardComplete = !!readyIdentity && state.lifecycle !== "loading" && !isRunning(state.lifecycle)
+    && (state.privateContext.cardCompleted || membership === "internal");
   const markCardComplete = () => {
     if (!canMarkCardComplete || getIdentity(appStore.getSnapshot())?.key !== readyIdentity?.key) {
-      reportUiError(new Error("Complete Azure login 2 and wait for access pass creation to finish before changing card completion"));
+      reportUiError(new Error(!state.privateContext.cardCompleted && membership !== "internal"
+        ? "Please login with one of the above internal admin accounts to mark this card as complete."
+        : "Complete Azure login 2 and wait for access pass creation to finish before changing card completion"));
       return;
     }
     dispatch({ type: "mark-card-complete" });
@@ -239,7 +260,11 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
       managerUsersLoading: !!readyIdentity && usersQuery.isPending, managerUsersError,
       running: isRunning(state.lifecycle), canCreate: canTransition(state, "policy") && managerUsers.length > 0 && !managerUsersError && !usersQuery.isFetching,
       canConfirmUser: canTransition(state, "confirming") && managerUsers.length > 0 && !managerUsersError && !usersQuery.isFetching,
-      canMarkCardComplete, markCardComplete,
+      canMarkCardComplete, markCardComplete, membershipError,
+      retryMembershipCheck: () => {
+        if (!readyIdentity) { reportUiError(new Error("Sign in with Azure login 2 before checking membership")); return; }
+        void membershipQuery.refetch();
+      },
       totalPages, visiblePages, confirmUser, createPass, requestAccessPassConsent, goToPage,
       refresh: () => {
         if (!readyIdentity) { reportUiError(new Error("Sign in with Azure login 2 before refreshing users")); return; }

@@ -182,13 +182,35 @@ describe("AccessPassV2 UI", () => {
     });
   }
 
-  it("allows manual completion without checking internal membership", async () => {
+  it("shows the external-user warning immediately above the bottom controls and prevents completion", async () => {
     mocks.isSignedInUserInternalMember.mockResolvedValue(false);
     const store = createAppContext();
     login(store);
     await render(store);
     await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
-    expect(mocks.isSignedInUserInternalMember).not.toHaveBeenCalled();
+    const warning = "Please login with one of the above internal admin accounts to mark this card as complete.";
+    await expect.poll(() => container.textContent).toContain(warning);
+    expect(container.textContent).not.toContain(readyMessage);
+    const button = page.getByRole("button", { name: "Mark Card Complete" }).element();
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(button.parentElement?.previousElementSibling?.textContent).toBe(warning);
+    expect(container.querySelector("table")!.compareDocumentPosition(button.parentElement!.previousElementSibling!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(store.getSnapshot().cards.access_pass_v2).not.toMatchObject({ currentBaseCardStatus: "complete" });
+  });
+
+  it("keeps completion disabled on membership failure and allows retry from the bottom of the card", async () => {
+    mocks.isSignedInUserInternalMember.mockRejectedValueOnce(new Error("Graph unavailable"));
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await expect.poll(() => container.textContent).toContain("Could not verify internal membership.");
+    expect(container.textContent).not.toContain(readyMessage);
+    const button = () => page.getByRole("button", { name: "Mark Card Complete" }).element();
+    expect(button().hasAttribute("disabled")).toBe(true);
+    await userEvent.click(page.getByRole("button", { name: "Retry membership check" }));
+    await expect.poll(() => button().hasAttribute("disabled")).toBe(false);
+    expect(container.textContent).not.toContain("Could not verify internal membership.");
+    expect(container.textContent).toContain(readyMessage);
     await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
     await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
   });
