@@ -10,9 +10,9 @@ import {
 
 const pass = { accessPassValue: "test-pass", tenantId: "tenant-1", targetUserId: "user-1", tapMethodId: "tap-1" };
 const saved: StoredResults = { identityKey: "identity-1", passes: { "user-1": pass }, deliveryConfirmed: {}, completed: {} };
-const ready = () => reducer(reducer(reducer(createInitialState("identity-1", null), {
+const ready = () => reducer(reducer(createInitialState("identity-1", null), {
   type: "sync-prerequisites", identityKey: "identity-1", unmet: [], saved: null,
-}), { type: "membership-checked", membership: "internal" }), { type: "checked", error: null, consentRequired: false });
+}), { type: "checked", error: null, consentRequired: false });
 
 function started(): State {
   const confirming = reducer(ready(), { type: "confirm-user", userId: "user-1" });
@@ -98,62 +98,50 @@ describe("AccessPassV2 state machine", () => {
     expect(reducer(refreshed, { type: "checked", error: null, consentRequired: false }).lifecycle).toBe("ready");
   });
 
-  it("only completes the card after all listed users are marked complete and revokes completion when unmarked", () => {
+  it("toggles manual card completion independently of individual user completion", () => {
     let state = completed();
-    state = reducer(state, { type: "users-loaded", userIds: ["user-1", "user-2"] });
+    state = reducer(state, { type: "mark-card-complete" });
+    expect(getBaseCardContext(state)).toMatchObject({ lifecycle: "complete", done: true, summary: "Card marked complete" });
+    expect(state.privateContext.completed["user-1"]).toBe(false);
     state = reducer(state, { type: "delivery-confirmed", userId: "user-1", confirmed: true });
     state = reducer(state, { type: "mark-complete", userId: "user-1" });
-    expect(canTransition(state, "complete")).toBe(false);
-    expect(() => reducer(state, { type: "mark-card-complete" })).toThrow("Cannot transition");
-    state = reducer(state, { type: "users-loaded", userIds: ["user-1"] });
-    expect(getBaseCardContext(state).done).toBe(false);
-    state = reducer(state, { type: "mark-card-complete" });
-    expect(getBaseCardContext(state)).toMatchObject({ lifecycle: "complete", done: true });
     state = reducer(state, { type: "delivery-confirmed", userId: "user-1", confirmed: false });
-    expect(getBaseCardContext(state)).toMatchObject({ lifecycle: "ready", done: false });
-    expect(state.privateContext.cardCompleted).toBe(false);
-  });
-
-  it("requires verified internal membership for card completion and suspends saved completion during rechecks", () => {
-    let state = completed();
-    state = reducer(state, { type: "users-loaded", userIds: ["user-1"] });
-    state = reducer(state, { type: "delivery-confirmed", userId: "user-1", confirmed: true });
-    state = reducer(state, { type: "mark-complete", userId: "user-1" });
-    for (const membership of ["checking", "external", "error"] as const) {
-      state = reducer(state, { type: "membership-checked", membership });
-      expect(canTransition(state, "complete")).toBe(false);
-      expect(() => reducer(state, { type: "mark-card-complete" })).toThrow("Cannot transition");
-    }
-    state = reducer(state, { type: "membership-checked", membership: "internal" });
-    state = reducer(state, { type: "mark-card-complete" });
-    state = reducer(state, { type: "membership-checked", membership: "error" });
-    expect(getBaseCardContext(state).done).toBe(false);
-    expect(state.privateContext.cardCompleted).toBe(true);
-    state = reducer(state, { type: "membership-checked", membership: "internal" });
     expect(getBaseCardContext(state).done).toBe(true);
-  });
-
-  it("rejects completion with no users and revokes it when a new user appears", () => {
-    let state = reducer(ready(), { type: "users-loaded", userIds: [] });
-    expect(canTransition(state, "complete")).toBe(false);
-    state = completed();
-    state = reducer(state, { type: "users-loaded", userIds: ["user-1"] });
-    state = reducer(state, { type: "delivery-confirmed", userId: "user-1", confirmed: true });
-    state = reducer(state, { type: "mark-complete", userId: "user-1" });
     state = reducer(state, { type: "mark-card-complete" });
-    state = reducer(state, { type: "users-loaded", userIds: ["user-1", "user-2"] });
-    expect(state.privateContext.cardCompleted).toBe(false);
     expect(getBaseCardContext(state)).toMatchObject({ lifecycle: "ready", done: false });
+    expect(state.privateContext.cardCompleted).toBe(false);
   });
 
-  it("allows retry after a user refresh fails following card completion", () => {
-    let state = completed();
-    state = reducer(state, { type: "users-loaded", userIds: ["user-1"] });
-    state = reducer(state, { type: "delivery-confirmed", userId: "user-1", confirmed: true });
-    state = reducer(state, { type: "mark-complete", userId: "user-1" });
+  it("permits completion without users but rejects completion while signed out or running", () => {
+    expect(getBaseCardContext(reducer(ready(), { type: "mark-card-complete" })).done).toBe(true);
+    expect(() => reducer(createInitialState(null, null), { type: "mark-card-complete" })).toThrow("Cannot transition");
+    expect(() => reducer(started(), { type: "mark-card-complete" })).toThrow("Wait for access pass creation");
+  });
+
+  it("keeps manual completion through pass creation and clears it for another identity", () => {
+    let state = reducer(ready(), { type: "mark-card-complete" });
+    state = reducer(state, { type: "confirm-user", userId: "user-1" });
+    state = reducer(state, { type: "photo-id", confirmed: true });
+    state = reducer(state, { type: "start" });
+    for (const stepId of ["policy", "removeMethods", "rotatePassword"] as const) {
+      state = reducer(state, { type: "step-finished", stepId, status: "done", detail: "Done" });
+    }
+    state = reducer(state, { type: "pass-created", result: pass });
+    expect(getBaseCardContext(state).done).toBe(true);
     state = reducer(state, { type: "mark-card-complete" });
+    expect(getBaseCardContext(state).done).toBe(false);
+    state = reducer(state, { type: "mark-card-complete" });
+    state = reducer(state, { type: "sync-prerequisites", identityKey: "identity-2", unmet: [], saved: null });
+    expect(state.privateContext.cardCompleted).toBe(false);
+    expect(getBaseCardContext(state).done).toBe(false);
+  });
+
+  it("keeps completion through refresh errors and retries", () => {
+    let state = reducer(completed(), { type: "mark-card-complete" });
     state = reducer(state, { type: "sync-prerequisites", identityKey: "identity-1", unmet: [], saved: null });
     state = reducer(state, { type: "checked", error: "Could not load users", consentRequired: false });
-    expect(reducer(state, { type: "reset" }).lifecycle).toBe("pass-created");
+    expect(getBaseCardContext(state).done).toBe(true);
+    expect(state.privateContext.error).toBe("Could not load users");
+    expect(reducer(state, { type: "reset" }).lifecycle).toBe("complete");
   });
 });

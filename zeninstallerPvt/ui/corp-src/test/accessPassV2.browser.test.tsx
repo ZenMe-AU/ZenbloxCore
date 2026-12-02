@@ -71,7 +71,7 @@ describe("AccessPassV2 UI", () => {
     await expect.poll(() => document.documentElement.getAttribute("data-mui-color-scheme")).toBe(mode);
   }
 
-  it("enables card completion only after both listed users are individually complete", async () => {
+  it("shows the static message and toggles completion before any listed user is complete", async () => {
       mocks.listUsersManagedBySignedInUser.mockResolvedValue([
         { id: "user-1", displayName: "First User", userPrincipalName: "first@example.com" },
         { id: "user-2", displayName: "Second User", userPrincipalName: "second@example.com" },
@@ -81,29 +81,16 @@ describe("AccessPassV2 UI", () => {
       await render(store);
       await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(2);
       const cardButton = () => Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Mark Card Complete")!;
-      const createFor = async (id: string) => {
-        const row = Array.from(container.querySelectorAll("tbody tr")).find((item) => item.textContent?.includes(id === "user-1" ? "First User" : "Second User"))!;
-        await userEvent.click(row.querySelector("button")!);
-        await userEvent.click(container.querySelector<HTMLInputElement>(`#access-pass-v2-photo-id-${id}`)!);
-        const confirmRow = container.querySelector<HTMLInputElement>(`#access-pass-v2-photo-id-${id}`)!.closest("tr")!;
-        await userEvent.click(Array.from(confirmRow.querySelectorAll("button")).find((button) => button.textContent === "Create Access Pass")!);
-        await expect.poll(() => container.querySelector(`#access-pass-v2-delivery-${id}`)).not.toBeNull();
-        await userEvent.click(container.querySelector<HTMLInputElement>(`#access-pass-v2-delivery-${id}`)!);
-        const details = container.querySelector<HTMLInputElement>(`#access-pass-v2-delivery-${id}`)!.closest("tr")!;
-        await userEvent.click(Array.from(details.querySelectorAll("button")).find((button) => button.textContent === "Mark Complete")!);
-      };
-      expect(cardButton().disabled).toBe(true);
-      expect(container.textContent).not.toContain(readyMessage);
-      await createFor("user-1");
-      expect(cardButton().disabled).toBe(true);
-      expect(container.textContent).not.toContain(readyMessage);
-      await createFor("user-2");
-      await expect.poll(() => cardButton().disabled).toBe(false);
+      expect(cardButton().disabled).toBe(false);
       expect(cardButton().parentElement?.textContent).toContain(readyMessage);
       expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
       await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
       await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
-      expect(container.textContent).not.toContain(readyMessage);
+      expect(container.textContent).toContain(readyMessage);
+      await userEvent.click(page.getByRole("button", { name: "Mark Card Incomplete" }));
+      await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
+      expect(cardButton().disabled).toBe(false);
+      expect(container.textContent).toContain(readyMessage);
   });
   it("shows blocked prerequisites and force unlock independently of completion", async () => {
     const store = createAppContext();
@@ -112,9 +99,11 @@ describe("AccessPassV2 UI", () => {
     });
     await render(store);
     await expect.poll(() => container.textContent).toContain("Create a one-hour Temporary Access Pass");
-    expect(container.querySelector('a[href="#card-azure_login_v2"]')?.textContent).toBe("Azure login 2 (azure_login_v2)");
+    expect(page.getByRole("button", { name: "Azure login 2 (azure_login_v2)", exact: true }).element().textContent).toBe("Azure login 2 (azure_login_v2)");
     await userEvent.click(page.getByRole("button", { name: "click here to force unlock this card." }));
     await expect.poll(() => container.textContent).toContain("This card is force-unlocked");
+    expect(container.textContent).toContain(readyMessage);
+    expect(page.getByRole("button", { name: "Mark Card Complete" }).element().hasAttribute("disabled")).toBe(true);
     expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "blocked", currentStatus: "blocked" });
     expect(mocks.listUsersManagedBySignedInUser).not.toHaveBeenCalled();
     expect(mocks.resetUserPassword).not.toHaveBeenCalled();
@@ -144,7 +133,7 @@ describe("AccessPassV2 UI", () => {
       expect(container.textContent).toContain("*".repeat("test-pass-secret".length));
       expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
       const cardCompleteButton = () => Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Mark Card Complete")!;
-      expect(cardCompleteButton().disabled).toBe(true);
+      expect(cardCompleteButton().disabled).toBe(false);
       expect(JSON.stringify(store.getSnapshot())).not.toContain("test-pass-secret");
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 1;
@@ -180,43 +169,38 @@ describe("AccessPassV2 UI", () => {
       expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
       await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
       await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
-      expect(page.getByRole("button", { name: "Card Complete" })).toBeDefined();
+      expect(page.getByRole("button", { name: "Mark Card Incomplete" }).element().hasAttribute("disabled")).toBe(false);
       await userEvent.click(page.getByRole("checkbox", { name: /Confirm that the person has signed in/ }));
+      expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
+      await userEvent.click(page.getByRole("button", { name: "Mark Card Incomplete" }));
       await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
-      expect(cardCompleteButton().disabled).toBe(true);
-      expect(container.textContent).not.toContain(readyMessage);
+      expect(cardCompleteButton().disabled).toBe(false);
+      expect(container.textContent).toContain(readyMessage);
       await userEvent.click(page.getByRole("button", { name: "Create Again", exact: true }));
       expect(container.querySelector<HTMLInputElement>("#access-pass-v2-photo-id-user-1")!.checked).toBe(false);
       expect(Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Create Again")!.disabled).toBe(true);
     });
   }
 
-  it("warns external users and keeps card completion disabled even when the listed user is complete", async () => {
+  it("allows manual completion without checking internal membership", async () => {
     mocks.isSignedInUserInternalMember.mockResolvedValue(false);
     const store = createAppContext();
     login(store);
     await render(store);
-    await expect.poll(() => container.textContent).toContain("Only an internal member of the selected tenant can mark this card complete.");
     await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
-    await userEvent.click(page.getByRole("button", { name: "Create Access Pass", exact: true }));
-    await userEvent.click(page.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID." }));
-    await userEvent.click(page.getByRole("button", { name: "Create Access Pass", exact: true }));
-    await expect.poll(() => container.querySelector("#access-pass-v2-delivery-user-1")).not.toBeNull();
-    await userEvent.click(page.getByRole("checkbox", { name: /Confirm that the person has signed in/ }));
-    await userEvent.click(page.getByRole("button", { name: "Mark Complete", exact: true }));
-    expect(container.textContent).toContain("Completed");
-    expect(page.getByRole("button", { name: "Mark Card Complete" }).element().hasAttribute("disabled")).toBe(true);
-    expect(container.textContent).not.toContain(readyMessage);
-    expect(store.getSnapshot().cards.access_pass_v2).not.toMatchObject({ currentBaseCardStatus: "complete" });
+    expect(mocks.isSignedInUserInternalMember).not.toHaveBeenCalled();
+    await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
+    await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
   });
 
-  it("shows a membership check error and allows retry", async () => {
-    mocks.isSignedInUserInternalMember.mockRejectedValueOnce(new Error("Graph unavailable"));
+  it("shows the message and allows completion with an empty managed-user list", async () => {
+    mocks.listUsersManagedBySignedInUser.mockResolvedValue([]);
     const store = createAppContext();
     login(store);
     await render(store);
-    await expect.poll(() => container.textContent).toContain("Could not verify whether the signed-in user is an internal tenant member.");
-    await userEvent.click(page.getByRole("button", { name: "Retry membership check" }));
-    await expect.poll(() => container.textContent).not.toContain("Could not verify whether the signed-in user is an internal tenant member.");
+    await expect.poll(() => container.textContent).toContain("No users managed by your signed-in account");
+    expect(container.textContent).toContain(readyMessage);
+    await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
+    await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
   });
 });

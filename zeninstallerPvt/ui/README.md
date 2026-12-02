@@ -50,9 +50,9 @@ Its reducer owns photo-ID confirmation, the ordered Graph workflow, delivery/com
 
 The V2 card uses its own account-and-tenant-scoped local storage key, `zeninstaller_corp_access_pass_v2`, and validates saved passes before showing them. It does not share results, confirmation flags or checkbox IDs with the original card. An account/tenant change clears the current private workflow and prevents further steps in an in-flight run; already completed Graph operations cannot be rolled back.
 
-After every listed managed user is individually marked complete, use **Mark Card Complete** at the bottom of Access Pass 2. An empty list cannot be completed. Card completion is saved for the selected account and tenant, and is revoked if a listed user is unmarked or a new incomplete user appears.
+The bottom message is always shown when the card content is visible. **Mark Card Complete** is a manual toggle, available after Azure login 2 whenever no access pass workflow is running. It does not require any managed users, individual user completion, or internal membership. Click **Mark Card Incomplete** to undo it.
 
-Only a verified internal member of the selected tenant can mark the card complete. The card checks the signed-in user's Microsoft Graph `userType` and UPN using the shared internal-member rule; guests and `#EXT#` accounts are ineligible. Completion remains unavailable while the membership check is pending or fails.
+Card completion is saved for the selected account and tenant. It remains complete through user-list changes, delivery changes, pass creation and refreshes; changing the signed-in account or tenant resets the active completion state. The message is static guidance, not the result of an automated verification.
 
 Focused validation:
 
