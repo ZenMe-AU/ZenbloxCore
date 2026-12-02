@@ -1,6 +1,6 @@
-& (Join-Path $PSScriptRoot '..\Rename-EnvNames.ps1') -Check   # stops on pre-2026-12 setting names
+& (Join-Path $PSScriptRoot (Join-Path '..' 'Rename-EnvNames.ps1')) -Check   # stops on pre-2026-12 setting names
 # Load KEY=VALUE pairs from the shared parent .env as process environment variables.
-Get-Content (Join-Path $PSScriptRoot "..\.env") | ForEach-Object {
+Get-Content (Join-Path $PSScriptRoot (Join-Path '..' '.env')) | ForEach-Object {
     if ($_ -match '^\s*([^#=][^=]*)=(.*)$') {
         Set-Item -Path "Env:$($Matches[1].Trim())" -Value $Matches[2].Trim()
     }

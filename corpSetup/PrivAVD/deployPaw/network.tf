@@ -109,7 +109,11 @@ resource "azurerm_network_security_group" "session_hosts" {
   }
 
   # Agent and side-by-side stack updates (mrsglobalsteus2prod.blob.core.windows.net).
-  # Narrowed to East US 2 storage; still a storage tag, so it is on the
+  # Despite its name the account sits in Central US storage (20.209.184.0/23,
+  # checked 2026-12-02 on erv15: with Storage.EastUS2 the host's
+  # UrlsAccessibleCheck failed). If Microsoft moves it, the session host shows
+  # NeedsAssistance / UrlsAccessibleCheck - look up the new region's tag.
+  # Still a storage tag (any account in that region), so it stays on the
   # restrictions list as the remaining broad exit.
   security_rule {
     name                       = "AllowAvdAgentUpdates"
@@ -120,7 +124,7 @@ resource "azurerm_network_security_group" "session_hosts" {
     source_port_range          = "*"
     destination_port_range     = "443"
     source_address_prefix      = var.SESSION_HOST_SUBNET_ADDRESS_PREFIX
-    destination_address_prefix = "Storage.EastUS2"
+    destination_address_prefix = "Storage.CentralUS"
   }
 
   # Windows activation: azkms.core.windows.net (fixed Azure KMS addresses).

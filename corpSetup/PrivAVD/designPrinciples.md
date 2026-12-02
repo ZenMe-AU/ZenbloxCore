@@ -70,7 +70,7 @@ Terraform, not a toggle.
 - Apply an NSG egress allow-list built from Microsoft service tags:
   the AVD connection private endpoint subnet (full TCP port range - the AVD
   gateway uses dynamic ports), `AzureActiveDirectory`, `WindowsVirtualDesktop`,
-  `AzureMonitor`, `Storage.EastUS2` (AVD agent updates), the Azure KMS
+  `AzureMonitor`, `Storage.CentralUS` (AVD agent updates), the Azure KMS
   addresses (activation), `AzureFrontDoor.FirstParty` on port 80 (certificate
   checks), `AzureResourceManager`, the portal tags, and `AzureDNS`, with a final
   `Internet` deny. Intra-VNet traffic stays allowed. Not `AzureCloud`: that tag

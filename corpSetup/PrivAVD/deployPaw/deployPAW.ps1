@@ -19,13 +19,13 @@ $ErrorActionPreference = "Stop"
 
 $scriptDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
 $terraformDirectory = $scriptDirectory
-$envFile = Join-Path $scriptDirectory "..\.env"
+$envFile = Join-Path $scriptDirectory (Join-Path '..' '.env')
 
 if (-not (Test-Path -LiteralPath $envFile)) {
     throw "Environment file was not found: $envFile"
 }
 
-& (Join-Path $PSScriptRoot '..\Rename-EnvNames.ps1') -Check   # stops on pre-2026-12 setting names
+& (Join-Path $PSScriptRoot (Join-Path '..' 'Rename-EnvNames.ps1')) -Check   # stops on pre-2026-12 setting names
 
 if (-not (Get-Command terraform -ErrorAction SilentlyContinue)) {
     throw "terraform was not found on PATH. Install Terraform before running this script."
@@ -38,7 +38,7 @@ if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
 
 function Import-DotEnv {
     param(
-        [string]$Path = (Join-Path $PSScriptRoot "..\.env")
+        [string]$Path = (Join-Path $PSScriptRoot (Join-Path '..' '.env'))
     )
     Get-Content -LiteralPath $Path | ForEach-Object {
         $line = $_.Trim()
@@ -253,7 +253,8 @@ try {
             $state = $rawState | ConvertFrom-Json
             $pwAttrs = ($state.resources | Where-Object { $_.type -eq 'random_password' -and $_.name -like 'local_administrator*' }).instances[0].attributes
             $vmAttrs = ($state.resources | Where-Object { $_.type -eq 'azurerm_windows_virtual_machine' }).instances[0].attributes
-            $credsDir = Join-Path $env:USERPROFILE 'hermes_scratch'
+            # GetFolderPath works on Windows and Linux ($env:USERPROFILE is Windows-only).
+            $credsDir = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'hermes_scratch'
             New-Item -ItemType Directory -Force -Path $credsDir | Out-Null
             $credsPath = Join-Path $credsDir "$hostPoolName-admin-creds.txt"
             @(

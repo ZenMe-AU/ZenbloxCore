@@ -1,9 +1,9 @@
 # This script needs Packer to be installed.
 # winget install -e --id Hashicorp.Packer
 
-& (Join-Path $PSScriptRoot '..\Rename-EnvNames.ps1') -Check   # stops on pre-2026-12 setting names
+& (Join-Path $PSScriptRoot (Join-Path '..' 'Rename-EnvNames.ps1')) -Check   # stops on pre-2026-12 setting names
 # Load KEY=VALUE pairs from the shared PrivAVD .env into script variables.
-Get-Content (Join-Path $PSScriptRoot "..\.env") | ForEach-Object {
+Get-Content (Join-Path $PSScriptRoot (Join-Path '..' '.env')) | ForEach-Object {
     if ($_ -match '^\s*([^#=][^=]*)=(.*)$') {
         Set-Variable -Name $Matches[1].Trim() -Value $Matches[2].Trim()
     }
@@ -31,7 +31,7 @@ if ($installWingetRepo) {
 
     # ensure-packages.ps1 may have (re)written .env - re-read the URL it wrote.
     $TF_VAR_WINGET_REPO_PACKAGE_URL = $null
-    Get-Content (Join-Path $PSScriptRoot "..\.env") | ForEach-Object {
+    Get-Content (Join-Path $PSScriptRoot (Join-Path '..' '.env')) | ForEach-Object {
         if ($_ -match '^\s*TF_VAR_WINGET_REPO_PACKAGE_URL\s*=\s*(.+)$') { $TF_VAR_WINGET_REPO_PACKAGE_URL = $Matches[1].Trim() }
     }
     if ([string]::IsNullOrWhiteSpace($TF_VAR_WINGET_REPO_PACKAGE_URL)) {

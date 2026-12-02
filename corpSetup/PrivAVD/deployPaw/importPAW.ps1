@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 
 $scriptDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
-$envFile = Join-Path $scriptDirectory "..\.env"
+$envFile = Join-Path $scriptDirectory (Join-Path '..' '.env')
 
 if (-not (Test-Path -LiteralPath $envFile)) {
     throw "Environment file was not found: $envFile"
