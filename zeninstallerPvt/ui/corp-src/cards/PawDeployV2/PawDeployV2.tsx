@@ -4,10 +4,15 @@
  */
 
 import { Box, Typography } from "@mui/material";
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type { AppContext } from "../../appContext";
+import AzureAccessCheck from "../../components/AzureAccessCheck";
 import BaseCard from "../../components/BaseCard";
+import CollapsiblePanel from "../../components/CollapsiblePanel";
 import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
+import ViewLink from "../../components/ViewLink";
+import { DEPLOY_WORKFLOW } from "../../hooks/util/usePrivAvdDeployV2";
+import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
 import { PRIVAVD_PAW_DESCRIPTION, PRIVAVD_PAW_RESOURCES } from "./config";
 import { usePawDeployV2, type UsePawDeployV2 } from "./usePawDeployV2";
 
@@ -15,35 +20,59 @@ function Intro() {
   return <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.7 }}>{PRIVAVD_PAW_DESCRIPTION}</Typography>;
 }
 
+// The card's GitHub Actions workflow: its last deploy run, else the workflow page before anything has run.
+function Action({ privateContext }: Pick<UsePawDeployV2, "privateContext">) {
+  const target = privateContext.variables.target;
+  const runId = privateContext.deployment.report?.deployRunId;
+  if (!target) return null;
+  const repoFullName = `${target.account.login}/${target.repository.name}`;
+  return (
+    <ViewLink
+      href={runId ? getWorkflowRunUrl(repoFullName, runId) : getWorkflowUrl(repoFullName, DEPLOY_WORKFLOW)}
+      label={runId ? "Open latest deploy workflow run" : "Open deploy workflow in GitHub"}
+    />
+  );
+}
+
 function CardContentMain({ baseCardContext, privateContext }: UsePawDeployV2) {
   void baseCardContext;
-  const { deployment, variables, selectedEnv, fetchLog } = privateContext;
+  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed } = privateContext;
   const target = variables.target;
+  const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   return (
-    <PrivAvdDeployContent
-      description={PRIVAVD_PAW_DESCRIPTION}
-      resources={PRIVAVD_PAW_RESOURCES}
-      privAvd={deployment}
-      account={target?.account ?? null}
-      repoName={target?.repository.name ?? ""}
-      selectedEnv={selectedEnv}
-      variables={variables}
-      fetchLog={fetchLog}
-      saveVariable={async (key, value, savedValue) => {
-        const api = variables.api;
-        if (!api || !target) throw new Error("Connect to GitHub and select an environment before saving variables");
-        await (savedValue ? api.updateVariable : api.createVariable)(
-          target.account, target.repository.name, key, value, target.environment.name,
-        );
-      }}
-    />
+    <>
+      <Intro />
+      <PrivAvdDeployContent
+        resources={PRIVAVD_PAW_RESOURCES}
+        privAvd={deployment}
+        account={target?.account ?? null}
+        repoName={target?.repository.name ?? ""}
+        selectedEnv={selectedEnv}
+        variables={variables}
+        fetchLog={fetchLog}
+        deployBlocked={!deployAllowed}
+        saveVariable={async (key, value, savedValue) => {
+          const api = variables.api;
+          if (!api || !target) throw new Error("Connect to GitHub and select an environment before saving variables");
+          await (savedValue ? api.updateVariable : api.createVariable)(
+            target.account, target.repository.name, key, value, target.environment.name,
+          );
+        }}
+      />
+      {(access.status === "warning" || access.status === "error") && (
+        <CollapsiblePanel label="Prerequisites" id="paw-deploy-v2-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
+          <AzureAccessCheck access={access} resourceAccess />
+        </CollapsiblePanel>
+      )}
+    </>
   );
 }
 
 function CardEntrypoint(appCtx: AppContext): ReactElement {
   const card = usePawDeployV2(appCtx);
   return (
-    <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} blockedIntro={<Intro />}>
+    <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} blockedIntro={<Intro />}
+      action={<Action privateContext={card.privateContext} />}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <CardContentMain baseCardContext={card.baseCardContext} privateContext={card.privateContext} />
       </Box>

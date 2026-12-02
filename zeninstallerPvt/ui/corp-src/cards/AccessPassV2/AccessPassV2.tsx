@@ -35,21 +35,14 @@ function Intro() {
 export function CardContentMain({ baseCardContext, privateContext }: UseAccessPassV2) {
   const {
     managerUsers, managerUsersError, currentPage, pageInput, totalPages, visiblePages, selectedUserId, confirmationUserId,
-    photoIdConfirmed, passes, deliveryConfirmed, completed, steps, running, error, consentRequired, membership, retryMembershipCheck,
+    photoIdConfirmed, passes, deliveryConfirmed, completed, cardCompleted, steps, running, error, consentRequired,
+    membership, membershipError, retryMembershipCheck,
     dispatch, canCreate, canConfirmUser, canMarkCardComplete, markCardComplete, confirmUser, createPass, requestAccessPassConsent, refresh, goToPage,
   } = privateContext;
   const pagedUsers = managerUsers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
       <Intro />
-      {membership === "external" && (
-        <WarningNotice message="Only an internal member of the selected tenant can mark this card complete. Sign in with an internal account." />
-      )}
-      {membership === "error" && (
-        <WarningNotice message="Could not verify whether the signed-in user is an internal tenant member. Card completion is disabled.">
-          <Button onClick={retryMembershipCheck}>Retry membership check</Button>
-        </WarningNotice>
-      )}
       {(error || managerUsersError) && <ErrorText>{error || managerUsersError}</ErrorText>}
       <Box sx={{ display: "flex", gap: 1 }}>
         <Button variant="text" onClick={refresh} disabled={running || !privateContext.identityKey}>Refresh users</Button>
@@ -194,15 +187,25 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
           </Box>
         )}
       </Box>
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 1.5 }}>
-        {canMarkCardComplete && (
-          <Typography role="status" color="text.primary">
-            Access to backup administrators have been verified, we are ready to lock down the environment.
-          </Typography>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+        {membership === "external" && (
+          <WarningNotice message="Please login with one of the above internal admin accounts to mark this card as complete." />
         )}
-        <Button variant="contained" disabled={!canMarkCardComplete} onClick={markCardComplete}>
-          {baseCardContext.lifecycle === "complete" ? "Card Complete" : "Mark Card Complete"}
-        </Button>
+        {membership === "error" && (
+          <WarningNotice message={`Could not verify internal membership. Marking the card complete is disabled. ${membershipError ?? ""}`}>
+            <Button onClick={retryMembershipCheck}>Retry membership check</Button>
+          </WarningNotice>
+        )}
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 1.5 }}>
+          {membership !== "external" && membership !== "error" && (
+            <Typography role="status" color="text.primary">
+              Access to backup administrators have been verified, we are ready to lock down the environment.
+            </Typography>
+          )}
+          <Button variant="contained" disabled={!canMarkCardComplete} onClick={markCardComplete}>
+            {cardCompleted ? "Mark Card Incomplete" : "Mark Card Complete"}
+          </Button>
+        </Box>
       </Box>
     </Box>
   );

@@ -174,13 +174,18 @@ export default function BaseCard<StateId extends string = Lifecycle>({
   );
 
   const stateDiagram = stateMachine && showStateDiagram ? (
-    <StateDiagram
-      graph={stateMachine.graph}
-      currentState={forceUnlocked && Object.hasOwn(stateMachine.graph, "forceUnlocked")
-        ? "forceUnlocked" as StateId
-        : stateMachine.currentState}
-      layout={stateDiagramLayout}
-    />
+    <>
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.25 }}>
+        Card ID: {cardId}
+      </Typography>
+      <StateDiagram
+        graph={stateMachine.graph}
+        currentState={forceUnlocked && Object.hasOwn(stateMachine.graph, "forceUnlocked")
+          ? "forceUnlocked" as StateId
+          : stateMachine.currentState}
+        layout={stateDiagramLayout}
+      />
+    </>
   ) : null;
 
   const prerequisites = showStateDiagram && baseCardContext.prerequisiteIds.some((id) => id.trim())
@@ -368,7 +373,7 @@ export default function BaseCard<StateId extends string = Lifecycle>({
         </Box>
       </Box>
       <Collapse in={isExpanded}>
-        <Box id={contentId} role="region" aria-labelledby={titleId} sx={{ borderTop: `1px solid ${colors.contentDivider}`, px: 2.5, py: 2.5 }}>
+        <Box id={contentId} role="region" aria-labelledby={titleId} sx={{ borderTop: `1px solid ${colors.contentDivider}`, px: 2.5, py: 1 }}>
           {stateDiagram}
           {prerequisitesDiagram}
           {/* START CONTENT SECTION, render based on lifecycle state */}

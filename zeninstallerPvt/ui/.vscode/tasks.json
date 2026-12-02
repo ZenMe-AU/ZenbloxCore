@@ -3,11 +3,17 @@
   "tasks": [
     {
       "label": "Start",
+      "dependsOn": ["Dev", "Docs"],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
+    },
+    {
+      "label": "Dev",
       "type": "shell",
       "command": "pnpm run dev",
       "isBackground": true,
       "options": {"cwd": "${workspaceFolder}"},
-       "problemMatcher": {
+      "problemMatcher": {
         "owner": "vite",
         "background": {
           "activeOnStart": true,
@@ -15,7 +21,23 @@
           "endsPattern": "localhost:|➜|ready in"
         },
         "pattern": {"regexp": "^$"}
-      },
+      }
+    },
+    {
+      "label": "Docs",
+      "type": "shell",
+      "command": "pnpm run docs:dev",
+      "isBackground": true,
+      "options": {"cwd": "${workspaceFolder}"},
+      "problemMatcher": {
+        "owner": "vitepress",
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^\\s*.*vitepress.*",
+          "endsPattern": "localhost:|➜|ready in"
+        },
+        "pattern": {"regexp": "^$"}
+      }
     },
     {
       "label": "Install Dependencies",

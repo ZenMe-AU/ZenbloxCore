@@ -150,6 +150,9 @@ export async function renewSession({ account, scopes, authority, beforeRedirect 
   await msal.acquireTokenRedirect({ scopes, account, loginHint: account.username, ...(authority ? { authority } : {}) });
 }
 
+// A token for the given scopes as one chosen identity, acquired per call; a caller holding a sign-in passes this instead of the identity.
+export type AzureTokenGetter = (scopes: string[]) => Promise<string>;
+
 export async function getToken(account: AzureAccount, scopes: string[], overrideTenantId?: string, forceRefresh = false): Promise<string> {
   const msal = await getMsal();
   if (!msal) throw new Error("MSAL not configured");

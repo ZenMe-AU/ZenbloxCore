@@ -64,8 +64,8 @@ export const initialState: State = {
 export const stateGraph: BaseCardStateGraph<Lifecycle> = {
   loading: { label: "Loading", baseCardLifecycle: "loading", transitions: ["blocked", "ready", "action", "complete", "error"] },
   blocked: { label: "Blocked", baseCardLifecycle: "blocked", transitions: ["loading", "ready", "action", "complete", "error"] },
-  ready: { label: "Ready", baseCardLifecycle: "ready", transitions: ["blocked", "action", "complete", "error"] },
-  action: { label: "Working", baseCardLifecycle: "action", transitions: ["blocked", "ready", "complete", "error"] },
+  ready: { label: "Ready", baseCardLifecycle: "ready", transitions: ["blocked", "loading", "action", "complete", "error"] },
+  action: { label: "Working", baseCardLifecycle: "action", transitions: ["blocked", "loading", "ready", "complete", "error"] },
   complete: { label: "Complete", baseCardLifecycle: "complete", transitions: ["loading", "blocked", "ready", "action", "error"] },
   error: { label: "Error", baseCardLifecycle: "error", transitions: ["loading", "blocked", "ready", "action", "complete"] },
 };

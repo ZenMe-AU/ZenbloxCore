@@ -67,60 +67,113 @@ function Action({ privateContext }: Pick<UseAzureAppRegistrationV2, "privateCont
   );
 }
 
+function PrerequisitesPanel({ baseCardContext, privateContext }: UseAzureAppRegistrationV2) {
+  const { appName, setAppName, managementAccess, discoveryError } = privateContext;
+  const lifecycle = baseCardContext.lifecycle;
+  const needsAttention = lifecycle === "ready" || !appName.trim() || !!discoveryError
+    || managementAccess.status === "warning" || managementAccess.status === "error";
+  const [panel, setPanel] = useState({ lifecycle, needsAttention, open: needsAttention });
+  if (panel.lifecycle !== lifecycle || panel.needsAttention !== needsAttention) {
+    setPanel({ lifecycle, needsAttention, open: needsAttention });
+  }
+
+  return (
+    <CollapsiblePanel label="Prerequisites" id="azure-app-registration-v2-prerequisites" open={panel.open} onToggle={() => setPanel((value) => ({ ...value, open: !value.open }))}>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <Box>
+          <FieldLabel htmlFor="azure-app-registration-v2-name">App registration name</FieldLabel>
+          <TextField
+            id="azure-app-registration-v2-name"
+            size="small"
+            value={appName}
+            onChange={(event) => setAppName(event.target.value)}
+            disabled={privateContext.running}
+            sx={{ minWidth: 280 }}
+            inputProps={{ "data-sensitive": true }}
+          />
+        </Box>
+        <AzureAccessCheck access={managementAccess} resourceAccess errorStyle />
+        {discoveryError && <ErrorText>{discoveryError}</ErrorText>}
+      </Box>
+    </CollapsiblePanel>
+  );
+}
+
+function ResultsPanel({ baseCardContext, privateContext }: UseAzureAppRegistrationV2) {
+  const { variables, runClientId, autoSaveCounter, rbacStatus, rbacMissingRoles, rbacError, planClientIdMismatch } = privateContext;
+  const githubRepository = variables.target;
+  const populate = runClientId ? { AZURE_CLIENT_ID: runClientId, AZURE_PLAN_CLIENT_ID: runClientId } : undefined;
+  const differsFromGithub = !!runClientId && AZURE_APP_KEYS.some((key) => variables.values[key] !== runClientId);
+  const hasSavedValues = AZURE_APP_KEYS.some((key) => !!variables.values[key]);
+  const missingSavedValues = hasSavedValues && AZURE_APP_KEYS.some((key) => !variables.values[key]);
+  const spNotFound = rbacStatus === "sp-not-found";
+  const rbacMissing = rbacStatus === "missing-role";
+  const needsAttention = differsFromGithub || missingSavedValues || spNotFound || rbacMissing
+    || planClientIdMismatch || !!rbacError || variables.error;
+  const lifecycle = baseCardContext.lifecycle;
+  const defaultOpen = lifecycle === "complete" || needsAttention;
+  const [panel, setPanel] = useState({ lifecycle, needsAttention, open: defaultOpen });
+  if (panel.lifecycle !== lifecycle || panel.needsAttention !== needsAttention) {
+    setPanel({ lifecycle, needsAttention, open: defaultOpen });
+  }
+  const keyErrors = spNotFound ? { AZURE_CLIENT_ID: "Not found in the selected tenant", AZURE_PLAN_CLIENT_ID: "Not found in the selected tenant" } : undefined;
+
+  return (
+    <CollapsiblePanel label="Results" id="azure-app-registration-v2-results" open={panel.open} onToggle={() => setPanel((value) => ({ ...value, open: !value.open }))}>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        {spNotFound && <Warning>This app registration doesn't exist in the selected tenant — create a new one.</Warning>}
+        {rbacMissing && <Warning>Missing on the selected subscription: <b>{rbacMissingRoles.join(", ") || "access"}</b> — re-run to grant it.</Warning>}
+        {planClientIdMismatch && <Warning>AZURE_PLAN_CLIENT_ID doesn't match AZURE_CLIENT_ID — re-run to bring it back in sync.</Warning>}
+        {!privateContext.running && rbacError && <ErrorText>{rbacError}</ErrorText>}
+        {variables.error && <ErrorText>Couldn't load the saved GitHub variables. Refresh to try again.</ErrorText>}
+        {githubRepository && (
+          <CloudVariableDetailV2
+            keys={AZURE_APP_KEYS}
+            variables={variables}
+            populate={populate}
+            autoSaveCounter={autoSaveCounter}
+            keyErrors={keyErrors}
+            title="Saved to GitHub"
+            showNotConfigured={!!runClientId || hasSavedValues || baseCardContext.lifecycle === "commit"}
+            saveHint={({ dirty }) => dirty
+              ? <SaveHint>Unsaved change — save to apply.</SaveHint>
+              : differsFromGithub
+                ? <SaveHint>Doesn't match what's saved to GitHub — run it again to save it.</SaveHint>
+                : undefined}
+          />
+        )}
+      </Box>
+    </CollapsiblePanel>
+  );
+}
+
 function CardContentMain({ baseCardContext, privateContext }: UseAzureAppRegistrationV2) {
   const done = baseCardContext.lifecycle === "complete";
   const {
     appName,
-    setAppName,
     steps,
     running,
     runAllowed,
     run,
     reset,
     rbacStatus,
-    rbacMissingRoles,
-    rbacError,
-    planClientIdMismatch,
     managementAccess,
     variables,
-    runClientId,
-    autoSaveCounter,
   } = privateContext;
-  const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
-  // Repository & environment 2's githubRepository, gated the same way the hook loads the variables.
   const githubRepository = variables.target;
-  const populate = runClientId ? { AZURE_CLIENT_ID: runClientId, AZURE_PLAN_CLIENT_ID: runClientId } : undefined;
-  // Unsaved is derived from the run and what GitHub holds, so the lifecycle already says it.
-  const differsFromGithub = baseCardContext.stateMachine?.currentState === "unsaved";
 
   const varHasAny = AZURE_APP_KEYS.some((key) => !!variables.values[key]);
   // The saved app isn't in the selected tenant, or its service principal has no role on the selected subscription.
   const spNotFound = rbacStatus === "sp-not-found";
   const rbacMissing = rbacStatus === "missing-role";
-  const keyErrors = spNotFound ? { AZURE_CLIENT_ID: "Not found in the selected tenant", AZURE_PLAN_CLIENT_ID: "Not found in the selected tenant" } : undefined;
 
   return (
     <>
       <Intro />
-      {spNotFound && <Warning>This app registration doesn't exist in the selected tenant — create a new one.</Warning>}
-      {rbacMissing && <Warning>Missing on the selected subscription: <b>{rbacMissingRoles.join(", ") || "access"}</b> — re-run to grant it.</Warning>}
-      {planClientIdMismatch && <Warning>AZURE_PLAN_CLIENT_ID doesn't match AZURE_CLIENT_ID — re-run to bring it back in sync.</Warning>}
-      {!running && rbacError && <ErrorText>{rbacError}</ErrorText>}
+      <PrerequisitesPanel baseCardContext={baseCardContext} privateContext={privateContext} />
 
       {steps.length === 0 ? (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <Box>
-            <FieldLabel htmlFor="azure-app-registration-v2-name">App registration name</FieldLabel>
-            <TextField
-              id="azure-app-registration-v2-name"
-              size="small"
-              value={appName}
-              onChange={(event) => setAppName(event.target.value)}
-              sx={{ minWidth: 280 }}
-              inputProps={{ "data-sensitive": true }}
-            />
-          </Box>
-
           <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
             <Button
               variant="contained"
@@ -159,27 +212,11 @@ function CardContentMain({ baseCardContext, privateContext }: UseAzureAppRegistr
         </Box>
       )}
 
-      {(managementAccess.status === "warning" || managementAccess.status === "error") && (
-        <CollapsiblePanel label="Prerequisites" id="azure-app-registration-v2-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
-          <AzureAccessCheck access={managementAccess} resourceAccess errorStyle />
-        </CollapsiblePanel>
-      )}
-
       {githubRepository && (
-        <CloudVariableDetailV2
+        <ResultsPanel
           key={JSON.stringify([githubRepository.account.id, githubRepository.repository.name, githubRepository.environment.name])}
-          keys={AZURE_APP_KEYS}
-          variables={variables}
-          populate={populate}
-          autoSaveCounter={autoSaveCounter}
-          keyErrors={keyErrors}
-          title="Saved to GitHub"
-          // Edits waiting in the draft come first; otherwise say the run's app and GitHub differ, which saving a clean draft can't fix.
-          saveHint={({ dirty }) => dirty
-            ? <SaveHint>Unsaved change — save to apply.</SaveHint>
-            : differsFromGithub
-              ? <SaveHint>Doesn't match what's saved to GitHub — run it again to save it.</SaveHint>
-              : undefined}
+          baseCardContext={baseCardContext}
+          privateContext={privateContext}
         />
       )}
     </>

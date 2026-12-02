@@ -9,6 +9,9 @@ import { PRIVAVD_IMAGE_TITLE } from "./config";
 
 export const cardId = "paw_image_v2" as const;
 export const avdGalleryCardId = "avd_gallery_v2" satisfies BaseCardContext["cardId"];
+export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["cardId"];
+export const repoCardId = "repo_v2" satisfies BaseCardContext["cardId"];
+export const azureLoginCardId = "azure_login_v2" satisfies BaseCardContext["cardId"];
 
 declare module "../../appContext" {
   interface SharedCardDataById {

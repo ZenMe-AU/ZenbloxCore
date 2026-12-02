@@ -70,7 +70,7 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseProtoCard) {
     .sort((left, right) => left.label.localeCompare(right.label));
   const [panel, setPanel] = useState({ lifecycle, open: lifecycle === "ready" });
   if (panel.lifecycle !== lifecycle) {
-    setPanel({ lifecycle, open: panel.open || lifecycle === "ready" });
+    setPanel({ lifecycle, open: lifecycle === "ready" });
   }
 
   return (
@@ -178,12 +178,13 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseProtoCard) {
 function ResultsPanel({ baseCardContext, privateContext }: UseProtoCard) {
   const { appContext } = privateContext;
   const lifecycle = baseCardContext.lifecycle;
-  const [panel, setPanel] = useState({ lifecycle, open: lifecycle === "commit" });
+  const defaultOpen = lifecycle === "commit" || lifecycle === "complete" || lifecycle === "error";
+  const [panel, setPanel] = useState({ lifecycle, open: defaultOpen });
   const [widths, setWidths] = useState([100 / 3, 100 / 3, 100 / 3]);
   const columnsRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ index: number; x: number } | null>(null);
   if (panel.lifecycle !== lifecycle) {
-    setPanel({ lifecycle, open: panel.open || lifecycle === "commit" });
+    setPanel({ lifecycle, open: defaultOpen });
   }
 
   function resizeColumns(index: number, change: number) {

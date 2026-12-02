@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("../components/baseGithubActions/api", () => ({
   triggerRemoteLogin: mocks.dispatch,
+}));
+vi.mock("../components/RemoteTerminal/api", () => ({
   registerSession: mocks.register,
   deleteSession: mocks.remove,
   negotiateSession: vi.fn(),

@@ -25,7 +25,7 @@ import { FRONTEND_VARIABLE_KEYS } from "../../logic/variables";
 import type { CardStatus, SetupStep } from "../../types";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import StepRow from "../StepRow";
-import { BACKEND_BUILD_WORKFLOW, GITHUB_OAUTH_DOC, WEB_BUILD_WORKFLOW } from "./config";
+import { BACKEND_BUILD_WORKFLOW, GITHUB_OAUTH_DOC, GITHUB_OAUTH_NEW_APP, WEB_BUILD_WORKFLOW } from "./config";
 import type { BackendPart } from "./useBackendPart";
 import type { WebPart } from "./useWebPart";
 import { usePrivateZeninstallerV2, type UsePrivateZeninstallerV2 } from "./usePrivateZeninstallerV2";
@@ -194,6 +194,7 @@ function SiteLink({ label, color, href }: { label: string; color: string; href: 
 function WebContent({ privateContext }: Pick<UsePrivateZeninstallerV2, "privateContext">) {
   const { web, storageAccountName, access, variables, githubRepository } = privateContext;
   const { siteUrl, latest, deployed, loadingLatest, loadingDeployed, missingGithubClientId, staleVariables, error } = web;
+  const currentOrigin = window.location.origin;
   // Carries this page's query across so the site opens on the same repo and environment.
   const siteLink = siteUrl ? `${siteUrl}/${window.location.search}` : null;
   return (
@@ -208,9 +209,17 @@ function WebContent({ privateContext }: Pick<UsePrivateZeninstallerV2, "privateC
           title="Build settings"
           keyHints={{
             VITE_GITHUB_CLIENT_ID: (
-              <Box sx={noteSx}>
-                <Typography color="text.muted">Where does this come from?</Typography>
-                <ExternalLink href={GITHUB_OAUTH_DOC} label="Creating the GitHub OAuth app">Creating the GitHub OAuth app</ExternalLink>
+              <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.5 }}>
+                <Typography color="text.muted">
+                  We do not need your GitHub client secret, we only need a Client ID from an OAuth app. To create it, use{" "}
+                  <Box component="code" sx={{ typography: "technicalBody", overflowWrap: "anywhere" }}>{currentOrigin}</Box>
+                  {" "}for both the Homepage URL and Authorization callback URL. Copy the generated Client ID into the field above.
+                </Typography>
+                <Box sx={{ ...noteSx, flexWrap: "wrap", rowGap: 0 }}>
+                  <ExternalLink href={GITHUB_OAUTH_NEW_APP} label="Create a GitHub OAuth app">Create the OAuth app</ExternalLink>
+                  <Typography color="text.muted">·</Typography>
+                  <ExternalLink href={GITHUB_OAUTH_DOC} label="Detailed GitHub OAuth app instructions">Detailed instructions</ExternalLink>
+                </Box>
               </Box>
             ),
           }}

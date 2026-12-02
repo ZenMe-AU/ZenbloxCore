@@ -60,10 +60,17 @@ export function useRepoV2(appStore: AppContext): UseRepoV2 {
     || (githubRepo.repoRefreshFailed ? "Could not refresh repositories" : null)
     || (githubRepo.status === "error" ? "Could not verify repository" : null)
     || (isRepoReady && env.envRefreshFailed ? "Could not load environments" : null);
-  const busySummary = api && !githubRepo.accountsLoaded ? "Loading GitHub accounts"
+  const refreshing = (api && !githubRepo.accountsLoaded)
+    || githubRepo.repoLoading
+    || githubRepo.templateStatus === "ready" && githubRepo.status === "loading"
+    || (!!githubRepo.selectedRepo && !githubRepo.selectedRepo.isNew
+      && (githubRepo.templateStatus === "checking" || githubRepo.status === "loading"))
+    || (isRepoReady && env.envLoading);
+  const working = githubRepo.cloning || githubRepo.creatingBranch;
+  const busySummary = refreshing && api && !githubRepo.accountsLoaded ? "Loading GitHub accounts"
     : githubRepo.cloning ? "Cloning repository"
     : githubRepo.creatingBranch ? "Creating environment branch"
-    : githubRepo.repoLoading ? "Refreshing repositories"
+    : refreshing && githubRepo.repoLoading ? "Refreshing repositories"
     : githubRepo.templateStatus === "ready" && githubRepo.status === "loading" ? "Loading repository branches"
     : githubRepo.selectedRepo && !githubRepo.selectedRepo.isNew && (githubRepo.templateStatus === "checking" || githubRepo.status === "loading") ? "Checking repository template"
     : isRepoReady && env.envLoading ? "Loading environments" : null;
@@ -85,7 +92,7 @@ export function useRepoV2(appStore: AppContext): UseRepoV2 {
   }
 
   const done = isRepoReady && isEnvReady && !errorSummary && !busySummary;
-  const lifecycle: Lifecycle = !prerequisites ? "blocked" : errorSummary ? "error" : busySummary ? "action" : done ? "complete" : "ready";
+  const lifecycle: Lifecycle = !prerequisites ? "blocked" : errorSummary ? "error" : busySummary ? working ? "action" : "loading" : done ? "complete" : "ready";
   const unmetChanged = state.baseCardContext.unmetCardPrerequisites.length !== unmetCardPrerequisites.length
     || state.baseCardContext.unmetCardPrerequisites.some((id, index) => id !== unmetCardPrerequisites[index]);
   if (state.lifecycle !== lifecycle || unmetChanged) {

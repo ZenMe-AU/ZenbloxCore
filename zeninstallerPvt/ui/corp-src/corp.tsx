@@ -14,7 +14,7 @@ import theme from "./theme";
 import { CARD_MIN_W, EXPANDED_W } from "./config/cardLayout";
 
 const rootElement = document.getElementById("root")!;
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
 rootElement.style.setProperty("--card-w", `${CARD_MIN_W}px`);
 rootElement.style.setProperty("--card-w-expanded", `${EXPANDED_W}px`);
 if (typeof window.matchMedia !== "function") {

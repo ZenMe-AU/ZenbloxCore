@@ -286,6 +286,42 @@ describe("ProtoCard state machine", () => {
     }
   });
 
+  it("expands panels for outstanding work, completed results, and card-result errors", async () => {
+    vi.useFakeTimers();
+    const store = createAppContext();
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const expanded = (name: string) => container.querySelector(`[aria-controls="proto-card-${name}"]`)?.getAttribute("aria-expanded");
+    async function transition(label: string) {
+      const button = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Lifecycle diagram"] button')]
+        .find((button) => button.textContent === label)!;
+      await act(async () => button.click());
+    }
+    try {
+      await act(async () => root.render(<ProtoCardHarness store={store} />));
+      await expandProtoCard(container);
+      await act(async () => vi.advanceTimersByTime(2000));
+      expect(expanded("prerequisites")).toBe("true");
+      expect(expanded("results")).toBe("false");
+      await transition("Action");
+      expect(expanded("prerequisites")).toBe("false");
+      await transition("Commit");
+      expect(expanded("results")).toBe("true");
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-controls="proto-card-results"]')!.click());
+      expect(expanded("results")).toBe("false");
+      await transition("Complete");
+      expect(expanded("results")).toBe("true");
+      await transition("Loading");
+      await act(async () => vi.advanceTimersByTime(2000));
+      expect(expanded("results")).toBe("false");
+      await transition("Error");
+      expect(expanded("results")).toBe("true");
+    } finally {
+      await act(async () => root.unmount());
+      vi.useRealTimers();
+    }
+  });
+
   it("force-unlocks through the default card entrypoint without satisfying prerequisites", async () => {
     vi.useFakeTimers();
     const store = createAppContext();
