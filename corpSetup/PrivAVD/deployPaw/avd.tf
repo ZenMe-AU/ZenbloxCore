@@ -32,11 +32,11 @@ resource "azurerm_virtual_desktop_host_pool" "pooled" {
   # the session. Phones/cameras (MTP/PTP, also ON by default) and the clipboard
   # DIRECTION are enforced on the session host by
   # scripts/Set-PawRedirectionPolicy.ps1 (CLIPBOARD_MODE).
-  # Session hosts still reach the broker/gateway through the connection
-  # private endpoint (private_link.tf); clients may also use the public
-  # gateway (windows.app from anywhere). VMs keep zero inbound exposure
-  # (AVD reverse-connect).
-  public_network_access = "Enabled"
+  # Session hosts reach the broker/gateway ONLY through the connection
+  # private endpoint (private_link.tf); clients still connect from anywhere
+  # (windows.app). VMs keep zero inbound exposure (AVD reverse-connect).
+  # After changing this on a running host, restart its RDAgentBootLoader.
+  public_network_access = "EnabledForClientsOnly"
   tags                  = var.TAGS
 }
 
