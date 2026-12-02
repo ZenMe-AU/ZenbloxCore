@@ -58,10 +58,11 @@ export async function listSubscriptions(account: AzureAccount, overrideTenantId?
 export async function listTenants(account: AzureAccount, overrideTenantId?: string): Promise<AzureTenant[]> {
   const token = await getToken(account, ARM_SCOPES, overrideTenantId);
   const data = await gFetch(token, ARM, "/tenants?api-version=2022-12-01");
-  return (data.value ?? []).map((t: { tenantId: string; displayName?: string; defaultDomain?: string }) => ({
+  return (data.value ?? []).map((t: { tenantId: string; displayName?: string; defaultDomain?: string; countryCode?: string }) => ({
     tenantId: t.tenantId,
     displayName: t.displayName || t.defaultDomain || t.tenantId,
     defaultDomain: t.defaultDomain,
+    countryCode: t.countryCode,
   }));
 }
 
@@ -362,6 +363,17 @@ export async function listVerifiedDomainsViaOrganization(account: AzureAccount, 
   const token = await getToken(account, ORGANIZATION_SCOPES, overrideTenantId);
   const data = await gFetch(token, GRAPH, "/organization?$select=verifiedDomains");
   return data?.value?.[0]?.verifiedDomains ?? [];
+}
+
+// Azure's tenant list holds the country the portal shows; Graph's countryLetterCode is null for some self-service tenants.
+// User.Read is enough for the organization fallback and is consented at sign-in.
+export async function getTenantCountry(account: AzureAccount, overrideTenantId?: string): Promise<string | null> {
+  const tenants = await listTenants(account, overrideTenantId);
+  const fromArm = tenants.find((t) => t.tenantId === overrideTenantId)?.countryCode;
+  if (fromArm) return fromArm;
+  const token = await getToken(account, ["User.Read"], overrideTenantId);
+  const data = await gFetch(token, GRAPH, "/organization?$select=countryLetterCode");
+  return data?.value?.[0]?.countryLetterCode ?? null;
 }
 
 // P1 allows role-assignable groups; P2 adds PIM. "Warning" is an expired licence still in its grace period.

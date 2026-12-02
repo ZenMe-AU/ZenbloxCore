@@ -17,7 +17,7 @@ import type { AccountInfo } from "@azure/msal-browser";
 /** @deprecated See the card type migration task at the top of this file. */
 export type AzureAccount = AccountInfo;
 /** @deprecated See the card type migration task at the top of this file. */
-export type AzureTenant = { tenantId: string; displayName: string; defaultDomain?: string };
+export type AzureTenant = { tenantId: string; displayName: string; defaultDomain?: string; countryCode?: string };
 
 // ─── Card ─────────────────────────────────────────────────────────────────────
 

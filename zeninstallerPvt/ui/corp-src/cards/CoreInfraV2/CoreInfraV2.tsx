@@ -229,7 +229,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
             {buttonMessage ? `${buttonMessage}${buttonBusy ? "…" : ""}` : privateContext.runLabel}
           </Button>
           {/* One region for both groups: every part creates its resources there. Fixed once a run has created something. */}
-          {started ? (
+          {started || privateContext.locationLocked ? (
             <Typography color="text.muted">Location: {locations.find((region) => region.name === location)?.displayName ?? location}</Typography>
           ) : (
             <SelectionRow

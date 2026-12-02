@@ -154,6 +154,7 @@ export async function deployZipToFunctionApp(
 // ArmResource and armGet can move to azureArmHelper.ts later.
 type ArmResource = {
   id?: string;
+  location?: string;
   identity?: { principalId?: string };
   properties?: {
     provisioningState?: string;
@@ -268,6 +269,12 @@ export async function ensureResourceGroup(
 export async function resourceGroupExists(account: AzureAccount, subscriptionId: string, name: string, overrideTenantId?: string): Promise<boolean> {
   const token = await getToken(account, ARM_SCOPES, overrideTenantId);
   return !!(await armGet(token, resourceGroupPath(subscriptionId, name)));
+}
+
+// The region a resource group was created in, or null when it doesn't exist.
+export async function getResourceGroupLocation(account: AzureAccount, subscriptionId: string, name: string, overrideTenantId?: string): Promise<string | null> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  return (await armGet(token, resourceGroupPath(subscriptionId, name)))?.location ?? null;
 }
 
 // ── Azure Access Checks ─────────────────────────────────────────────────────────────

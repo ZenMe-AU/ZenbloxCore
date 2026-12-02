@@ -110,6 +110,19 @@ export const TFSTATE_LOCK_NAME = "tfstate-cannot-delete";
 export const DIAGNOSTIC_SETTING_NAME = "standard-diagnostics-setting";
 export const DEFAULT_AZURE_LOCATION = "australiaeast";
 
+// A subscription has no region, so the tenant's country picks the nearest one.
+// shortcut: hand-kept list of common countries, others fall back to DEFAULT_AZURE_LOCATION; extend when a tenant lands elsewhere.
+const REGION_BY_COUNTRY: Record<string, string> = {
+  AU: "australiaeast", NZ: "newzealandnorth", SG: "southeastasia", MY: "malaysiawest", ID: "indonesiacentral", HK: "eastasia",
+  JP: "japaneast", KR: "koreacentral", IN: "centralindia", AE: "uaenorth", QA: "qatarcentral", IL: "israelcentral", ZA: "southafricanorth",
+  GB: "uksouth", IE: "northeurope", NL: "westeurope", BE: "westeurope", LU: "westeurope", FR: "francecentral", DE: "germanywestcentral",
+  AT: "austriaeast", CH: "switzerlandnorth", IT: "italynorth", ES: "spaincentral", PL: "polandcentral", SE: "swedencentral",
+  NO: "norwayeast", DK: "swedencentral", FI: "swedencentral", US: "eastus", CA: "canadacentral", MX: "mexicocentral", BR: "brazilsouth",
+};
+export function regionForCountry(countryCode: string | null | undefined): string {
+  return REGION_BY_COUNTRY[countryCode?.toUpperCase() ?? ""] ?? DEFAULT_AZURE_LOCATION;
+}
+
 function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]/g, "-");
 }

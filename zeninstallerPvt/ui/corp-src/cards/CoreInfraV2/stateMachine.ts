@@ -133,6 +133,7 @@ const mainLine: readonly Lifecycle[] = ["blocked", "checking", "verifying", "per
 export type State = {
   firstCheckDone: boolean; // The first checks since the card was last blocked have finished.
   location: string; // One region for every part.
+  locationChosen: boolean; // Picked by the person, so a suggestion from the tenant's country no longer replaces it.
   editingName: string | null; // The resource row whose name is open for editing: a draft until confirmed or undone.
   editingLocation: boolean;
   autoSaveFailed: boolean; // The last run's results couldn't be saved to GitHub on their own.
@@ -142,12 +143,13 @@ export type Event =
   | { type: "first-check-finished" }
   | { type: "blocked" }
   | { type: "location-changed"; location: string }
+  | { type: "location-suggested"; location: string }
   | { type: "name-editing-changed"; rowKey: string | null }
   | { type: "location-editing-changed"; editing: boolean }
   | { type: "run-started" }
   | { type: "auto-save-failed" };
 
-export const initialState: State = { firstCheckDone: false, location: DEFAULT_AZURE_LOCATION, editingName: null, editingLocation: false, autoSaveFailed: false };
+export const initialState: State = { firstCheckDone: false, location: DEFAULT_AZURE_LOCATION, locationChosen: false, editingName: null, editingLocation: false, autoSaveFailed: false };
 
 export function reducer(state: State, event: Event): State {
   switch (event.type) {
@@ -156,7 +158,9 @@ export function reducer(state: State, event: Event): State {
     case "blocked":
       return state.firstCheckDone ? { ...state, firstCheckDone: false } : state;
     case "location-changed":
-      return state.location === event.location ? state : { ...state, location: event.location };
+      return state.location === event.location && state.locationChosen ? state : { ...state, location: event.location, locationChosen: true };
+    case "location-suggested":
+      return state.locationChosen || state.location === event.location ? state : { ...state, location: event.location };
     case "name-editing-changed":
       return state.editingName === event.rowKey ? state : { ...state, editingName: event.rowKey };
     case "location-editing-changed":

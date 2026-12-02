@@ -19,9 +19,10 @@ import {
   findFunctionAppGroup,
   getFunctionAppPrincipalId,
   listLocations,
+  getResourceGroupLocation,
   type AzureLocation,
 } from "../../api/azureArm";
-import { getEntraDomain, getExistingSP } from "../../api/azureGraph";
+import { getEntraDomain, getExistingSP, getTenantCountry } from "../../api/azureGraph";
 import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
 import { getToken } from "../../auth/msal";
@@ -31,7 +32,7 @@ import { ARM_SCOPES, AZURE_CLIENT_ID } from "../../config/azureConfig";
 import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { useProvisioning, type UseProvisioning } from "../../hooks/util/useProvisioning";
-import { getPrivateInstallerAppName } from "../../logic/naming";
+import { getCoreResourceGroupName, getPrivateInstallerAppName, PRIVATE_RESOURCE_GROUP, regionForCountry } from "../../logic/naming";
 import { isSettled } from "../../logic/provisioning";
 import { getVariableDisplayName, isDomainName } from "../../logic/variables";
 import type { AzureAccount } from "../../types";
@@ -111,6 +112,7 @@ type PrivateContext = {
   grantedAccess: CardResourceAccessV2; // The roles a run grants, checked only for a saved setup whose resources Azure all holds.
   location: string; // One region for every part.
   setLocation: (location: string) => void;
+  locationLocked: boolean; // The resource groups already exist, so their region is the only one a run can use.
   editingLocation: boolean;
   setEditingLocation: (editing: boolean) => void;
   editingName: string | null; // The resource row whose name is open for editing.
@@ -439,6 +441,30 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     retry: false,
     queryFn: () => listLocations(azureAccount!, subscriptionId, tenantId),
   });
+  const countryQuery = useQuery({
+    queryKey: [queryRoot, "tenant-country", azureAccount?.homeAccountId, tenantId],
+    enabled: !!azureAccount && !!tenantId,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => getTenantCountry(azureAccount!, tenantId),
+  });
+  const suggestedLocation = countryQuery.data ? regionForCountry(countryQuery.data) : null;
+  // Only a region this subscription offers; a failed list leaves the typed-in fallback as it is.
+  const suggestionOffered = !!suggestedLocation && !!locationsQuery.data?.some((region) => region.name === suggestedLocation);
+  // Where an earlier run put the groups beats the country: a group can't move, and a run elsewhere would clash with it.
+  const existingLocationQuery = useQuery({
+    queryKey: [queryRoot, "existing-location", azureAccount?.homeAccountId, subscriptionId, tenantId, corpName],
+    enabled: !!azureAccount && !!subscriptionId,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => (await getResourceGroupLocation(azureAccount!, subscriptionId, PRIVATE_RESOURCE_GROUP, tenantId))
+      ?? (corpName ? await getResourceGroupLocation(azureAccount!, subscriptionId, getCoreResourceGroupName(corpName), tenantId) : null),
+  });
+  const existingLocation = existingLocationQuery.data ?? null;
+  useEffect(() => {
+    if (existingLocation) dispatch({ type: "location-changed", location: existingLocation });
+    else if (suggestionOffered && suggestedLocation) dispatch({ type: "location-suggested", location: suggestedLocation });
+  }, [existingLocation, suggestionOffered, suggestedLocation]);
 
   const target = { azureAccount, subscriptionId, tenantId, location };
   const infra = useTerraformStatePart({ ...target, corpName, spClientId, variableValues });
@@ -613,6 +639,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
       grantedAccess,
       location,
       setLocation,
+      locationLocked: !!existingLocation,
       editingLocation: state.editingLocation,
       setEditingLocation: (editing) => dispatch({ type: "location-editing-changed", editing }),
       editingName: state.editingName,

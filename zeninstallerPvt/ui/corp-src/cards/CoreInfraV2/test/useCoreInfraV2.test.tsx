@@ -12,6 +12,7 @@ import {
 } from "../../../api/azureArm";
 import { getEntraDomain } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
+import { regionForCountry } from "../../../logic/naming";
 import { DEPLOYMENT_TERMINAL_KEYS } from "../../../logic/variables";
 import { canLifecycleTransition, cardId, deriveStatus, initialState, reducer, type StatusInput } from "../stateMachine";
 import { useCoreInfraV2, type UseCoreInfraV2 } from "../useCoreInfraV2";
@@ -19,6 +20,7 @@ import { useCoreInfraV2, type UseCoreInfraV2 } from "../useCoreInfraV2";
 vi.mock("../../../api/azureArm", async (importOriginal) => ({
   ...await importOriginal<object>(),
   listLocations: vi.fn(async () => [{ name: "australiaeast", displayName: "Australia East" }]),
+  getResourceGroupLocation: vi.fn(async () => null),
   resourceGroupExists: vi.fn(async () => false),
   findStorageAccountGroup: vi.fn(async () => null),
   findWebPubSubGroup: vi.fn(async () => null),
@@ -35,6 +37,7 @@ vi.mock("../../../api/azureGraph", async (importOriginal) => ({
   ...await importOriginal<object>(),
   getEntraDomain: vi.fn(async () => null),
   getExistingSP: vi.fn(async () => ({ id: "sp-id" })),
+  getTenantCountry: vi.fn(async () => null),
 }));
 vi.mock("../../../config/azureConfig", async (importOriginal) => ({ ...await importOriginal<object>(), AZURE_CLIENT_ID: "this-app" }));
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), getToken: vi.fn(async () => "token") }));
@@ -219,6 +222,16 @@ const statusInput = (overrides: Partial<StatusInput> = {}): StatusInput => ({
   accessStatus: "ready", registeringProviders: false, variablesLoading: false, rolesError: false, missingSettings: [],
   nameProblem: null, nameChecking: false, setupMissing: false, runFinished: false, verifying: false, done: false,
   ...overrides,
+});
+
+it("suggests the tenant country's region until the person picks one", () => {
+  expect(regionForCountry("nz")).toBe("newzealandnorth");
+  expect(regionForCountry("XX")).toBe("australiaeast");
+  expect(regionForCountry(null)).toBe("australiaeast");
+  const suggested = reducer(initialState, { type: "location-suggested", location: "uksouth" });
+  expect(suggested.location).toBe("uksouth");
+  const chosen = reducer(suggested, { type: "location-changed", location: "westeurope" });
+  expect(reducer(chosen, { type: "location-suggested", location: "uksouth" }).location).toBe("westeurope");
 });
 
 it("remembers the first check until the card is blocked again", () => {
