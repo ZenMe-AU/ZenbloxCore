@@ -8,7 +8,7 @@
 # package is installed. What this script installed is remembered in
 # %LOCALAPPDATA%\Zenblox\paw-winget-state.json, so a second run only installs
 # what is new; winget's own "already installed" answer counts as done too.
-# Needs the machine policy EnableLocalManifestFiles (deployPaw PAW_WINGET_APPS).
+# Needs the machine policy EnableLocalManifestFiles (deployPaw PAW_WINGET_SHORTCUT).
 # Log: %LOCALAPPDATA%\Zenblox\logs\paw-winget.log. Exit 0 = nothing failed.
 param(
     [string] $ManifestRoot,   # default: <share>\Manifests
@@ -26,7 +26,7 @@ $Done = @(0, -1978335189, -1978335135)   # ok, 0x8A15002B no newer version, 0x8A
 $NoUserInstaller = -1978335216           # 0x8A150010 no installer fits (e.g. no per-user one)
 $Why = @{
     -1978335231 = 'winget stopped at its download security check (seen on the 24H2 PAW image) - use the Install developer tools shortcut'  # 0x8A150001
-    -1978335230 = 'winget local manifests are not allowed on this PC (machine policy EnableLocalManifestFiles; deployPaw PAW_WINGET_APPS sets it)'  # 0x8A150002
+    -1978335230 = 'winget local manifests are not allowed on this PC (machine policy EnableLocalManifestFiles; deployPaw PAW_WINGET_SHORTCUT sets it)'  # 0x8A150002
     -1978335224 = 'download failed - can this PC reach the private blob store?'                 # 0x8A150008
     -1978335216 = 'no installer in the manifest fits this PC'                                    # 0x8A150010
     -1978335215 = 'the downloaded installer does not match the checksum in the manifest'         # 0x8A150011

@@ -25,6 +25,8 @@ if (-not (Test-Path -LiteralPath $envFile)) {
     throw "Environment file was not found: $envFile"
 }
 
+& (Join-Path $PSScriptRoot '..\Rename-EnvNames.ps1') -Check   # stops on pre-2026-12 setting names
+
 if (-not (Get-Command terraform -ErrorAction SilentlyContinue)) {
     throw "terraform was not found on PATH. Install Terraform before running this script."
 }
@@ -80,7 +82,7 @@ $subscriptionId = Get-RequiredEnvironmentVariable -Name "TF_VAR_SUBSCRIPTION_ID"
 $targetLocation = Get-RequiredEnvironmentVariable -Name "TF_VAR_PAW_LOCATION"
 $hostPoolName = Get-RequiredEnvironmentVariable -Name "TF_VAR_HOST_POOL_NAME"
 $targetResourceGroup = "$hostPoolName-rg"
-$galleryResourceGroup = Get-RequiredEnvironmentVariable -Name "TF_VAR_GALLERY_RG"
+$galleryResourceGroup = Get-RequiredEnvironmentVariable -Name "TF_VAR_IMAGE_GALLERY_NAME"
 $galleryName = $galleryResourceGroup
 $imageName = Get-RequiredEnvironmentVariable -Name "TF_VAR_IMAGE_NAME"
 

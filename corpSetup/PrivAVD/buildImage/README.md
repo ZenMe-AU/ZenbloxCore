@@ -94,9 +94,9 @@ image definition must already exist.
   - `upload-packages.ps1` uploads the zip to Azure Blob Storage (storage
     account `zenwingetpackages`, container `wingetrepo`), mints a
     read-only 1-year SAS URL and writes it into the shared `.env` as
-    `TF_VAR_PACKAGE_URL`. Run once after make-packages-zip.ps1; the blob
+    `TF_VAR_WINGET_REPO_PACKAGE_URL`. Run once after make-packages-zip.ps1; the blob
     only needs re-uploading when the zip changes.
-  - The build VM downloads the archive from that URL (PACKAGE_URL variable
+  - The build VM downloads the archive from that URL (WINGET_REPO_PACKAGE_URL variable
     -> provisioner environment var) over Azure's intra-Azure path -
     seconds, with progress output - and extracts it to `C:\packages`.
     Bulk WinRM transfer was abandoned after two hangs: a 68-file directory

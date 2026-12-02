@@ -16,7 +16,7 @@
 # Parameters key may hold other settings.
 #
 # Run by deployPaw (azurerm_virtual_machine_run_command) when
-# TF_VAR_ARTIFACT_KEEPER_FILE_SHARE=true. Idempotent.
+# TF_VAR_APPROVED_SHARE_NAME is set. Idempotent.
 param(
     [Parameter(Mandatory)] [string] $FileHost
 )

@@ -1,6 +1,7 @@
 # This script needs Packer to be installed.
 # winget install -e --id Hashicorp.Packer
 
+& (Join-Path $PSScriptRoot '..\Rename-EnvNames.ps1') -Check   # stops on pre-2026-12 setting names
 # Load KEY=VALUE pairs from the shared PrivAVD .env into script variables.
 Get-Content (Join-Path $PSScriptRoot "..\.env") | ForEach-Object {
     if ($_ -match '^\s*([^#=][^=]*)=(.*)$') {
@@ -29,17 +30,17 @@ if ($installWingetRepo) {
     & (Join-Path $PSScriptRoot 'ensure-packages.ps1')
 
     # ensure-packages.ps1 may have (re)written .env - re-read the URL it wrote.
-    $TF_VAR_PACKAGE_URL = $null
+    $TF_VAR_WINGET_REPO_PACKAGE_URL = $null
     Get-Content (Join-Path $PSScriptRoot "..\.env") | ForEach-Object {
-        if ($_ -match '^\s*TF_VAR_PACKAGE_URL\s*=\s*(.+)$') { $TF_VAR_PACKAGE_URL = $Matches[1].Trim() }
+        if ($_ -match '^\s*TF_VAR_WINGET_REPO_PACKAGE_URL\s*=\s*(.+)$') { $TF_VAR_WINGET_REPO_PACKAGE_URL = $Matches[1].Trim() }
     }
-    if ([string]::IsNullOrWhiteSpace($TF_VAR_PACKAGE_URL)) {
-        throw "TF_VAR_PACKAGE_URL is still missing after ensure-packages.ps1 ran - see its output above."
+    if ([string]::IsNullOrWhiteSpace($TF_VAR_WINGET_REPO_PACKAGE_URL)) {
+        throw "TF_VAR_WINGET_REPO_PACKAGE_URL is still missing after ensure-packages.ps1 ran - see its output above."
     }
 }
 else {
     Write-Host 'Winget-Repo: switched off (TF_VAR_INSTALL_WINGET_REPO is not true) - skipping the package blob.'
-    $TF_VAR_PACKAGE_URL = ''
+    $TF_VAR_WINGET_REPO_PACKAGE_URL = ''
 }
 
 # Pass the same values Terraform used to create the gallery/RG so Packer
@@ -49,10 +50,10 @@ $packerVars = @(
     "-var", "SUBSCRIPTION_ID=$TF_VAR_SUBSCRIPTION_ID",
     "-var", "PAW_LOCATION=$targetLocation",
     "-var", "BUILD_VM_SIZE=$TF_VAR_BUILD_VM_SIZE",
-    "-var", "GALLERY_RG=$TF_VAR_GALLERY_RG",
+    "-var", "IMAGE_GALLERY_NAME=$TF_VAR_IMAGE_GALLERY_NAME",
     "-var", "IMAGE_NAME=$TF_VAR_IMAGE_NAME",
     "-var", "IMAGE_VERSION=$imageVersion",
-    "-var", "PACKAGE_URL=$TF_VAR_PACKAGE_URL",
+    "-var", "WINGET_REPO_PACKAGE_URL=$TF_VAR_WINGET_REPO_PACKAGE_URL",
     "-var", "INSTALL_WINGET_REPO=$($installWingetRepo.ToString().ToLowerInvariant())"
 )
 

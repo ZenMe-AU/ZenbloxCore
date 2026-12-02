@@ -13,7 +13,7 @@
 # (it needs Group Policy processing).
 #
 # Run by deployPaw (azurerm_virtual_machine_run_command) when
-# TF_VAR_ARTIFACT_KEEPER_BLOB_HOST is set. Idempotent.
+# TF_VAR_APPROVED_STORAGE_ACCOUNT is set. Idempotent.
 param(
     [Parameter(Mandatory)] [string] $BlobHost
 )

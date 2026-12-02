@@ -30,7 +30,7 @@ variable "BUILD_VM_SIZE" {
   default     = "Standard_B4ms"
 }
 
-variable "GALLERY_RG" {
+variable "IMAGE_GALLERY_NAME" {
   description = "Name used for both the Azure Compute Gallery resource group and gallery"
   type        = string
   default     = "privavd"
@@ -48,14 +48,14 @@ variable "IMAGE_VERSION" {
   default     = "1.0.0"
 }
 
-variable "PACKAGE_URL" {
-  description = "Read-only SAS URL of the wingetrepo-packages.zip blob in Azure Storage (maintained by upload-packages.ps1, stored as TF_VAR_PACKAGE_URL in the shared .env). Only used when INSTALL_WINGET_REPO = true. The build VM downloads the archive from this URL - bulk WinRM transfer was abandoned after two hangs."
+variable "WINGET_REPO_PACKAGE_URL" {
+  description = "Read-only SAS URL of the wingetrepo-packages.zip blob in Azure Storage (maintained by upload-packages.ps1, stored as TF_VAR_WINGET_REPO_PACKAGE_URL in the shared .env). Only used when INSTALL_WINGET_REPO = true. The build VM downloads the archive from this URL - bulk WinRM transfer was abandoned after two hangs."
   type        = string
   default     = ""
 }
 
 variable "INSTALL_WINGET_REPO" {
-  description = "Include the localhost Winget-Repo service in the image (TF_VAR_INSTALL_WINGET_REPO in the shared .env; build.ps1 passes it). Default false: PAW software comes from the image and Artifact Keeper instead. true restores the Winget-Repo install and needs PACKAGE_URL."
+  description = "Include the localhost Winget-Repo service in the image (TF_VAR_INSTALL_WINGET_REPO in the shared .env; build.ps1 passes it). Default false: PAW software comes from the image and Artifact Keeper instead. true restores the Winget-Repo install and needs WINGET_REPO_PACKAGE_URL."
   type        = bool
   default     = false
 }
@@ -91,8 +91,8 @@ source "azure-arm" "paw" {
 
   shared_image_gallery_destination {
     subscription         = var.SUBSCRIPTION_ID
-    resource_group       = var.GALLERY_RG
-    gallery_name         = var.GALLERY_RG
+    resource_group       = var.IMAGE_GALLERY_NAME
+    gallery_name         = var.IMAGE_GALLERY_NAME
     image_name           = var.IMAGE_NAME
     image_version        = var.IMAGE_VERSION
     replication_regions  = [var.PAW_LOCATION]
@@ -135,7 +135,7 @@ build {
   }
 
   # The Winget-Repo provisioner downloads the offline package archive from
-  # Azure Blob Storage (PACKAGE_URL variable, maintained by
+  # Azure Blob Storage (WINGET_REPO_PACKAGE_URL variable, maintained by
   # upload-packages.ps1 into the shared .env). Bulk WinRM transfer was tried
   # twice and hung both times - a directory walk AND a single 53 MB zip -
   # because WinRM chunks every upload into hundreds of tiny PowerShell
@@ -156,7 +156,7 @@ build {
   # TF_VAR_INSTALL_WINGET_REPO=true in the shared .env to include it again.
   provisioner "powershell" {
     script = "img-install-wingetrepo.ps1"
-    environment_vars = ["PACKAGE_URL=${var.PACKAGE_URL}", "INSTALL_WINGET_REPO=${var.INSTALL_WINGET_REPO}"]
+    environment_vars = ["WINGET_REPO_PACKAGE_URL=${var.WINGET_REPO_PACKAGE_URL}", "INSTALL_WINGET_REPO=${var.INSTALL_WINGET_REPO}"]
   }
 
   # Restart after the Winget-Repo install: the Python installer and pip can

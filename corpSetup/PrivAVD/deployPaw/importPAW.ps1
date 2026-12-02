@@ -62,7 +62,7 @@ if ([string]::IsNullOrWhiteSpace($subscriptionId)) {
     throw "Required PAW setting 'TF_VAR_SUBSCRIPTION_ID' is missing from $envFile."
 }
 
-$galleryResourceGroup = Get-Setting "GALLERY_RG" "paw-gallery"
+$galleryResourceGroup = Get-Setting "IMAGE_GALLERY_NAME" "paw-gallery"
 $imageName = Get-Setting "IMAGE_NAME" "PrivilegedWorkstation"
 $latestImageVersion = az sig image-version list `
     --subscription $subscriptionId `

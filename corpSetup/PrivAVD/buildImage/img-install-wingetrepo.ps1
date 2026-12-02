@@ -1,8 +1,8 @@
 #requires -RunAsAdministrator
 # Installs Winget-Repo into the golden image as a localhost-only service.
 # Runs during the Packer build from a LOCAL package set (no PyPI/GitHub):
-# the PACKAGE_URL environment variable (set in paw-image.pkr.hcl from
-# TF_VAR_PACKAGE_URL in .env, maintained by upload-packages.ps1) points at
+# the WINGET_REPO_PACKAGE_URL environment variable (set in paw-image.pkr.hcl from
+# TF_VAR_WINGET_REPO_PACKAGE_URL in .env, maintained by upload-packages.ps1) points at
 # the package archive in Azure Blob Storage. This script downloads it to
 #   C:\Windows\Temp\packages.zip
 # and extracts it to C:\packages before installing from it.
@@ -40,7 +40,7 @@ $toolsDir = 'C:\Tools'
 $pythonExe = 'C:\Program Files\Python312\python.exe'
 $wingetRepoTag = 'V2.9.2'
 
-# Offline package set, downloaded from Azure Blob Storage (PACKAGE_URL)
+# Offline package set, downloaded from Azure Blob Storage (WINGET_REPO_PACKAGE_URL)
 # and extracted to C:\packages below. Archive contents:
 #   python-3.12.10-amd64.exe
 #   V2.9.2.zip                        (Winget-Repo source archive)
@@ -76,11 +76,11 @@ if (-not (Test-Path $packageSetMarker)) {
     }
     if (-not (Test-Path $packageZip)) {
         Write-Step 'Downloading package archive (Azure blob, intra-Azure path)'
-        if (-not $env:PACKAGE_URL) {
-            throw 'PACKAGE_URL environment variable not set. Check TF_VAR_PACKAGE_URL in .env and environment_vars in paw-image.pkr.hcl.'
+        if (-not $env:WINGET_REPO_PACKAGE_URL) {
+            throw 'WINGET_REPO_PACKAGE_URL environment variable not set. Check TF_VAR_WINGET_REPO_PACKAGE_URL in .env and environment_vars in paw-image.pkr.hcl.'
         }
         $downloadStart = Get-Date
-        Invoke-WebRequest -Uri $env:PACKAGE_URL -UseBasicParsing -OutFile $packageZip -TimeoutSec 600
+        Invoke-WebRequest -Uri $env:WINGET_REPO_PACKAGE_URL -UseBasicParsing -OutFile $packageZip -TimeoutSec 600
         $archiveMb = [math]::Round((Get-Item $packageZip).Length / 1MB, 1)
         Write-Host ("  Downloaded {0} MB in {1}s" -f $archiveMb, [int]((Get-Date) - $downloadStart).TotalSeconds)
     }

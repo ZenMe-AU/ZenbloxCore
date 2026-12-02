@@ -98,7 +98,7 @@ resource "azurerm_virtual_machine_extension" "avd_register" {
 # scripts/Set-ArtifactKeeperTrust.ps1 and ZbArtifactKeeper
 # docs/PAW-INTEGRATION.md.
 resource "azurerm_virtual_machine_run_command" "artifact_keeper_trust" {
-  count              = var.ARTIFACT_KEEPER_BLOB_HOST == "" ? 0 : var.SESSION_HOST_COUNT
+  count              = var.APPROVED_STORAGE_ACCOUNT == "" ? 0 : var.SESSION_HOST_COUNT
   name               = "artifact-keeper-trust"
   location           = azurerm_resource_group.avd.location
   virtual_machine_id = azurerm_windows_virtual_machine.session_host[count.index].id
@@ -109,7 +109,7 @@ resource "azurerm_virtual_machine_run_command" "artifact_keeper_trust" {
 
   parameter {
     name  = "BlobHost"
-    value = var.ARTIFACT_KEEPER_BLOB_HOST
+    value = local.approved_blob_host
   }
 
   depends_on = [azurerm_virtual_machine_extension.avd_register]
@@ -122,7 +122,7 @@ resource "azurerm_virtual_machine_run_command" "artifact_keeper_trust" {
 # scripts/Enable-ArtifactKeeperFileShare.ps1 and ZbArtifactKeeper
 # docs/PAW-INTEGRATION.md. The Kerberos setting applies after a restart.
 resource "azurerm_virtual_machine_run_command" "artifact_keeper_file_share" {
-  count              = var.ARTIFACT_KEEPER_BLOB_HOST != "" && var.ARTIFACT_KEEPER_FILE_SHARE ? var.SESSION_HOST_COUNT : 0
+  count              = local.approved_share_on ? var.SESSION_HOST_COUNT : 0
   name               = "artifact-keeper-file-share"
   location           = azurerm_resource_group.avd.location
   virtual_machine_id = azurerm_windows_virtual_machine.session_host[count.index].id
@@ -133,7 +133,7 @@ resource "azurerm_virtual_machine_run_command" "artifact_keeper_file_share" {
 
   parameter {
     name  = "FileHost"
-    value = replace(var.ARTIFACT_KEEPER_BLOB_HOST, ".blob.core.windows.net", ".file.core.windows.net")
+    value = local.approved_file_host
   }
 
   # One run command at a time per VM.
@@ -181,31 +181,34 @@ resource "azurerm_virtual_machine_run_command" "redirection_policy" {
 
 # Desktop tools (optional, with the Artifact Keeper file share). Nothing runs
 # at sign-in: shortcuts on the public desktop let each user, when they choose
-# and without admin rights, open the share (ARTIFACT_KEEPER_DRIVE_LETTER),
+# and without admin rights, open the share (APPROVED_SHARE_DRIVE_LETTER),
 # install the developer tools listed in Installers/paw-user-tools.json
-# (PAW_USER_TOOLS), and install the winget packages in Manifests/
-# (PAW_WINGET_APPS, which also allows winget local manifests). See
+# (PAW_DEV_TOOLS_SHORTCUT), and install the winget packages in Manifests/
+# (PAW_WINGET_SHORTCUT, which also allows winget local manifests). See
 # scripts/Install-PawDesktopTools.ps1 and scripts/paw-desktop/. The user
 # scripts travel inside the run command as base64 text, defined above the
 # installer. The resource and run command keep their first name (paw-signin):
 # renaming would delete and recreate the run command in the same apply as the
 # other run commands on the VM, and Azure runs one at a time.
 locals {
-  paw_desktop_files = ["PawShare.ps1", "Install-PawUserTools.ps1", "Install-PawDeveloperTools.ps1", "Install-PawWingetApps.ps1", "Open-PawShare.ps1"]
+  approved_blob_host = "${var.APPROVED_STORAGE_ACCOUNT}.blob.core.windows.net"
+  approved_file_host = "${var.APPROVED_STORAGE_ACCOUNT}.file.core.windows.net"
+  approved_share_on  = var.APPROVED_SHARE_NAME != ""
+  paw_desktop_files  = ["PawShare.ps1", "Install-PawUserTools.ps1", "Install-PawDeveloperTools.ps1", "Install-PawWingetApps.ps1", "Open-PawShare.ps1"]
 }
 
 resource "azurerm_virtual_machine_run_command" "paw_signin" {
-  count              = var.ARTIFACT_KEEPER_BLOB_HOST != "" && var.ARTIFACT_KEEPER_FILE_SHARE ? var.SESSION_HOST_COUNT : 0
+  count              = local.approved_share_on ? var.SESSION_HOST_COUNT : 0
   name               = "paw-signin"
   location           = azurerm_resource_group.avd.location
   virtual_machine_id = azurerm_windows_virtual_machine.session_host[count.index].id
 
   source {
     script = join("\n", [
-      "$ZbShareRoot = '\\\\${replace(var.ARTIFACT_KEEPER_BLOB_HOST, ".blob.core.windows.net", ".file.core.windows.net")}\\${var.ARTIFACT_KEEPER_FILE_SHARE_NAME}'",
-      "$ZbDriveLetter = '${var.ARTIFACT_KEEPER_DRIVE_LETTER}'",
-      "$ZbUserTools = '${var.PAW_USER_TOOLS}'",
-      "$ZbWingetApps = '${var.PAW_WINGET_APPS}'",
+      "$ZbShareRoot = '\\\\${local.approved_file_host}\\${var.APPROVED_SHARE_NAME}'",
+      "$ZbDriveLetter = '${var.APPROVED_SHARE_DRIVE_LETTER}'",
+      "$ZbUserTools = '${var.PAW_DEV_TOOLS_SHORTCUT}'",
+      "$ZbWingetApps = '${var.PAW_WINGET_SHORTCUT}'",
       "$ZbFiles = @{ ${join("; ", [for f in local.paw_desktop_files : "'${f}' = '${filebase64("${path.module}/scripts/paw-desktop/${f}")}'"])} }",
       file("${path.module}/scripts/Install-PawDesktopTools.ps1"),
     ])

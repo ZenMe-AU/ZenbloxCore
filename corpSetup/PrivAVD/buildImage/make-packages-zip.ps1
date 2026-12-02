@@ -38,4 +38,4 @@ $z = [System.IO.Compression.ZipFile]::OpenRead($dst)
 try { $entryCount = $z.Entries.Count } finally { $z.Dispose() }
 Write-Host ("Created {0}: {1:N1} MB, {2} entries" -f $dst, $zipSize, $entryCount)
 Write-Host 'Next: upload-packages.ps1 (creates the storage account if missing,'
-Write-Host 'uploads the zip and writes TF_VAR_PACKAGE_URL into the shared .env).'
+Write-Host 'uploads the zip and writes TF_VAR_WINGET_REPO_PACKAGE_URL into the shared .env).'

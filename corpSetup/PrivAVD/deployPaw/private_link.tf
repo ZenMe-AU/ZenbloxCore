@@ -75,18 +75,18 @@ resource "azurerm_private_dns_a_record" "hostpool_connection" {
 # ZbArtifactKeeper places its private-blob READ endpoint in the
 # private-endpoints subnet above and registers it in this zone, so session
 # hosts resolve <account>.blob.core.windows.net to a private IP. A VNet can
-# link only ONE zone of a given name: leave BLOB_PRIVATE_DNS_ZONE_ID empty to
+# link only ONE zone of a given name: leave PAW_BLOB_DNS_ZONE_ID empty to
 # create the zone here (fresh deployments), or set it to an existing zone that
 # is already linked to this VNet (paw2: linked by hand) to reuse it.
 resource "azurerm_private_dns_zone" "blob" {
-  count               = var.BLOB_PRIVATE_DNS_ZONE_ID == "" ? 1 : 0
+  count               = var.PAW_BLOB_DNS_ZONE_ID == "" ? 1 : 0
   name                = "privatelink.blob.core.windows.net"
   resource_group_name = azurerm_resource_group.avd.name
   tags                = var.TAGS
 }
 
 resource "azurerm_private_dns_zone_virtual_network_link" "blob" {
-  count                 = var.BLOB_PRIVATE_DNS_ZONE_ID == "" ? 1 : 0
+  count                 = var.PAW_BLOB_DNS_ZONE_ID == "" ? 1 : 0
   name                  = "${var.HOST_POOL_NAME}-blob-link"
   resource_group_name   = azurerm_resource_group.avd.name
   private_dns_zone_name = azurerm_private_dns_zone.blob[0].name
@@ -100,17 +100,17 @@ resource "azurerm_private_dns_zone_virtual_network_link" "blob" {
 # storage in the private-endpoints subnet and registers it in this zone, so
 # session hosts resolve <account>.file.core.windows.net to a private IP and
 # map the share over SMB. Same one-zone-per-VNet rule as blob: leave
-# FILE_PRIVATE_DNS_ZONE_ID empty to create the zone here, or set it to a zone
+# PAW_FILE_DNS_ZONE_ID empty to create the zone here, or set it to a zone
 # that is already linked to this VNet.
 resource "azurerm_private_dns_zone" "file" {
-  count               = var.FILE_PRIVATE_DNS_ZONE_ID == "" ? 1 : 0
+  count               = var.PAW_FILE_DNS_ZONE_ID == "" ? 1 : 0
   name                = "privatelink.file.core.windows.net"
   resource_group_name = azurerm_resource_group.avd.name
   tags                = var.TAGS
 }
 
 resource "azurerm_private_dns_zone_virtual_network_link" "file" {
-  count                 = var.FILE_PRIVATE_DNS_ZONE_ID == "" ? 1 : 0
+  count                 = var.PAW_FILE_DNS_ZONE_ID == "" ? 1 : 0
   name                  = "${var.HOST_POOL_NAME}-file-link"
   resource_group_name   = azurerm_resource_group.avd.name
   private_dns_zone_name = azurerm_private_dns_zone.file[0].name
@@ -120,6 +120,6 @@ resource "azurerm_private_dns_zone_virtual_network_link" "file" {
 }
 
 locals {
-  blob_private_dns_zone_id = var.BLOB_PRIVATE_DNS_ZONE_ID != "" ? var.BLOB_PRIVATE_DNS_ZONE_ID : azurerm_private_dns_zone.blob[0].id
-  file_private_dns_zone_id = var.FILE_PRIVATE_DNS_ZONE_ID != "" ? var.FILE_PRIVATE_DNS_ZONE_ID : azurerm_private_dns_zone.file[0].id
+  paw_blob_dns_zone_id = var.PAW_BLOB_DNS_ZONE_ID != "" ? var.PAW_BLOB_DNS_ZONE_ID : azurerm_private_dns_zone.blob[0].id
+  paw_file_dns_zone_id = var.PAW_FILE_DNS_ZONE_ID != "" ? var.PAW_FILE_DNS_ZONE_ID : azurerm_private_dns_zone.file[0].id
 }

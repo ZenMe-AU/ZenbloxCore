@@ -1,3 +1,4 @@
+& (Join-Path $PSScriptRoot '..\Rename-EnvNames.ps1') -Check   # stops on pre-2026-12 setting names
 # Load KEY=VALUE pairs from the shared parent .env as process environment variables.
 Get-Content (Join-Path $PSScriptRoot "..\.env") | ForEach-Object {
     if ($_ -match '^\s*([^#=][^=]*)=(.*)$') {
@@ -16,9 +17,9 @@ try {
 
     # Resources can already exist from a previous manual/ps1 run - import any that aren't tracked in state yet instead of letting `apply` fail with "already exists". Safe to re-run.
     $resources = @{
-        "azurerm_resource_group.paw_image" = "/subscriptions/$env:TF_VAR_SUBSCRIPTION_ID/resourceGroups/$env:TF_VAR_GALLERY_RG"
-        "azurerm_shared_image_gallery.paw" = "/subscriptions/$env:TF_VAR_SUBSCRIPTION_ID/resourceGroups/$env:TF_VAR_GALLERY_RG/providers/Microsoft.Compute/galleries/$env:TF_VAR_GALLERY_RG"
-        "azurerm_shared_image.paw"         = "/subscriptions/$env:TF_VAR_SUBSCRIPTION_ID/resourceGroups/$env:TF_VAR_GALLERY_RG/providers/Microsoft.Compute/galleries/$env:TF_VAR_GALLERY_RG/images/$env:TF_VAR_IMAGE_NAME"
+        "azurerm_resource_group.paw_image" = "/subscriptions/$env:TF_VAR_SUBSCRIPTION_ID/resourceGroups/$env:TF_VAR_IMAGE_GALLERY_NAME"
+        "azurerm_shared_image_gallery.paw" = "/subscriptions/$env:TF_VAR_SUBSCRIPTION_ID/resourceGroups/$env:TF_VAR_IMAGE_GALLERY_NAME/providers/Microsoft.Compute/galleries/$env:TF_VAR_IMAGE_GALLERY_NAME"
+        "azurerm_shared_image.paw"         = "/subscriptions/$env:TF_VAR_SUBSCRIPTION_ID/resourceGroups/$env:TF_VAR_IMAGE_GALLERY_NAME/providers/Microsoft.Compute/galleries/$env:TF_VAR_IMAGE_GALLERY_NAME/images/$env:TF_VAR_IMAGE_NAME"
     }
 
     $state = terraform state list

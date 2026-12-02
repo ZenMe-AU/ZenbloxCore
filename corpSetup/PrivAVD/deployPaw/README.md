@@ -65,7 +65,7 @@ and a newly published image version.
 When using `..\deployPAW.ps1`, set the target name once as
 `TF_VAR_HOST_POOL_NAME` in `..\.env`. Every Azure resource created by this module
 uses that name. The existing Compute Gallery image is read through a
-data source and remains in `TF_VAR_GALLERY_RG`; it is not created or moved by this
+data source and remains in `TF_VAR_IMAGE_GALLERY_NAME`; it is not created or moved by this
 module. The script keeps a separate Terraform workspace for each target
 resource group, preventing stale state from another group from being applied.
 Set `TF_VAR_PAW_LOCATION` to the Azure region name, such as `eastus`. The script uses
@@ -119,13 +119,14 @@ this module.
 To feed this PAW's winget from an Artifact Keeper stack (ZbArtifactKeeper), see
 `docs/PAW-INTEGRATION.md` in that repo. In short: deployPaw creates (or reuses)
 the `privatelink.blob.core.windows.net` zone and outputs
-`private_endpoints_subnet_id` and `blob_private_dns_zone_id` for the AK `.env`.
-Setting `TF_VAR_ARTIFACT_KEEPER_BLOB_HOST` makes the session hosts trust the AK
-private blob host, so winget installs from it run unattended.
+`paw_endpoint_subnet_id` and `paw_blob_dns_zone_id` for the AK `.env`.
+Setting `TF_VAR_APPROVED_STORAGE_ACCOUNT` (the approved-files storage account
+name, same as in the AK `.env`) makes the session hosts trust its blob host, so
+winget installs from it run unattended.
 
 ### Desktop tools: approved files, developer tools, winget apps
 
-With `TF_VAR_ARTIFACT_KEEPER_FILE_SHARE=true`, every user gets shortcuts on the
+With `TF_VAR_APPROVED_SHARE_NAME` set, every user gets shortcuts on the
 public desktop. **Nothing runs at sign-in**: users start them when they choose,
 and none needs admin rights. Deployed by the `paw-signin` run command (the name
 is historical) running `scripts/Install-PawDesktopTools.ps1`, which puts the
@@ -134,9 +135,9 @@ scripts from `scripts/paw-desktop/` into `C:\ProgramData\Zenblox\PawTools`
 
 | Shortcut | What it does |
 |---|---|
-| **Approved files (P)** | Maps `\\<account>.file.core.windows.net\<share>` to `ARTIFACT_KEEPER_DRIVE_LETTER` (default `P`) for the session and opens it. Not persistent, so there is no stale reconnect at the next sign-in. |
-| **Install developer tools** (`PAW_USER_TOOLS`, default true) | Installs, for that user only, the tools listed in `Installers\paw-user-tools.json` on the share. Starting list: `user-tools/paw-user-tools.json` (VS Code, Git, Node.js with npm, pnpm, Terraform). Each file is copied from the share, its SHA-256 checked against the list (a mismatch is refused), installed into the user's profile, and smoke-tested. About 5 minutes the first time; tools that are already current are skipped. |
-| **Install approved apps (winget)** (`PAW_WINGET_APPS`, default false) | Off by default: on the current PAW image (Windows 11 24H2 multi-session, App Installer 1.26.509.0) winget exits with `0x8A150001` at its download security check (IAttachmentExecute) for every local-manifest install, as SYSTEM and as users; **Install developer tools** installs the same tools without winget. When switched on, it runs `winget install --manifest <folder> --scope user` for every package in `Manifests\` on the share that this user does not have yet (the newest version of each). The installers download from the Artifact Keeper private blob store. With this switch the session host also gets the machine policy that allows local manifests (`EnableLocalManifestFiles`), so users can also run `winget install --manifest P:\Manifests\<App>\<version>` themselves. |
+| **Approved files (P)** | Maps `\\<account>.file.core.windows.net\<share>` to `APPROVED_SHARE_DRIVE_LETTER` (default `P`) for the session and opens it. Not persistent, so there is no stale reconnect at the next sign-in. |
+| **Install developer tools** (`PAW_DEV_TOOLS_SHORTCUT`, default true) | Installs, for that user only, the tools listed in `Installers\paw-user-tools.json` on the share. Starting list: `user-tools/paw-user-tools.json` (VS Code, Git, Node.js with npm, pnpm, Terraform). Each file is copied from the share, its SHA-256 checked against the list (a mismatch is refused), installed into the user's profile, and smoke-tested. About 5 minutes the first time; tools that are already current are skipped. |
+| **Install approved apps (winget)** (`PAW_WINGET_SHORTCUT`, default false) | Off by default: on the current PAW image (Windows 11 24H2 multi-session, App Installer 1.26.509.0) winget exits with `0x8A150001` at its download security check (IAttachmentExecute) for every local-manifest install, as SYSTEM and as users; **Install developer tools** installs the same tools without winget. When switched on, it runs `winget install --manifest <folder> --scope user` for every package in `Manifests\` on the share that this user does not have yet (the newest version of each). The installers download from the Artifact Keeper private blob store. With this switch the session host also gets the machine policy that allows local manifests (`EnableLocalManifestFiles`), so users can also run `winget install --manifest P:\Manifests\<App>\<version>` themselves. |
 
 Logs: `%LOCALAPPDATA%\Zenblox\logs\` (`paw-user-tools.log`, `paw-winget.log`,
 `paw-share.log`).

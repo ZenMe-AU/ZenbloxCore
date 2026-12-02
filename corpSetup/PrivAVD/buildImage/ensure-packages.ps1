@@ -1,6 +1,6 @@
 # Makes sure the offline package archive exists in Azure Blob Storage before
 # a build starts. If the blob is missing - storage account deleted to free
-# resources, SAS expired, or a fresh clone with an empty TF_VAR_PACKAGE_URL -
+# resources, SAS expired, or a fresh clone with an empty TF_VAR_WINGET_REPO_PACKAGE_URL -
 # everything is rebuilt automatically:
 #
 #   corpSetup/WingetRepo/dependencies  ->  make-packages-zip.ps1  ->  TEMP zip
@@ -13,12 +13,12 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'
 
 function Read-PackageUrl {
-    # Read TF_VAR_PACKAGE_URL from the shared PrivAVD .env (same parser as build.ps1).
+    # Read TF_VAR_WINGET_REPO_PACKAGE_URL from the shared PrivAVD .env (same parser as build.ps1).
     $envPath = Join-Path $PSScriptRoot '..\.env'
     if (-not (Test-Path $envPath)) { return $null }
     $url = $null
     Get-Content $envPath | ForEach-Object {
-        if ($_ -match '^\s*TF_VAR_PACKAGE_URL\s*=\s*(.+)$') { $url = $Matches[1].Trim() }
+        if ($_ -match '^\s*TF_VAR_WINGET_REPO_PACKAGE_URL\s*=\s*(.+)$') { $url = $Matches[1].Trim() }
     }
     return $url
 }
@@ -45,7 +45,7 @@ if (Test-BlobReachable -Url $url) {
 }
 
 if ([string]::IsNullOrWhiteSpace($url)) {
-    Write-Host '>> TF_VAR_PACKAGE_URL missing in .env - rebuilding package blob.'
+    Write-Host '>> TF_VAR_WINGET_REPO_PACKAGE_URL missing in .env - rebuilding package blob.'
 } else {
     Write-Host ">> Package blob unreachable ($url) - rebuilding package blob."
 }

@@ -8,11 +8,11 @@
 #                                    for the session and opens it
 #   Install developer tools        - installs the tools in
 #                                    Installers\paw-user-tools.json for that
-#                                    user (PAW_USER_TOOLS)
+#                                    user (PAW_DEV_TOOLS_SHORTCUT)
 #   Install approved apps (winget) - winget install --manifest, per user, for
-#                                    every package in Manifests\ (PAW_WINGET_APPS)
+#                                    every package in Manifests\ (PAW_WINGET_SHORTCUT)
 # The scripts live in C:\ProgramData\Zenblox\PawTools (read-only for users).
-# Machine policies: winget local manifest files allowed (PAW_WINGET_APPS);
+# Machine policies: winget local manifest files allowed (PAW_WINGET_SHORTCUT);
 # VS Code updates and telemetry off and Windows long paths on (either switch).
 # Also removes the earlier sign-in task (HKLM Run value ZenbloxPawSignIn and
 # C:\ProgramData\Zenblox\PawSignIn), which installed the tools at every sign-in.

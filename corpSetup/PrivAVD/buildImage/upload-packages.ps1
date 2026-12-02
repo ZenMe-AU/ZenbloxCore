@@ -1,6 +1,6 @@
 # Uploads the offline package archive to Azure Blob Storage and writes the
-# read-only SAS URL into the shared .env (TF_VAR_PACKAGE_URL) so build.ps1
-# can pass it to Packer as the PACKAGE_URL variable.
+# read-only SAS URL into the shared .env (TF_VAR_WINGET_REPO_PACKAGE_URL) so build.ps1
+# can pass it to Packer as the WINGET_REPO_PACKAGE_URL variable.
 #
 # Run AFTER make-packages-zip.ps1 whenever the package set changes:
 #
@@ -41,11 +41,11 @@ $accountName    = "zenwingetpackages"   # globally unique, lowercase, no hyphens
 $container      = "wingetrepo"
 $blobName       = "wingetrepo-packages.zip"
 $zipPath        = Join-Path $env:TEMP 'wingetrepo-packages.zip'
-$resourceGroup  = $TF_VAR_GALLERY_RG
+$resourceGroup  = $TF_VAR_IMAGE_GALLERY_NAME
 $location       = $TF_VAR_PAW_LOCATION
 
 if ([string]::IsNullOrWhiteSpace($resourceGroup) -or [string]::IsNullOrWhiteSpace($location)) {
-    throw "TF_VAR_GALLERY_RG / TF_VAR_PAW_LOCATION missing in .env"
+    throw "TF_VAR_IMAGE_GALLERY_NAME / TF_VAR_PAW_LOCATION missing in .env"
 }
 
 # Guard: the az CLI on this box drifts between tenants across sessions;
@@ -120,21 +120,21 @@ try {
     throw "SAS URL verification FAILED - the URL written to .env would not download: $_"
 }
 
-Write-Host ">> Writing TF_VAR_PACKAGE_URL into the shared .env"
+Write-Host ">> Writing TF_VAR_WINGET_REPO_PACKAGE_URL into the shared .env"
 $envPath = Join-Path $PSScriptRoot "..\.env"
 $lines = @(Get-Content $envPath)
 $updated = $false
 for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -match '^\s*TF_VAR_PACKAGE_URL=') {
-        $lines[$i] = "TF_VAR_PACKAGE_URL=$url"
+    if ($lines[$i] -match '^\s*TF_VAR_WINGET_REPO_PACKAGE_URL=') {
+        $lines[$i] = "TF_VAR_WINGET_REPO_PACKAGE_URL=$url"
         $updated = $true
         break
     }
 }
-if (-not $updated) { $lines += "TF_VAR_PACKAGE_URL=$url" }
+if (-not $updated) { $lines += "TF_VAR_WINGET_REPO_PACKAGE_URL=$url" }
 Set-Content -Path $envPath -Value $lines
 
 Write-Host "UPLOAD COMPLETE" -ForegroundColor Green
 Write-Host "  Blob   : https://$accountName.blob.core.windows.net/$container/$blobName"
-Write-Host "  SAS URL written to .env (TF_VAR_PACKAGE_URL), expires $expiry"
+Write-Host "  SAS URL written to .env (TF_VAR_WINGET_REPO_PACKAGE_URL), expires $expiry"
 Write-Host "  Next   : .\build.ps1"

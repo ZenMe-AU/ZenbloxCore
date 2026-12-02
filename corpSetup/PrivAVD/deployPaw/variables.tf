@@ -26,7 +26,7 @@ variable "SESSION_HOST_SUBNET_ADDRESS_PREFIX" {
   default     = "10.250.1.0/24"
 }
 
-variable "GALLERY_RG" {
+variable "IMAGE_GALLERY_NAME" {
   description = "Name used for both the existing Azure Compute Gallery resource group and gallery."
   type        = string
   default     = "paw-gallery"
@@ -117,70 +117,59 @@ variable "PRIVATE_ENDPOINTS_SUBNET_ADDRESS_PREFIX" {
   default     = "10.250.2.0/26"
 }
 
-variable "BLOB_PRIVATE_DNS_ZONE_ID" {
+variable "PAW_BLOB_DNS_ZONE_ID" {
   description = "Existing privatelink.blob.core.windows.net zone already linked to this VNet. Empty = create one here (fresh deployments)."
   type        = string
   default     = ""
 }
 
-variable "ARTIFACT_KEEPER_BLOB_HOST" {
-  description = "Artifact Keeper private blob host, e.g. erv8stakacaprivate.blob.core.windows.net. Set = session hosts trust it as a Local Intranet site so winget installs from it run unattended. Empty = skip."
+variable "APPROVED_STORAGE_ACCOUNT" {
+  description = "Name of the approved-files storage account (ZbArtifactKeeper TF_VAR_APPROVED_STORAGE_ACCOUNT): Artifact Keeper's publish job writes to it, the PAW reads it through its private endpoints. Set = session hosts trust its blob host as a Local Intranet site. Empty = no Artifact Keeper integration."
   type        = string
   default     = ""
 
   validation {
-    condition     = var.ARTIFACT_KEEPER_BLOB_HOST == "" || can(regex("^[a-z0-9]{3,24}\\.blob\\.core\\.windows\\.net$", var.ARTIFACT_KEEPER_BLOB_HOST))
-    error_message = "ARTIFACT_KEEPER_BLOB_HOST must be empty or <storage-account>.blob.core.windows.net (lowercase)."
+    condition     = can(regex("^([a-z0-9]{3,24})?$", var.APPROVED_STORAGE_ACCOUNT))
+    error_message = "APPROVED_STORAGE_ACCOUNT must be empty or a storage account name: 3-24 lowercase letters and digits (no .blob.core.windows.net)."
   }
 }
 
-variable "FILE_PRIVATE_DNS_ZONE_ID" {
+variable "PAW_FILE_DNS_ZONE_ID" {
   description = "Existing privatelink.file.core.windows.net zone already linked to this VNet. Empty = create one here (fresh deployments)."
   type        = string
   default     = ""
 }
 
-variable "ARTIFACT_KEEPER_FILE_SHARE" {
-  description = "true = the Artifact Keeper private storage also serves a read-only SMB share (ZbArtifactKeeper TF_VAR_PRIVATE_FILE_SHARE_NAME). Session hosts then get cloud Kerberos tickets at sign-in, so users map the share with their Entra account, and trust its file host as a Local Intranet site. Takes effect at each session host's next restart."
-  type        = bool
-  default     = false
-
-  validation {
-    condition     = !var.ARTIFACT_KEEPER_FILE_SHARE || var.ARTIFACT_KEEPER_BLOB_HOST != ""
-    error_message = "ARTIFACT_KEEPER_FILE_SHARE=true needs ARTIFACT_KEEPER_BLOB_HOST: the share lives on the same Artifact Keeper private storage account."
-  }
-}
-
-variable "ARTIFACT_KEEPER_FILE_SHARE_NAME" {
-  description = "Name of the Artifact Keeper read-only file share; must equal the AK stack's TF_VAR_PRIVATE_FILE_SHARE_NAME. Used by the desktop tools (ARTIFACT_KEEPER_FILE_SHARE=true)."
+variable "APPROVED_SHARE_NAME" {
+  description = "Read-only file share on the approved-files storage that users map as a drive (ZbArtifactKeeper TF_VAR_APPROVED_SHARE_NAME, same value). Set = session hosts get cloud Kerberos tickets at sign-in, trust the share's file host as Local Intranet, and get the desktop shortcuts. Empty = no share. Needs APPROVED_STORAGE_ACCOUNT. Takes effect at each session host's next restart."
   type        = string
-  default     = "paw-approved"
+  default     = ""
 
   validation {
-    condition     = can(regex("^[a-z0-9](?:[a-z0-9]|-[a-z0-9]){2,62}$", var.ARTIFACT_KEEPER_FILE_SHARE_NAME))
-    error_message = "ARTIFACT_KEEPER_FILE_SHARE_NAME must be a valid Azure file share name: 3-63 lowercase letters, digits and single hyphens."
+    condition     = var.APPROVED_SHARE_NAME == "" || (var.APPROVED_STORAGE_ACCOUNT != "" && can(regex("^[a-z0-9](?:[a-z0-9]|-[a-z0-9]){2,62}$", var.APPROVED_SHARE_NAME)))
+    error_message = "APPROVED_SHARE_NAME must be empty, or a file share name (3-63 lowercase letters, digits and single hyphens) with APPROVED_STORAGE_ACCOUNT set."
   }
 }
 
-variable "ARTIFACT_KEEPER_DRIVE_LETTER" {
+variable "APPROVED_SHARE_DRIVE_LETTER" {
   description = "Drive letter the desktop shortcuts map the Artifact Keeper file share to, for the session of the user who runs them (default P). Empty = they use the UNC path."
   type        = string
   default     = "P"
 
   validation {
-    condition     = can(regex("^([D-Zd-z])?$", var.ARTIFACT_KEEPER_DRIVE_LETTER))
-    error_message = "ARTIFACT_KEEPER_DRIVE_LETTER must be one letter D-Z, or empty."
+    condition     = can(regex("^([D-Zd-z])?$", var.APPROVED_SHARE_DRIVE_LETTER))
+    error_message = "APPROVED_SHARE_DRIVE_LETTER must be one letter D-Z, or empty."
   }
 }
 
-variable "PAW_USER_TOOLS" {
-  description = "true (default) = a public-desktop shortcut \"Install developer tools\" installs, for the user who runs it and without admin rights, the tools listed in Installers/paw-user-tools.json on the Artifact Keeper file share. Nothing installs at sign-in. Needs ARTIFACT_KEEPER_FILE_SHARE=true."
+variable "PAW_DEV_TOOLS_SHORTCUT" {
+  description = "true (default) = a public-desktop shortcut \"Install developer tools\" installs, for the user who runs it and without admin rights, the tools listed in Installers/paw-user-tools.json on the Artifact Keeper file share. Nothing installs at sign-in. Needs APPROVED_SHARE_NAME."
   type        = bool
   default     = true
 }
 
-variable "PAW_WINGET_APPS" {
-  description = "false (default) = off. true = session hosts allow winget local manifests (policy EnableLocalManifestFiles), and a public-desktop shortcut \"Install approved apps (winget)\" runs winget install --manifest, per user and without admin rights, for every package in Manifests/ on the Artifact Keeper file share (the AK publish job writes them). Needs ARTIFACT_KEEPER_FILE_SHARE=true. Off by default: on the Windows 11 24H2 multi-session image with App Installer 1.26.509.0 (2026-11-29), winget exits with 0x8A150001 at its download security check (IAttachmentExecute) for every local-manifest install, as SYSTEM and as users; \"Install developer tools\" (PAW_USER_TOOLS) installs the same tools without winget."
+variable "PAW_WINGET_SHORTCUT" {
+  description = "false (default) = off. true = session hosts allow winget local manifests (policy EnableLocalManifestFiles), and a public-desktop shortcut \"Install approved apps (winget)\" runs winget install --manifest, per user and without admin rights, for every package in Manifests/ on the Artifact Keeper file share (the AK publish job writes them). Needs APPROVED_SHARE_NAME. Off by default: on the Windows 11 24H2 multi-session image with App Installer 1.26.509.0 (2026-11-29), winget exits with 0x8A150001 at its download security check (IAttachmentExecute) for every local-manifest install, as SYSTEM and as users; \"Install developer tools\" (PAW_DEV_TOOLS_SHORTCUT) installs the same tools without winget."
   type        = bool
   default     = false
 }

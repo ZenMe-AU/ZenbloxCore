@@ -6,8 +6,8 @@ data "azuread_group" "paw_login" {
 data "azurerm_shared_image_version" "paw" {
   name                = var.IMAGE_VERSION
   image_name          = var.IMAGE_NAME
-  gallery_name        = var.GALLERY_RG
-  resource_group_name = var.GALLERY_RG
+  gallery_name        = var.IMAGE_GALLERY_NAME
+  resource_group_name = var.IMAGE_GALLERY_NAME
 }
 
 resource "azurerm_resource_group" "avd" {
