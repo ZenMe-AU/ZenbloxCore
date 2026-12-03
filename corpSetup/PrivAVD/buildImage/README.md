@@ -137,6 +137,12 @@ image definition must already exist.
 - Current Microsoft-signed AVD Agent and Boot Loader installers are staged in
   the image but installed only after deployment with a host-pool registration token.
 - Hardening runs before the VM is restarted and generalized.
+- App Installer (winget) is updated during the build (`img-install-appinstaller.ps1`,
+  2026-12): the 24H2 image ships 1.26.509, whose winget fails every manifest install
+  on a PAW with `0x8A150001`; v1.29.380 is provisioned for all users from the
+  winget-cli GitHub release, checked against pinned SHA256 values. It is a Windows
+  component, so the no-developer-tools-in-the-image rule still holds. To move to a
+  newer release, change the release tag and the three hashes in the script.
 - Each build publishes a new immutable timestamped image version.
 - The image is replicated to the configured PAW region.
 - Windows Update is not run unless its Packer provisioner is explicitly enabled.

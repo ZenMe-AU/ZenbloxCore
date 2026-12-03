@@ -117,6 +117,15 @@ build {
     script = "img-harden-paw.ps1"
   }
 
+  # Current App Installer (winget) for every user. The 24H2 image's own
+  # App Installer 1.26.509 fails every winget manifest install on a PAW
+  # (0x8A150001 at its download security check); 1.29.380 works. Part of
+  # Windows, not a developer tool. Downloads the winget-cli GitHub release,
+  # checked against pinned SHA256 values (see the script).
+  provisioner "powershell" {
+    script = "img-install-appinstaller.ps1"
+  }
+
   # Enable Windows Update for production usage
   # provisioner "windows-update" {
   #   search_criteria = "IsInstalled=0"
