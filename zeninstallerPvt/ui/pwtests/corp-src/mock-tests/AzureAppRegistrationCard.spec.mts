@@ -12,6 +12,7 @@ import {
   expectSuccessfulSteps,
   installMockAzure,
   installMockGitHub,
+  mockAppRegistrationEntraActions,
   mockReaderRoleId,
   mockServicePrincipalId,
   mockSubscriptionId,
@@ -349,7 +350,7 @@ async function prepareMockAppRegistrationCard(
       ...options.initialVariables,
     },
   });
-  const azure = await installMockAzure(page, options.initialAzureState);
+  const azure = await installMockAzure(page, { entraRoleActions: mockAppRegistrationEntraActions, ...options.initialAzureState });
 
   if (options.initialAzureResult) {
     await context.addInitScript((result) => {
@@ -366,6 +367,11 @@ async function prepareMockAppRegistrationCard(
       export const PINNED_TENANT_ID = "${mockTenantId}";
       export const LOGIN_AUTHORITY = "https://login.microsoftonline.com/${mockTenantId}";
       export const cleanTenantId = tenant => tenant?.trim().toLowerCase();
+      export const isSessionExpired = () => false;
+      export const reportSessionExpired = () => {};
+      export const sessionExpiry = { subscribe: () => () => {}, getSnapshot: () => null };
+      export const renewSession = async () => {};
+      export const hasScopeConsent = async () => true;
       const account = { homeAccountId: "mock-home", environment: "login.microsoftonline.com",
         tenantId: "${mockTenantId}", localAccountId: "mock-user", username: "mock-user@example.com",
         name: "Mock Azure User", tenantProfiles: new Map([["${mockTenantId}", {}]]) };

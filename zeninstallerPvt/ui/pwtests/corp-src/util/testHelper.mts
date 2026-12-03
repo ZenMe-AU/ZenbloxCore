@@ -77,6 +77,32 @@ export async function selectCloneOption(page: Page, card: Locator, name: string)
   return card.getByRole("button", { name: "Clone Repository", exact: true });
 }
 
+export async function waitForMainBranch(card: Locator, target: string): Promise<void> {
+  const createButton = card.getByRole("button", { name: `Create New Branch: ${target}`, exact: true });
+  const source = createButton.locator("..").getByRole("combobox");
+  await expect
+    .poll(
+      async () => {
+        if (/^main(?:\s*protected)?$/.test((await source.textContent())?.trim() ?? "")) return true;
+        await card.getByRole("status").getByRole("button", { name: "Refresh", exact: true }).click();
+        await expect(createButton).toBeVisible();
+        return /^main(?:\s*protected)?$/.test((await source.textContent())?.trim() ?? "");
+      },
+      { timeout: 60_000, intervals: [1_000, 2_000, 4_000], message: "The main source branch did not become available after refreshing" }
+    )
+    .toBe(true);
+}
+
+export async function selectEnvironmentWithMissingBranch(card: Locator, environment: string): Promise<boolean> {
+  const button = card.getByRole("button", { name: environment, exact: true });
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  const missing = card.getByRole("status").getByText(`No branch found matching environment "${environment}".`, { exact: true });
+  if (await missing.isVisible()) return true;
+  await expect(card.getByRole("heading", { level: 3 })).toContainText(`· ${environment}`);
+  return false;
+}
+
 export function connectionInput(card: Locator, key: string): Locator {
   return card.getByRole("textbox", { name: getVariableDisplayName(key), exact: true });
 }

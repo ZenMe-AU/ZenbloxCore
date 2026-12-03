@@ -35,6 +35,11 @@ const mockAppObjectId = "00000000-0000-0000-0000-000000000003";
 export const mockServicePrincipalId = "00000000-0000-0000-0000-000000000004";
 const mockSpObjectId = mockServicePrincipalId;
 export const mockReaderRoleId = "acdd72a7-3385-48ef-bd42-f606fba81ae7";
+export const mockAppRegistrationEntraActions = [
+  "microsoft.directory/applications/create",
+  "microsoft.directory/servicePrincipals/create",
+  "microsoft.directory/applications/credentials/update",
+];
 
 export type MockAzureTenant = { tenantId: string; displayName: string };
 export type MockAzureSubscription = { subscriptionId: string; displayName: string; tenantId: string; state: string };
@@ -66,6 +71,7 @@ export type MockAzureState = {
   federatedCredentialWrites: MockAzureFederatedCredentialWrite[];
   applicationCreationFailuresRemaining: number;
   applicationLookupFailureStatus: number | null;
+  entraRoleActions: string[];
 };
 
 export type CreateDomainAzureMockState = {
@@ -126,8 +132,8 @@ export async function installCoreInfraAzureMock(page: Page): Promise<CoreInfraAz
   const resourceKey = (path: string) => {
     if (/^\/subscriptions\/[^/]+\/resourcegroups\/zbcore-pwtests-rg$/i.test(path)) return "resource-group";
     if (/\/workspaces\/zbcore-pwtests-law$/i.test(path)) return "log-analytics";
-    if (/\/blobservices\/default\/providers\/microsoft\.insights\/diagnosticsettings\/standard-diagnostics-setting$/i.test(path)) return "blob-diagnostics";
-    if (/\/diagnosticsettings\/standard-diagnostics-setting$/i.test(path)) return "diagnostics";
+    if (/\/storageaccounts\/zbcorepwtestsstor\/blobservices\/default\/providers\/microsoft\.insights\/diagnosticsettings\/standard-diagnostics-setting$/i.test(path)) return "blob-diagnostics";
+    if (/^\/subscriptions\/[^/]+\/providers\/microsoft\.insights\/diagnosticsettings\/standard-diagnostics-setting$/i.test(path)) return "diagnostics";
     if (/\/storageaccounts\/zbcorepwtestsstor$/i.test(path)) return "storage-account";
     if (/\/storageaccounts\/zbcorepwtestsstor\/providers\/microsoft\.authorization\/locks\/tfstate-cannot-delete$/i.test(path)) return "storage-lock";
     if (/\/containers\/terraformstate$/i.test(path)) return "storage-container";
@@ -337,6 +343,14 @@ export async function installMockGitHub(page: Page, context: BrowserContext, opt
   return state;
 }
 
+export async function installMockGitHubV2(page: Page, context: BrowserContext, options: MockGitHubOptions = {}): Promise<MockGitHubState> {
+  const state = await installMockGitHub(page, context, options);
+  await context.addInitScript(() => {
+    sessionStorage.setItem("github_login_v2_auth", JSON.stringify({ mode: "direct", token: "ghp_mock" }));
+  });
+  return state;
+}
+
 export async function installMockBackend(page: Page, context?: BrowserContext) {
   if (context) {
     await context.addInitScript(() => {
@@ -406,6 +420,7 @@ export async function installMockAzure(page: Page, initialState: Partial<MockAzu
     federatedCredentialWrites: initialState.federatedCredentialWrites ?? [],
     applicationCreationFailuresRemaining: initialState.applicationCreationFailuresRemaining ?? 0,
     applicationLookupFailureStatus: initialState.applicationLookupFailureStatus ?? null,
+    entraRoleActions: initialState.entraRoleActions ?? [],
   };
 
   await page.route(`${AZURE_MANAGEMENT_URL}/**`, async (route) => {
@@ -467,6 +482,12 @@ export async function installMockAzure(page: Page, initialState: Partial<MockAzu
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
+    if (path === "/v1.0/me/transitiveMemberOf/microsoft.graph.directoryRole" && request.method() === "GET") {
+      return json(route, { value: state.entraRoleActions.length ? [{ roleTemplateId: "mock-app-registration-role" }] : [] });
+    }
+    if (path === "/v1.0/roleManagement/directory/roleDefinitions/mock-app-registration-role" && request.method() === "GET") {
+      return json(route, { rolePermissions: [{ allowedResourceActions: state.entraRoleActions }] });
+    }
     if (path === "/v1.0/applications" && request.method() === "GET") {
       if (state.applicationLookupFailureStatus !== null) {
         return json(route, { error: { message: "Mock Graph permission denied" } }, state.applicationLookupFailureStatus);

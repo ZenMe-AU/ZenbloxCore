@@ -15,7 +15,11 @@ process.env.NODE_ENV = process.env.NODE_ENV || "dev";
 process.env.DEBUG = [process.env.DEBUG, "pw:api"].filter(Boolean).join(",");
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({
-  path: [path.resolve(currentDirectory, ".env"), path.resolve(currentDirectory, "zeninstallerPvt/ui/pwtests/.env")],
+  path: [
+    path.resolve(currentDirectory, ".env"),
+    path.resolve(currentDirectory, "zeninstallerPvt/ui/.env"),
+    path.resolve(currentDirectory, "zeninstallerPvt/ui/pwtests/.env"),
+  ],
 });
 const baseURL = process.env.BASE_URL || "http://localhost:5174/core/";
 const serverPort = new URL(baseURL).port || "5174";
