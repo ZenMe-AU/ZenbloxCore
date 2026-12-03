@@ -169,7 +169,7 @@ variable "PAW_DEV_TOOLS_SHORTCUT" {
 }
 
 variable "PAW_WINGET_SHORTCUT" {
-  description = "false (default) = off. true = session hosts allow winget local manifests (policy EnableLocalManifestFiles), and a public-desktop shortcut \"Install approved apps (winget)\" runs winget install --manifest, per user and without admin rights, for every package in Manifests/ on the Artifact Keeper file share (the AK publish job writes them). Needs APPROVED_SHARE_NAME. Off by default: on the Windows 11 24H2 multi-session image with App Installer 1.26.509.0 (2026-11-29), winget exits with 0x8A150001 at its download security check (IAttachmentExecute) for every local-manifest install, as SYSTEM and as users; \"Install developer tools\" (PAW_DEV_TOOLS_SHORTCUT) installs the same tools without winget."
+  description = "false (default) = off. true = a public-desktop shortcut \"Install approved apps (winget)\" runs winget install --manifest, per user and without admin rights, for every package in Manifests/ on the Artifact Keeper file share (the AK publish job writes them, with time-limited download links: run that job daily). It also sets two machine policies winget needs on a PAW: local manifests allowed (EnableLocalManifestFiles), and .exe/.msi as low-risk file types (Attachment Manager LowRiskFileTypes; winget leaves every download marked as from the internet, so without it Git and VS Code installers wait at a security prompt nobody can answer). SmartScreen stays on. Switching it off removes both policies. Needs APPROVED_SHARE_NAME and an image with App Installer 1.29.380 or newer (buildImage img-install-appinstaller.ps1, 2026-12); older images fail with 0x8A150001."
   type        = bool
   default     = false
 }

@@ -184,7 +184,8 @@ resource "azurerm_virtual_machine_run_command" "redirection_policy" {
 # and without admin rights, open the share (APPROVED_SHARE_DRIVE_LETTER),
 # install the developer tools listed in Installers/paw-user-tools.json
 # (PAW_DEV_TOOLS_SHORTCUT), and install the winget packages in Manifests/
-# (PAW_WINGET_SHORTCUT, which also allows winget local manifests). See
+# (PAW_WINGET_SHORTCUT, which also allows winget local manifests and treats
+# .exe/.msi as low-risk file types). See
 # scripts/Install-PawDesktopTools.ps1 and scripts/paw-desktop/. The user
 # scripts travel inside the run command as base64 text, defined above the
 # installer. The resource and run command keep their first name (paw-signin):

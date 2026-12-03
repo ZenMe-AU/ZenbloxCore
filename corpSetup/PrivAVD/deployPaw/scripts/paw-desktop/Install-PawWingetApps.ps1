@@ -8,7 +8,8 @@
 # package is installed. What this script installed is remembered in
 # %LOCALAPPDATA%\Zenblox\paw-winget-state.json, so a second run only installs
 # what is new; winget's own "already installed" answer counts as done too.
-# Needs the machine policy EnableLocalManifestFiles (deployPaw PAW_WINGET_SHORTCUT).
+# Needs App Installer 1.29.380 or newer (PAW image 2026-12) and the machine
+# policies EnableLocalManifestFiles and LowRiskFileTypes (deployPaw PAW_WINGET_SHORTCUT).
 # Log: %LOCALAPPDATA%\Zenblox\logs\paw-winget.log. Exit 0 = nothing failed.
 param(
     [string] $ManifestRoot,   # default: <share>\Manifests
@@ -25,12 +26,13 @@ try { $Host.UI.RawUI.WindowTitle = 'Install approved apps (winget)' } catch { }
 $Done = @(0, -1978335189, -1978335135)   # ok, 0x8A15002B no newer version, 0x8A150061 already installed
 $NoUserInstaller = -1978335216           # 0x8A150010 no installer fits (e.g. no per-user one)
 $Why = @{
-    -1978335231 = 'winget stopped at its download security check (seen on the 24H2 PAW image) - use the Install developer tools shortcut'  # 0x8A150001
+    -1978335231 = 'winget stopped at its download security check: this PC has an old App Installer (the PAW image needs 1.29.380 or newer) - use the Install developer tools shortcut'  # 0x8A150001
     -1978335230 = 'winget local manifests are not allowed on this PC (machine policy EnableLocalManifestFiles; deployPaw PAW_WINGET_SHORTCUT sets it)'  # 0x8A150002
-    -1978335224 = 'download failed - can this PC reach the private blob store?'                 # 0x8A150008
+    -1978335224 = 'download failed - the link in the manifest may have expired (the Artifact Keeper publish job renews them and must run daily), or this PC cannot reach the private blob store'  # 0x8A150008
     -1978335216 = 'no installer in the manifest fits this PC'                                    # 0x8A150010
     -1978335215 = 'the downloaded installer does not match the checksum in the manifest'         # 0x8A150011
     -1978335187 = 'the installer failed the security check - is the blob store a trusted site?'  # 0x8A15002D
+    -2147023673 = 'the installer was stopped - it may have waited for a security prompt (deployPaw PAW_WINGET_SHORTCUT sets the low-risk file types policy for .exe and .msi)'  # 0x800704C7
 }
 
 function Compare-Version([string] $A, [string] $B) {

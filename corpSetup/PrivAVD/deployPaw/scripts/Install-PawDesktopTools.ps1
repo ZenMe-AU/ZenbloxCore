@@ -12,8 +12,9 @@
 #   Install approved apps (winget) - winget install --manifest, per user, for
 #                                    every package in Manifests\ (PAW_WINGET_SHORTCUT)
 # The scripts live in C:\ProgramData\Zenblox\PawTools (read-only for users).
-# Machine policies: winget local manifest files allowed (PAW_WINGET_SHORTCUT);
-# VS Code updates and telemetry off and Windows long paths on (either switch).
+# Machine policies: winget local manifest files allowed and .exe/.msi as
+# low-risk file types (PAW_WINGET_SHORTCUT); VS Code updates and telemetry off
+# and Windows long paths on (either switch).
 # Also removes the earlier sign-in task (HKLM Run value ZenbloxPawSignIn and
 # C:\ProgramData\Zenblox\PawSignIn), which installed the tools at every sign-in.
 #
@@ -94,6 +95,23 @@ if ($wingetApps) {
 elseif ($null -ne (Get-ItemProperty -Path $appInstaller -Name 'EnableLocalManifestFiles' -ErrorAction SilentlyContinue)) {
     Remove-ItemProperty -Path $appInstaller -Name 'EnableLocalManifestFiles'
     Write-Output 'winget policy: local manifest files back to the default (off)'
+}
+
+# winget leaves every download marked as from the internet (its own
+# Mark-of-the-Web removal fails on 24H2), so with no internet Windows holds
+# .exe/.msi installers (Git, VS Code) at a "run this file?" prompt nobody can
+# answer. Attachment Manager policy "Inclusion list for low file types" lets
+# them start; SmartScreen stays on. Removed again when the switch is off.
+$associations = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Associations'
+$lowRisk = '.exe;.msi'
+if ($wingetApps) {
+    if (-not (Test-Path $associations)) { New-Item -Path $associations -Force | Out-Null }
+    Set-ItemProperty -Path $associations -Name 'LowRiskFileTypes' -Value $lowRisk -Type String
+    Write-Output "attachment policy: $lowRisk are low-risk file types"
+}
+elseif ((Get-ItemProperty -Path $associations -Name 'LowRiskFileTypes' -ErrorAction SilentlyContinue).LowRiskFileTypes -eq $lowRisk) {
+    Remove-ItemProperty -Path $associations -Name 'LowRiskFileTypes'
+    Write-Output 'attachment policy: low-risk file types back to the default'
 }
 
 if ($userTools -or $wingetApps) {
