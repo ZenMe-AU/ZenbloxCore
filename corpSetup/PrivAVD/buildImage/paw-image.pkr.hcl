@@ -144,18 +144,22 @@ build {
     environment_vars = ["INSTALL_DEV_TOOLS=${var.INSTALL_DEV_TOOLS}"]
   }
 
-  # Enable Windows Update for production usage
-  # provisioner "windows-update" {
-  #   search_criteria = "IsInstalled=0"
-  #   filters = [
-  #     "exclude:$_.Title -like '*Preview*'",
-  #     # NB KB5007651 (Windows Security platform) can only be applied while a
-  #     #    user is logged in, so it never completes in a Packer WinRM session
-  #     #    and would loop the provisioner forever (documented upstream).
-  #     "exclude:$_.Title -like '*KB5007651*'",
-  #     "include:$true"
-  #   ]
-  # }
+  # Windows Update: every image ships with the current Windows updates
+  # (Erv, 2026-12-04). The build VM is the image's only internet-connected
+  # moment; a deployed PAW gets no updates until the update proxy exists, so a
+  # new image is how Windows patches reach the PAW for now. Adds ~30-60 min.
+  provisioner "windows-update" {
+    search_criteria = "IsInstalled=0"
+    filters = [
+      "exclude:$_.Title -like '*Preview*'",
+      # NB KB5007651 (Windows Security platform) can only be applied while a
+      #    user is logged in, so it never completes in a Packer WinRM session
+      #    and would loop the provisioner forever (documented upstream).
+      "exclude:$_.Title -like '*KB5007651*'",
+      "include:$true"
+    ]
+    update_limit = 25
+  }
 
   provisioner "windows-restart" {
     restart_timeout = "15m"
