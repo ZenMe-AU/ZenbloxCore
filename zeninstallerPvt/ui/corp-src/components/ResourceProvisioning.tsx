@@ -198,7 +198,7 @@ function NameEditor({ row, edit, onDone }: { row: ResourceRowData; edit: Resourc
 
 type ResourceListProps = {
   groups: readonly ResourceGroupData[];
-  provisioning: UseProvisioning; // The card's run; statuses come from it once started, before that from `exists`.
+  provisioning?: UseProvisioning;
   title: string;
   // The row whose name is open for editing, held by the card so it can decide what else may run meanwhile.
   editing: string | null;
@@ -206,7 +206,7 @@ type ResourceListProps = {
 };
 
 export function ResourceGroupList({ groups, provisioning, title, editing, onEditingChange: setEditing }: ResourceListProps) {
-  const { state, started, running } = provisioning;
+  const { state = {}, started = false, running = false } = provisioning ?? {};
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [fixed, setFixed] = useState<Record<string, boolean>>({}); // Rows whose new name waits for Retry & continue.
   const itemCount = groups.reduce((sum, group) => sum + group.rows.length, 0);
@@ -316,7 +316,7 @@ export function ResourceGroupList({ groups, provisioning, title, editing, onEdit
                                   size="small"
                                   onClick={() => {
                                     setFixed((current) => ({ ...current, [row.key]: false }));
-                                    void provisioning.retry(retryIds);
+                                    void provisioning?.retry(retryIds);
                                   }}
                                 >
                                   {needsName ? "Retry & continue" : "Retry"}
