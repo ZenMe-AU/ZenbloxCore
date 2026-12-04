@@ -329,18 +329,20 @@ describe("PawImageV2", () => {
     await card.unmount();
   });
 
-  it("reads the deploy result again on Refresh, along with reloading the variables", async () => {
+  it("clears an ended terminal and reads the deploy result again on Refresh, along with reloading the variables", async () => {
     setGithubTarget(store);
     setGallery(store, "complete");
+    const clear = vi.fn();
     const refresh = vi.fn(async () => {});
     const onRefresh = vi.fn();
-    mocks.deployment.mockReturnValue(deployment({ refresh }));
+    mocks.deployment.mockReturnValue(deployment({ terminal: { clear }, refresh }));
     mocks.variables.mockReturnValue({ ...variables, onRefresh, target, values: savedSettings });
     const card = await renderCard(store);
     // The Deploy row's Refresh, after the Prerequisites table's own.
     const refreshButton = [...card.container.querySelectorAll("button")].filter((element) => element.textContent === "Refresh").at(-1)!;
     await act(async () => refreshButton.click());
     expect(onRefresh).toHaveBeenCalled();
+    expect(clear).toHaveBeenCalled();
     expect(refresh).toHaveBeenCalled();
     await card.unmount();
   });

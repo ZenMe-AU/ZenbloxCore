@@ -317,6 +317,7 @@ export function PrivAvdDeployContent({
               void variables.onRefresh();
               void found.refetch();
               void privAvd.refresh(); // The deploy result too, e.g. a run started in GitHub Actions.
+              privAvd.terminal.clear(); // An ended session's terminal goes; a running one stays.
             }}
           />
         </Box>
