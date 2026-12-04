@@ -69,7 +69,7 @@ export function useGithubEnvironment(opts: UseGithubEnvironmentParams): UseGithu
     branchMatchError,
     envsLoaded: !environmentsQuery.isPending,
     envLoading: environmentsQuery.isFetching,
-    status: environmentsQuery.isError ? "error" : environmentsQuery.isFetching ? "loading" : status,
+    status: environmentsQuery.isLoadingError ? "error" : environmentsQuery.isPending ? "loading" : status,
     envRefreshFailed: environmentsQuery.isError,
     onRefresh: () => { void environmentsQuery.refetch(); },
   };

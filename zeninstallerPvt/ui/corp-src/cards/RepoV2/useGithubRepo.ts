@@ -97,7 +97,7 @@ export function useGithubRepo(
     },
   });
   const templateName = verificationQuery.data?.templateName ?? null;
-  const templateStatus = verificationQuery.isError
+  const templateStatus = verificationQuery.isLoadingError
     ? "error"
     : selectedRepo?.isNew || !selectedRepo
       ? "not_clone"
@@ -195,17 +195,17 @@ export function useGithubRepo(
     }
   }, [api, branchKey, selectedAccount, selectedRepo, sourceBranch, verificationQuery]);
 
-  const repoError = accountsQuery.isError
+  const repoError = accountsQuery.isLoadingError
     ? "Could not load GitHub accounts"
-    : reposQuery.isError
+    : reposQuery.isLoadingError
       ? "Could not load repositories"
-      : verificationQuery.isError
+      : verificationQuery.isLoadingError
         ? `Could not verify repository template: ${verificationQuery.error instanceof Error ? verificationQuery.error.message : String(verificationQuery.error)}`
         : null;
   const status: RepoStatus = selectedRepo?.isNew ? "warning"
     : !selectedAccount || !selectedRepo ? "idle"
     : verificationQuery.isPending ? "loading"
-    : verificationQuery.isError ? "error"
+    : verificationQuery.isLoadingError ? "error"
     : templateStatus === "ready" ? "complete" : "warning";
 
   return {
