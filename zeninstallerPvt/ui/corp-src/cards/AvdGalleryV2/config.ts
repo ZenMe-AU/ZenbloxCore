@@ -48,6 +48,7 @@ export const PRIVAVD_GALLERY_RESOURCES = [
     setting: true,
     defaultValue: DEFAULT_AZURE_LOCATION,
     editable: true,
+    options: [], // AvdGalleryV2 fills in the subscription's regions.
     hint: "Azure region for every PAW resource, e.g. australiaeast",
   },
 ] as const satisfies readonly PrivAvdResource[];
