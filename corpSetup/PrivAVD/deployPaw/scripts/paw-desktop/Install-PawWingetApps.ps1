@@ -75,7 +75,18 @@ function Get-Winget {
     $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'
     if (-not (Test-Path -LiteralPath $alias)) {
         Write-PawLog $log 'winget is not set up for you yet - registering App Installer'
-        Add-AppxPackage -RegisterByFamilyName -MainPackage 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe'
+        try { Add-AppxPackage -RegisterByFamilyName -MainPackage 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe' }
+        catch {
+            # Windows can drop the image's App Installer provisioning (erv16).
+            # Images from 2026-12 on keep a copy of the release files; install
+            # it for this user from there (no admin rights needed).
+            $keep = Join-Path $env:ProgramData 'Zenblox\AppInstaller'
+            $bundle = Join-Path $keep 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
+            if (-not (Test-Path -LiteralPath $bundle)) { throw }
+            Write-PawLog $log "registering failed ($($_.Exception.Message.Split([char]10)[0].Trim())) - installing App Installer from $keep"
+            $deps = @(Get-ChildItem -LiteralPath (Join-Path $keep 'deps') -File -ErrorAction SilentlyContinue | ForEach-Object FullName)
+            Add-AppxPackage -Path $bundle -DependencyPath $deps -ForceApplicationShutdown
+        }
         for ($i = 0; $i -lt 10 -and -not (Test-Path -LiteralPath $alias); $i++) { Start-Sleep -Seconds 2 }
     }
     if (Test-Path -LiteralPath $alias) { return $alias }

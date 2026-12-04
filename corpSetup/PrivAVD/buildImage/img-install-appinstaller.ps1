@@ -17,6 +17,15 @@
 # Older versions still installed for a build-time user are removed at the end,
 # so sysprep does not stop on "installed for a user, but not provisioned for
 # all users".
+#
+# Windows can drop the provisioning between the image capture and a session
+# host's first boot (erv16, 2026-12-04: provisioned at build, gone on the
+# deployed host, only the unregistrable x64 files left, so nobody had winget).
+# So the image also keeps its own copy of the release files in
+# C:\ProgramData\Zenblox\AppInstaller (admins/SYSTEM write, users read), plus
+# a startup task (SYSTEM) that provisions App Installer again from that copy
+# whenever it is missing. Users then get winget at their next sign-in, and the
+# PAW winget shortcut can install it for one user from the same copy.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -28,6 +37,10 @@ $Files = [ordered]@{
     'e53e159d00e04f729cc2180cffd1c02e_License1.xml'           = 'BCB15118EC47DF24E3E6013A7006147C3A15B3A8104ED660FE87C8B4ED01F485'
 }
 $Work = Join-Path $env:SystemRoot 'Temp\appinstaller'
+$BundleVersion = [version]'2026.917.151.0'   # what Get-AppxProvisionedPackage reports for that release
+$Keep = Join-Path $env:ProgramData 'Zenblox\AppInstaller'
+$TaskName = 'PAW App Installer repair'
+$TaskPath = '\Zenblox\'
 
 function Write-Phase([string] $Message) {
     Write-Host ">> $Message" -ForegroundColor Cyan
@@ -65,12 +78,78 @@ function Install-AppInstaller {
         ForEach-Object FullName)
     if ($x64.Count -eq 0) { throw 'no x64 dependency packages in DesktopAppInstaller_Dependencies.zip' }
     Write-Host "  dependencies: $(($x64 | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')"
+    $script:DependencyFiles = $x64
     Add-AppxProvisionedPackage -Online `
         -PackagePath (Join-Path $Work 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle') `
         -DependencyPackagePath $x64 `
         -LicensePath (Join-Path $Work 'e53e159d00e04f729cc2180cffd1c02e_License1.xml') | Out-Null
     $provisioned = @(Get-AppxProvisionedPackage -Online | Where-Object DisplayName -eq 'Microsoft.DesktopAppInstaller' | ForEach-Object Version)
     Write-Host "  provisioned: $($provisioned -join ', ')"
+}
+
+function Save-RepairCopy {
+    Write-Phase "Keeping a copy for the startup repair task in $Keep"
+    New-Item -ItemType Directory -Force -Path $Keep | Out-Null
+    # Only admins and SYSTEM may change what a SYSTEM task runs; users read.
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $none = [System.Security.AccessControl.PropagationFlags]::None
+    foreach ($rule in @(
+            @('S-1-5-18', 'FullControl'),       # SYSTEM
+            @('S-1-5-32-544', 'FullControl'),   # Administrators
+            @('S-1-5-32-545', 'ReadAndExecute') # Users
+        )) {
+        $sid = New-Object System.Security.Principal.SecurityIdentifier($rule[0])
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, $rule[1], $inherit, $none, 'Allow')))
+    }
+    Set-Acl -LiteralPath $Keep -AclObject $acl
+    $depsKeep = Join-Path $Keep 'deps'
+    New-Item -ItemType Directory -Force -Path $depsKeep | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Work 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle') -Destination $Keep -Force
+    Copy-Item -LiteralPath (Join-Path $Work 'e53e159d00e04f729cc2180cffd1c02e_License1.xml') -Destination $Keep -Force
+    foreach ($d in $script:DependencyFiles) { Copy-Item -LiteralPath $d -Destination $depsKeep -Force }
+
+    $repair = @'
+# Provisions App Installer (winget) for every user again when Windows has
+# dropped it. Runs at startup as SYSTEM (task \Zenblox\PAW App Installer repair),
+# from the copy the image build left in this folder. Log: repair.log here.
+$ErrorActionPreference = 'Stop'
+$dir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$log = Join-Path $dir 'repair.log'
+$want = [version]'__BUNDLE_VERSION__'
+function Write-Log([string] $m) {
+    if ((Test-Path -LiteralPath $log) -and (Get-Item -LiteralPath $log).Length -gt 200KB) { Remove-Item -LiteralPath $log -Force }
+    Add-Content -LiteralPath $log -Value ('{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m)
+}
+try {
+    $have = @(Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq 'Microsoft.DesktopAppInstaller' -and [version]$_.Version -ge $want })
+    if ($have.Count -gt 0) { Write-Log "ok: App Installer $($have[0].Version) is provisioned"; exit 0 }
+    Write-Log 'App Installer is not provisioned - provisioning it from the image copy'
+    Add-AppxProvisionedPackage -Online `
+        -PackagePath (Join-Path $dir 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle') `
+        -DependencyPackagePath @(Get-ChildItem -LiteralPath (Join-Path $dir 'deps') -File | ForEach-Object FullName) `
+        -LicensePath (Join-Path $dir 'e53e159d00e04f729cc2180cffd1c02e_License1.xml') | Out-Null
+    $now = @(Get-AppxProvisionedPackage -Online | Where-Object DisplayName -eq 'Microsoft.DesktopAppInstaller' | ForEach-Object Version)
+    Write-Log "provisioned again: $($now -join ', ') (users get it at their next sign-in)"
+}
+catch {
+    Write-Log "FAILED: $($_.Exception.Message)"
+    exit 1
+}
+'@
+    $repair = $repair.Replace('__BUNDLE_VERSION__', $BundleVersion.ToString())
+    $repairScript = Join-Path $Keep 'Repair-PawAppInstaller.ps1'
+    [System.IO.File]::WriteAllText($repairScript, $repair, (New-Object System.Text.UTF8Encoding($false)))
+
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
+        -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$repairScript`""
+    $trigger = New-ScheduledTaskTrigger -AtStartup
+    $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -StartWhenAvailable
+    Register-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -Action $action -Trigger $trigger `
+        -Principal $principal -Settings $settings -Force | Out-Null
+    Write-Host "  copy kept, startup task $TaskPath$TaskName registered"
 }
 
 function Remove-OldUserCopies {
@@ -99,11 +178,13 @@ function Test-AppInstaller {
             @($_.PackageUserInformation | Where-Object { "$($_.InstallState)" -eq 'Installed' }).Count -gt 0
         })
     if ($stillOld.Count -gt 0) { throw "an older App Installer is still installed for a user (sysprep would stop): $($stillOld.PackageFullName -join ', ')" }
+    if (-not (Get-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue)) { throw "startup task $TaskPath$TaskName is missing" }
     Write-Host "  App Installer $($new[0].Version) is provisioned for every user." -ForegroundColor Green
 }
 
 Save-ReleaseFiles
 Install-AppInstaller
+Save-RepairCopy
 Remove-OldUserCopies
 Test-AppInstaller
 Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue
