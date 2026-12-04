@@ -264,7 +264,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
         onEditingChange={setEditingName}
       />
 
-      {started && <DeploymentDetails provisioning={hosting} footer={<ProcessRetryNotice started={started} />} />}
+      <DeploymentDetails provisioning={hosting} footer={<ProcessRetryNotice started={started} />} />
 
       <ResultsPanel baseCardContext={baseCardContext} privateContext={privateContext} />
     </>
