@@ -10,8 +10,9 @@ import AzureAccessCheck from "../../components/AzureAccessCheck";
 import BaseCard from "../../components/BaseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel";
 import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
+import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import ViewLink from "../../components/ViewLink";
-import { DEPLOY_WORKFLOW } from "../../hooks/util/usePrivAvdDeployV2";
+import { DEPLOY_WORKFLOW, hiddenVariableKeys, savedVariableKeys } from "../../hooks/util/usePrivAvdDeployV2";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
 import { PRIVAVD_PAW_DESCRIPTION, PRIVAVD_PAW_RESOURCES } from "./config";
 import { usePawDeployV2, type UsePawDeployV2 } from "./usePawDeployV2";
@@ -36,13 +37,14 @@ function Action({ privateContext }: Pick<UsePawDeployV2, "privateContext">) {
 
 function CardContentMain({ baseCardContext, privateContext }: UsePawDeployV2) {
   void baseCardContext;
-  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed } = privateContext;
+  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken } = privateContext;
   const target = variables.target;
-  const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
+  const [resultsOpen, setResultsOpen] = useState(false);
   return (
     <>
       <Intro />
       <PrivAvdDeployContent
+        prerequisites={(access.status === "warning" || access.status === "error") && <AzureAccessCheck access={access} resourceAccess />}
         resources={PRIVAVD_PAW_RESOURCES}
         privAvd={deployment}
         account={target?.account ?? null}
@@ -51,6 +53,8 @@ function CardContentMain({ baseCardContext, privateContext }: UsePawDeployV2) {
         variables={variables}
         fetchLog={fetchLog}
         deployBlocked={!deployAllowed}
+        tenantId={tenantId}
+        getAzureToken={getAzureToken}
         saveVariable={async (key, value, savedValue) => {
           const api = variables.api;
           if (!api || !target) throw new Error("Connect to GitHub and select an environment before saving variables");
@@ -59,9 +63,15 @@ function CardContentMain({ baseCardContext, privateContext }: UsePawDeployV2) {
           );
         }}
       />
-      {(access.status === "warning" || access.status === "error") && (
-        <CollapsiblePanel label="Prerequisites" id="paw-deploy-v2-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
-          <AzureAccessCheck access={access} resourceAccess />
+      {target && (
+        <CollapsiblePanel label="Results" id="paw-deploy-v2-results" open={resultsOpen} onToggle={() => setResultsOpen((open) => !open)}>
+          <CloudVariableDetailV2
+            key={JSON.stringify([target.account.id, target.repository.name, target.environment.name])}
+            keys={savedVariableKeys(PRIVAVD_PAW_RESOURCES)}
+            hiddenKeys={hiddenVariableKeys(PRIVAVD_PAW_RESOURCES)}
+            variables={variables}
+            title="Results saved to GitHub"
+          />
         </CollapsiblePanel>
       )}
     </>

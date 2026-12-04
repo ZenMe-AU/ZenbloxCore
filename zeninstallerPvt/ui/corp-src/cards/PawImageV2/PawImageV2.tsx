@@ -4,11 +4,10 @@
  */
 
 import { Box, Typography } from "@mui/material";
-import { useState, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import type { AppContext } from "../../appContext";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
 import BaseCard from "../../components/BaseCard";
-import CollapsiblePanel from "../../components/CollapsiblePanel";
 import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
 import ViewLink from "../../components/ViewLink";
 import { DEPLOY_WORKFLOW } from "../../hooks/util/usePrivAvdDeployV2";
@@ -36,13 +35,13 @@ function Action({ privateContext }: Pick<UsePawImageV2, "privateContext">) {
 
 function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
   void baseCardContext;
-  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed } = privateContext;
+  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken } = privateContext;
   const target = variables.target;
-  const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   return (
     <>
       <Intro />
       <PrivAvdDeployContent
+        prerequisites={(access.status === "warning" || access.status === "error") && <AzureAccessCheck access={access} resourceAccess />}
         resources={PRIVAVD_IMAGE_RESOURCES}
         privAvd={deployment}
         account={target?.account ?? null}
@@ -51,6 +50,8 @@ function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
         variables={variables}
         fetchLog={fetchLog}
         deployBlocked={!deployAllowed}
+        tenantId={tenantId}
+        getAzureToken={getAzureToken}
         saveVariable={async (key, value, savedValue) => {
           const api = variables.api;
           if (!api || !target) throw new Error("Connect to GitHub and select an environment before saving variables");
@@ -59,11 +60,6 @@ function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
           );
         }}
       />
-      {(access.status === "warning" || access.status === "error") && (
-        <CollapsiblePanel label="Prerequisites" id="paw-image-v2-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
-          <AzureAccessCheck access={access} resourceAccess />
-        </CollapsiblePanel>
-      )}
     </>
   );
 }

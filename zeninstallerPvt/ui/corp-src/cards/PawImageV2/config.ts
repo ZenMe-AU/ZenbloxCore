@@ -14,11 +14,28 @@ export const PRIVAVD_IMAGE_DESCRIPTION =
 
 export const PRIVAVD_IMAGE_RESOURCES = [
   {
+    key: "gallery-resource-group",
+    label: "Resource group",
+    group: true,
+    defaultValue: "",
+    // Made by PAW image gallery 2; the build adds to it.
+    display: (value) => value("TF_VAR_GALLERY_RG"),
+    arm: (value) => ({ resourceGroup: value("TF_VAR_GALLERY_RG"), apiVersion: "2021-04-01" }),
+  },
+  {
     key: "TF_VAR_IMAGE_VERSION",
     label: "Image version",
+    setting: true,
     defaultValue: "1.0",
     editable: true,
-    hint: "Major.minor — each build appends a timestamp as the patch number",
+    hint: "Major.minor, e.g. 1.0",
+  },
+  {
+    key: "TF_VAR_BUILD_VM_SIZE",
+    label: "Build VM size",
+    setting: true,
+    defaultValue: "Standard_D4as_v6",
+    editable: true,
   },
 ] as const satisfies readonly PrivAvdResource[];
 

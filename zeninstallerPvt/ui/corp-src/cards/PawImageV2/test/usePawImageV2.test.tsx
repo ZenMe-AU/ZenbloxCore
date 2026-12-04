@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({ deployment: vi.fn(), variables: vi.fn(), acces
 vi.mock("../../../hooks/util/usePrivAvdDeployV2", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../hooks/util/usePrivAvdDeployV2")>()),
   usePrivAvdDeployV2: mocks.deployment,
+  // Nothing is found in Azure.
+  usePrivAvdFound: () => ({ data: [], refetch: () => {} }),
 }));
 vi.mock("../../../hooks/useGithubVariablesV2", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../hooks/useGithubVariablesV2")>()),
@@ -34,7 +36,8 @@ const target = {
   repository: { id: 2, name: "repo", htmlUrl: "https://github.com/example/repo" },
   environment: { id: 3, name: "prod", settingsUrl: "https://github.com/example/repo/settings/environments/3" },
 };
-const variables = { values: {}, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null };
+// Both settings saved to GitHub, so Deploy waits only on the card's own checks.
+const variables = { values: { TF_VAR_IMAGE_VERSION: "1.0", TF_VAR_BUILD_VM_SIZE: "Standard_D4as_v6" }, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null };
 
 function setGallery(store: ReturnType<typeof createAppContext>, status: "ready" | "complete") {
   store.update(avdGalleryCardId, { title: "PAW image gallery 2", prerequisiteIds: [], currentBaseCardStatus: status, currentStatus: status });

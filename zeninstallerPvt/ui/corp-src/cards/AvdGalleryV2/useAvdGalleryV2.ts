@@ -5,6 +5,7 @@
 
 import { useEffect, useReducer } from "react";
 import type { AppContext } from "../../appContext";
+import type { AzureTokenGetter } from "../../auth/msal";
 import { useCardAppContext } from "../../components/useBaseCard";
 import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
 import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
@@ -34,6 +35,8 @@ export interface UseAvdGalleryV2 {
     fetchLog: ReturnType<typeof useGithubTargetV2>["fetchLog"];
     access: CardResourceAccessV2;
     deployAllowed: boolean;
+    tenantId: string | undefined; // Portal links open in this tenant.
+    getAzureToken: AzureTokenGetter; // Finds the deployed resources in Azure.
   };
 }
 
@@ -121,6 +124,6 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   const deployAllowed = canTransition(state, "action") && access.status === "ready";
   return {
     baseCardContext,
-    privateContext: { appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed },
+    privateContext: { appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken },
   };
 }

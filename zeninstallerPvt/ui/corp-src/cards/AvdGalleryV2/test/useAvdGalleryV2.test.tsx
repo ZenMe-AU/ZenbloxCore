@@ -28,6 +28,8 @@ vi.mock("../../../hooks/util/useAzureCardAccessV2", () => ({
 vi.mock("../../../hooks/util/usePrivAvdDeployV2", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../hooks/util/usePrivAvdDeployV2")>()),
   usePrivAvdDeployV2: deploymentHook,
+  // Nothing is found in Azure.
+  usePrivAvdFound: () => ({ data: [], refetch: () => {} }),
 }));
 
 vi.mock("../../../components/RemoteTerminal/RemoteTerminal", () => ({ default: () => null }));
@@ -74,7 +76,7 @@ describe("AvdGalleryV2", () => {
       deploy: vi.fn(),
     });
     variablesHook.mockReturnValue({
-      values: {},
+      values: { TF_VAR_PAW_LOCATION: "australiaeast" }, // Saved, so Deploy waits only on the card's own checks.
       loading: false,
       refreshing: false,
       error: false,
