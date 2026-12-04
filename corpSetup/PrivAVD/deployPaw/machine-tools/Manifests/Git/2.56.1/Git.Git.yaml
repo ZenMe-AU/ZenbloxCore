@@ -1,0 +1,33 @@
+# PAW winget manifest (template), MACHINE-WIDE. Source: ZenbloxCore
+# deployPaw/machine-tools/Manifests. For PAW images with the developer tools
+# built in (INSTALL_DEV_TOOLS=true): same installer and switches as
+# buildImage/img-install-devtools.ps1, so winget sees the image's copy as this
+# package and a newer approved version upgrades it in place for every user.
+# Upload it to the Artifact Keeper repository paw-approved at the same path
+# (Manifests/<App>/<Version>/...) together with its installer under
+# Installers/<App>/<Version>/. The publish job fills in InstallerUrl and
+# InstallerSha256. Installing needs admin rights (machine scope): users with
+# the image's version already get "already installed" from the PAW shortcut.
+PackageIdentifier: Git.Git
+PackageVersion: 2.56.1
+PackageLocale: en-US
+Publisher: The Git Development Community
+PackageName: Git
+License: GPL-2.0-only
+ShortDescription: Git for Windows (machine-wide).
+InstallerType: inno
+Scope: machine
+InstallerSwitches:
+  Custom: /NOCANCEL /CLOSEAPPLICATIONS /o:PathOption=Cmd /o:DefaultBranchOption=main /o:CURLOption=WinSSL
+UpgradeBehavior: install
+Commands:
+- git
+Installers:
+- Architecture: x64
+  InstallerUrl: Git-2.56.1-64-bit.exe
+  ProductCode: Git_is1
+  AppsAndFeaturesEntries:
+  - DisplayName: Git
+    ProductCode: Git_is1
+ManifestType: singleton
+ManifestVersion: 1.6.0

@@ -50,23 +50,47 @@ function Get-Packages([string] $Root) {
     $files = @(Get-ChildItem -LiteralPath $Root -Recurse -File -ErrorAction Stop |
         Where-Object { $_.Extension -eq '.yaml' -or $_.Extension -eq '.yml' })
     foreach ($group in ($files | Group-Object DirectoryName)) {
-        $id = $null; $version = $null
+        $id = $null; $version = $null; $commands = @()
         foreach ($file in $group.Group) {
-            foreach ($line in (Get-Content -LiteralPath $file.FullName -TotalCount 80)) {
+            $inCommands = $false
+            foreach ($line in (Get-Content -LiteralPath $file.FullName -TotalCount 120)) {
                 if (-not $id -and $line -match '^PackageIdentifier:\s*[''"]?([^''"\s#]+)') { $id = $Matches[1] }
                 if (-not $version -and $line -match '^PackageVersion:\s*[''"]?([^''"\s#]+)') { $version = $Matches[1] }
+                # top-level "Commands:" list (the commands the package puts on PATH)
+                if ($line -match '^Commands:\s*$') { $inCommands = $true; continue }
+                if ($inCommands) {
+                    if ($line -match '^-\s*[''"]?([A-Za-z0-9_.-]+)') { $commands += $Matches[1] } else { $inCommands = $false }
+                }
             }
         }
         if (-not ($id -and $version)) { continue }
         $old = $newest[$id]
         if (-not $old -or (Compare-Version $version $old.Version) -gt 0) {
-            $newest[$id] = [pscustomobject]@{ Id = $id; Version = $version; Folder = $group.Name }
+            $newest[$id] = [pscustomobject]@{ Id = $id; Version = $version; Folder = $group.Name; Commands = $commands }
         }
     }
     if ($files.Count -gt 0 -and $newest.Count -eq 0) {
         Write-PawLog $log "found $($files.Count) manifest file(s) in $Root, but none has a PackageIdentifier and PackageVersion"
     }
     return @($newest.Values | Sort-Object Id)
+}
+
+function Test-AlreadyOnPath([object] $Package) {
+    # True when the package's first command is already on PATH and reports
+    # this version or newer, e.g. the developer tools built into the PAW image
+    # for the whole machine. Installing again would only add a per-user copy.
+    if (-not $Package.Commands -or $Package.Commands.Count -eq 0) { return $false }
+    $cmd = Get-Command $Package.Commands[0] -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $cmd) { return $false }
+    $eap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $out = (@(& $cmd.Source --version 2>$null) | Select-Object -First 3) -join ' ' }
+    catch { $out = '' }
+    finally { $ErrorActionPreference = $eap }
+    foreach ($m in [regex]::Matches($out, '\d+(\.\d+){1,3}')) {
+        if ((Compare-Version $m.Value $Package.Version) -ge 0) { return $true }
+    }
+    return $false
 }
 
 function Get-Winget {
@@ -123,6 +147,10 @@ try {
         $label = "$($p.Id) $($p.Version)"
         if ($state[$p.Id] -and $state[$p.Id].version -eq $p.Version) {
             Write-PawLog $log "$label`: already installed"
+            continue
+        }
+        if (Test-AlreadyOnPath $p) {
+            Write-PawLog $log "$label`: already installed on this PC ($($p.Commands[0]) is this version or newer)"
             continue
         }
         Write-PawLog $log "$label`: installing from $($p.Folder)" 'Cyan'
