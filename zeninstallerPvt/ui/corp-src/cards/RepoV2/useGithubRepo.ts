@@ -58,7 +58,6 @@ export function useGithubRepo(
   const accountsQuery = useQuery({
     queryKey: ["repo_v2", "accounts", userLogin],
     enabled: !!userLogin && !!api,
-    staleTime: 5 * 60 * 1000,
     queryFn: async () => (await api!.fetchOrgList()).map((account) => ({ ...account, htmlUrl: getGithubUserUrl(account.login) })),
   });
   const accountList: GithubAccount[] = accountsQuery.data ?? [];
@@ -71,7 +70,6 @@ export function useGithubRepo(
   const reposQuery = useQuery({
     queryKey: ["repo_v2", "repositories", userLogin, selectedAccount?.id],
     enabled: !!api && !!selectedAccount,
-    staleTime: 5 * 60 * 1000,
     queryFn: () => api!.fetchRepos(selectedAccount!),
   });
   const repoList: GithubRepository[] = reposQuery.data ?? [];

@@ -5,7 +5,6 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AZURE_LOOKUP_CACHE_MS } from "./config";
 import {
   resourceGroupExists,
   findStorageAccountGroup,
@@ -74,7 +73,6 @@ export function useFrontendPart({
     queryKey: ["core_infra_v2", "frontend-exists", azureAccount?.homeAccountId, subscriptionId, tenantId, resourceGroupName, webStorageAccountName, runNonce],
     enabled: !!azureAccount && !!subscriptionId,
     staleTime: Infinity,
-    gcTime: AZURE_LOOKUP_CACHE_MS, // A company code or domain tried in the last hour answers from the cache.
     retry: false,
     queryFn: async () => {
       const [rg, storage] = await Promise.all([
