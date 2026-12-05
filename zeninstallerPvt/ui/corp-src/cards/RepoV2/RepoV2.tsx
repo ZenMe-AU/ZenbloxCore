@@ -5,7 +5,7 @@
 
 import { Box } from "@mui/material";
 import type { AppContext } from "../../appContext";
-import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import ViewLink from "../../components/ViewLink";
 import RepoDetail, { Intro as RepoDetailIntro } from "./RepoDetail";
 import EnvDetail from "./EnvDetail";

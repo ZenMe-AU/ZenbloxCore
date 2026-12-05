@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useId, useState } from "react";
-import { Box, Button, ButtonBase, CircularProgress, Collapse, IconButton, InputAdornment, TextField, Tooltip, Typography } from "@mui/material";
+import { Box, Button, ButtonBase, CircularProgress, Collapse, IconButton, InputAdornment, ListItemIcon, ListItemText, Menu, MenuItem, TextField, Tooltip, Typography } from "@mui/material";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
@@ -14,6 +14,8 @@ import BlockIcon from "@mui/icons-material/Block";
 import ClearIcon from "@mui/icons-material/Clear";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import UndoIcon from "@mui/icons-material/Undo";
+import VisibilityIcon from "@mui/icons-material/Visibility";
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import type {
   Account,
   AzureAccount,
@@ -41,7 +43,7 @@ import { assessPrerequisites, isPlanBehind, type PrerequisiteAssessment } from "
 import { getVariableDisplayName } from "../../logic/variables";
 import ViewLink from "../ViewLink";
 import { getWorkflowRunUrl } from "../../logic/github";
-import BaseCard from "../BaseCard";
+import BaseCard from "../baseCard";
 import type { BaseCardContext, Lifecycle } from "../basecardlifecycle";
 import FieldLabel from "../FieldLabel";
 import InfoTip from "../InfoTip";
@@ -382,6 +384,8 @@ function BaseGithubActionsContent({
   const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   const [planOutputOpen, setPlanOutputOpen] = useState(false);
   const [prevPrerequisiteState, setPrevPrerequisiteState] = useState<{ blocked: boolean; changed: number } | null>(null);
+  const [showCardInfo, setShowCardInfo] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ mouseX: number; mouseY: number } | null>(null);
   const {
     readPlan,
     readPlanPending,
@@ -670,6 +674,22 @@ function BaseGithubActionsContent({
     );
   };
 
+  const renderCardInfo = () => showCardInfo ? (
+    <>
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.25 }}>
+        Card ID: {card.cardId}
+      </Typography>
+      <Box sx={{ p: 2, border: "1px solid", borderColor: "divider", borderRadius: 1, bgcolor: "background.paper" }}>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          State diagram placeholder
+        </Typography>
+        <Typography variant="caption" color="text.disabled">
+          Deployment state machine visualization coming soon
+        </Typography>
+      </Box>
+    </>
+  ) : null;
+
   const lifecycle = toBaseCardLifecycle(card, accessError);
   const baseCardContext: BaseCardContext = {
     cardId: card.cardId as BaseCardContext["cardId"],
@@ -683,49 +703,79 @@ function BaseGithubActionsContent({
   };
 
   return (
-    <BaseCard
-      baseCardContext={baseCardContext}
-      expanded={card.expanded}
-      onToggle={card.onToggle}
-      action={!card.locked && !card.unavailable
-        ? <Action repoFullName={repoFullName} runId={stage.runId} />
-        : undefined}
-      blockedIntro={renderOperationIntro()}
-      blockedContent={(
-        <>
-          <Typography sx={{ typography: "body1", color: "text.secondary" }}>
-            Complete these setup steps first.
-          </Typography>
-          {card.requirements.map((requirement) => (
-            <Typography
-              key={requirement.target}
-              className="req-label"
-              component="button"
-              type="button"
-              onClick={() => card.onRequirementClick(requirement.target)}
-              sx={{
-                alignSelf: "flex-start",
-                fontWeight: 500,
-                color: "primary.main",
-                border: 0,
-                p: 0,
-                background: "none",
-                cursor: "pointer",
-              }}
-            >
-              {requirement.label}
-            </Typography>
-          ))}
-        </>
-      )}
-    >
-      <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        {renderOperationIntro()}
-        {renderPrerequisitesSection()}
-        {renderPlanSection()}
-        {renderLastDeployment()}
+    <>
+      <Box
+        onContextMenu={card.expanded ? (event) => {
+          event.preventDefault();
+          setContextMenu({ mouseX: event.clientX + 2, mouseY: event.clientY - 6 });
+        } : undefined}
+      >
+        <BaseCard
+          baseCardContext={baseCardContext}
+          expanded={card.expanded}
+          onToggle={card.onToggle}
+          action={!card.locked && !card.unavailable
+            ? <Action repoFullName={repoFullName} runId={stage.runId} />
+            : undefined}
+          blockedIntro={renderOperationIntro()}
+          blockedContent={(
+            <>
+              <Typography sx={{ typography: "body1", color: "text.secondary" }}>
+                Complete these setup steps first.
+              </Typography>
+              {card.requirements.map((requirement) => (
+                <Typography
+                  key={requirement.target}
+                  className="req-label"
+                  component="button"
+                  type="button"
+                  onClick={() => card.onRequirementClick(requirement.target)}
+                  sx={{
+                    alignSelf: "flex-start",
+                    fontWeight: 500,
+                    color: "primary.main",
+                    border: 0,
+                    p: 0,
+                    background: "none",
+                    cursor: "pointer",
+                  }}
+                >
+                  {requirement.label}
+                </Typography>
+              ))}
+            </>
+          )}
+        >
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            {renderCardInfo()}
+            {renderOperationIntro()}
+            {renderPrerequisitesSection()}
+            {renderPlanSection()}
+            {renderLastDeployment()}
+          </Box>
+        </BaseCard>
       </Box>
-    </BaseCard>
+      <Menu
+        open={contextMenu !== null}
+        onClose={() => setContextMenu(null)}
+        anchorReference="anchorPosition"
+        anchorPosition={contextMenu ? { top: contextMenu.mouseY, left: contextMenu.mouseX } : undefined}
+      >
+        <MenuItem
+          role="menuitemcheckbox"
+          aria-checked={showCardInfo}
+          onClick={() => {
+            setShowCardInfo((visible) => !visible);
+            setContextMenu(null);
+          }}
+        >
+          <ListItemIcon>
+            {showCardInfo ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
+          </ListItemIcon>
+          <ListItemText>{showCardInfo ? "Hide card info" : "Show card info"}</ListItemText>
+        </MenuItem>
+      </Menu>
+    </>
   );
 }
 

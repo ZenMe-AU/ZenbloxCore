@@ -5,7 +5,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
-import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import Caption from "../../components/Caption";
 import ErrorText from "../../components/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";

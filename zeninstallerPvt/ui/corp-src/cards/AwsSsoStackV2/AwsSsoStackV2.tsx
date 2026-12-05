@@ -9,7 +9,7 @@ import CheckIcon from "@mui/icons-material/Check";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
 import RefreshIcon from "@mui/icons-material/Refresh";
-import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import ErrorText from "../../components/ErrorText";
 import ViewLink from "../../components/ViewLink";
 import WarningNotice from "../../components/WarningNotice";

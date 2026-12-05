@@ -7,7 +7,7 @@ import { Box, Button, Link, MenuItem, Select, Typography } from "@mui/material";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import type { AppContext } from "../../appContext";
 import { warningMessageIconSx } from "../../config/styles";
-import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import FieldLabel from "../../components/FieldLabel";
 import ViewLink from "../../components/ViewLink";
 import { AZURE_SUBSCRIPTIONS_URL, getAzureSubscriptionUrl } from "../../logic/consoleUrls";

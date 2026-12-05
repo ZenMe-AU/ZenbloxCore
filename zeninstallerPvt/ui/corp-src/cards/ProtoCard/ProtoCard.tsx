@@ -41,7 +41,7 @@ import { useRef, useState, type ReactElement } from "react";
 import { stringify } from "yaml";
 import { Box, Button, TextField, Typography } from "@mui/material";
 import type { AppContext } from "../../appContext";
-import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import type { BaseCardContext, Lifecycle } from "../../components/useBaseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel";
 import ViewLink from "../../components/ViewLink";
@@ -340,7 +340,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseProtoCard) {
  * 4. action prop: Set to the external link/action shown in BaseCard header
  *
  * DEVELOPER DIRECTIVE: CardEntrypoint uses CardEntrypointProps from BaseCard.
- * - Import: `import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard"`
+ * - Import: `import BaseCard, { type CardEntrypointProps } from "../../components/baseCard"`
  * - Use function syntax: `function CardEntrypoint({ appCtx }: CardEntrypointProps)`
  * - Do NOT use arrow functions or bare parameter types: `(appCtx: AppContext) => {...}` will not work with JSX
  * This pattern ensures React can properly instantiate the component via JSX syntax.

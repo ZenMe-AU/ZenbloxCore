@@ -8,7 +8,7 @@ import {
   Box, Button, Checkbox, FormControlLabel, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from "@mui/material";
 import type { Theme } from "@mui/material/styles";
-import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CopyRow from "../../components/CopyRow";
 import ErrorText from "../../components/ErrorText";
 import ExternalLink from "../../components/ExternalLink";

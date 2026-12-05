@@ -7,7 +7,7 @@ import { Box, Typography } from "@mui/material";
 import { useMemo, type ReactElement } from "react";
 import type { AppContext } from "../../appContext";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
-import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel";
 import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
 import ViewLink from "../../components/ViewLink";

@@ -7,7 +7,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
 import { expect, it } from "vitest";
-import BaseCard from "../components/BaseCard";
+import BaseCard from "../components/baseCard";
 import StateDiagram from "../components/StateDiagram";
 import type { Lifecycle, StateGraph } from "../components/basecardlifecycle";
 import theme from "../theme";

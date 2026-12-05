@@ -15,10 +15,10 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { alpha, useTheme } from "@mui/material/styles";
-import type { AppContext } from "../appContext";
-import { borderHoverTint, borderTint } from "../config/styles";
-import type { BaseCardContext, Lifecycle, StateGraph } from "./basecardlifecycle";
-import StateDiagram, { type StateDiagramLayout } from "./StateDiagram";
+import type { AppContext } from "../../appContext";
+import { borderHoverTint, borderTint } from "../../config/styles";
+import type { BaseCardContext, Lifecycle, StateGraph } from "../basecardlifecycle";
+import StateDiagram, { type StateDiagramLayout } from "../StateDiagram";
 
 /**
  * Props for card entrypoint components.
