@@ -4,44 +4,16 @@
  */
 
 import type { AccountInfo } from "@azure/msal-browser";
+import type { AppContextCardId } from "../../appContext";
 
 export type AzureAccount = AccountInfo;
 
-export type CardId =
-  | "github_signup"
-  | "github_login"
-  | "github_login_v2"
-  | "azure_login"
-  | "azure_login_v2"
-  | "repo"
-  | "repo_v2"
-  | "azure_subscription"
-  | "azure_subscription_v2"
-  | "azure_app_registration"
-  | "azure_app_registration_v2"
-  | "core_infra"
-  | "backend_deploy"
-  | "web_deploy"
-  | "private_zeninstaller"
-  | "dns_verify"
-  | "access_pass"
-  | "global_groups"
-  | "create_admin_users"
-  | "aws_login"
-  | "privavd_gallery"
-  | "privavd_image"
-  | "privavd_paw"
-  | "proto_card"
-  | "aws_sso"
-  | "aws_sso_stack"
-  | `stage_${string}`;
-
 export type CardStatus = "idle" | "loading" | "complete" | "warning" | "error" | "skipped" | "unavailable" | "locked";
 
-export type Requirement = { label: string; target: CardId };
+export type Requirement = { label: string; target: AppContextCardId };
 
 export type CardChrome = {
-  cardId: CardId;
+  cardId: AppContextCardId;
   status: CardStatus;
   summary?: string;
   locked: boolean;
@@ -49,15 +21,15 @@ export type CardChrome = {
   unavailable: boolean;
   expanded: boolean;
   onToggle: () => void;
-  onRequirementClick: (id: CardId) => void;
+  onRequirementClick: (id: AppContextCardId) => void;
 };
 
 export interface CardHook {
-  readonly cardId: CardId;
+  readonly cardId: AppContextCardId;
   done: boolean;
   status: CardStatus;
   summary?: string;
-  cardRequirements?: CardId[];
+  cardRequirements?: AppContextCardId[];
   cardDependencyLabel?: string;
   stage?: string;
 }
@@ -80,7 +52,7 @@ export type GhEnv = {
   url: string;
 };
 
-export type PrerequisiteCard = { type: "card"; cardId: CardId };
+export type PrerequisiteCard = { type: "card"; cardId: AppContextCardId };
 export type PrerequisiteVar = { type: "var"; key: string };
 export type PrerequisiteVarGroup = { type: "varGroup"; keys: readonly string[]; label: string };
 export type PrerequisiteStageVar = {

@@ -6,7 +6,9 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Box, Button, LinearProgress, Link, Typography } from "@mui/material";
+import { type AppContextCardId } from "./appContext";
 import { type CardId } from "./types";
+import type { CardHook } from "./components/baseGithubActions/types";
 import { groupSx } from "./config/cardLayout";
 import { createResultStorage } from "./logic/resultStorage";
 import ProtoCard from "./cards/ProtoCard/ProtoCard";
@@ -49,7 +51,7 @@ import { createAppContext } from "./appContext";
 // ─── App ──────────────────────────────────────────────────────────────────────
 
 const EXPANDED_CARDS_KEY = "zeninstaller_corp_expanded_cards";
-const { save: saveExpandedCards, load: loadExpandedCards } = createResultStorage<CardId[]>(EXPANDED_CARDS_KEY);
+const { save: saveExpandedCards, load: loadExpandedCards } = createResultStorage<(AppContextCardId | CardId)[]>(EXPANDED_CARDS_KEY);
 const CORE_PROGRESS_CARDS = [
   ["github_login_v2", "GitHub Login 2"],
   ["repo_v2", "Repository & environment 2"],
@@ -102,7 +104,7 @@ function AppDashboard() {
   // ── Accordion + completion flags ───────────────────────────────────────────
   // A Set, not a single id, so multiple cards can stay expanded at once. Persisted so
   // reloading or navigating back restores what was open.
-  const [expandedIds, setExpandedIds] = useState<Set<CardId>>(() => new Set(loadExpandedCards() ?? []));
+  const [expandedIds, setExpandedIds] = useState<Set<AppContextCardId | CardId>>(() => new Set(loadExpandedCards() ?? []));
   useEffect(() => {
     saveExpandedCards(Array.from(expandedIds));
   }, [expandedIds]);
@@ -123,11 +125,11 @@ function AppDashboard() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
-  const toggle = (id: CardId) =>
+  const toggle = (id: AppContextCardId | CardId) =>
     setExpandedIds((cur) => {
       const next = new Set(cur);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(id as CardId)) next.delete(id as CardId);
+      else next.add(id as CardId);
       return next;
     });
   // Jumping to a prerequisite adds it to the expanded set rather than replacing it, so the card
@@ -143,12 +145,24 @@ function AppDashboard() {
     });
   };
 
+  // Build allCards from appContext.cards for GA card model
+  const allCards = Object.fromEntries(
+    Object.entries(appContext.cards).map(([id, entry]) => [
+      id,
+      {
+        cardId: id as AppContextCardId,
+        done: entry?.initialised && entry?.currentStatus === "complete",
+        status: entry?.initialised ? entry?.currentBaseCardStatus : ("loading" as const),
+      },
+    ])
+  ) as Record<AppContextCardId, CardHook>;
+
   const gaStageCardInputs = {
     plan: gaPlan,
-    allCards: {},
+    allCards,
     repoDone: repoReady,
     repoDependencyLabel: branchQuery.isError ? "Unable to load repository branches" : repoCard?.initialised ? repoCard.title : "Repository & environment 2",
-    expandedIds,
+    expandedIds: expandedIds as Set<AppContextCardId>,
     account: repository?.account ?? null,
     repoName: repository?.repository.name ?? "",
     selectedEnv,
@@ -164,7 +178,7 @@ function AppDashboard() {
     ...gaStageCardInputs,
     cardId: GA_SUBSCRIPTION_BUDGET_CARD_ID,
     stageDef: GA_SUBSCRIPTION_BUDGET_STAGE,
-    externalDependency: { label: "Repository & environment", target: "repo_v2" },
+    externalDependency: { label: "Repository & environment", target: "repo_v2" as AppContextCardId },
   });
   const {
     stageDef: gaCloudFrontStageDef,
@@ -173,7 +187,7 @@ function AppDashboard() {
     ...gaStageCardInputs,
     cardId: GA_CLOUDFRONT_CARD_ID,
     stageDef: GA_CLOUDFRONT_STAGE,
-    externalDependency: { label: "Repository & environment", target: "repo_v2" },
+    externalDependency: { label: "Repository & environment", target: "repo_v2" as AppContextCardId },
   });
 
   const progressCards = [

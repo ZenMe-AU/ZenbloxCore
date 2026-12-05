@@ -3,10 +3,12 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { Account, CardChrome, CardHook, CardId, CardStatus, GhEnv, PlanSummary, Stage } from "./types";
+import type { Account, CardChrome, CardHook, CardStatus, GhEnv, PlanSummary, Stage } from "./types";
+import type { AppContextCardId } from "../../appContext";
 import type { StageOperation, UseDeploymentPlan } from "./useDeploymentPlan";
 import type { GaDefinition } from "./gaDefinitions";
 import { assessPrerequisites, getEffectiveStatus, getStageSummaryText, stageToCardStatus, type PrerequisiteAssessment } from "../../logic/stage";
+import "./gaAppContextRegistration";
 
 export type GaCardModel = {
   card: CardChrome;
@@ -16,7 +18,7 @@ export type GaCardModel = {
   deployDisabled: boolean;
   deployedEnv: Record<string, string> | null;
   variableValues: Record<string, string>;
-  cardStatus: Record<CardId, CardStatus>;
+  cardStatus: Record<AppContextCardId, CardStatus>;
   account: Account | null;
   repoName: string;
   selectedEnv: GhEnv | null;
@@ -53,30 +55,35 @@ export function createGaCardModel({
   onRequirementClick,
   externalDependency,
 }: {
-  cardId: CardId;
+  cardId: AppContextCardId;
   stageDef: GaDefinition;
   plan: UseDeploymentPlan;
-  allCards: Record<string, CardHook>;
+  allCards: Record<AppContextCardId, CardHook>;
   repoDone: boolean;
   repoDependencyLabel?: string | null;
-  expandedIds: Set<CardId>;
+  expandedIds: Set<AppContextCardId>;
   account: Account | null;
   repoName: string;
   selectedEnv: GhEnv | null;
   variableValues: Record<string, string>;
   onVariableConfirmed: (key: string, value: string) => void;
-  onToggle: (id: CardId) => void;
-  onRequirementClick: (id: CardId) => void;
-  externalDependency?: { label: string; target: CardId };
+  onToggle: (id: AppContextCardId) => void;
+  onRequirementClick: (id: AppContextCardId) => void;
+  externalDependency?: { label: string; target: AppContextCardId };
 }): GaCardModel {
-  const cardStatus = Object.fromEntries(Object.entries(allCards).map(([id, hook]) => [id, hook.status])) as Record<CardId, CardStatus>;
+  const cardStatus = Object.fromEntries(Object.entries(allCards).map(([id, hook]) => [id, hook.status])) as Record<AppContextCardId, CardStatus>;
   const stage: Stage = plan.stages.find((s) => s.stage === stageDef.dir) ?? {
     stage: stageDef.dir,
     status: "pending" as const,
   };
   const summary = plan.stageSummaries[stageDef.dir];
   const effectiveStatus = getEffectiveStatus(stage, summary, stageDef.optional);
-  const prerequisiteAssessment = assessPrerequisites(stageDef.prerequisites, variableValues, cardStatus, plan.deployedEnv);
+  const prerequisiteAssessment = assessPrerequisites(
+    stageDef.prerequisites as unknown as import("../../types").Prerequisite[],
+    variableValues,
+    cardStatus as Record<string, CardStatus>,
+    plan.deployedEnv,
+  );
   const run = plan.runs[stageDef.dir];
   const isStale = run?.state === "active";
   const runError = run?.state === "error" ? run.error : null;

@@ -3,10 +3,11 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { CardId, StageDefinition } from "../../components/baseGithubActions/types";
+import type { AppContextCardId } from "../../appContext";
+import type { StageDefinition } from "../../components/baseGithubActions/types";
 import { AZURE_VARIABLE_KEYS, C01_KEYS } from "../../logic/variables";
 
-export const GA_SUBSCRIPTION_BUDGET_CARD_ID = "stage_GA_SubscriptionBudget" satisfies CardId;
+export const GA_SUBSCRIPTION_BUDGET_CARD_ID = "stage_GA_SubscriptionBudget" satisfies AppContextCardId;
 
 export const GA_SUBSCRIPTION_BUDGET_STAGE = {
   dir: "SubscriptionBudget",

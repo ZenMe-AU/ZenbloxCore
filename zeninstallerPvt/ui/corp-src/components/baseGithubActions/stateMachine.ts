@@ -3,6 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
+import type { AppContextCardId } from "../../appContext";
 import type {
   BaseCardContext,
   BaseCardState,
@@ -10,11 +11,10 @@ import type {
   BaseCardStateMachine,
   Lifecycle,
 } from "../../components/basecardlifecycle";
-import type { CardId } from "./types";
 
 export type State = BaseCardState<Lifecycle> & {
   baseCardContext: Omit<BaseCardContext<Lifecycle>, "lifecycle"> & {
-    cardId: CardId;
+    cardId: AppContextCardId;
     stage: string;
     workflow?: string;
   };
@@ -47,11 +47,11 @@ export type Event =
   | { type: "deploy-failed"; error?: string }
   | { type: "transition"; lifecycle: Lifecycle };
 
-export function createInitialState(cardId: CardId, cardTitle: string): State {
+export function createInitialState(cardId: AppContextCardId, cardTitle: string): State {
   return {
     lifecycle: "loading",
     baseCardContext: {
-      cardId: cardId as any, // CardId includes stage_${string} which is valid but not registered; runtime guarantees validity
+      cardId,
       title: cardTitle,
       prerequisiteIds: [],
       stage: "",

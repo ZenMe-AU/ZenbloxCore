@@ -3,11 +3,12 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { CardId, StageDefinition } from "../../components/baseGithubActions/types";
+import type { AppContextCardId } from "../../appContext";
+import type { StageDefinition } from "../../components/baseGithubActions/types";
 import { GRAPH_PERMISSIONS } from "../../config/azureConfig";
 import { AZURE_VARIABLE_KEYS, AWS_VARIABLE_KEYS } from "../../logic/variables";
 
-export const GA_CLOUDFRONT_CARD_ID = "stage_GA_CloudFront" satisfies CardId;
+export const GA_CLOUDFRONT_CARD_ID = "stage_GA_CloudFront" satisfies AppContextCardId;
 
 export const GA_CLOUDFRONT_STAGE = {
   dir: "CloudFront",

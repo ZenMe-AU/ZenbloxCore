@@ -14,11 +14,11 @@ import BlockIcon from "@mui/icons-material/Block";
 import ClearIcon from "@mui/icons-material/Clear";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import UndoIcon from "@mui/icons-material/Undo";
+import type { AppContextCardId } from "../../appContext";
 import type {
   Account,
   AzureAccount,
   CardChrome,
-  CardId,
   CardStatus,
   GhEnv,
   PlanSummary,
@@ -67,7 +67,7 @@ export interface BaseGithubActionsEntrypointProps {
   deployDisabled: boolean;
   deployedEnv: Record<string, string> | null;
   variableValues: Record<string, string>;
-  cardStatus: Record<CardId, CardStatus>;
+  cardStatus: Record<AppContextCardId, CardStatus>;
   account: Account | null;
   repoName: string;
   selectedEnv: GhEnv | null;
@@ -85,7 +85,7 @@ export interface BaseGithubActionsEntrypointProps {
   githubSessionKey?: string | null;
 }
 
-function checkPrerequisite(prereq: Prerequisite, cardStatus: Record<CardId, CardStatus>, variableValues: Record<string, string>): boolean {
+function checkPrerequisite(prereq: Prerequisite, cardStatus: Record<AppContextCardId, CardStatus>, variableValues: Record<string, string>): boolean {
   switch (prereq.type) {
     case "card":
       return cardStatus[prereq.cardId] === "complete";
@@ -383,7 +383,12 @@ function BaseGithubActionsContent({
   // Auto-expand prerequisites panel when there are outstanding actions (blocked or changed),
   // reset when status changes per card design rules.
   // Keep prerequisites calculated here for proper scoping.
-  const prerequisites = prerequisiteAssessment ?? assessPrerequisites(stageDef.prerequisites, variableValues, cardStatus, deployedEnv);
+  const prerequisites = prerequisiteAssessment ?? assessPrerequisites(
+    stageDef.prerequisites as unknown as import("../../types").Prerequisite[],
+    variableValues,
+    cardStatus as Record<string, CardStatus>,
+    deployedEnv,
+  );
   const currentState = { blocked: prerequisites.blocked, changed: prerequisites.changed.length };
   useEffect(() => {
     if (!prevPrerequisiteState || prevPrerequisiteState.blocked !== currentState.blocked || prevPrerequisiteState.changed !== currentState.changed) {
