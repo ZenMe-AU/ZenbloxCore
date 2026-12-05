@@ -23,13 +23,14 @@ C4Context
     System_Ext(ad, "On-premises Active Directory", "Provisioning agent and designated OUs")
     System_Ext(resources, "Applications, groups and SharePoint", "Governed resources")
     System_Ext(logic, "Azure Logic Apps", "Authenticated custom extension")
+    System_Ext(training, "Training system", "Completion status and evidence")
     System_Ext(analytics, "Azure Data Explorer", "Governance reporting")
     System_Ext(monitor, "Azure Monitor and Sentinel", "Security telemetry and retention")
     Rel(user, portal, "Requests access")
     Rel(reviewer, portal, "Approves and reviews")
     Rel(operator, portal, "Monitors operations")
     Rel(portal, api, "Authenticated tenant-scoped commands")
-    Rel(api, "Authorized identity data")
+    Rel(api, entra, "Authorized identity data")
     Rel(api, state, "Persists decisions and evidence")
     Rel(api, entra, "Graph API commands and reconciliation")
     Rel(entra, ad, "Agent provisions hybrid identities")
@@ -50,10 +51,10 @@ Use separate managed identities for inbound upload, entitlement orchestration, r
 
 ```mermaid
 flowchart LR
-    V --> B[Submit SCIM bulk upload]
+    V[Source HR or identity record] --> B[Submit SCIM bulk upload]
     B --> P[Entra provisioning job]
     P -->|Cloud-only| E[Entra user]
-    S --> E
+    S[Provisioning agent and Cloud Sync] -->|Hybrid identity| E
     E --> L[Lifecycle workflows]
     L --> J[Joiner tasks]
     L --> M[Mover tasks]
@@ -194,7 +195,7 @@ sequenceDiagram
         Z->>Z: Verify effective assignment and record evidence
     else Missing, failed, or timed out
         L->>Z: Record failure and escalate
-        Note over L,E: Deny only at a supported stage; otherwise do not resume
+        Note over L,E: Deny only at a supported stage. Otherwise do not resume.
         E-->>Z: Failure or waiting state, not a grant
     end
 ```
