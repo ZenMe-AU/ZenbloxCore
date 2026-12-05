@@ -3,13 +3,13 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import StepRow from "../cards/StepRow";
 import Caption from "./Caption";
 import ExternalLink from "./ExternalLink";
 import WarningNotice from "./WarningNotice";
-import { AZURE_PIM_ACTIVATION_URL, getEntraOverviewUrl } from "../logic/consoleUrls";
+import { AZURE_PIM_ACTIVATION_URL, getEntraOverviewUrl, getEntraUsersUrl, getEntraPimUrl } from "../logic/consoleUrls";
 import type { ResourceGroupCreationAccess } from "../hooks/util/useAzureAccessCheck";
 import type { CardResourceAccess } from "../hooks/util/useAzureCardAccess";
 
@@ -35,6 +35,28 @@ const withPimLink = (text: string) => text.split(AZURE_PIM_ACTIVATION_URL).map((
     {part}
   </Fragment>
 ));
+
+// Format missing Entra roles error with links to Entra ID and PIM
+const formatMissingEntraRolesErrorWithLinks = (message: string | undefined | null): ReactNode => {
+  if (!message) return null;
+  // For now, replace the last line with links
+  const lastLineIdx = message.lastIndexOf("Contact your tenant administrator");
+  if (lastLineIdx === -1) return message;
+
+  return (
+    <Box component="span" sx={{ whiteSpace: "normal" }}>
+      {message.substring(0, lastLineIdx)}
+      Assign the roles in{" "}
+      <ExternalLink href={getEntraUsersUrl()} label="Microsoft Entra ID Users tab">
+        Microsoft Entra ID
+      </ExternalLink>{" "}
+      or{" "}
+      <ExternalLink href={getEntraPimUrl()} label="Microsoft Entra ID PIM tab">
+        activate them in PIM
+      </ExternalLink>
+    </Box>
+  );
+};
 
 export default function AzureAccessCheck({ access, resourceAccess = false, errorStyle = false }: { access: Access; resourceAccess?: boolean; errorStyle?: boolean }) {
   const {
@@ -72,7 +94,7 @@ export default function AzureAccessCheck({ access, resourceAccess = false, error
             </WarningNotice>
           )}
           {missingEntra && (
-            <WarningNotice message={<Box component="span" sx={{ whiteSpace: "pre-line" }}>{missingEntra}</Box>}>
+            <WarningNotice message={<Box component="span" sx={{ whiteSpace: "pre-line" }}>{formatMissingEntraRolesErrorWithLinks(missingEntra)}</Box>}>
               <Button size="small" variant="outlined" onClick={access.retry} sx={noticeButtonSx}>Recheck Entra roles</Button>
             </WarningNotice>
           )}
