@@ -20,6 +20,15 @@ import { borderHoverTint, borderTint } from "../config/styles";
 import type { BaseCardContext, Lifecycle, StateGraph } from "./basecardlifecycle";
 import StateDiagram, { type StateDiagramLayout } from "./StateDiagram";
 
+/**
+ * Props for card entrypoint components.
+ * All cards use this interface to accept AppContext as a prop in JSX syntax.
+ * Example: `function MyCard({ appCtx }: CardEntrypointProps): ReactElement { ... }`
+ */
+export interface CardEntrypointProps {
+  appCtx: AppContext;
+}
+
 type Props<StateId extends string> = {
   baseCardContext: BaseCardContext<StateId>;
   appContext?: ReturnType<AppContext["getSnapshot"]>;

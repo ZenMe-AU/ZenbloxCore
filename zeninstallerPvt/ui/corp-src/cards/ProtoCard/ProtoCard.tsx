@@ -3,11 +3,45 @@
  * @license SPDX-License-Identifier: MIT
  */
 
+/**
+ * PROTOCARD: Template and Prototype Card
+ *
+ * This card demonstrates best practices for card architecture and serves as a template for new cards.
+ * Follow this structure when building new cards. See [Card Design Standards](/zeninstallerPvt/ui/corp-src/cards/card_design_rules.md) for full guidelines.
+ *
+ * CARD ARCHITECTURE OVERVIEW:
+ * ──────────────────────────
+ * 1. useProtoCard (hook): Manages card state, lifecycles, prerequisites, and access control.
+ *    - Returned type: { baseCardContext, privateContext { appContext, dispatch, ... } }
+ *    - baseCardContext: Shared card state (lifecycle, prerequisiteIds, initialised)
+ *    - privateContext: Card-specific state (from the hook's reducer, all other data)
+ *
+ * 2. PREREQUISITES (Card-level): Block the entire card if unmet.
+ *    - Affects baseCardContext.lifecycle (blocked ↔ ready)
+ *    - Only card-level prerequisites appear in PrerequisitesPanel
+ *    - Examples: GitHub repo not selected, Azure login required
+ *
+ * 3. ACCESS PERMISSIONS (Action-level): Block only specific actions, not the whole card.
+ *    - Affects Button.disabled state in ActionContent, NOT lifecycle
+ *    - Do NOT show in PrerequisitesPanel; check inside action handlers
+ *    - Examples: Missing RBAC role to run deployment, no write permission on GitHub
+ *
+ * 4. UI PANELS: Use CollapsiblePanel with built-in lifecycle reset
+ *    - PrerequisitesPanel: Show what's required before card is usable
+ *    - ActionContent: Buttons, inputs, and inline actions; updates ResultsPanel
+ *    - ResultsPanel: Displays output from actions; auto-opens on "commit"/"complete"/"error"
+ *
+ * 5. RESULTS OUTPUT: Always show what happened
+ *    - Display in ResultsPanel, NOT in ActionContent
+ *    - Update ResultsPanel via state from ActionContent or privateContext
+ *    - Examples: Deployment logs, created resource IDs, error details
+ */
+
 import { useRef, useState, type ReactElement } from "react";
 import { stringify } from "yaml";
 import { Box, Button, TextField, Typography } from "@mui/material";
 import type { AppContext } from "../../appContext";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
 import type { BaseCardContext, Lifecycle } from "../../components/useBaseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel";
 import ViewLink from "../../components/ViewLink";
@@ -45,7 +79,9 @@ const lifecycleEdges: { from: Lifecycle; to: Lifecycle; path: string }[] = [
 ];
 
 /**
- * The Intro will be displayed even if the card is blocked.
+ * INTRO COMPONENT
+ * Shows card description; always visible even if card is blocked.
+ * Template: Keep brief, explain what the card does, not how to use it.
  */
 function Intro() {
   return (
@@ -57,6 +93,91 @@ function Intro() {
   );
 }
 
+/**
+ * ACTION CONTENT COMPONENT
+ *
+ * Contains all user-driven actions: buttons, form inputs, inline triggers.
+ * Updates ResultsPanel via state passed to parent or via dispatch to privateContext.
+ *
+ * TEMPLATE GUIDELINES:
+ * - Buttons trigger lifecycle transitions or card-specific operations
+ * - Check ACCESS PERMISSIONS (not card-level prerequisites) before enabling buttons
+ * - Always update outputMessage/results on action completion
+ * - Do NOT show results here; ResultsPanel displays all output
+ *
+ * LIFECYCLE TRANSITIONS:
+ * - ready → action: User confirms action (e.g., clicks "Plan" or "Deploy")
+ * - action → commit: Backend work starts, If secondary user approval required, this is the stage where it is handled
+ * - commit → complete: Work finished successfully
+ * - Any state → error: Something went wrong; dispatch will show error
+ *
+ * EXAMPLE: Check RBAC permission before showing "Deploy" button:
+ *   disabled={!runAllowed || missingRole}
+ *   title={missingRole ? "Missing Contributor role" : ""}
+ */
+function ActionContent({ baseCardContext, privateContext }: UseProtoCard) {
+  const { dispatch } = privateContext;
+  const state = { lifecycle: baseCardContext.lifecycle, baseCardContext };
+  const [outputMessage, setOutputMessage] = useState("");
+
+  const handleAction = (lifecycle: Lifecycle) => {
+    dispatch({ type: "transition", lifecycle });
+    setOutputMessage(`Transitioned to ${lifecycle}`);
+  };
+
+  return (
+    <Box component="section" aria-label="Actions" sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+      <Typography variant="caption" color="text.secondary">
+        Simulated lifecycle actions (no real operations).
+      </Typography>
+      <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+        {lifecycleNodes.map(({ lifecycle, label }) => {
+          const current = baseCardContext.lifecycle === lifecycle;
+          return (
+            <Button
+              key={lifecycle}
+              size="small"
+              variant={current ? "contained" : "outlined"}
+              aria-current={current ? "step" : undefined}
+              disabled={!canTransition(state, lifecycle)}
+              onClick={() => handleAction(lifecycle)}
+            >
+              {label}
+            </Button>
+          );
+        })}
+      </Box>
+      {outputMessage && (
+        <Typography variant="body2" color="success.main" role="status">
+          {outputMessage}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
+/**
+ * PREREQUISITES PANEL COMPONENT
+ *
+ * Shows all prerequisites (card-level AND action-level) needed before the card can proceed.
+ * Panel auto-resets visibility when lifecycle changes (useEffect-like behavior via state).
+ *
+ * TEMPLATE GUIDELINES:
+ * - Show BOTH card-level prerequisites (block whole card) and action-level prerequisites (block actions)
+ * - User sees everything labeled as "Prerequisites"—do NOT create separate "Card Prerequisites" and "Action Requirements" labels
+ * - Internal distinction: card-level prerequisites → baseCardContext.lifecycle becomes "blocked"; action-level prerequisites → buttons disabled in ActionContent
+ * - Examples: GitHub repo selected, Azure login (card-level); missing RBAC role, unregistered resource provider (action-level)
+ *
+ * LIFECYCLE RESET:
+ * - [panel.lifecycle, panel.open] auto-resets when baseCardContext.lifecycle changes
+ * - Recommended: open when lifecycle === "ready", close when "loading"
+ * - Prevents stale open/close state across page reloads
+ *
+ * DO NOT SHOW HERE:
+ * - Transient warnings or step-specific status messages (belong in ActionContent)
+ * - Resource details (belong in ResultsPanel)
+ * - Operation output or run logs (belong in ResultsPanel)
+ */
 function PrerequisitesPanel({ baseCardContext, privateContext }: UseProtoCard) {
   const { appContext, dispatch } = privateContext;
   const state = { lifecycle: baseCardContext.lifecycle, baseCardContext };
@@ -83,69 +204,9 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseProtoCard) {
         Lifecycle: {baseCardContext.lifecycle}
       </Typography>
       <Typography sx={{ mb: 1 }}>
-        Simulated lifecycle actions (no real operations). Highlighted is the current state; blocked and ready follow prerequisite checks automatically.
+        Select cards to set them as prerequisites for this card. Blocked and ready follow prerequisite checks automatically.
       </Typography>
-      <Box role="region" aria-label="Lifecycle diagram" tabIndex={0} sx={{ overflowX: "auto", mb: 2 }}>
-        <Box sx={{ position: "relative", width: 950, height: 390 }}>
-          <svg
-            width="950"
-            height="390"
-            viewBox="0 0 950 390"
-            aria-hidden="true"
-            style={{ position: "absolute", inset: 0, color: "var(--mui-palette-text-secondary)" }}
-          >
-            <defs>
-              <marker id="proto-lifecycle-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                <path d="M0 0 L10 5 L0 10 Z" fill="currentColor" />
-              </marker>
-            </defs>
-            {lifecycleEdges.map(({ from, to, path }) => (
-              <path
-                key={`${from}-${to}`}
-                data-from={from}
-                data-to={to}
-                d={path}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                markerEnd="url(#proto-lifecycle-arrow)"
-              />
-            ))}
-          </svg>
-          <Box className="visually-hidden">
-            Loading leads to ready, action, commit or blocked. Blocked leads to loading. Ready leads to action, action leads to commit,
-            and commit leads to complete. Ready, action and commit can each lead to error.
-            Complete and error can return to loading.
-          </Box>
-          {lifecycleNodes.map(({ lifecycle, label, x, y }) => {
-            const current = baseCardContext.lifecycle === lifecycle;
-            return (
-              <Button
-                key={lifecycle}
-                size="small"
-                variant={current ? "contained" : "outlined"}
-                aria-current={current ? "step" : undefined}
-                disabled={!canTransition(state, lifecycle)}
-                onClick={() => dispatch({ type: "transition", lifecycle })}
-                sx={{
-                  position: "absolute",
-                  left: x - 56,
-                  top: y - 20,
-                  width: 112,
-                  height: 40,
-                  ...(current && {
-                    "&.Mui-disabled": { backgroundColor: "primary.main", color: "primary.contrastText" },
-                  }),
-                }}
-              >
-                {label}
-              </Button>
-            );
-          })}
-        </Box>
-      </Box>
-      <Typography>Select cards to set them as prerequisites for this card.</Typography>
-      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2, mt: 2 }}>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
         {([0, 1] as const).map((index) => (
           <TextField
             key={index}
@@ -175,30 +236,38 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseProtoCard) {
   );
 }
 
+/**
+ * RESULTS PANEL COMPONENT
+ *
+ * Shows output from card actions: logs, created resource IDs, error details, saved variables.
+ * Panel auto-opens on lifecycle === "commit" | "complete" | "error", closes on "loading".
+ *
+ * TEMPLATE GUIDELINES:
+ * - Receive output via privateContext state from ActionContent or useCard hook
+ * - Display formatted output (JSON, YAML, structured error messages)
+ * - Auto-scroll to show latest results
+ * - Preserve results when user collapses panel (unmountOnExit={false} in Collapse)
+ *
+ * LIFECYCLE TIMING:
+ * - Opens automatically when lifecycle transitions to commit/complete/error
+ * - Resets visibility on lifecycle change (via [panel.lifecycle, panel.open] state)
+ * - User can toggle open/close manually; preference resets with new lifecycle
+ *
+ * OUTPUT CONTENT:
+ * - Format: Show context objects (baseCardContext, variables, results)
+ * - Example: baseCardContext, appContext, privateContext.results
+ * - NEVER log sensitive data (secrets, tokens) even if privateContext contains them
+ */
 function ResultsPanel({ baseCardContext, privateContext }: UseProtoCard) {
   const { appContext } = privateContext;
   const lifecycle = baseCardContext.lifecycle;
   const defaultOpen = lifecycle === "commit" || lifecycle === "complete" || lifecycle === "error";
   const [panel, setPanel] = useState({ lifecycle, open: defaultOpen });
-  const [widths, setWidths] = useState([100 / 3, 100 / 3, 100 / 3]);
-  const columnsRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ index: number; x: number } | null>(null);
   if (panel.lifecycle !== lifecycle) {
     setPanel({ lifecycle, open: defaultOpen });
   }
 
-  function resizeColumns(index: number, change: number) {
-    setWidths((previous) => {
-      const widths = [...previous];
-      const total = widths[index] + widths[index + 1];
-      widths[index] = Math.max(15, Math.min(total - 15, widths[index] + change));
-      widths[index + 1] = total - widths[index];
-      return widths;
-    });
-  }
-
   const contexts = [
-    { name: "privateContext", value: {} },
     { name: "baseCardContext", value: baseCardContext },
     { name: "appContext", value: appContext },
   ];
@@ -208,60 +277,15 @@ function ResultsPanel({ baseCardContext, privateContext }: UseProtoCard) {
       {/* ============================================================
           START RESULTS PANEL CONTENT HERE
           ============================================================ */}
-      <Typography variant="caption" color="text.secondary">
-        Drag the separators or use the arrow keys to resize columns.
-      </Typography>
-      <Box sx={{ overflowX: "auto" }}>
-        <Box ref={columnsRef} sx={{ display: "flex", minWidth: 540 }}>
-          {contexts.map(({ name, value }, index) => (
-            <Box key={name} sx={{ flex: `0 0 ${widths[index]}%`, minWidth: 0, position: "relative" }}>
-              <Box
-                role="region"
-                aria-label={`${name} YAML`}
-                tabIndex={0}
-                sx={{ overflowX: "auto", px: 1, border: 1, borderColor: "divider", height: "100%", boxSizing: "border-box" }}
-              >
-                <Typography component="h4" sx={{ fontWeight: 600, whiteSpace: "nowrap" }}>{name}</Typography>
-                <Box component="pre" data-sensitive={name === "appContext" || undefined} sx={{ m: 0, pb: 1, whiteSpace: "pre" }}>
-                  {stringify(value, { lineWidth: 0 })}
-                </Box>
-              </Box>
-              {index < contexts.length - 1 && (
-                <Box
-                  role="separator"
-                  aria-label={`Resize ${name} column`}
-                  aria-orientation="vertical"
-                  aria-valuemin={15}
-                  aria-valuemax={Math.round(widths[index] + widths[index + 1] - 15)}
-                  aria-valuenow={Math.round(widths[index])}
-                  tabIndex={0}
-                  onPointerDown={(event) => {
-                    if (event.button !== 0) return;
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    drag.current = { index, x: event.clientX };
-                  }}
-                  onPointerMove={(event) => {
-                    if (drag.current?.index !== index || !columnsRef.current) return;
-                    const change = (event.clientX - drag.current.x) / columnsRef.current.clientWidth * 100;
-                    drag.current.x = event.clientX;
-                    resizeColumns(index, change);
-                  }}
-                  onLostPointerCapture={() => { drag.current = null; }}
-                  onKeyDown={(event) => {
-                    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-                    event.preventDefault();
-                    resizeColumns(index, event.key === "ArrowLeft" ? -2 : 2);
-                  }}
-                  sx={{
-                    position: "absolute", right: -5, top: 0, bottom: 0, width: 10, zIndex: 1,
-                    cursor: "col-resize", touchAction: "none",
-                    "&:hover, &:focus-visible": { backgroundColor: "primary.main", opacity: 0.5 },
-                  }}
-                />
-              )}
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        {contexts.map(({ name, value }) => (
+          <Box key={name}>
+            <Typography component="h4" sx={{ fontWeight: 600, mb: 1 }}>{name}</Typography>
+            <Box component="pre" sx={{ m: 0, p: 1, border: 1, borderColor: "divider", borderRadius: 1, overflow: "auto", fontSize: "0.75rem" }}>
+              {stringify(value, { lineWidth: 0 })}
             </Box>
-          ))}
-        </Box>
+          </Box>
+        ))}
       </Box>
       {/* ============================================================
           END RESULTS PANEL CONTENT HERE
@@ -270,23 +294,65 @@ function ResultsPanel({ baseCardContext, privateContext }: UseProtoCard) {
   );
 }
 
+/**
+ * CARD CONTENT MAIN COMPONENT
+ *
+ * Layout and composition of the card's visible sections.
+ * Order: Intro → PrerequisitesPanel → ActionContent → ResultsPanel
+ *
+ * TEMPLATE: Replace the ActionContent markers with your card's specific actions.
+ * Keep this structure; only the content between markers changes.
+ *
+ * SECTION STRUCTURE:
+ * 1. <Intro />
+ *    - Card description; always visible even if blocked
+ *
+ * 2. <PrerequisitesPanel />
+ *    - Replace content inside the markers to show your prerequisites
+ *    - Only show card-level prerequisites that block the whole card
+ *
+ * 3. <ActionContent />
+ *    - Replace the entire ActionContent component with your buttons and inputs
+ *    - Each action should trigger lifecycle transition or dispatch a card-specific event
+ *
+ * 4. <ResultsPanel />
+ *    - Replace content inside the markers to display action outputs
+ *    - Show logs, created resources, variable assignments, error details
+ */
 function CardContentMain({ baseCardContext, privateContext }: UseProtoCard) {
   return (
     <>
       <Intro />
       <PrerequisitesPanel baseCardContext={baseCardContext} privateContext={privateContext} />
-      {/* ============================================================
-          START ACTION CONTENT HERE
-          ============================================================ */}
-      {/* ============================================================
-          END ACTION CONTENT HERE
-          ============================================================ */}
+      <ActionContent baseCardContext={baseCardContext} privateContext={privateContext} />
       <ResultsPanel baseCardContext={baseCardContext} privateContext={privateContext} />
     </>
   );
 }
 
-const CardEntrypoint = (appCtx: AppContext): ReactElement => {
+/**
+ * CARD ENTRYPOINT
+ *
+ * Template: Copy this structure for new cards. Only change:
+ * 1. useProtoCard → use[YourCard]() hook
+ * 2. CardContentMain → CardContentMain (or rename as needed)
+ * 3. blockedIntro prop if you have a custom blocked state message
+ * 4. action prop: Set to the external link/action shown in BaseCard header
+ *
+ * DEVELOPER DIRECTIVE: CardEntrypoint uses CardEntrypointProps from BaseCard.
+ * - Import: `import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard"`
+ * - Use function syntax: `function CardEntrypoint({ appCtx }: CardEntrypointProps)`
+ * - Do NOT use arrow functions or bare parameter types: `(appCtx: AppContext) => {...}` will not work with JSX
+ * This pattern ensures React can properly instantiate the component via JSX syntax.
+ *
+ * BaseCard props:
+ * - baseCardContext: Shared state from hook (lifecycle, prerequisites, initialised)
+ * - appContext: Global app state
+ * - blockedIntro: Custom message shown when card is blocked (optional)
+ * - action: External link or action shown in card header (optional)
+ * - children: CardContentMain with your card's specific UI
+ */
+function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const cardHook = useProtoCard(appCtx);
   return (
     <BaseCard

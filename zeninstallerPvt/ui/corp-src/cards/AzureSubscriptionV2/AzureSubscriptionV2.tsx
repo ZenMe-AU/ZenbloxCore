@@ -7,7 +7,7 @@ import { Box, Button, Link, MenuItem, Select, Typography } from "@mui/material";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import type { AppContext } from "../../appContext";
 import { warningMessageIconSx } from "../../config/styles";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
 import FieldLabel from "../../components/FieldLabel";
 import ViewLink from "../../components/ViewLink";
 import { AZURE_SUBSCRIPTIONS_URL, getAzureSubscriptionUrl } from "../../logic/consoleUrls";
@@ -15,10 +15,6 @@ import { AZURE_TARGET_KEYS } from "../../logic/variables";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import { azureLoginCardId } from "./stateMachine";
 import { useAzureSubscriptionV2, type UseAzureSubscriptionV2 } from "./useAzureSubscriptionV2";
-
-type Props = {
-  appCtxStore: AppContext;
-};
 
 function Intro() {
   return (
@@ -54,7 +50,7 @@ function TenantSection({ tenantId }: Pick<UseAzureSubscriptionV2["privateContext
         Tenant: <Box component="span" data-sensitive="true" sx={{ color: "text.primary" }}>{tenantId}</Box>
       </Typography>
       <Link component="a" href={`#card-${azureLoginCardId}`} sx={{ py: 0, px: 0.5, textAlign: "left" }}>
-        Change on Azure login 2 →
+        Change on Azure login →
       </Link>
     </Box>
   );
@@ -115,7 +111,7 @@ function SubscriptionSection({ baseCardContext, privateContext }: UseAzureSubscr
       )}
       {subscriptionsRefreshError && (
         <Typography role="status" color="warning.main" sx={{ mt: 0.75 }}>
-          {subscriptionsRefreshError} The existing list is still available.
+          Failed to refresh subscriptions — the existing list is still available.
         </Typography>
       )}
     </Box>
@@ -156,7 +152,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureSub
   );
 }
 
-function CardEntrypoint({ appCtxStore }: Props) {
+function CardEntrypoint({ appCtxStore }: { appCtxStore: AppContext }) {
   const cardHook = useAzureSubscriptionV2(appCtxStore);
   const { baseCardContext, privateContext } = cardHook;
   return (

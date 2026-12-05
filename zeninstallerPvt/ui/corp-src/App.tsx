@@ -9,8 +9,7 @@ import { Box, Button, LinearProgress, Link, Typography } from "@mui/material";
 import { type CardId } from "./types";
 import { groupSx } from "./config/cardLayout";
 import { createResultStorage } from "./logic/resultStorage";
-// Prototype only: uncomment this import and the ProtoCard example at the end of the card list to enable it.
-// import ProtoCard from "./cards/ProtoCard/ProtoCard";
+import ProtoCard from "./cards/ProtoCard/ProtoCard";
 import { useGithubVariablesCacheSession, useGithubVariablesV2 } from "./hooks/useGithubVariablesV2";
 import { INITIAL_URL_PARAMS } from "./hooks/useUrlStateManager";
 import { createGithubApi } from "./api/github";
@@ -333,8 +332,8 @@ function AppDashboard() {
               <GaSubscriptionBudget key={GA_SUBSCRIPTION_BUDGET_CARD_ID} {...gaSubscriptionBudgetProps} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
               <GaCloudFront key={GA_CLOUDFRONT_CARD_ID} {...gaCloudFrontProps} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
 
-              {/* ProtoCard example: uncomment this and the ProtoCard import above to enable the prototype. */}
-              {/* <ProtoCard {...appCtxStore} /> */}
+              {/* ProtoCard: Pass protocard=true in URL to show it at the end of the card list. */}
+              {INITIAL_URL_PARAMS.get("protocard") === "true" && <ProtoCard appCtx={appCtxStore} />}
             </Box>
           </Box>
         </Box >
