@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useId, useState } from "react";
-import { Box, Button, ButtonBase, CircularProgress, Collapse, IconButton, InputAdornment, ListItemIcon, ListItemText, Menu, MenuItem, TextField, Tooltip, Typography } from "@mui/material";
+import { Box, Button, ButtonBase, CircularProgress, Collapse, IconButton, InputAdornment, TextField, Tooltip, Typography } from "@mui/material";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
@@ -14,8 +14,6 @@ import BlockIcon from "@mui/icons-material/Block";
 import ClearIcon from "@mui/icons-material/Clear";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import UndoIcon from "@mui/icons-material/Undo";
-import VisibilityIcon from "@mui/icons-material/Visibility";
-import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import type {
   Account,
   AzureAccount,
@@ -57,6 +55,7 @@ import type { StageOperation } from "./useDeploymentPlan";
 import FailureLog from "./FailureLog";
 import type { AppContext } from "../../appContext";
 import { useBaseGithubActionsAccess } from "./useBaseGithubActionsAccess";
+import { useBaseGithubActionsMachine } from "./useBaseGithubActionsMachine";
 
 export interface BaseGithubActionsEntrypointProps {
   appCtx: AppContext;
@@ -84,18 +83,6 @@ export interface BaseGithubActionsEntrypointProps {
   operation: StageOperation;
   githubSession?: GithubSession | null;
   githubSessionKey?: string | null;
-}
-
-const cardId = "base_github_actions";
-
-function formatError(error: unknown): string {
-  if (typeof error === "string") return error;
-  if (error instanceof Error) {
-    console.error(`[${cardId}] Error:`, error);
-    return "An error occurred. Check the console for details.";
-  }
-  console.error(`[${cardId}] Unknown error:`, error);
-  return "An unexpected error occurred.";
 }
 
 function checkPrerequisite(prereq: Prerequisite, cardStatus: Record<CardId, CardStatus>, variableValues: Record<string, string>): boolean {
@@ -196,7 +183,7 @@ function StageVarEditor({
         statuses.push({ key, status: "success" });
         onVariableConfirmed(key, value);
       } catch (e) {
-        console.error(`[${cardId}] Failed to ${isNew ? "create" : "update"} variable "${key}":`, e);
+        console.error(`Failed to ${isNew ? "create" : "update"} variable "${key}":`, e);
         statuses.push({ key, status: "error", error: "Update failed" });
       }
     }
@@ -342,14 +329,6 @@ function Action({ repoFullName, runId }: { repoFullName: string | null; runId?: 
   return <ViewLink href={getWorkflowRunUrl(repoFullName, runId)} label="Open plan run in GitHub" />;
 }
 
-function toBaseCardLifecycle(card: CardChrome, accessError: boolean): Lifecycle {
-  if (card.locked) return "blocked";
-  if (accessError || card.status === "error" || card.status === "unavailable") return "error";
-  if (card.status === "loading") return "loading";
-  if (card.status === "complete") return "complete";
-  if (card.status === "warning") return "action";
-  return "ready";
-}
 
 function BaseGithubActionsContent({
   card,
@@ -384,8 +363,10 @@ function BaseGithubActionsContent({
   const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   const [planOutputOpen, setPlanOutputOpen] = useState(false);
   const [prevPrerequisiteState, setPrevPrerequisiteState] = useState<{ blocked: boolean; changed: number } | null>(null);
-  const [showCardInfo, setShowCardInfo] = useState(false);
-  const [contextMenu, setContextMenu] = useState<{ mouseX: number; mouseY: number } | null>(null);
+
+  const accessError = managementAccess?.status === "error";
+  const { baseCardContext } = useBaseGithubActionsMachine(card, stageDef, accessError);
+
   const {
     readPlan,
     readPlanPending,
@@ -462,7 +443,6 @@ function BaseGithubActionsContent({
       <RemoteTerminal session={remoteTerminal} />
     </Box>
   );
-  const accessError = managementAccess?.status === "error";
   const accessNotice = managementAccess && (managementAccess.status === "checking" || managementAccess.status === "warning" || accessError)
     ? <AzureAccessCheck access={managementAccess} resourceAccess errorStyle />
     : undefined;
@@ -674,44 +654,23 @@ function BaseGithubActionsContent({
     );
   };
 
-  const renderCardInfo = () => showCardInfo ? (
-    <>
-      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.25 }}>
-        Card ID: {card.cardId}
-      </Typography>
-      <Box sx={{ p: 2, border: "1px solid", borderColor: "divider", borderRadius: 1, bgcolor: "background.paper" }}>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-          State diagram placeholder
-        </Typography>
-        <Typography variant="caption" color="text.disabled">
-          Deployment state machine visualization coming soon
-        </Typography>
-      </Box>
-    </>
-  ) : null;
-
-  const lifecycle = toBaseCardLifecycle(card, accessError);
-  const baseCardContext: BaseCardContext = {
-    cardId: card.cardId as BaseCardContext["cardId"],
+  const finalBaseCardContext: BaseCardContext = {
+    cardId: baseCardContext.cardId as BaseCardContext["cardId"],
     title: stageDef.label,
-    lifecycle,
+    lifecycle: baseCardContext.lifecycle,
     prerequisiteIds: card.requirements.map(({ target }) => target) as BaseCardContext["prerequisiteIds"],
-    unmetCardPrerequisites: lifecycle === "blocked"
+    unmetCardPrerequisites: baseCardContext.lifecycle === "blocked"
       ? card.requirements.map(({ target }) => target) as BaseCardContext["unmetCardPrerequisites"]
       : [],
-    summary: !card.locked && !card.unavailable && accessError ? "Insufficient permissions to deploy" : card.summary,
+    summary: !card.locked && !card.unavailable && accessError ? "Insufficient permissions to deploy" : baseCardContext.summary,
+    stateMachine: baseCardContext.stateMachine,
   };
 
   return (
     <>
-      <Box
-        onContextMenu={card.expanded ? (event) => {
-          event.preventDefault();
-          setContextMenu({ mouseX: event.clientX + 2, mouseY: event.clientY - 6 });
-        } : undefined}
-      >
+      <Box>
         <BaseCard
-          baseCardContext={baseCardContext}
+          baseCardContext={finalBaseCardContext}
           expanded={card.expanded}
           onToggle={card.onToggle}
           action={!card.locked && !card.unavailable
@@ -747,7 +706,6 @@ function BaseGithubActionsContent({
           )}
         >
           <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            {renderCardInfo()}
             {renderOperationIntro()}
             {renderPrerequisitesSection()}
             {renderPlanSection()}
@@ -755,26 +713,6 @@ function BaseGithubActionsContent({
           </Box>
         </BaseCard>
       </Box>
-      <Menu
-        open={contextMenu !== null}
-        onClose={() => setContextMenu(null)}
-        anchorReference="anchorPosition"
-        anchorPosition={contextMenu ? { top: contextMenu.mouseY, left: contextMenu.mouseX } : undefined}
-      >
-        <MenuItem
-          role="menuitemcheckbox"
-          aria-checked={showCardInfo}
-          onClick={() => {
-            setShowCardInfo((visible) => !visible);
-            setContextMenu(null);
-          }}
-        >
-          <ListItemIcon>
-            {showCardInfo ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
-          </ListItemIcon>
-          <ListItemText>{showCardInfo ? "Hide card info" : "Show card info"}</ListItemText>
-        </MenuItem>
-      </Menu>
     </>
   );
 }
