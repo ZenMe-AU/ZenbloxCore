@@ -53,27 +53,23 @@ export function useRepoV2(appStore: AppContext): UseRepoV2 {
     initialEnvName: initialUrlParams.env,
   });
 
-  const isEnvReady = !!env.selectedEnv && !env.branchMatchError && !env.envLoading && !env.envRefreshFailed && (env.status === "complete" || env.status === "warning");
+  const isEnvReady = !!env.selectedEnv && !env.branchMatchError && (env.status === "complete" || env.status === "warning");
   const envName = env.selectedEnv?.name;
 
   const errorSummary = githubRepo.cloneError || githubRepo.cloneEnvWarning || githubRepo.createBranchError || githubRepo.repoError
-    || (githubRepo.repoRefreshFailed ? "Could not refresh repositories" : null)
     || (githubRepo.status === "error" ? "Could not verify repository" : null)
-    || (isRepoReady && env.envRefreshFailed ? "Could not load environments" : null);
+    || (isRepoReady && env.status === "error" ? "Could not load environments" : null);
   const refreshing = (api && !githubRepo.accountsLoaded)
-    || githubRepo.repoLoading
     || githubRepo.templateStatus === "ready" && githubRepo.status === "loading"
     || (!!githubRepo.selectedRepo && !githubRepo.selectedRepo.isNew
-      && (githubRepo.templateStatus === "checking" || githubRepo.status === "loading"))
-    || (isRepoReady && env.envLoading);
+      && (githubRepo.templateStatus === "checking" || githubRepo.status === "loading"));
   const working = githubRepo.cloning || githubRepo.creatingBranch;
   const busySummary = refreshing && api && !githubRepo.accountsLoaded ? "Loading GitHub accounts"
     : githubRepo.cloning ? "Cloning repository"
     : githubRepo.creatingBranch ? "Creating environment branch"
-    : refreshing && githubRepo.repoLoading ? "Refreshing repositories"
     : githubRepo.templateStatus === "ready" && githubRepo.status === "loading" ? "Loading repository branches"
     : githubRepo.selectedRepo && !githubRepo.selectedRepo.isNew && (githubRepo.templateStatus === "checking" || githubRepo.status === "loading") ? "Checking repository template"
-    : isRepoReady && env.envLoading ? "Loading environments" : null;
+    : isRepoReady && !env.envsLoaded ? "Loading environments" : null;
   let summary: string;
   if (errorSummary) {
     summary = errorSummary;

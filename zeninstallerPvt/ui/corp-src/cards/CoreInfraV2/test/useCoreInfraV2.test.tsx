@@ -65,7 +65,7 @@ async function render(store: ReturnType<typeof createAppContext>) {
     states.push(latest.baseCardContext.stateMachine!.currentState);
     return null;
   }
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   const root = createRoot(document.createElement("div"));
   const show = () => act(async () => root.render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>));
   await show();
@@ -379,11 +379,10 @@ it("answers a company code or domain tried before from the cache", async () => {
     await rerender();
     await settled();
     expect(vi.mocked(resourceGroupExists).mock.calls.length + vi.mocked(getEntraDomain).mock.calls.length + vi.mocked(storageAccountNameAvailable).mock.calls.length).toBe(lookups);
-    // And for an hour after a value is left, not only TanStack Query's default 5 minutes.
     const keyed = queryClient.getQueryCache().getAll().filter(({ queryKey }) =>
       queryKey[0] === "resource-name-usable" || (queryKey[0] === "core_infra_v2" && ["inventory", "domain-status", "frontend-exists"].includes(String(queryKey[1]))));
     expect(keyed.length).toBeGreaterThan(0);
-    expect(keyed.every((query) => query.options.gcTime === 60 * 60 * 1000)).toBe(true);
+    expect(keyed.every((query) => query.options.gcTime === Infinity)).toBe(true);
   } finally {
     await unmount();
   }

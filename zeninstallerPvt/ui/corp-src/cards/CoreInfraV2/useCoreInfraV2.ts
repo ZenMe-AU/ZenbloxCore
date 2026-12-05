@@ -35,7 +35,7 @@ import { getPrivateInstallerAppName } from "../../logic/naming";
 import { isSettled } from "../../logic/provisioning";
 import { getVariableDisplayName, isDomainName } from "../../logic/variables";
 import type { AzureAccount } from "../../types";
-import { AZURE_LOOKUP_CACHE_MS, coreInfraAccess, coreInfraGrants } from "./config";
+import { coreInfraAccess, coreInfraGrants } from "./config";
 import { ENTRA_CUSTOM_DOMAINS_URL, getAppRegistrationUrl, getAzureResourceUrl } from "./consoleUrls";
 import { onForbidden } from "./provisioningParts";
 import { useTerraformStatePart, type UseTerraformStatePart } from "./useTerraformStatePart";
@@ -181,7 +181,6 @@ function useHostingInventory({ azureAccount, subscriptionId, tenantId }: { azure
     queries: lookups.map(([field, lookup]) => ({
       queryKey: [queryRoot, "inventory", azureAccount?.homeAccountId, subscriptionId, tenantId, field, ...lookup.inputs],
       staleTime: Infinity,
-      gcTime: AZURE_LOOKUP_CACHE_MS, // A company code or domain tried in the last hour answers from the cache.
       retry: false,
       // A failed look-up is unknown, not missing.
       queryFn: () => lookup.run().then((value) => ({ value }), () => ({ value: undefined })),
@@ -461,7 +460,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
       resourceGroup: frontend.resourceGroupName, workspace: frontend.lawName, siteStorage: frontend.siteStorage.name, apiStorage: backend.storage.name,
       appInsights: backend.appInsightsName, webPubSub: backend.webPubSub.name, functionApp: backend.functionApp.name, servicePlan: backend.planName,
     }
-  ), AZURE_LOOKUP_CACHE_MS);
+  ));
   const onTaskError = onForbidden(creationAccess.reportFailure);
   // Shared groups and workspaces are one task each, so they are created once.
   const provisioning = useProvisioning(parts.map((part) => ({ ...part.provisioning, onTaskError })));
@@ -520,7 +519,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     { resourceGroup: infra.resourceGroupName, storageAccount: infra.storage.name },
     { resourceGroup: frontend.resourceGroupName, siteStorage: frontend.siteStorage.name, apiStorage: backend.storage.name, appInsights: backend.appInsightsName, webPubSub: backend.webPubSub.name },
     principals ?? { githubActions: "", pipeline: "", functionApp: "" }
-  ), AZURE_LOOKUP_CACHE_MS);
+  ));
   const grantsStatus = allSettled ? "ready" : grantedAccess.status; // A run that finished here grants them.
   const principalsLoading = githubActionsPrincipal.loading || pipelinePrincipal.loading || functionAppQuery.isLoading;
   // The roles are checked once the identities they are granted to are found.

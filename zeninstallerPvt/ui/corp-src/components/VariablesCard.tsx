@@ -3,8 +3,8 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useId, type ReactNode } from "react";
-import { Box, IconButton, InputAdornment, TextField, Tooltip, Typography } from "@mui/material";
+import { useId, useMemo, type ReactNode } from "react";
+import { Autocomplete, Box, CircularProgress, IconButton, InputAdornment, TextField, Tooltip, Typography, createFilterOptions } from "@mui/material";
 import ClearIcon from "@mui/icons-material/Clear";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
@@ -16,6 +16,116 @@ import FieldLabel from "./FieldLabel";
 import InfoTip from "./InfoTip";
 import type { UpsertStatus } from "../types";
 import { getVariableDisplayName } from "../logic/variables";
+import type { SelectionOption } from "./ResourceRows";
+
+// A value picked from a list, e.g. a region's VM sizes; an empty list falls back to typing it.
+export type VariableOptions = { options: readonly SelectionOption[]; loading?: boolean };
+
+// Typing matches the label or the value, e.g. "4 vCPU" or "D4s".
+const filterOptions = createFilterOptions<SelectionOption>({ stringify: (option) => `${option.label} ${option.value}` });
+
+// ─── Value inputs ─────────────────────────────────────────────────────────────
+
+type VariableInputProps = {
+  varKey: string;
+  value: string;
+  isDirty: boolean;
+  isError: boolean;
+  describedBy?: string;
+  onChange: (key: string, value: string) => void;
+  onRevert: (key: string) => void;
+};
+
+function RevertButton({ varKey, onRevert }: Pick<VariableInputProps, "varKey" | "onRevert">) {
+  return (
+    <Tooltip title="Revert to saved value">
+      <IconButton aria-label={`Revert ${getVariableDisplayName(varKey)} to saved value`} size="small" onClick={() => onRevert(varKey)} sx={{ color: (theme) => theme.palette.text.muted, p: 0.25, minWidth: 24, minHeight: 24, "&:hover": { color: (theme) => theme.palette.warning.main } }}>
+        <UndoIcon sx={{ typography: "caption" }} />
+      </IconButton>
+    </Tooltip>
+  );
+}
+
+// Picks the value from a list; typing filters it.
+function VariableDropdown({ varKey, value, isDirty, isError, describedBy, onChange, onRevert, listed }: VariableInputProps & { listed: readonly SelectionOption[] }) {
+  // A value the list doesn't have (saved before, or typed while it couldn't load) stays in the list.
+  const options = useMemo(
+    () => (!value || listed.some((option) => option.value === value) ? listed : [{ value, label: value }, ...listed]),
+    [listed, value],
+  );
+  return (
+    <Autocomplete
+      id={`variable-${varKey}`}
+      size="small"
+      autoHighlight
+      options={options}
+      value={options.find((option) => option.value === value) ?? null}
+      onChange={(_, option) => onChange(varKey, option?.value ?? "")}
+      getOptionLabel={(option) => option.label}
+      isOptionEqualToValue={(option, selected) => option.value === selected.value}
+      filterOptions={filterOptions}
+      renderOption={({ key, ...props }, option) => (
+        <li key={key} {...props}>
+          {option.label}{" "}
+          <Box component="span" sx={{ color: "text.muted", ml: 0.5 }}>
+            ({option.value})
+          </Box>
+        </li>
+      )}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          className="corpEditor"
+          data-editor-state={isError ? "error" : isDirty ? "dirty" : undefined}
+          error={isError}
+          placeholder="not set"
+          inputProps={{ ...params.inputProps, "aria-describedby": describedBy }}
+          InputProps={{
+            ...params.InputProps,
+            endAdornment: (
+              <>
+                {isDirty && <RevertButton varKey={varKey} onRevert={onRevert} />}
+                {params.InputProps.endAdornment}
+              </>
+            ),
+          }}
+        />
+      )}
+      sx={{ flex: 1 }}
+    />
+  );
+}
+
+// Free text, for values with no list or while the list couldn't load.
+function VariableTextInput({ varKey, value, isDirty, isError, describedBy, onChange, onRevert }: VariableInputProps) {
+  return (
+    <TextField
+      id={`variable-${varKey}`}
+      className="corpEditor"
+      data-editor-state={isError ? "error" : isDirty ? "dirty" : undefined}
+      data-sensitive="true"
+      error={isError}
+      inputProps={{ "aria-describedby": describedBy }}
+      placeholder="not set"
+      value={value}
+      onChange={(event) => onChange(varKey, event.target.value)}
+      sx={{ flex: 1 }}
+      InputProps={{
+        endAdornment:
+          value || isDirty ? (
+            <InputAdornment position="end" sx={{ gap: 0 }}>
+              {value && (
+                <IconButton aria-label={`Clear ${getVariableDisplayName(varKey)}`} size="small" onClick={() => onChange(varKey, "")} sx={{ color: (theme) => theme.palette.text.muted, p: 0.25, minWidth: 24, minHeight: 24, "&:hover": { color: (theme) => theme.palette.text.secondary } }}>
+                  <ClearIcon sx={{ typography: "caption" }} />
+                </IconButton>
+              )}
+              {isDirty && <RevertButton varKey={varKey} onRevert={onRevert} />}
+            </InputAdornment>
+          ) : undefined,
+      }}
+    />
+  );
+}
 
 // ─── Variable row ─────────────────────────────────────────────────────────────
 
@@ -31,6 +141,7 @@ function VariableRow({
   overwriteWarning,
   error,
   hint,
+  choices,
   onChange,
   onRevert,
 }: {
@@ -45,6 +156,7 @@ function VariableRow({
   overwriteWarning?: boolean;
   error?: string; // External validation error (e.g. app reg not found in tenant) — independent of upsert/save status.
   hint?: ReactNode; // A second line under this row, below a light divider — for the one field it explains.
+  choices?: VariableOptions;
   onChange: (key: string, value: string) => void;
   onRevert: (key: string) => void;
 }) {
@@ -55,6 +167,7 @@ function VariableRow({
   const isDeployedDiff = deployedValues !== undefined && (savedValue ?? "") !== (deployedValues[varKey] ?? "");
   // A pending edit will replace a non-empty value already saved on GitHub
   const willOverwrite = !!overwriteWarning && isDirty && !!savedValue;
+  const input: VariableInputProps = { varKey, value: localValue, isDirty, isError, describedBy: description ? descriptionId : undefined, onChange, onRevert };
 
   return (
     <Box
@@ -91,37 +204,12 @@ function VariableRow({
           )}
         </Box>
 
-        <TextField
-          id={`variable-${varKey}`}
-          className="corpEditor"
-          data-editor-state={isError ? "error" : isDirty ? "dirty" : undefined}
-          data-sensitive="true"
-          error={isError}
-          inputProps={{ "aria-describedby": description ? descriptionId : undefined }}
-          placeholder="not set"
-          value={localValue}
-          onChange={(e) => onChange(varKey, e.target.value)}
-          sx={{ flex: 1 }}
-          InputProps={{
-            endAdornment:
-              localValue || isDirty ? (
-                <InputAdornment position="end" sx={{ gap: 0 }}>
-                  {localValue && (
-                    <IconButton aria-label={`Clear ${getVariableDisplayName(varKey)}`} size="small" onClick={() => onChange(varKey, "")} sx={{ color: (theme) => theme.palette.text.muted, p: 0.25, minWidth: 24, minHeight: 24, "&:hover": { color: (theme) => theme.palette.text.secondary } }}>
-                      <ClearIcon sx={{ typography: "caption" }} />
-                    </IconButton>
-                  )}
-                  {isDirty && (
-                    <Tooltip title="Revert to saved value">
-                      <IconButton aria-label={`Revert ${getVariableDisplayName(varKey)} to saved value`} size="small" onClick={() => onRevert(varKey)} sx={{ color: (theme) => theme.palette.text.muted, p: 0.25, minWidth: 24, minHeight: 24, "&:hover": { color: (theme) => theme.palette.warning.main } }}>
-                        <UndoIcon sx={{ typography: "caption" }} />
-                      </IconButton>
-                    </Tooltip>
-                  )}
-                </InputAdornment>
-              ) : undefined,
-          }}
-        />
+        {choices?.options.length ? (
+          <VariableDropdown {...input} listed={choices.options} />
+        ) : (
+          <VariableTextInput {...input} />
+        )}
+        {choices?.loading && <CircularProgress aria-label={`Loading ${getVariableDisplayName(varKey)} options`} size={12} />}
 
         {isDeployedDiff && !isDirty && !isError && (
           <InfoTip label={`${getVariableDisplayName(varKey)} differs from the last plan`} description={`Plan configured: ${deployedValues![varKey] || "(empty)"}`} sensitive>
@@ -228,6 +316,7 @@ type Props = {
   overwriteWarning?: boolean; // When true, dirty rows that replace a non-empty saved value show an "overwrites" warning
   keyErrors?: Partial<Record<string, string>>; // Per-key external validation error (e.g. app reg not found in tenant)
   keyHints?: Partial<Record<string, ReactNode>>; // Note under one variable's row, e.g. where its value comes from
+  keyOptions?: Partial<Record<string, VariableOptions>>; // Rows picked from a list rather than typed
   onChange: (key: string, value: string) => void;
   onRevert: (key: string) => void;
 };
@@ -245,6 +334,7 @@ export default function VariablesCard({
   overwriteWarning,
   keyErrors,
   keyHints,
+  keyOptions,
   onChange,
   onRevert,
 }: Props) {
@@ -264,6 +354,7 @@ export default function VariablesCard({
           overwriteWarning={overwriteWarning}
           error={keyErrors?.[key]}
           hint={keyHints?.[key]}
+          choices={keyOptions?.[key]}
           onChange={onChange}
           onRevert={onRevert}
         />

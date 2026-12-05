@@ -32,6 +32,7 @@ export interface UseRemoteTerminal {
   error: string | null;
   start: (isCurrent?: () => boolean) => Promise<boolean>;
   stop: () => void;
+  clear: () => void; // Removes an ended session's transcript; a session still starting or running is kept.
   resize: (cols: number, rows: number) => void;
 }
 
@@ -166,6 +167,11 @@ export function useRemoteTerminal(opts: {
   useEffect(() => {
     stop();
   }, [stop, opts.githubSession, opts.account?.id, opts.repoName, opts.selectedEnv?.id]);
+
+  // A session that has ended (closed or failed) is thrown away, so a refresh doesn't leave its transcript behind.
+  const clear = useCallback(() => {
+    if (status === "closed" || status === "error") teardown();
+  }, [status, teardown]);
 
   const handleRunnerMessage = (message: RunnerMessage) => {
     setRunnerJoined(true);
@@ -335,5 +341,5 @@ export function useRemoteTerminal(opts: {
 
   useEffect(() => teardown, [teardown]);
 
-  return { terminal, status, sessionId, stage, deviceCode, loggedIn, runnerJoined, error, start, stop, resize };
+  return { terminal, status, sessionId, stage, deviceCode, loggedIn, runnerJoined, error, start, stop, clear, resize };
 }

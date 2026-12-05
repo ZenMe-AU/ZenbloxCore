@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({ deployment: vi.fn(), variables: vi.fn(), acces
 vi.mock("../../../hooks/util/usePrivAvdDeployV2", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../hooks/util/usePrivAvdDeployV2")>()),
   usePrivAvdDeployV2: mocks.deployment,
+  // Nothing is found in Azure; the gallery test covers the lookup.
+  usePrivAvdFound: () => ({ data: [], refetch: () => {} }),
 }));
 vi.mock("../../../hooks/useGithubVariablesV2", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../hooks/useGithubVariablesV2")>()),

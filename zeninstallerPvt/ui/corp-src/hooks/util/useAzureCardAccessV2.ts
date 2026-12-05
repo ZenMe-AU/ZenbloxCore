@@ -65,8 +65,7 @@ function accessKey(homeAccountId: string | undefined, accountTenantId: string | 
 }
 
 // pre-flight warning panel for Azure resource permissions; card-specific checks (data plane, Graph) are called by the card when it chooses.
-// cacheMs: how long a request no longer asked for stays cached, for a card that switches back to earlier names; TanStack Query's default otherwise.
-export function useCardResourceAccessV2(target: AzureTarget, request: CardResourceAccessRequest, cacheMs?: number) {
+export function useCardResourceAccessV2(target: AzureTarget, request: CardResourceAccessRequest) {
   const { azureAccount, subscriptionId, tenantId } = target;
   const homeAccountId = azureAccount?.homeAccountId;
   const accountTenantId = azureAccount?.tenantId;
@@ -97,7 +96,6 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
     queryKey: accessKey(homeAccountId, accountTenantId, tenantId, subscriptionId, requestKey),
     enabled,
     staleTime: Infinity,
-    ...(cacheMs === undefined ? {} : { gcTime: cacheMs }),
     retry: false,
     queryFn: () => findGaps(azureAccount!, subscriptionId, tenantId),
   });

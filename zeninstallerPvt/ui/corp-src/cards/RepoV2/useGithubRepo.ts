@@ -58,7 +58,6 @@ export function useGithubRepo(
   const accountsQuery = useQuery({
     queryKey: ["repo_v2", "accounts", userLogin],
     enabled: !!userLogin && !!api,
-    staleTime: 5 * 60 * 1000,
     queryFn: async () => (await api!.fetchOrgList()).map((account) => ({ ...account, htmlUrl: getGithubUserUrl(account.login) })),
   });
   const accountList: GithubAccount[] = accountsQuery.data ?? [];
@@ -71,7 +70,6 @@ export function useGithubRepo(
   const reposQuery = useQuery({
     queryKey: ["repo_v2", "repositories", userLogin, selectedAccount?.id],
     enabled: !!api && !!selectedAccount,
-    staleTime: 5 * 60 * 1000,
     queryFn: () => api!.fetchRepos(selectedAccount!),
   });
   const repoList: GithubRepository[] = reposQuery.data ?? [];
@@ -99,7 +97,7 @@ export function useGithubRepo(
     },
   });
   const templateName = verificationQuery.data?.templateName ?? null;
-  const templateStatus = verificationQuery.isError
+  const templateStatus = verificationQuery.isLoadingError
     ? "error"
     : selectedRepo?.isNew || !selectedRepo
       ? "not_clone"
@@ -197,17 +195,17 @@ export function useGithubRepo(
     }
   }, [api, branchKey, selectedAccount, selectedRepo, sourceBranch, verificationQuery]);
 
-  const repoError = accountsQuery.isError
+  const repoError = accountsQuery.isLoadingError
     ? "Could not load GitHub accounts"
-    : reposQuery.isError
+    : reposQuery.isLoadingError
       ? "Could not load repositories"
-      : verificationQuery.isError
+      : verificationQuery.isLoadingError
         ? `Could not verify repository template: ${verificationQuery.error instanceof Error ? verificationQuery.error.message : String(verificationQuery.error)}`
         : null;
   const status: RepoStatus = selectedRepo?.isNew ? "warning"
     : !selectedAccount || !selectedRepo ? "idle"
     : verificationQuery.isPending ? "loading"
-    : verificationQuery.isError ? "error"
+    : verificationQuery.isLoadingError ? "error"
     : templateStatus === "ready" ? "complete" : "warning";
 
   return {

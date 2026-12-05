@@ -5,7 +5,6 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AZURE_LOOKUP_CACHE_MS } from "./config";
 import { findDnsZone } from "../../api/azureArm";
 import { getEntraDomain, getDomainVerificationTxt } from "../../api/azureGraph";
 import { isConsentError } from "../../logic/consent";
@@ -57,7 +56,6 @@ export function useDomainPart({ azureAccount, subscriptionId, location, corpName
     // A value that can't be a domain is a typo to fix, not a domain to look up in Graph and DNS.
     enabled: !!azureAccount && !!subscriptionId && !!corpName && isDomainName(dnsName),
     staleTime: Infinity,
-    gcTime: AZURE_LOOKUP_CACHE_MS, // A company code or domain tried in the last hour answers from the cache.
     retry: false,
     queryFn: async () => {
       const domain = await getEntraDomain(azureAccount!, dnsName, tenantId);

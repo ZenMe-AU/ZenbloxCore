@@ -7,10 +7,6 @@ import type { CardResourceAccessRequest } from "../../types";
 import { APP_SCOPES, DOMAIN_SCOPES, readWrite } from "../../config/azureConfig";
 import { TERMINAL_DEPLOY_CONTAINER, TERMINAL_HUB, TERMINAL_SESSION_TABLE, TFSTATE_CONTAINER } from "../../logic/naming";
 
-// How long an Azure lookup nothing shows any more stays cached (TanStack Query's gcTime): a company code or domain
-// tried in the last hour answers from the cache.
-export const AZURE_LOOKUP_CACHE_MS = 60 * 60 * 1000;
-
 const GROUP_READ = "Microsoft.Resources/subscriptions/resourceGroups/read";
 const ROLE_ASSIGNMENTS = [...readWrite("Microsoft.Authorization/roleAssignments"), "Microsoft.Authorization/roleDefinitions/read"];
 const DIAGNOSTICS = readWrite("Microsoft.Insights/diagnosticSettings");

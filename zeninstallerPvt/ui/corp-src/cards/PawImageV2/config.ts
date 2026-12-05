@@ -5,6 +5,7 @@
 
 import type { PrivAvdResource } from "../../components/PrivAvdDeployCard";
 import { readWrite } from "../../config/azureConfig";
+import { sha256, toHex } from "../../logic/crypto";
 import type { CardResourceAccessRequest } from "../../types";
 
 export const PRIVAVD_IMAGE_DIR = "buildImage";
@@ -14,13 +15,61 @@ export const PRIVAVD_IMAGE_DESCRIPTION =
 
 export const PRIVAVD_IMAGE_RESOURCES = [
   {
+    key: "gallery-resource-group",
+    label: "Resource group",
+    group: true,
+    defaultValue: "",
+    // Made by PAW image gallery 2; the build adds to it.
+    display: (value) => value("TF_VAR_GALLERY_RG"),
+    arm: (value) => ({ resourceGroup: value("TF_VAR_GALLERY_RG"), apiVersion: "2021-04-01" }),
+  },
+  {
     key: "TF_VAR_IMAGE_VERSION",
     label: "Image version",
+    setting: true,
     defaultValue: "1.0",
     editable: true,
-    hint: "Major.minor — each build appends a timestamp as the patch number",
+    hint: "Major.minor, e.g. 1.0",
+  },
+  {
+    key: "TF_VAR_BUILD_VM_SIZE",
+    label: "Build VM size",
+    setting: true,
+    defaultValue: "Standard_D4as_v6",
+    editable: true,
+    options: [], // PawImageV2 fills in the region's sizes.
   },
 ] as const satisfies readonly PrivAvdResource[];
+
+// upload-packages.ps1 names the packages' storage account after a hash of the subscription and gallery group.
+export async function packageStorageAccountName(subscriptionId: string, galleryGroup: string): Promise<string> {
+  return `pawpkg${toHex(await sha256(`${subscriptionId}/${galleryGroup}`)).slice(0, 18)}`;
+}
+
+// The image version the last build published, linked once it is found; before any build, the name the next one will get.
+export const galleryImageVersion = (latest: string | null): PrivAvdResource => ({
+  key: "gallery-image-version",
+  label: "Image version",
+  defaultValue: "",
+  display: (value) => `${value("TF_VAR_IMAGE_NAME")}/${latest ?? `${value("TF_VAR_IMAGE_VERSION")}.<build timestamp>`}`,
+  ...(latest && {
+    arm: (value) => ({
+      resourceGroup: value("TF_VAR_GALLERY_RG"),
+      type: "Microsoft.Compute/galleries",
+      name: `${value("TF_VAR_GALLERY_RG")}/images/${value("TF_VAR_IMAGE_NAME")}/versions/${latest}`,
+      apiVersion: "2023-07-03",
+    }),
+  }),
+});
+
+// The packages' storage account, once its name is worked out.
+export const packageStorageAccount = (accountName: string): PrivAvdResource => ({
+  key: "package-storage-account",
+  label: "Storage account",
+  defaultValue: "",
+  display: () => accountName,
+  arm: (value) => ({ resourceGroup: value("TF_VAR_GALLERY_RG"), type: "Microsoft.Storage/storageAccounts", name: accountName, apiVersion: "2023-01-01" }),
+});
 
 // Packer builds in a resource group of its own, made and removed each build: a Windows VM it reaches over WinRM, with the certificate in a Key Vault.
 const PACKER_BUILD = [

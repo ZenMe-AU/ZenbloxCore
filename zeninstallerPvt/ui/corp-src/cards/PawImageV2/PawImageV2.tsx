@@ -4,7 +4,7 @@
  */
 
 import { Box, Typography } from "@mui/material";
-import { useState, type ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 import type { AppContext } from "../../appContext";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
@@ -13,7 +13,7 @@ import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
 import ViewLink from "../../components/ViewLink";
 import { DEPLOY_WORKFLOW } from "../../hooks/util/usePrivAvdDeployV2";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
-import { PRIVAVD_IMAGE_DESCRIPTION, PRIVAVD_IMAGE_RESOURCES } from "./config";
+import { PRIVAVD_IMAGE_DESCRIPTION, PRIVAVD_IMAGE_RESOURCES, galleryImageVersion, packageStorageAccount } from "./config";
 import { usePawImageV2, type UsePawImageV2 } from "./usePawImageV2";
 
 function Intro() {
@@ -36,14 +36,27 @@ function Action({ privateContext }: Pick<UsePawImageV2, "privateContext">) {
 
 function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
   void baseCardContext;
-  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed } = privateContext;
+  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken, vmSizes, vmSizesLoading, vmSizesError, latestImageVersion, packageAccountName } = privateContext;
+  const vmSizeOptions = useMemo(
+    () => vmSizes.map((size) => ({ value: size.name, label: `${size.name.replace(/^Standard_/, "")} · ${size.vCpus} vCPU, ${size.memoryGb} GiB` })),
+    [vmSizes],
+  );
+  const configured = PRIVAVD_IMAGE_RESOURCES.map((resource) => resource.key === "TF_VAR_BUILD_VM_SIZE"
+    ? {
+      ...resource,
+      options: vmSizeOptions,
+      optionsLoading: vmSizesLoading,
+      optionsError: vmSizesError ? "Couldn't load the VM size list — type the size name manually." : null,
+    }
+    : resource);
+  const resources = [...configured, galleryImageVersion(latestImageVersion), ...(packageAccountName ? [packageStorageAccount(packageAccountName)] : [])];
   const target = variables.target;
-  const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   return (
     <>
       <Intro />
       <PrivAvdDeployContent
-        resources={PRIVAVD_IMAGE_RESOURCES}
+        prerequisites={(access.status === "warning" || access.status === "error") && <AzureAccessCheck access={access} resourceAccess />}
+        resources={resources}
         privAvd={deployment}
         account={target?.account ?? null}
         repoName={target?.repository.name ?? ""}
@@ -51,6 +64,8 @@ function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
         variables={variables}
         fetchLog={fetchLog}
         deployBlocked={!deployAllowed}
+        tenantId={tenantId}
+        getAzureToken={getAzureToken}
         saveVariable={async (key, value, savedValue) => {
           const api = variables.api;
           if (!api || !target) throw new Error("Connect to GitHub and select an environment before saving variables");
@@ -59,11 +74,6 @@ function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
           );
         }}
       />
-      {(access.status === "warning" || access.status === "error") && (
-        <CollapsiblePanel label="Prerequisites" id="paw-image-v2-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
-          <AzureAccessCheck access={access} resourceAccess />
-        </CollapsiblePanel>
-      )}
     </>
   );
 }

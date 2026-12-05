@@ -13,16 +13,42 @@ export const GALLERY_GROUP_DEFAULT = "paw_gallery";
 export const PRIVAVD_GALLERY_DESCRIPTION =
   "Creates the Azure Compute Gallery and the image definition the privileged access workstation image is published to.";
 export const PRIVAVD_GALLERY_RESOURCES = [
-  { key: "TF_VAR_GALLERY_RG", label: "Compute gallery", defaultValue: GALLERY_GROUP_DEFAULT },
-  { key: "TF_VAR_IMAGE_NAME", label: "Image definition", defaultValue: "PrivilegedWorkstation" },
-  { key: "TF_VAR_IMAGE_PUBLISHER", label: "Publisher", defaultValue: "Zenblox" },
-  { key: "TF_VAR_IMAGE_OFFER", label: "Offer", defaultValue: "PrivilegedWorkstation" },
-  { key: "TF_VAR_IMAGE_SKU", label: "SKU", defaultValue: "paw-win11-tl" },
+  {
+    key: "TF_VAR_GALLERY_RG",
+    label: "Resource group",
+    group: true,
+    defaultValue: GALLERY_GROUP_DEFAULT,
+    arm: (value) => ({ resourceGroup: value("TF_VAR_GALLERY_RG"), apiVersion: "2021-04-01" }),
+  },
+  {
+    key: "compute-gallery",
+    label: "Compute gallery",
+    defaultValue: "",
+    // The gallery is named after its group.
+    display: (value) => value("TF_VAR_GALLERY_RG"),
+    arm: (value) => ({ resourceGroup: value("TF_VAR_GALLERY_RG"), type: "Microsoft.Compute/galleries", name: value("TF_VAR_GALLERY_RG"), apiVersion: "2023-07-03" }),
+  },
+  {
+    key: "TF_VAR_IMAGE_NAME",
+    label: "Image definition",
+    defaultValue: "PrivilegedWorkstation",
+    arm: (value) => ({
+      resourceGroup: value("TF_VAR_GALLERY_RG"),
+      type: "Microsoft.Compute/galleries",
+      name: `${value("TF_VAR_GALLERY_RG")}/images/${value("TF_VAR_IMAGE_NAME")}`,
+      apiVersion: "2023-07-03",
+    }),
+  },
+  { key: "TF_VAR_IMAGE_PUBLISHER", label: "Publisher", defaultValue: "Zenblox", hidden: true },
+  { key: "TF_VAR_IMAGE_OFFER", label: "Offer", defaultValue: "PrivilegedWorkstation", hidden: true },
+  { key: "TF_VAR_IMAGE_SKU", label: "SKU", defaultValue: "paw-win11-tl", hidden: true },
   {
     key: "TF_VAR_PAW_LOCATION",
     label: "Location",
+    setting: true,
     defaultValue: DEFAULT_AZURE_LOCATION,
     editable: true,
+    options: [], // AvdGalleryV2 fills in the subscription's regions.
     hint: "Azure region for every PAW resource, e.g. australiaeast",
   },
 ] as const satisfies readonly PrivAvdResource[];

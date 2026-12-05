@@ -120,3 +120,41 @@ it("stops a pending terminal startup when the GitHub session changes", async () 
   expect(terminal.status).toBe("closed");
   await act(async () => root.unmount());
 });
+
+it("clears an ended session's terminal, and leaves one that hasn't ended", async () => {
+  mocks.dispatch.mockClear();
+  let resolveRegister!: () => void;
+  mocks.register.mockImplementation(() => new Promise<void>((resolve) => { resolveRegister = resolve; }));
+  let terminal!: ReturnType<typeof useRemoteTerminal>;
+  const session = { mode: "direct" as const, token: new SensitiveToken("token") };
+  function Harness({ signedIn }: { signedIn: boolean }) {
+    terminal = useRemoteTerminal({
+      account: { login: "owner", id: 1 } as Account,
+      repoName: "repo", workflowId: "deploy.yml", dir: "SubscriptionBudget", planRunId: "plan-1",
+      selectedEnv: { id: 1, name: "PROD" } as GhEnv,
+      githubSession: signedIn ? session : null,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  const render = (signedIn: boolean) => root.render(<ThemeProvider theme={theme}><Harness signedIn={signedIn} /></ThemeProvider>);
+  await act(async () => render(true));
+  let pending!: Promise<boolean>;
+  await act(async () => { pending = terminal.start(); });
+  // Still starting: clearing keeps it.
+  await act(async () => terminal.clear());
+  expect(terminal.status).toBe("registering");
+  expect(terminal.terminal).not.toBeNull();
+
+  // Signing out ends it; then it is cleared.
+  await act(async () => render(false));
+  await act(async () => {
+    resolveRegister();
+    await pending;
+  });
+  expect(terminal.status).toBe("closed");
+  await act(async () => terminal.clear());
+  expect(terminal.status).toBe("idle");
+  expect(terminal.terminal).toBeNull();
+  await act(async () => root.unmount());
+});

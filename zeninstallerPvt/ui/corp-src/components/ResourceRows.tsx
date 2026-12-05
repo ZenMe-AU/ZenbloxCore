@@ -118,7 +118,7 @@ type SelectionRowProps = {
   name: string; // What is being chosen, for the button and spinner names, e.g. "Azure region".
   value: string;
   onChange: (value: string) => void;
-  options: SelectionOption[]; // The list to pick from; empty falls back to free text (e.g. the list failed to load).
+  options: readonly SelectionOption[]; // The list to pick from; empty falls back to free text (e.g. the list failed to load).
   error?: string | null; // e.g. why the list could not load
   loading: boolean;
   placeholder: string; // Free-text hint, e.g. "e.g. australiaeast".
