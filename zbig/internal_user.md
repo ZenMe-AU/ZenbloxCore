@@ -2,11 +2,11 @@
 
 ## 1. Purpose and Scope
 
-This document describes internal-user processes in the **current local zbig prototype**: local source records, Member creation, actor binding, business-access requests, approvals, reviews, and lifecycle events. It includes the people who initiate, approve, administer or support those processes as well as the internal user's own actions.
+This document defines target internal-user processes, including business-role assignment during Member creation, Manager-approved user requests for additional roles, and separate System Owner grants. It includes the people who create, approve, administer or support those processes as well as the internal user's own actions.
 
-An internal user is represented by a Member. A business role is a catalog entry belonging to a governed system and mapped to directory groups and optionally that system's application roles. It is not a zbig governance persona or system ownership. Baseline groups assigned during manual internal-user creation are separate from subsequently requested business roles.
+An internal user is represented by a Member. A business role is a catalog entry belonging to a governed system and mapped to directory groups and optionally that system's application roles. It is not a zbig governance persona or system ownership. Baseline groups and initial business roles are assigned during Member creation. After creation, the user may request an additional role for themselves through their Manager; a System Owner may also grant a role for an owned system through a separate process.
 
-**Simulation boundary:** the local actor selector and sign-in are not real authentication. Employee records, directory state, provider operations and lifecycle events are generated for the prototype; they do not establish an authenticated HR feed or a live Microsoft Entra ID or Microsoft Graph integration. A Member is created independently of any external Guest: there is no automatic conversion, linking or retirement of a Guest.
+The authoritative employee source, authentication provider, directory connector, and lifecycle-event contract are deployment-design decisions. A Member is created independently of any external Guest: there is no automatic conversion, linking, or retirement of a Guest.
 
 ## 2. Business Context Diagram
 
@@ -14,21 +14,24 @@ An internal user is represented by a Member. A business role is a catalog entry 
 flowchart LR
   internal[Internal user]
   owner[System owner]
-  delegate[Assigned system delegate]
+   manager[Manager]
+  manager[Manager]
   igaAdmin[IGA Administrator]
   assessor[Assessor - API only]
-  subgraph zbig[Local zbig prototype]
+  subgraph zbig[Planned zbig application]
     portal[Portal]
     api[API and workflow services]
     worker[Background worker]
-    source[Employee records]
-    directory[Entra directory]
-    state[(Azurite Table Storage)]
+    source[Authoritative employee source]
+    directory[Microsoft Entra and provider connectors]
+    state[(Azure Table Storage and immutable evidence store)]
   end
-  internal -->|Request access and view status| portal
-  owner -->|Create Member and manage scoped access| portal
-  delegate -->|Decide referred requests| portal
-  igaAdmin -->|Bind actors, decide independent access, and retry eligible operations| portal
+  internal -->|View assigned access and status| portal
+  internal -->|Request additional role for self| portal
+  owner -->|Create Member and grant business roles| portal
+   manager -->|Approve user's role request| portal
+  manager -->|Approve user's role request| portal
+  igaAdmin -->|Bind internal actors and retry eligible operations| portal
   owner -->|Submit data imports and lifecycle events| api
   assessor -->|Campaign and finding commands| api
   portal -->|Session, snapshots and commands| api
@@ -49,8 +52,8 @@ flowchart LR
   person[Internal user] --> member[Member]
   person --> actor[Internal User actor]
   member -->|Receives configured baseline| baseline[baseline groups]
-  actor -->|Requests| role[Validated business role]
-  role -->|Belongs to| system[Governed system]
+    owner -->|Grants| role[Validated business role]
+   role -->|Belongs to| system[Governed system]
   system -->|Has one accountable| owner[System owner]
   system -->|May have explicit| delegates[System delegates]
   role -->|Maps to| groups[groups]
@@ -59,7 +62,7 @@ flowchart LR
   member -->|Receives approved grant reasons| appRoles
 ```
 
-Additional access is requested against a validated role for which internal users are eligible. Assigning a business role does not grant a governance persona. System owners and delegates are separately configured.
+Business roles are selected during Member creation by the System Owner. After creation, users may request additional roles through their Manager, or a System Owner may separately grant a validated role for a system they own. Assigning a business role does not grant a governance persona.
 
 ## 3. Interaction Tables
 
@@ -70,12 +73,12 @@ Each action ID has a matching process flow in section 4. Automatic assignment ex
 | User | System | Description |
 | --- | --- | --- |
 | System owner | zbig import API | **I01:** Import employee records for internal-user creation. |
-| System owner | zbig onboarding and directory | **I02:** Create an internal Member from a current record with configured baseline groups. |
-| Internal user | zbig governance | **I04:** Request a validated business role, with justification and duration. |
-| System owner or assigned system delegate | zbig governance | **I05:** Approve, reject or refer the first-stage self-service request. |
+| System owner | zbig onboarding and directory | **I02:** Create an internal Member from a current record and assign baseline groups and initial business roles. |
+| Internal user | zbig governance | **I04:** Request an additional validated business role for themselves; approval is from their Manager only (shared flow BUR01). |
+| Requester's Manager | zbig governance approvals | **I05:** Approve or reject the request (shared flow BUR02); this is the only approval stage. |
 | System owner | zbig governance | **I07:** Attest or revoke an internal-user assignment for an owned system (shared flow AR01). |
-| IGA Administrator | zbig administration and governance | **I03, I06, I08:** Bind the Internal User actor to its Member, approve or reject assigned independent self-service requests, and monitor or retry eligible failed operations (shared flow AR03). |
-| Internal user | zbig portal | **I09:** View the user's scoped assignment and request status (shared flow AR02). |
+| IGA Administrator | zbig administration and governance | **I03, I08:** Bind the Internal User actor to its Member and monitor or retry eligible failed operations (shared flow AR03). |
+| Internal user | zbig portal | **I09:** View scoped identity, request, assignment and status information (shared flow US01). |
 | System owner | zbig lifecycle API | **I10:** Submit hire, change, leave or rehire events, inspect status and retry failed events. |
 | Assessor, API only | zbig governance | **I11:** Review campaign assignments, including internal-user access, and investigate flagged findings (shared flow AS01). |
 
@@ -83,16 +86,15 @@ Each action ID has a matching process flow in section 4. Automatic assignment ex
 
 | System | System | Description |
 | --- | --- | --- |
-| zbig portal | zbig API | Sends local session, snapshot and command requests; the API checks the tenant and actor. |
-| Import client | zbig import and lifecycle API | Submits CSV, SCIM-shaped records or lifecycle events; this is not a live authenticated HR integration. |
-| zbig API | Azurite Table Storage | Persists local records, actors, cases, catalog entries, requests, assignments, operations and mutable local audit records. |
-| zbig onboarding workflow | Entra directory | Creates a Member from the selected record, applies baseline groups and checks membership read-back. |
-| zbig governance workflow | Entra directory | Writes or removes mapped group and application-role grant reasons and reads back directory-backed assignments. |
-| zbig lifecycle worker | provider and directory | Processes submitted events through cloud or hybrid provisioning, or disables a matching user and removes memberships for a leaver. |
-| zbig background worker | Workflow services and Azurite | Processes queued operations, lifecycle events, expiry and resulting state. |
-| Entra directory | Azurite Table Storage | Stores prototype users, groups, application roles and membership edges. |
+| zbig portal | zbig API | Sends authenticated snapshot and command requests; the API checks tenant and actor scope. |
+| Import client | zbig import and lifecycle API | Submits authenticated source records or lifecycle events under a defined source contract. |
+| zbig API | Azure Table Storage and immutable evidence store | Persists actors, cases, catalog entries, requests, assignments, operations and attributable evidence. |
+| zbig onboarding workflow | Microsoft Entra and provider connectors | Creates a Member from the selected record, applies baseline groups and initial business roles, and verifies provider outcomes. |
+| zbig governance workflow | Provider connectors | Writes or removes mapped group and application-role grant reasons and verifies provider outcomes. |
+| zbig lifecycle worker | Provider connectors | Processes authorized events through cloud or hybrid provisioning, or disables a matching user and removes supported memberships for a leaver. |
+| zbig background worker | Workflow services and Azure Table Storage | Processes queued operations, lifecycle events, expiry and resulting state. |
 
-These are local components. There is no live HR, Microsoft Graph, Entra ID or immutable evidence-store connection in this flow.
+Source authentication, provider permissions, connector coverage, and evidence retention must be defined during deployment design.
 
 ## 4. Process Flows
 
@@ -107,25 +109,25 @@ flowchart TD
   E --> F[Records become available for internal-user creation - I02]
 ```
 
-The HR-record import accepts 1-50 records up to 32 KB. Import controls are hidden in the current UI. Separate bulk-user endpoints have different contracts and create users directly; they should not be confused with importing the source records used by I02.
+The source-record schema, batch limits, authentication, versioning, duplicate handling, and exception process must be specified before implementation. Source-record ingestion must remain distinct from identity creation and provisioning commands.
 
 ### I02: Create Internal User
 
 ```mermaid
 flowchart TD
-  A[System owner selects internal-user creation] --> B[Select record, location and enabled or disabled account status]
-  B --> C[Submit record ID and version]
-  C --> D{Record, manager, version and uniqueness valid?}
+  A[System Owner selects internal-user creation] --> B[Select record, location, account status and validated roles for owned systems]
+  B --> C[Submit record ID, version and initial business roles]
+  C --> D{Record, manager, version, roles and uniqueness valid?}
   D -->|No| E[Reject or refresh selection]
   D -->|Yes| F[Queue creation operation]
   F --> G[Create separate Member]
-  G --> H[Apply configured baseline groups]
-  H --> I{membership read-back succeeds?}
+  G --> H[Apply configured baseline groups and selected business roles]
+  H --> I{Read-back succeeds?}
   I -->|Yes| J[Record creation outcome and show directory status]
   I -->|No| K[Record failure and resolve operation]
 ```
 
-The selected account status can be disabled. An enabled Member is required before binding and requesting access. Creation verifies baseline group membership; it is not the self-service approval process and does not automatically grant a business role.
+The selected account status can be disabled. Business roles are selected and granted during Member creation; only a System Owner can grant further roles after creation. The System Owner may select only validated roles for systems they own. Creation verifies baseline group and business-role grants. It does not automatically convert, link or retire an external Guest.
 
 ### I03: Bind Internal Actor to Member
 
@@ -135,56 +137,22 @@ flowchart TD
   B --> C{Identity type and binding valid?}
   C -->|No| D[Reject binding and correct selection]
   C -->|Yes| E[Persist actor-to-directory identity binding]
-  E --> F[Internal user can submit an eligible request - I04]
+  E --> F[Internal user can request an additional role - I04]
 ```
 
 The same identity cannot be bound to another actor, and an actor already bound to another identity cannot be rebound through this action. Binding itself does not grant a business role.
 
-### I04: Request Business Access
+### I04: Request Additional Business Role
 
-```mermaid
-flowchart TD
-  A[Internal user selects validated business role] --> B[Enter justification and duration]
-  B --> C[Check active actor and bound enabled Member]
-  C --> D[Check eligibility, policy, duration, existing access and separation of duties]
-  D -->|Invalid| E[Reject request with error]
-  D -->|Valid| F[Persist request, role mapping and policy versions]
-  F --> G[Route to system owner - I05]
-```
+Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). The internal user requests a role for themselves; only their Manager approves. A System Owner grant for an owned system is a separate path.
 
-Internal requests do not accept external-user Manager or engagement-expiry fields. The requested duration must not exceed the role's configured maximum; the resulting assignment has an expiry. Finance analyst and Payroll administrator are examples of incompatible seeded roles in governance checks.
+### I05: Manager Decision
 
-### I05: System-Owner Self-Service Decision
-
-```mermaid
-flowchart TD
-  A[System owner opens request for owned system] --> B[Recheck ownership, independence, policy, mapping, expiry and conflicts]
-  B -->|Invalid| C[Reject command; resolve changed conditions]
-  B -->|Valid| D{Decision}
-  D -->|Reject| E[Record rejection]
-  D -->|Refer| F[Route with reason to eligible explicit system delegate]
-  F --> B
-  D -->|Approve| G[Record first-stage approval and route to IGA Administrator - I06]
-```
-
-### I06: Independent Self-Service Decision and Fulfillment
-
-```mermaid
-flowchart TD
-  A[Assigned IGA Administrator opens owner-approved request] --> B[Recheck independence, owner, policy, mapping, expiry and conflicts]
-  B -->|Invalid| C[Reject command; resolve changed conditions]
-  B -->|Valid| D{Decision}
-  D -->|Reject| E[Record rejection]
-  D -->|Approve| G[Create fulfillment operation]
-  G --> H[Worker writes mapped group and application-role grant reasons]
-  H --> I{Read-back confirms grants?}
-  I -->|Yes| J[Mark assignment and operation verified]
-  I -->|No or unknown| K[Retain operation for reconciliation or retry - I08]
-```
+Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request). No System Owner or IGA Administrator approval follows.
 
 ### I07: Attest or Revoke an Assignment
 
-Shared process flow: [AR01: Review, Attest or Revoke an Assignment](access_review.md#ar01-review-attest-or-revoke-an-assignment). Other valid reasons for the same group or application role are preserved. Assignments without a directory identity have a local outcome, not provider verification.
+Shared process flow: [AR01: Review, Attest or Revoke an Assignment](access_review.md#ar01-review-attest-or-revoke-an-assignment). Other valid reasons for the same group or application role are preserved. Assignments without a provider-supported identity mapping remain unverified.
 
 ### I08: Monitor and Retry Failed Governance Operation
 
@@ -192,14 +160,7 @@ Shared process flow: [AR03: Monitor and Retry Failed Operation](access_review.md
 
 ### I09: View Personal Status
 
-```mermaid
-flowchart TD
-  A[Internal actor opens portal] --> B[API resolves tenant and active actor]
-  B --> C[Load scoped onboarding and governance snapshots]
-  C --> D[Show available identity, requests, assignments and status]
-  D --> E[Refresh after decisions or background processing]
-  E --> B
-```
+Shared flow: [US01: View Personal Status](user_self_service.md#us01-view-personal-status), which applies to internal and external users.
 
 ### I10: Submit and Process Lifecycle Events
 
@@ -225,7 +186,7 @@ flowchart TD
   O --> F
 ```
 
-If no matching user exists, the leaver event completes without disabling one; ambiguous matches fail. Hybrid provisioning and Cloud Sync are not part of the current UI conversion flow. The leaver path verifies account disablement and group memberships; it does not demonstrate removal of every app-role, inherited or external access path, or reconciliation of all governance records.
+If no matching user exists, the leaver event must be routed according to an approved exception policy; ambiguous matches must fail closed. Hybrid provisioning and Cloud Sync requirements depend on the selected deployment. The leaver path must declare which app-role, inherited, or external access paths it can verify and how unresolved grants are escalated.
 
 ### I11: Review Campaign and Findings
 
@@ -233,20 +194,20 @@ Shared process flow: [AS01: Plan Campaign, Assess Assignments and Investigate Fi
 
 ## 5. Automatic Assignment Expiry
 
-Shared process flow: [AR04: Process Automatic Assignment Expiry](access_review.md#ar04-process-automatic-assignment-expiry). The worker uses UTC calendar dates and queues revocation once the recorded expiry date is earlier than the current UTC date; processing is asynchronous and not guaranteed at an exact time. Baseline group membership and self-service assignment reasons are distinct. The system does not model direct, inherited or out-of-band access, so read-back is not proof of effective access removal in a real provider.
+Shared process flow: [AR04: Process Automatic Assignment Expiry](access_review.md#ar04-process-automatic-assignment-expiry). The expiry service follows approved duration, time-zone, and grace-period policy and exposes overdue work. Baseline group membership and self-service assignment reasons are distinct. Connector coverage must disclose direct, inherited, or out-of-band access paths and verification limits.
 
 ## 6. Controls and Limitations
 
-- The backend checks the active tenant and actor, owner scope, approver independence, eligibility and current approval policy. Governance commands also use an idempotency key and snapshot version; stale writes are rejected.
-- Self-service requests require an active Internal User actor bound to an enabled internal identity. The request approval path is **system owner then IGA Administrator**. Manager then System owner onboarding approvals belong to manager-linked external onboarding, not manual internal-user creation. The proposing System owner may approve their own onboarding owner stage, but the Manager remains independent.
-- Local employee records and lifecycle events are not authoritative production HR data. Locally configured baseline access does not prove that a production birthright policy has been approved.
-- Directory writes and read-back, operation receipts and audit records do not establish production identity assurance, real-provider enforcement or immutable evidence. Provider failures, delayed work and unknown outcomes remain visible rather than being treated as verified.
-- Policy and system ownership are stored separately from governance transactions; concurrent external changes to those tables are not atomically serialized with governance commands.
+- The backend must check tenant and authenticated-actor scope, owner scope, approver independence, eligibility and current approval policy. Governance commands must use idempotency keys and snapshot versions; stale writes are rejected.
+- Initial business roles are assigned during Member creation. After creation, internal users may request additional roles through their Manager; a System Owner may separately initiate a grant for an owned system.
+- Manager approval is the only approval for a user-submitted business-role request. The separate System Owner grant process is owner-initiated and applies to systems they own.
+- The HR source and baseline-access policy must be authoritative, approved, versioned and auditable before automatic assignment is enabled.
+- Provider failures, delayed work and unknown outcomes must remain visible rather than being treated as verified. Evidence must be immutable and attributable.
+- Policy and system-ownership changes must be checked at command execution so concurrent changes cannot silently invalidate authorization.
 
 ## 7. References
 
-- [Current system architecture](current_system_architecture.md) and [external user process](external_user.md)
+- [Target system architecture](target_system_architecture.md) and [external user process](external_user.md)
 - [Access review process](access_review.md)
-- [Backend runbook](backend/README.md)
-- [Onboarding validation](backend/src/workflows/validation.ts), [onboarding transitions](backend/src/workflows/transition.ts), and [directory](backend/src/entra.ts)
-- [Governance service](backend/src/governance.ts), [system registry](backend/src/systems.ts), and [lifecycle processing](backend/src/workflows/lifecycle.ts)
+- [Business role grant process](additional_business_role_grants.md), [business role request process](additional_business_role_request.md), [request use case](additional_business_role_request_use_case.md), and [user self-service process](user_self_service.md)
+- [Target blueprint](initial_blueprint.md) and [Entra implementation specification](entraImplementation.md)

@@ -2,7 +2,7 @@
 
 ## Business context
 
-An **employee** is a human identity with a direct employment relationship to the tenant organization and an authoritative HR record. Full-time, part-time, and fixed-term classifications are separate HR-source attributes, not identity types or automatic access grants. Contractors and vendor personnel are non-employees and require an accountable sponsor, purpose, and engagement dates. **External Users** authenticate with their home identity provider and require an accountable sponsor and expiry. Non-human identities are machine principals, not employees.
+An **employee** is a human identity with a direct employment relationship to the tenant organization and an authoritative HR record. Full-time, part-time, and fixed-term classifications are separate HR-source attributes, not identity types or automatic access grants. Contractors and vendor personnel are non-employees and require an accountable Manager, purpose, and engagement dates. **External Users** authenticate with their home identity provider and require an accountable Manager and expiry. The Manager is both the assigned business Manager and sponsor for External User access. Non-human identities are machine principals, not employees.
 
 ```mermaid
 flowchart LR
@@ -42,7 +42,7 @@ flowchart LR
   telemetry[Application Insights]
 
   internalUser -->|Request access and view own work| portal
-  externalUser -->|Request access and view sponsored work| portal
+  externalUser -->|Request access and view External User work| portal
   systemOwner -->|Manage assigned systems; approve and review scoped access| portal
   cisoDelegate -->|Approve access and curate catalog| portal
   assessor -->|Assess campaigns, investigate findings, manage exceptions| portal
@@ -75,9 +75,9 @@ flowchart LR
 | Source | Target | Interaction description |
 | --- | --- | --- |
 | Internal User account | zbig app | Submits access requests and views personal task status. |
-| External User (contractor, vendor, or other sponsored user) | zbig app | Submits sponsored access requests and views assigned work; sponsor and engagement/expiry controls apply. |
+| External User (contractor, vendor, or other external person) | zbig app | Submits External User access requests and views assigned work; the assigned Manager and engagement/expiry controls apply. |
 | System owner | zbig app | Sees the enterprise applications assigned to them and provides first-stage decisions and access reviews only within those systems; explicitly assigned delegates are shown separately. |
-| CISO delegate | zbig app | Provides independent access approval and curates or validates catalog definitions. |
+| CISO delegate | zbig app | Provides independent access approval only in separately authorized workflows, and curates or validates catalog definitions; does not replace an affected System Owner in external onboarding. |
 | Assessor | zbig app | Plans and assesses campaigns, investigates findings, and requests authorized evidence exports. |
 | IGA operator | zbig app | Monitors operation status and resolves assigned failures or exceptions. |
 | Assessor | Azure Blob Storage | Retrieves authorized audit evidence exports. |

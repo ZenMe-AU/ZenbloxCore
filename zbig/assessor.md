@@ -2,23 +2,21 @@
 
 ## 1. Purpose and Scope
 
-This document describes the Assessor's campaign and finding processes in the **current local zbig prototype**: planning a campaign, certifying or flagging assigned items, and investigating findings by resolving them or requesting assignment revocation.
+This document defines the target Assessor campaign and finding processes: planning a campaign, certifying or flagging assigned items, and investigating findings by resolving them or requesting assignment revocation.
 
-The Assessor is an API-only persona and is not available in the current UI actor selector. Campaigns snapshot active governance assignments across identity types and systems; they are not a complete inventory of effective access. Review decisions do not participate in onboarding approval or self-service request approval.
-
-**Simulation boundary:** sessions, assignments, directory changes, read-back and operational records are generated for the local prototype and stored in local state. The API actor is not production authentication. There is no live Microsoft Graph or target-system connector, production enforcement, or immutable evidence store in these flows.
+The Assessor is a governance persona. Campaigns snapshot active governance assignments across identity types and systems; their scope must not be presented as a complete inventory of effective access unless provider coverage supports that claim. Review decisions do not participate in onboarding approval or self-service request approval.
 
 ## 2. Business Context
 
 ```mermaid
 flowchart LR
-  assessor[Assessor - API only]
+  assessor[Assessor]
   admin[IGA Administrator]
-  subgraph zbig[Local zbig prototype]
+  subgraph zbig[Planned zbig application]
     api[Governance API and workflows]
     worker[Background worker]
     directory[Entra directory]
-    store[(Azurite Table Storage)]
+    store[(Azure Table Storage and immutable evidence store)]
   end
   assessor -->|Plan campaigns, assess assignments, investigate findings| api
   admin -->|Monitor and retry eligible operations| api
@@ -37,7 +35,7 @@ A campaign snapshots active governance assignments generally, including assignme
 
 | User | System | Description |
 | --- | --- | --- |
-| Assessor, API only | zbig governance API | **AS01:** Plan a campaign, assess its assigned items, record certification or findings, and investigate flagged items. |
+| Assessor | zbig governance API | **AS01:** Plan a campaign, assess its assigned items, record certification or findings, and investigate flagged items. |
 | IGA Administrator | zbig administration and governance | Monitor operation status and retry eligible failed operations through the shared [access review process](access_review.md#ar03-monitor-and-retry-a-failed-review-operation). |
 | Background worker | zbig governance worker | Process directory-backed revocations and persist outcomes. |
 
@@ -46,12 +44,11 @@ A campaign snapshots active governance assignments generally, including assignme
 | System | System | Description |
 | --- | --- | --- |
 | Assessor client | zbig governance API | Reads scoped snapshots and submits campaign and assessment commands. |
-| zbig governance API | Azurite Table Storage | Persists campaign snapshots, review decisions, findings, operations and command receipts. |
+| zbig governance API | Azure Table Storage and immutable evidence store | Persists campaign snapshots, review decisions, findings, operations and attributable evidence. |
 | zbig governance API | zbig background worker | Queues directory-backed assignment revocations. |
-| zbig background worker | Entra directory | Removes assignment-specific group and application-role grant reasons and reads back directory-backed outcomes. |
-| Entra directory | Azurite Table Storage | Stores prototype users, groups, application roles and membership edges. |
+| zbig background worker | Provider connectors | Removes assignment-specific grant reasons and verifies provider outcomes. |
 
-These are local components, not live calls to Microsoft Graph or governed applications.
+Connector coverage, read-back guarantees, and evidence retention must be defined for each governed system.
 
 ## 4. Process Flow
 
@@ -77,27 +74,27 @@ flowchart TD
   P -->|Yes| Q[Worker removes this assignment's grant reasons and reads back]
   Q -->|Verified| R[Record verified revocation]
   Q -->|Failed or unknown| S[Keep operation open for reconciliation or Administrator retry]
-  P -->|No| T[Record simulated local outcome]
+  P -->|No| T[Record outcome as unverified]
 ```
 
-The API exposes `GET /api/v1/governance` for snapshots and `POST /api/v1/governance/commands` for commands. The relevant command types are `plan-campaign`, `assess` and `investigate`. Commands require the current snapshot version and an idempotency key; campaign names are trimmed and limited to 1-200 characters. The command payloads carry the campaign name, campaign and assignment IDs, decision or outcome, and snapshot version as applicable. `investigate` also requires a `fail` boolean, a local simulation control for recording an operation failure rather than a live provider result.
+The API must support campaign snapshots and versioned commands such as `plan-campaign`, `assess` and `investigate`. Commands require a current snapshot version and an idempotency key. Campaign names and payload sizes must be bounded. Provider failures and unknown outcomes must come from operation processing, not a user-controlled test flag.
 
 Campaign planning includes every active governance assignment in the tenant, without a system or identity-type filter. It is rejected if no active assignments exist or if adding the campaign would put the reviewer's outstanding undecided items above 50. A campaign and its findings are visible only to their assigned reviewer.
 
 Assessment accepts `certified` or `flagged` for an undecided item in the reviewer's campaign. Flagging creates an open finding. It does not recheck whether the assignment remains active after the snapshot; revocation investigation does require the assignment to still be active. A finding can be investigated once, while open, by its assigned reviewer. `resolve` closes the finding; `revoke` marks it `revocation-requested` and creates an operation.
 
-For directory-backed assignments, revocation is asynchronous. The worker removes only this assignment's grant reasons, preserving other valid reasons, and reads back the result before recording verification. An assignment without directory backing has a simulated local outcome, not provider verification. Failed operations are retried by an IGA Administrator under the shared [retry process](access_review.md#ar03-monitor-and-retry-a-failed-review-operation), not by the Assessor.
+For provider-backed assignments, revocation is asynchronous. The worker removes only this assignment's grant reasons, preserving other valid reasons, and reads back the result before recording verification. An assignment without a provider-supported identity mapping remains unverified. Failed operations are retried by an IGA Administrator under the shared [retry process](access_review.md#ar03-monitor-and-retry-a-failed-review-operation), not by the Assessor.
 
 ## 5. Controls and Limitations
 
-- The API validates the tenant session and active actor persona. The Assessor commands require the Assessor persona; this local actor model is not production authentication.
-- Governance commands use idempotency keys and snapshot versions; stale writes are rejected. Stored campaign, finding, receipt and operation records are mutable local state.
+- The API must validate authenticated tenant scope and the Assessor persona before accepting campaign commands.
+- Governance commands use idempotency keys and snapshot versions; stale writes are rejected. Campaign, finding, decision, and operation records require immutable attributable evidence.
 - Campaigns snapshot active governance assignments, not every direct, inherited or out-of-band entitlement. They do not establish complete effective-access visibility.
-- Directory-backed revocation read-back is simulated and does not prove effective access removal at a real provider. Local outcomes are not provider verification.
+- Provider-backed revocation requires authoritative evidence within the connector's declared scope. Outcomes without that evidence remain unverified.
 - Assessment results and findings do not establish immutable evidence or trigger onboarding approval.
 
 ## 6. References
 
 - [Access review process](access_review.md)
-- [Current system architecture](current_system_architecture.md), [business roles process](business_roles.md), [external user process](external_user.md), [internal user process](internal_user.md), and [systems and system roles process](system_roles.md)
-- [Governance service](backend/src/governance.ts), [API routes](backend/src/server.ts), [session routes](backend/src/api/session.ts), and [governance tests](backend/src/storage.test.ts)
+- [Target system architecture](target_system_architecture.md), [business roles process](business_roles.md), [external user process](external_user.md), [internal user process](internal_user.md), and [systems and system roles process](system_roles.md)
+- [Target blueprint](initial_blueprint.md)

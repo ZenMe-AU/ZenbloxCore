@@ -2,11 +2,9 @@
 
 ## 1. Purpose and Scope
 
-This document describes the shared assignment-review processes for internal and external users in the **current local zbig prototype**: system-owner attestation or revocation, user status visibility, retrying eligible operations, and processing assignment expiry. Internal users are represented by Members; external users are represented by Guests associated with onboarding cases. These identity and lifecycle differences do not change the System owner's attestation or revocation process.
+This document defines the shared target assignment-review processes for internal and external users: System Owner attestation or revocation, retrying eligible operations, and processing assignment expiry. Internal users are represented by Members; external users are represented by Guests associated with onboarding cases. These identity and lifecycle differences do not change the System Owner's attestation or revocation process. User status viewing is documented in [user_self_service.md](user_self_service.md).
 
 Assignment review is separate from request approval, onboarding approval, and Assessor campaign certification. A business-role assignment can map to groups and application roles; revoking it removes only that assignment's grant reasons, preserving other valid reasons for the same membership.
-
-**Simulation boundary:** the local actor selector is not production authentication. Assignments, directory changes, read-back and operational records are generated for the prototype and stored in local state. There is no live Microsoft Graph or target-system connector, production enforcement, guaranteed user notifications, or immutable evidence store in these flows.
 
 ## 2. Business Context
 
@@ -16,16 +14,14 @@ flowchart LR
   internal[Internal user]
   external[External user]
   admin[IGA Administrator]
-  subgraph zbig[Local zbig prototype]
+  subgraph zbig[Planned zbig application]
     portal[Portal]
     api[Governance API and workflows]
     worker[Background worker]
     directory[Entra directory]
-    store[(Azurite Table Storage)]
+    store[(Azure Table Storage and immutable evidence store)]
   end
   owner -->|Review, attest or revoke owned-system assignments| portal
-  internal -->|View own scoped assignment and request status| portal
-  external -->|View own scoped assignment and request status| portal
   admin -->|Monitor and retry eligible operations| portal
   portal -->|Sessions, snapshots and commands| api
   api -->|Persist campaigns, decisions and operations| store
@@ -46,7 +42,6 @@ Each action ID has a matching process flow in section 4. Assignment expiry is an
 | User | System | Description |
 | --- | --- | --- |
 | System owner | zbig governance | **AR01:** Review, attest or revoke an active internal- or external-user assignment for an owned system. |
-| Internal user or External user | zbig portal | **AR02:** View scoped assignment, request and current status for the bound identity. |
 | IGA Administrator | zbig administration and governance | **AR03:** Monitor operation status and retry eligible failed review-related operations. |
 | Background worker | zbig governance worker | **AR04:** Process directory-backed assignment expiry and applicable external-case revocations. |
 
@@ -54,13 +49,12 @@ Each action ID has a matching process flow in section 4. Assignment expiry is an
 
 | System | System | Description |
 | --- | --- | --- |
-| System owner client | zbig governance API | Sends assignment review commands; the API resolves the tenant and validates the active actor. |
-| zbig governance API | Azurite Table Storage | Persists assignments, attestations, operations and mutable local records. |
+| System owner client | zbig governance API | Sends authenticated assignment-review commands; the API resolves the tenant and validates the actor. |
+| zbig governance API | Azure Table Storage and immutable evidence store | Persists assignments, attestations, operations and attributable evidence. |
 | zbig governance API | zbig background worker | Queues assignment revocations, expiry work and eligible retries. |
-| zbig background worker | Entra directory | Removes assignment-specific group and application-role grant reasons and reads back directory-backed outcomes. |
-| Entra directory | Azurite Table Storage | Stores prototype users, groups, application roles and membership edges. |
+| zbig background worker | Provider connectors | Removes assignment-specific grant reasons and verifies provider outcomes. |
 
-These are local components, not live calls to Microsoft Graph or governed applications.
+Connector coverage, read-back guarantees, and evidence retention must be defined for each governed system.
 
 ## 4. Process Flows
 
@@ -77,23 +71,10 @@ flowchart TD
   G -->|Yes| H[Remove this assignment's grant reasons and read back]
   H -->|Verified| I[Mark revocation verified]
   H -->|Failed or unknown| J[Keep operation open for reconciliation or retry - AR03]
-  G -->|No| K[Record local outcome]
+  G -->|No| K[Record outcome as unverified]
 ```
 
-The System owner must own the assignment's governed system. Only this assignment's grant reasons are removed; other valid reasons for the same group or application role are preserved. Directory-backed revocation is read back before being marked verified. Assignments without a directory identity have a local outcome, not provider verification. This owner attestation is distinct from an Assessor certifying an assignment in a campaign.
-
-### AR02: View Assignment and Request Status
-
-```mermaid
-flowchart TD
-  A[Internal or external user opens the portal] --> B[API resolves tenant and active actor]
-  B --> C[Load scoped onboarding and governance snapshots]
-  C --> D[Show own assignments, requests and current status]
-  D --> E[Refresh after actions or background processing]
-  E --> B
-```
-
-Status visibility is scoped to the user's bound identity. It does not imply a separate notification when an owner records a decision or a background operation completes.
+The System Owner must own the assignment's governed system. Only this assignment's grant reasons are removed; other valid reasons for the same group or application role are preserved. Provider-backed revocation is verified before completion. Assignments without a provider-supported identity mapping remain unverified. This owner attestation is distinct from an Assessor certifying an assignment in a campaign.
 
 ### AR03: Monitor and Retry Failed Operation
 
@@ -124,17 +105,18 @@ flowchart TD
   E -->|Failure or unknown| G[Keep operation open for reconciliation or retry - AR03]
 ```
 
-Assignment expiry uses UTC calendar dates; the worker queues revocation once the recorded expiry date is earlier than the current UTC date. Processing is asynchronous and not guaranteed at an exact time. For internal users, the assignment expiry follows the requested access duration. For external users, expiry is the earliest of the requested duration, engagement end, and linked-case expiry; a cancelled, unaccepted, or missing linked case can also trigger revocation. Governance-assignment revocation remains separate from onboarding-case grant removal and Guest disabling. Scheduled onboarding-case expiry skips cases already in the `active` phase; an authorized System owner can explicitly expire or cancel a case through the external-user process. Only directory-backed active assignments are processed by this worker. These flows do not model direct, inherited or out-of-band access.
+Assignment expiry follows the approved duration, engagement-end, and linked-case policies. Processing is asynchronous and must expose overdue work. For external users, governance-assignment revocation is separate from onboarding-case grant removal and Guest disabling. The expiry service must process accepted cases when their approved engagement expiry arrives; case state alone must not suppress access removal. Define time-zone, grace-period, renewal, cancellation, and terminal-state semantics during product design. Connector coverage must disclose direct, inherited, or out-of-band access paths.
 
 ## 5. Controls and Limitations
 
 - The API checks tenant and actor scope; assignment attestation and revocation also check that the assignment is active and belongs to a system owned by the acting System owner.
 - Governance commands use idempotency keys and snapshot versions; stale writes are rejected. Policy, system ownership and governance state are stored separately, so concurrent external changes are not atomically serialized with governance commands.
-- Directory-backed removal is read back before being marked verified. Local outcomes for assignments without directory backing are not provider verification; read-back does not prove effective access removal at a real provider.
-- Assignment status is not a complete view of direct, inherited or out-of-band access. Campaigns, findings, command receipts and operation records are mutable local state, not immutable evidence. No live provider enforcement or real target-system provisioning is established.
+- Provider-backed removal must be verified before being marked complete. An unsupported-provider outcome remains unverified.
+- Assignment status is not a complete view of direct, inherited or out-of-band access unless connector coverage establishes it. Decisions and operations require attributable immutable evidence and approved retention.
 
 ## 6. References
 
-- [Current system architecture](current_system_architecture.md), [business roles process](business_roles.md), [external user process](external_user.md), [internal user process](internal_user.md), and [systems and system roles process](system_roles.md)
+- [Target system architecture](target_system_architecture.md), [business roles process](business_roles.md), [external user process](external_user.md), [internal user process](internal_user.md), and [systems and system roles process](system_roles.md)
 - [Access review process](access_review.md)
-- [Governance service](backend/src/governance.ts), [system registry](backend/src/systems.ts), and [governance workflows](backend/src/workflows/)
+- [User self-service process](user_self_service.md)
+- [Target blueprint](initial_blueprint.md)

@@ -2,11 +2,9 @@
 
 ## 1. Purpose and Scope
 
-This document describes the IGA Administrator's responsibilities in the **current local zbig prototype**: demo administration, actor and directory administration, system and business-role configuration, catalog curation, independent governance approval, and operation monitoring.
+This document defines the planned IGA Administrator's responsibilities, including the removal of IGA approval from user-submitted additional business-role requests. Scope includes actor and directory administration, catalog curation, approval-policy configuration, and operation monitoring.
 
-The IGA Administrator is a zbig governance persona. This role is distinct from a System Owner, Manager, business role or application role. The IGA Administrator makes the independent second-stage decision on owner-approved self-service requests; they do not replace Manager or System Owner onboarding decisions.
-
-**Simulation boundary:** sign-in, actor selection, identities, directory changes, background work and storage are local prototype behavior. There is no production authentication or live Microsoft Graph/Entra connector, target-system enforcement, or immutable evidence store.
+The IGA Administrator is a zbig governance persona. This role is distinct from a System Owner, Manager, business role or application role. The IGA Administrator does not approve user-submitted additional business-role requests; those require only the requester's Manager. Direct System Owner grants are a separate process, and System Owners independently decide system access roles for their own systems.
 
 ## 2. Business Context Diagram
 
@@ -16,21 +14,19 @@ flowchart LR
   owner[System Owner]
   manager[Manager]
   requester[Internal or external user]
-  delegate[Assigned system delegate]
-  subgraph zbig[Local zbig prototype]
+  subgraph zbig[Planned zbig application]
     portal[React portal]
     admin[Administration and governance APIs]
     registry[System registry and approval policy]
     catalog[Business-role catalog]
     worker[Background workers]
-    directory[Entra directory simulation]
-    store[(Azurite Table Storage)]
+    directory[Microsoft Entra connector]
+    store[(Azure Table Storage and immutable evidence store)]
   end
-  igaAdmin -->|Initialize, configure, curate, approve independently and retry| portal
-  owner -->|Configure ownership and decide first-stage requests| portal
-  manager -->|Decide onboarding approval| portal
-  requester -->|Request business access| portal
-  delegate -->|Decide eligible referred governance requests| portal
+  igaAdmin -->|Configure, curate, monitor and retry| portal
+  owner -->|Configure ownership and decide system-role requests| portal
+  manager -->|Start external invitation and approve business roles| portal
+  requester -->|View assigned access and status| portal
   portal -->|Sessions, snapshots and commands| admin
   admin --> registry
   admin --> catalog
@@ -44,7 +40,7 @@ flowchart LR
   directory --> store
 ```
 
-System ownership and delegates are configured in the system registry. Catalog entries map to one system and are separately validated. Onboarding approval is Manager then affected System Owner; self-service governance approval is System Owner then independent IGA Administrator.
+System ownership and delegates are configured in the system registry. Catalog entries map to one system and are separately validated. The inviter/Manager approves initial business roles at submission; each affected System Owner independently approves system access roles for their system. Additional user requests require only Manager approval; direct owner grants remain separate.
 
 ## 3. Interaction Tables
 
@@ -54,14 +50,12 @@ Each action ID has a matching process flow in section 4.
 
 | User | System | Description |
 | --- | --- | --- |
-| IGA Administrator | zbig portal and administration | **IA01:** Initialize the local demo, establish a session and reset demo tenant data when confirmed. |
-| IGA Administrator | zbig administration | **IA02:** Manage permitted actor records, status and actor-to-directory identity bindings. |
+| IGA Administrator | zbig administration | **IA02:** Manage permitted actor records and status, and bind internal actors to Members. |
 | IGA Administrator | zbig system registry | **IA03:** Configure governed systems, accountable System Owners and explicit delegates. |
 | IGA Administrator | zbig business-role catalog | **IA04:** Configure draft business-role mappings, requester eligibility and duration policy. |
 | IGA Administrator | zbig approval policy | **IA05:** Configure the Manager route for external onboarding. |
 | IGA Administrator | zbig business-role catalog | **IA06:** Validate a draft catalog entry for request paths. |
 | IGA Administrator | zbig business-role catalog | **IA07:** Retire an eligible catalog entry. |
-| IGA Administrator | zbig governance | **IA08:** Independently approve or reject an owner-approved self-service request and initiate fulfillment. |
 | IGA Administrator | zbig directory | **IA09:** Inspect users and displayed system-role assignments. |
 | IGA Administrator | zbig operations | **IA10:** Monitor operation outcomes and retry eligible failures. |
 
@@ -69,35 +63,16 @@ Each action ID has a matching process flow in section 4.
 
 | System | System | Description |
 | --- | --- | --- |
-| zbig portal | zbig administration and governance APIs | Sends local session, snapshot, configuration and command requests; backend authorization determines tenant and actor scope. |
+| zbig portal | zbig administration and governance APIs | Sends authenticated snapshot, configuration and command requests; backend authorization determines tenant and actor scope. |
 | Administration API | System registry and approval policy | Persists systems, ownership, delegates, actors, identity bindings and onboarding routing. |
-| Governance configuration API | Business-role catalog and Entra directory simulation | Persists draft mappings and ensures corresponding local group and application-role definitions. |
-| Governance workflow | Entra directory simulation | Writes or removes request-specific grant reasons and reads back directory-backed outcomes after approvals. |
-| zbig API | Background workers | Queues asynchronous onboarding, governance allocation, lifecycle and retry work. |
-| Background workers | Azurite Table Storage | Persist workflow state, operation outcomes, reconciliation data and mutable local audit records. |
-| Entra directory simulation | Azurite Table Storage | Stores prototype users, groups, service principals, application roles and membership edges. |
+| Governance configuration API | Business-role catalog and Entra connector | Persists draft mappings and validates mapped group and application-role definitions. |
+| Governance workflow | Entra connector | Writes or removes request-specific grant reasons and verifies provider outcomes after approvals. |
+| zbig API | Durable workers | Queues asynchronous onboarding, governance allocation, lifecycle and retry work. |
+| Durable workers | Azure Table Storage and immutable evidence store | Persist workflow state, operation outcomes, reconciliation data and attributable evidence. |
 
-These are local components, not live integrations with Microsoft Graph, HR systems or governed applications.
+Provider and source integrations, permissions, and evidence retention are deployment-design decisions.
 
 ## 4. Process Flows
-
-### IA01: Initialize or Reset Demo
-
-```mermaid
-flowchart TD
-  A[Open local portal] --> B[Submit demo credentials]
-  B --> C{Credentials valid?}
-  C -->|No| D[Reject sign-in]
-  C -->|Yes| E[Create or restore local session]
-  E --> F[Initialize tenant and IGA Administrator if needed]
-  F --> G[Select active actor and use portal]
-  G --> H{Administrator confirms reset?}
-  H -->|No| G
-  H -->|Yes| I[Delete active demo tenant records and invalidate other sessions]
-  I --> J[Return current browser to sign-in]
-```
-
-Reset removes local demo tenant data; it is not an Azurite account reset or a production recovery procedure.
 
 ### IA02: Manage Actors and Identity Bindings
 
@@ -106,8 +81,8 @@ flowchart TD
   A[IGA Administrator opens actor administration] --> B[Load actors and eligible directory users]
   B --> C{Action}
   C -->|Create or update permitted actor| D[Set persona, person and active status]
-  C -->|Bind actor| E[Select active requester actor and matching enabled identity]
-  C -->|Update directory profile or status| F[Select local directory user and allowed change]
+  C -->|Bind internal actor| E[Select active Internal User actor and enabled Member]
+  C -->|Update directory profile or status| F[Select directory user and allowed change]
   D --> G[Validate tenant, persona and concurrency]
   E --> H[Validate identity type, uniqueness and existing bindings]
   F --> I[Validate directory update]
@@ -115,10 +90,10 @@ flowchart TD
   H --> J
   I --> J
   J -->|No| K[Reject and correct or reload]
-  J -->|Yes| L[Persist local change and applicable audit record]
+  J -->|Yes| L[Persist change and attributable evidence]
 ```
 
-Binding associates an actor with a local directory identity; it does not grant access or prove the human's real-world identity.
+Internal actor binding associates the actor with a Member; it does not grant access or prove the human's real-world identity. External actors link to their Guest when the invitation is accepted.
 
 ### IA03: Configure System Ownership and Delegates
 
@@ -134,7 +109,7 @@ flowchart TD
   H --> I[System is available for catalog configuration]
 ```
 
-Delegates may receive referred governance requests. They are not substitutes for the accountable owner on onboarding approval stages.
+Delegates may be configured in the system registry. Only a Delegate explicitly assigned to the affected system may provide independent owner-side approval for onboarding system access, and only when the inviter/Manager is also that system's owner. The Delegate must differ from the inviter/Manager and External User. If no eligible Delegate is available, that system's roles remain pending. Delegates do not approve user-submitted additional business-role requests.
 
 ### IA04: Configure Draft Business Role
 
@@ -146,12 +121,12 @@ flowchart TD
   D --> E[Resolve owner from system registry and validate input]
   E --> F{Input, system and concurrency valid?}
   F -->|No| G[Reject; correct or reload]
-  F -->|Yes| H[Ensure local group and application-role definitions]
+  F -->|Yes| H[Ensure mapped group and application-role definitions]
   H --> I[Persist draft mapping and policy versions]
   I --> J[Submit draft for validation - IA06]
 ```
 
-The mapping API and underlying model have differing constraints around role-only mappings; this document does not assert that a role-only mapping can be saved. Mappings, catalog status and system ownership are separate records.
+The catalog design must specify whether role-only mappings are permitted, how mapping validation is performed, and how catalog status and system ownership are versioned and coordinated.
 
 ### IA05: Configure External-Onboarding Manager Route
 
@@ -164,7 +139,7 @@ flowchart TD
   E --> F[Future external onboarding proposals use current route]
 ```
 
-This route applies to external onboarding only. Self-service governance requests follow the System Owner then IGA Administrator approval path.
+This setting identifies the responsible Manager for external onboarding. The Manager is the inviter and approves initial business roles at submission; it is not a separate approval stage. User-submitted requests resolve the requester's current Manager and use Manager-only approval; direct System Owner grants do not use this route.
 
 ### IA06: Validate Draft Catalog Entry
 
@@ -197,23 +172,6 @@ flowchart TD
 
 The guard is scoped to governance records; it is not a complete inventory of onboarding grants or external access. Retirement does not delete role definitions or itself revoke grants.
 
-### IA08: Independent Self-Service Decision and Fulfillment
-
-```mermaid
-flowchart TD
-  A[IGA Administrator opens owner-approved request] --> B[Recheck independence, owner, policy, mapping, expiry and conflicts]
-  B -->|Invalid or stale| C[Reject command and resolve changed conditions]
-  B -->|Valid| D{Decision}
-  D -->|Reject| E[Record rejected request]
-  D -->|Approve| F[Create fulfillment operation]
-  F --> G[Worker writes mapped group and app-role grant reasons]
-  G --> H{Read-back confirms grants?}
-  H -->|Yes| I[Mark assignment and operation verified]
-  H -->|No or unknown| J[Retain operation for reconciliation or eligible retry - IA10]
-```
-
-The IGA Administrator must be independent of the requester and prior decision as required by the workflow. Onboarding owner decisions are not part of this process.
-
 ### IA09: Inspect Directory Users and System Roles
 
 ```mermaid
@@ -225,7 +183,7 @@ flowchart TD
   E --> F[Show users and their displayed application roles]
 ```
 
-The view deduplicates displayed roles and does not enumerate separate grant reasons. It is a local directory view, not a live Graph or target-system inventory.
+The view should distinguish effective role display from separate grant reasons and disclose connector coverage. It must not be presented as a complete inventory of target-system access unless the configured providers support that coverage.
 
 ### IA10: Monitor and Retry Eligible Operation
 
@@ -236,7 +194,7 @@ flowchart TD
   B -->|Yes| D[Recheck related request or assignment, policy, mapping and retry limit]
   D -->|Invalid| E[Reject retry]
   D -->|Valid| F[Requeue operation]
-  F --> G[Worker reconciles and retries local provider work]
+  F --> G[Worker reconciles and retries provider work]
   G --> H{Read-back verified?}
   H -->|Yes| I[Record verified outcome]
   H -->|No or unknown| J[Retain pending, unknown or failed state]
@@ -246,17 +204,20 @@ Retries are bounded. Unknown outcomes are reconciled before missing grant reason
 
 ## 5. Controls and Limitations
 
-- Backend checks enforce tenant and active-actor scope, approval independence, ownership, eligibility and current policy. Local actor selection is not production authentication.
-- Onboarding approval is Manager then each affected System Owner; self-service governance is System Owner then independent IGA Administrator. Delegates may decide eligible referred governance requests, not onboarding stages.
+- The backend must enforce tenant and authenticated-actor scope, approval independence, ownership, eligibility and current policy. Identity assurance and authentication requirements are defined with the identity-provider design.
+- The inviter/Manager approves initial external business roles at submission; each affected System Owner independently approves system access roles. Internal initial roles are selected by the System Owner during Member creation.
+- User-submitted additional-role requests receive Manager-only approval. System Owners may separately grant roles directly for owned systems. No IGA approval stage applies to either additional-role path.
 - System, ownership, catalog, approval policy and governance transactions are stored separately; changes across them are not one atomic transaction.
 - Catalog retirement checks specified governance records and does not prove that every onboarding or external access path is removed.
-- Local directory read-back, operation receipts and mutable audit records do not establish production enforcement, complete effective-access visibility or immutable evidence.
+- Provider read-back must be authoritative for the connector's declared scope. The product must distinguish incomplete effective-access visibility from verified outcomes and retain immutable evidence under an approved retention policy.
 
 ## 6. References
 
-- [Current system architecture](current_system_architecture.md)
+- [Target system architecture](target_system_architecture.md)
 - [Systems and system roles process](system_roles.md) and [business roles process](business_roles.md)
 - [External user process](external_user.md) and [internal user process](internal_user.md)
 - [Access review process](access_review.md) and [assignment process](assignment.md)
-- [Demo setup and backend runbook](backend/README.md)
-- [System registry](backend/src/systems.ts), [governance service](backend/src/governance.ts), and [onboarding workflows](backend/src/workflows/)
+- [Business role grant process](additional_business_role_grants.md), [business role request process](additional_business_role_request.md), and [request use case](additional_business_role_request_use_case.md)
+- [User self-service process](user_self_service.md)
+- [Target blueprint](initial_blueprint.md) and [Entra implementation specification](entraImplementation.md)
+- [System Owner onboarding decisions](system_owner.md#so02-decide-onboarding-owner-stage)

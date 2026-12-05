@@ -2,13 +2,13 @@
 
 ## Overview
 
-A system owner starts an External User access case for a sponsored person using an external email address and an accountable sponsor. zbig creates the onboarding case and Microsoft Entra External User account. The External User authenticates with their home identity provider and can use zbig and receive approved system access as an External User; no Internal User account is required.
+The Manager, including a System Owner acting as the inviter, starts an External User access case for an external person using an external email address. The Manager selects validated business roles and separately selects system access roles. At submission, the Manager approves the selected business roles; there is no separate Manager approval task. The planned application creates the onboarding case, sends the invitation, and provisions a Microsoft Entra External User account after acceptance. No Internal User account is required.
 
-External User access is governed by approved business roles and remains assigned to the External User until expiry or cancellation. This process does not create Internal User identities, link External and Internal User accounts, or retire External User access because of an change. Becoming an Internal User requires a separate, explicitly implemented process; it is not part of this use case.
+Business-role grants and system-access-role grants are handled separately. Manager-approved business roles do not wait for System Owner decisions. Each affected system's roles require an independent decision for that system and are applied only after invitation acceptance; a rejection for one system does not block approved roles for another. A business-role-only invitation has no System Owner approval stage.
 
-System ownership is a separate catalog assignment: each enterprise application has one accountable System owner and may have explicit delegates, while an owner may be assigned multiple systems. Creating a onboarding case or selecting a business role does not grant ownership of that role's system; system-owner actions are limited to systems assigned to that owner.
+The system's accountable owner independently decides its system access roles; the inviting Manager's approval applies to business roles only. The owner-side approver must differ from the inviter/Manager and the External User. If the inviter/Manager is also the affected System Owner, an explicitly assigned, authorized Delegate for that system may provide the independent owner-side approval. The Delegate must differ from the inviter/Manager and the External User. If no eligible Delegate is available, keep only that system's roles pending; do not fulfill them without owner-side approval. System ownership remains a separate catalog assignment; starting a case does not grant ownership.
 
-Identity roles — Only business roles (requestable entitlement bundles mapped to Entra ID groups) validated in the catalog can be selected. The prototype simulates these steps and does not connect to Entra ID.
+External User access remains assigned until expiry or cancellation. This process does not create Internal User identities, link External and Internal User accounts, or retire External User access because of a change. Becoming an Internal User requires a separate process. Business roles are validated catalog bundles that may map to directory groups and application roles; system access roles are selected separately. Neither kind of access grants a governance persona such as System Owner. Entra provisioning, invitation delivery, and provider read-back are target integrations whose configuration and operational requirements are defined during planning and deployment design.
 
 ## Business Context
 
@@ -16,14 +16,18 @@ Identity roles — Only business roles (requestable entitlement bundles mapped t
 flowchart LR
   externalUser[External User<br/>identity]
   internalUser[Internal User<br/>identity]
+  manager[Manager]
   owner[System owner]
+  delegate[Authorized independent delegate]
   zbig[zbig application]
   entra[Microsoft Entra ID]
 
-  owner -->|Creates and manages sponsored access case| zbig
+  manager -->|Starts invitation and approves business roles| zbig
+  owner -->|Approves access for owned system| zbig
+  delegate -->|Decides owner stage only when Manager is also system owner| zbig
   externalUser -->|Accepts invitation with home identity| entra
   externalUser -->|Uses zbig and approved system access| zbig
-  zbig -->|Create External User and assign approved groups| entra
+  zbig -->|Create Guest and apply approved grants| entra
   internalUser -->|Uses Internal User account| entra
   
 ```
@@ -32,37 +36,41 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  A[System owner starts External User access case] --> B[Enter external email, sponsor, purpose, and validated business roles]
-  B --> C[Create onboarding case and Microsoft Entra External User]
-  C --> D{External User creation successful?}
-  D -->|No| E[Return structured error to system owner]
-  E --> F[Retry, correct details, or cancel]
-  F --> C
-  D -->|Yes| G[Send External User invitation]
-  G --> H[External User accepts with home identity provider]
-  G --> I[Manager and resource owner or delegate review selected roles]
-  H --> J{Invitation accepted and required approvals complete?}
-  I --> J
-  J -->|No| K[Keep External User case open; do not assign pending roles]
-  K --> L[Resolve issue or cancel]
-  L --> J
-  J -->|Yes| M[Assign approved Entra groups to External User]
-  M --> N{Assignment write and read-back successful?}
-  N -->|No| O[Keep operation open for retry or reconciliation]
-  O --> M
-  N -->|Yes| P[External User uses zbig and approved system access]
-  F -->|Cancel| Q[Cancel case and remove External User access as policy allows]
-  L -->|Cancel| Q
-  P -->|Expiry or cancellation| Q
-  Q --> R[Record removal and notification outcome]
+  A[Manager starts manager-linked case] --> B[Enter identity, purpose, location and expiry]
+  B --> C[Select validated business roles and separate system access roles]
+  C --> D{Case, roles and approvers valid?}
+  D -->|No| E[Reject input or resolve prerequisites]
+  D -->|Yes| F[Manager approves business roles at submission]
+  F --> G[Send External User invitation]
+  F --> H[Route each system's roles to its owner or explicitly assigned Delegate when Manager is also owner]
+  G --> I[External User accepts invitation]
+  I --> J[Create Guest and link External User actor]
+  J --> K[Apply Manager-approved business roles]
+  H --> L{Decision for each affected system}
+  J --> L
+  L -->|Approved| M[Apply that system's roles after acceptance]
+  L -->|Pending| N[Keep that system's roles pending]
+  L -->|Rejected| O[Do not grant that system's roles]
+  L -->|No system roles| P[No owner approval stage]
+  K --> Q[Show each grant set's independent outcome]
+  M --> Q
+  N --> Q
+  O --> Q
+  P --> Q
+  Q --> R{Expiry or cancellation?}
+  R -->|No| S[External User uses approved access]
+  R -->|Yes| T[Remove case-specific access and record outcome]
+  S --> R
 ```
 
 ## Identity and Access Rules
 
 - An onboarding case is workflow state, not an identity.
-- An External User is an external human identity. Require an accountable sponsor.
-- External Users can use zbig and receive approved business-role access as External Users; an Internal User identity is not a prerequisite.
-- Internal identity creation belongs to a separate process based on the authoritative source.
+- A Manager starts the case, is accountable for the external-user invite, and approves selected business roles at submission. A System Owner may also act as the Manager/inviter.
+- The Manager selects validated business roles and system access roles separately. Business roles are approved by the Manager and do not require a System Owner decision; system access roles require an independent decision for each affected system.
+- The owner-stage approver must differ from the inviter/Manager and the External User. When the inviter/Manager is also the affected System Owner, an explicitly assigned, authorized Delegate for that system may provide the independent owner-side approval. The Delegate must differ from the inviter/Manager and the subject. If no eligible Delegate is available, only the affected system's roles remain pending.
+- Owner decisions and fulfillment are scoped per system. A rejection prevents only that system's roles from being granted; it does not block approved roles for another system. Both business-role and system-role grants wait for invitation acceptance before fulfillment.
+- External Users can use zbig and receive approved access as External Users; an Internal User identity is not a prerequisite. Internal identity creation belongs to a separate process based on the authoritative source.
 - External access is removed on expiry or cancellation as policy allows; failed or unknown removal remains an open operation.
-- Identity roles (governance personas, including System owner) cannot be granted by this onboarding flow. Assigning them requires a separate privileged-role workflow and independent authorization. Onboarding assigns only business roles validated in the catalog.
-- The prototype's match and Entra operations are simulations; production requires authenticated source events, server-side authorization, durable operations, and authoritative provider read-back.
+- Governance personas, including System Owner, cannot be granted by this onboarding flow. Assigning them requires a separate privileged-role workflow and independent authorization.
+- The planned application requires authenticated source events, server-side authorization, durable operations, and authoritative provider read-back. The identity source, Entra permissions, invitation delivery, recovery behavior, and evidence requirements remain deployment-design decisions.

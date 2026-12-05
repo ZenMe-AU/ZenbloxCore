@@ -17,7 +17,7 @@ C4Context
     System_Boundary(zbig, "zbig IGA") {
         System(portal, "React portal", "Untrusted presentation client")
         System(api, "API and durable workers", "Authorization, policy, orchestration, reconciliation")
-        SystemDb(state, "Operational and evidence stores", "Azure Table Storage and immutable evidence")
+        SystemDb(state, "Azure Table Storage and immutable evidence store", "Operational state and immutable evidence")
     }
     System_Ext(entra, "Microsoft Entra ID Governance", "Inbound provisioning, lifecycle, entitlement, reviews and PIM")
     System_Ext(ad, "On-premises Active Directory", "Provisioning agent and designated OUs")
@@ -236,7 +236,7 @@ Sources: [automatic assignment](https://learn.microsoft.com/en-us/entra/id-gover
 | Enterprise applications and app roles | Application assignment review | Quarterly or risk-based review of supported direct and group assignment paths; inspect effective role separately. |
 | Directory and Azure resource roles | PIM access review | Review eligible and active assignments where supported; verify PIM-specific reviewer and multi-stage support rather than assuming group review settings apply. |
 | Access packages | Entitlement management review | Review package assignments and expiration; revoke only the applicable provenance, then verify resource access. |
-| Guests | Guest-only group review | Sponsor or owner review with explicitly approved tenant-wide block/delete action where appropriate. |
+| Guests | Guest-only group review | Manager or owner review with explicitly approved tenant-wide block/delete action where appropriate. |
 
 Configure recurrence, scope, reviewers, fallback, deadlines, justification, reminders, auto-apply and no-response behavior per risk policy. Multi-stage reviews can be used only for eligible resource types and settings; verify tenant support for each matrix row and implement independent zbig stages where unsupported. Snapshot campaign membership, reviewer assignments, original deadline and policy version. Aim for at most 50 decisions per reviewer across concurrent batches; route exceptions to a certification manager. Preserve decisions separately from provider fulfillment: `revoke-decided -> removal-pending -> verification-pending -> verified-revoked`. Read back effective access after propagation; another package, group or direct assignment can retain access. Log and escalate incomplete or unsupported remediation. Approval and no-response defaults require explicit owner approval; do not equate missing telemetry with inactivity.
 
@@ -248,7 +248,7 @@ Native user-to-group affiliation uses organizational reporting distance, require
 
 ### Stale guest remediation
 
-After inventorying external and direct application/SharePoint/Azure access, create a guest-only group review for a population explicitly approved for tenant-wide removal. Enable automatic application of decisions and select **Block users from signing in for 30 days, then remove user from the tenant**. This action blocks/deletes the guest regardless of other access; it is not merely a group-removal action. Blocking does not immediately remove existing resource assignments. The review remains in applying state during the 30 days and its settings/results are not available in the normal review experience; collect evidence before application and monitor directory state independently. Record sponsor notifications, approved exceptions, legal holds and recovery runbooks, then verify both block and eventual deletion. Do not run a competing zbig deletion timer. Select a different action when only one resource should be revoked.
+After inventorying external and direct application/SharePoint/Azure access, create a guest-only group review for a population explicitly approved for tenant-wide removal. Enable automatic application of decisions and select **Block users from signing in for 30 days, then remove user from the tenant**. This action blocks/deletes the guest regardless of other access; it is not merely a group-removal action. Blocking does not immediately remove existing resource assignments. The review remains in applying state during the 30 days and its settings/results are not available in the normal review experience; collect evidence before application and monitor directory state independently. Record Manager notifications, approved exceptions, legal holds and recovery runbooks, then verify both block and eventual deletion. Do not run a competing zbig deletion timer. Select a different action when only one resource should be revoked.
 
 Sources: [review overview and licensing](https://learn.microsoft.com/en-us/entra/id-governance/access-reviews-overview), [decision helpers](https://learn.microsoft.com/en-us/entra/id-governance/review-recommendations-access-reviews), [guest review and deletion](https://learn.microsoft.com/en-us/entra/id-governance/access-reviews-external-users).
 
@@ -320,7 +320,7 @@ Test that events arrive end-to-end, measure latency and missing-event alerts, ve
 ### Acceptance gates
 
 1. Cloud and hybrid test users provision to the correct target exactly once logically; duplicate IDs, out-of-order records, failed agents, 429s and unknown upload outcomes do not create unintended identities. Provisioning and Cloud Sync read-back are independently verified.
-2. Joiner, mover, urgent leaver and rehire simulations enforce approved ownership, approvals, SoD, removal and legal-hold rules; unauthorized or unsupported grant paths are blocked or explicitly monitored.
+2. Joiner, mover, urgent leaver and rehire test scenarios enforce approved ownership, approvals, SoD, removal and legal-hold rules; unauthorized or unsupported grant paths are blocked or explicitly monitored.
 3. Valid, duplicate, denied, timed-out and unavailable training callbacks never silently grant access; approvers see only approved context and every result is correlated to provider state.
 4. Review campaigns show coverage and advisory signal provenance; decisions, auto-application, guest block/delete and effective-access verification are auditable and failures remain open.
 5. Test PIM activation for eligible and ineligible users with allowed and denied authentication strength, device and location; validate expiry, emergency access and residual sessions for each supported target.

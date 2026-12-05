@@ -2,11 +2,9 @@
 
 ## 1. Purpose and Scope
 
-This document describes the System Owner's responsibilities in the **current local zbig prototype**: external-user onboarding, internal Member creation, scoped access decisions and reviews, and identity import and lifecycle operations.
+This document defines the System Owner's target responsibilities, including independent per-system onboarding approval for system access roles, initial internal business-role assignment, and direct grants to existing users. Users may also request additional business roles through their Manager. The scope includes internal Member creation, scoped reviews, and identity import and lifecycle operations.
 
-A System Owner is the accountable governance persona assigned to a system in the local system registry. A system may also have explicitly assigned delegates. Delegates can receive referred self-service governance requests, but they cannot decide onboarding owner stages. System ownership is not a business role or an application role.
-
-**Simulation boundary:** the portal, directory, source records, workflow operations and read-back are local prototype behavior. Actor selection is not production authentication. There is no live Microsoft Graph or target-system connector, production identity enforcement, email delivery, or immutable evidence store.
+A System Owner is the accountable governance persona assigned to a system in the system registry. A system may also have explicitly assigned delegates. Only a Delegate explicitly assigned to the affected system may provide independent owner-side approval for onboarding system access, and only when the inviter/Manager is also that system's owner. The Delegate must differ from the inviter/Manager and External User. System ownership is not a business role or an application role.
 
 ## 2. Business Context Diagram
 
@@ -18,21 +16,20 @@ flowchart LR
   manager[Manager]
   delegate[Assigned system delegate]
   igaAdmin[IGA Administrator]
-  subgraph zbig[Local zbig prototype]
+  subgraph zbig[Planned zbig application]
     portal[React portal]
     api[API and workflow services]
-    source[Local employee records]
+    source[Authoritative employee source]
     worker[Background workers]
-    directory[Entra directory simulation]
-    store[(Azurite Table Storage)]
+    directory[Microsoft Entra and provider connectors]
+    store[(Azure Table Storage and immutable evidence store)]
   end
-  owner -->|Create external cases, create Members, decide and review access| portal
+  owner -->|Act as inviter, assign or grant business roles, decide system access and review owned-system assignments| portal
   owner -->|Submit imports and lifecycle events| api
-  external -->|Accept invitation and request access| portal
-  internal -->|Request access and view status| portal
-  manager -->|Decide first-stage onboarding tasks| portal
-  delegate -->|Decide eligible referred governance requests| portal
-  igaAdmin -->|Configure and independently approve access| portal
+  external -->|Accept invitation and view assigned access| portal
+  internal -->|Request business roles and view assigned access| portal
+  manager -->|Start external invitation, approve initial roles and approve user requests| portal
+  igaAdmin -->|Configure and retry eligible operations| portal
   portal -->|Sessions, snapshots and commands| api
   api -->|Read source records| source
   api -->|Queue and process work| worker
@@ -44,8 +41,6 @@ flowchart LR
   source --> store
 ```
 
-The System Owner is accountable for assigned systems. Onboarding approval is routed to each affected system's current owner after Manager approval. Self-service requests use a separate System Owner then IGA Administrator approval path. A delegate may decide a governance request referred to them, but cannot approve an onboarding stage.
-
 ## 3. Interaction Tables
 
 ### Table 1: User-to-System Interactions
@@ -54,72 +49,78 @@ Each action ID has a matching process flow in section 4.
 
 | User | System | Description |
 | --- | --- | --- |
-| System Owner | zbig onboarding | **SO01:** Create a Manager-linked external-user case and propose eligible business roles for owned systems. |
-| System Owner | zbig onboarding approvals | **SO02:** Decide assigned onboarding owner stages after Manager approval. |
+| Manager, including a System Owner acting as inviter | zbig onboarding | **SO01:** Start an external-user case, select business roles and system access roles, and approve the business roles at submission. |
+| System Owner | zbig onboarding approvals | **SO02:** Independently approve or reject system access roles for an owned system. |
 | System Owner | zbig onboarding and directory | **SO03:** Cancel or explicitly expire an eligible external-user case. |
-| System Owner | zbig onboarding and directory | **SO04:** Create an internal Member from a current local employee record and verify baseline groups. |
+| System Owner | zbig onboarding and directory | **SO04:** Create an internal Member from a current authoritative employee record and assign baseline groups and initial business roles. |
 | System Owner | zbig import API | **SO05:** Submit employee records through the import API. |
 | System Owner | zbig lifecycle API | **SO06:** Submit lifecycle events, inspect event outcomes and retry eligible failures. |
-| System Owner | zbig governance | **SO07:** Approve, reject or refer a first-stage self-service request for an owned system. |
 | System Owner | zbig governance | **SO08:** Attest or revoke an active assignment for an owned system. |
 | System Owner | zbig directory | **SO09:** Inspect users and displayed application-role assignments. |
 | System Owner | zbig portal and API | **SO10:** View available cases, requests, assignments, work and status. |
+| System Owner | zbig governance | **SO11:** Grant an additional business role for an owned system to an existing internal or external user (shared flow BR01). |
 
 ### Table 2: System-to-System Interactions
 
 | System | System | Description |
 | --- | --- | --- |
-| zbig portal | zbig API | Sends local session, snapshot and command requests; the API resolves tenant and actor scope. |
-| zbig API | Local employee records and Azurite | Reads imported source records and persists cases, decisions, requests, assignments and operational state. |
-| zbig onboarding workflow | Entra directory simulation | Creates Guests and invitations, creates Members, applies approved group or application-role grant reasons, and reads back results. |
-| zbig governance workflow | Entra directory simulation | Adds or removes assignment-specific grant reasons and reads back directory-backed outcomes. |
+| zbig portal | zbig API | Sends authenticated snapshot and command requests; the API resolves tenant and actor scope. |
+| zbig API | Authoritative source and Azure Table Storage | Reads source records and persists cases, decisions, requests, assignments and operational state. |
+| zbig onboarding workflow | Microsoft Entra connector | Issues invitations; acceptance creates and links the Guest; approved business-role and system-role grants are then applied and verified. |
+| zbig governance workflow | Provider connectors | Adds or removes assignment-specific grant reasons and verifies provider outcomes. |
 | zbig API | Background workers | Queues onboarding, lifecycle, governance and revocation work for asynchronous processing. |
-| Lifecycle worker | Entra directory simulation | Processes local lifecycle events, including identity changes and leaver disablement, then records outcomes. |
-| Entra directory simulation | Azurite Table Storage | Stores prototype identities, invitations, groups, application roles and membership edges. |
-| Import client | Import and lifecycle API | Submits CSV or SCIM-shaped data and lifecycle event payloads; this is not a live authenticated HR feed. |
+| Lifecycle worker | Provider connectors | Processes authorized lifecycle events, including identity changes and leaver disablement, then records outcomes. |
+| Import client | Import and lifecycle API | Submits authenticated source records or lifecycle event payloads under a defined source contract. |
 
-These are local components, not live connections to Microsoft Graph, HR systems or governed applications.
+Source authentication, provider permissions, connector coverage, and evidence retention are deployment-design decisions.
 
 ## 4. Process Flows
 
-### SO01: Create External-User Case and Propose Roles
+### SO01: Invite External User and Approve Business Roles
 
 ```mermaid
 flowchart TD
-  A[System Owner creates a manager-linked case] --> B[Enter external identity, Manager, purpose and expiry]
-  B --> C[Select validated external-eligible roles for owned systems]
-  C --> D{Case, roles, owner scope and routing valid?}
+  A[Manager starts a manager-linked case] --> B[Enter external identity, purpose and expiry]
+  B --> C[Select validated business roles and separately select system access roles]
+  C --> D{Case, roles and Manager eligibility valid?}
   D -->|No| E[Reject or correct input]
-  D -->|Yes| F[Queue invitation operation]
-  F --> G[Create Guest and local invitation]
-  G --> H[Prepare Manager and affected System Owner approval tasks - SO02]
+  D -->|Yes| F[Manager approves business roles at submission]
+  F --> G[Issue invitation and route each system's roles to its owner or explicitly assigned Delegate for same-person conflict - SO02]
+  G --> H[Owners decide only their own system's roles independently]
   G --> I[External user accepts invitation]
-  H --> J[Wait for acceptance and all required approvals]
-  I --> J
-  J --> K[Apply approved case grant reasons and read back]
-  K --> L[Show case and access outcome]
-  F -->|Failure| M[Record failure for correction or eligible retry]
+  I --> J[Create Guest and link External User actor]
+  J --> K[Apply Manager-approved business roles]
+  J --> L{Owner decision available for each system?}
+  H --> L
+  L -->|Approved| M[Apply that system's roles]
+  L -->|Pending| N[Keep that system's roles pending]
+  L -->|Rejected| O[Do not grant that system's roles]
+  K --> P[Verify and show each grant outcome]
+  M --> P
+  N --> P
+  O --> P
 ```
 
-Acceptance and approval can occur in either order. Grants are fulfilled only after both invitation acceptance and all required approvals.
+The inviter/Manager approval covers business roles only; those grants do not wait for System Owner decisions. A business-role-only invitation needs no owner stage. Each System Owner can approve or reject only the requested roles for their system, without waiting for decisions about other systems. System-role grants wait for both that system's approval and invitation acceptance. If the inviter/Manager also owns an affected system, an authorized Delegate explicitly assigned to that system may provide the independent owner-side approval; the Delegate must differ from the inviter/Manager and External User. Without an eligible Delegate, only that system's roles remain pending.
 
 ### SO02: Decide Onboarding Owner Stage
 
 ```mermaid
 flowchart TD
-  A[Manager approves the assigned onboarding proposal] --> B[Route one stage to each affected system's current owner]
-  B --> C[System Owner opens assigned stage]
-  C --> D{Assignment, independence, policy and case state valid?}
-  D -->|No| E[Reject stale or invalid decision]
-  D -->|Yes| F{Owner decision}
-  F -->|Reject| G[Record rejection; do not grant proposed roles]
-  F -->|Approve| H{All affected System Owners approved?}
-  H -->|No| I[Keep proposal pending]
-  H -->|Yes| J[Record approval and await invitation acceptance if needed]
-  J --> K[When all requirements are met, fulfill and verify grants]
+  A[Route roles to each affected system's owner or explicitly assigned Delegate when Manager is also owner]
+  A --> B[System Owner or eligible Delegate explicitly assigned to that system opens the stage]
+  B --> C{Assignment, independence, policy and case state valid?}
+  C -->|No| D[Reject stale or invalid decision]
+  C -->|Yes| E{Owner decision for this system}
+  E -->|Reject| F[Reject this system's roles only]
+  E -->|Approve| G[Approve this system's roles only]
+  F --> H[Keep other system decisions independent]
+  G --> I{Invitation accepted?}
+  I -->|No| J[Wait for acceptance]
+  I -->|Yes| K[Fulfill and verify this system's approved roles]
 ```
 
-The proposing System Owner may decide their own stage, but must differ from the Manager and the external-user subject. Owner stages cannot be delegated or referred.
+Each distinct system has one owner decision, regardless of how many roles are requested for that system. A rejection affects only that system's roles. The owner-side approver must differ from the inviter/Manager and the external-user subject. The accountable System Owner decides unless the inviter/Manager is that owner; then an authorized Delegate explicitly assigned to that system may decide. Delegation is permitted only for this same-person conflict, and the Delegate must differ from both the inviter/Manager and the external-user subject. If no eligible Delegate is available, keep that system's roles pending. An owner stage cannot be referred onward by its Delegate.
 
 ### SO03: Cancel or Explicitly Expire an External Case
 
@@ -135,25 +136,25 @@ flowchart TD
   G --> I[Governance worker handles affected assignment revocations separately]
 ```
 
-Scheduled onboarding expiry skips cases already in the `active` phase. An authorized System Owner can explicitly expire an active case through the API or cancel an eligible case. Case-grant removal and governance-assignment revocation are separate operations.
+The expiry service must process accepted cases when their approved engagement expiry arrives; case state alone must not suppress access removal. System Owners may cancel eligible cases or request explicit expiry under the approved lifecycle policy. Case-grant removal and governance-assignment revocation are separate operations.
 
 ### SO04: Create Internal Member
 
 ```mermaid
 flowchart TD
-  A[System Owner selects internal-user creation] --> B[Choose employee record and account settings]
-  B --> C[Submit record ID and source version]
-  C --> D{Record, version, manager and uniqueness valid?}
+  A[System Owner selects internal-user creation] --> B[Choose employee record, account settings and validated roles for owned systems]
+  B --> C[Submit record ID, source version and initial business roles]
+  C --> D{Record, version, manager, roles and uniqueness valid?}
   D -->|No| E[Reject or refresh selection]
   D -->|Yes| F[Queue Member creation]
   F --> G[Create a separate Member]
-  G --> H[Apply configured baseline groups]
-  H --> I{Read-back confirms baseline groups?}
+  G --> H[Apply baseline groups and selected business roles]
+  H --> I{Read-back confirms grants?}
   I -->|Yes| J[Show identity and operation outcome]
   I -->|No| K[Record failure for resolution]
 ```
 
-Member creation does not automatically convert, link or retire an external Guest, and it does not grant a business role.
+Initial business roles are selected and granted during Member creation. After creation, internal users may request additional roles through their Manager or a System Owner may grant validated roles for systems they own through SO11. Member creation does not automatically convert, link or retire an external Guest.
 
 ### SO05: Import Employee Records
 
@@ -162,11 +163,11 @@ flowchart TD
   A[System Owner submits records to the import API] --> B[Provide CSV or SCIM-shaped data]
   B --> C[Validate payload, fields, references, duplicates and versions]
   C -->|Invalid| D[Reject import and return validation errors]
-  C -->|Valid| E[Persist local employee records]
+  C -->|Valid| E[Persist source records with provenance]
   E --> F[Records become available for Member creation - SO04]
 ```
 
-Import controls are hidden in the current UI. Endpoint contracts differ; this import is not a live HR integration.
+The source-record schema, batch limits, authentication, versioning, duplicate handling, and exception process must be specified before implementation. Source-record ingestion remains distinct from identity creation and provisioning commands.
 
 ### SO06: Submit and Process Lifecycle Events
 
@@ -178,7 +179,7 @@ flowchart TD
   C -->|No| E[Reject invalid or conflicting event]
   C -->|Yes| F[Persist event for background processing]
   F --> G{Active employment or change?}
-  G -->|Yes| H[Process local provisioning or identity update]
+  G -->|Yes| H[Process authorized provisioning or identity update]
   G -->|Leave or inactive| I[Find matching identity, remove supported memberships and disable it]
   H --> J{Processing successful?}
   I --> J
@@ -190,24 +191,7 @@ flowchart TD
   O --> F
 ```
 
-Lifecycle processing is local and asynchronous. The leaver path does not establish removal of every app-role, inherited or external access path.
-
-### SO07: Decide or Refer Self-Service Request
-
-```mermaid
-flowchart TD
-  A[System Owner opens request for an owned system] --> B[Recheck ownership, independence, policy, mapping, expiry and conflicts]
-  B -->|Invalid or stale| C[Reject command and resolve changed conditions]
-  B -->|Valid| D{Decision}
-  D -->|Reject| E[Record rejected request]
-  D -->|Refer| F[Assign eligible explicit system delegate with a reason]
-  F --> G[Delegate reviews the referred request under the same checks]
-  G -->|Reject| E
-  G -->|Approve| H[Record first-stage approval and route to IGA Administrator]
-  D -->|Approve| H
-```
-
-The independent IGA Administrator decision is required after first-stage approval. Delegates may decide referred governance requests, not onboarding owner stages.
+Lifecycle processing is asynchronous. The leaver path must declare which app-role, inherited, or external access paths it can verify and how unresolved grants are escalated.
 
 ### SO08: Attest or Revoke Assignment
 
@@ -222,7 +206,7 @@ flowchart TD
   G -->|Yes| H[Remove this assignment's grant reasons and read back]
   H -->|Verified| I[Record verified revocation]
   H -->|Failed or unknown| J[Keep operation open for reconciliation or retry]
-  G -->|No| K[Record local outcome, not provider verification]
+  G -->|No| K[Record outcome as unverified]
 ```
 
 Other valid reasons for the same group or application-role membership are preserved.
@@ -238,7 +222,7 @@ flowchart TD
   E --> F[Show users and their displayed application roles]
 ```
 
-This view is tenant-wide for authorized System Owners; it is not filtered to systems assigned to the acting owner. Displayed roles are deduplicated and do not enumerate separate grant reasons.
+The view must be limited to systems assigned to the acting System Owner, with delegates shown only for their explicit scope. Displayed roles should distinguish effective role display from separate grant reasons and disclose connector coverage.
 
 ### SO10: View Work and Status
 
@@ -253,18 +237,24 @@ flowchart TD
 
 The owner governance audit view contains the actor's own command receipts, not a complete tenant audit.
 
+### SO11: Grant an Additional Business Role
+
+Shared flow: [BR01: Grant Additional Business Role to an Existing User](additional_business_role_grants.md#br01-grant-additional-business-role-to-an-existing-user). The System Owner selects an existing active Member or accepted Guest and a validated business role for a system they own. This is a separate grant path; user requests follow the Manager-only request use case. External Guests must remain associated with an accepted, current onboarding case.
+
 ## 5. Controls and Limitations
 
-- Backend checks enforce tenant, active actor, owned-system scope and applicable approval rules; local actor selection does not prove a real identity.
-- Onboarding uses Manager approval followed by each affected System Owner. Self-service governance uses System Owner approval followed by independent IGA Administrator approval.
-- System Owners can inspect a tenant-wide directory view in the prototype even though other owner work is scoped to owned systems.
-- Imports and lifecycle events are API-driven local simulation, not authenticated production HR feeds. Some controls are not exposed in the current UI.
-- Directory writes and read-back do not establish real-provider enforcement or complete effective-access visibility. Local operational and audit records are mutable, not immutable evidence.
+- The backend must enforce authenticated tenant scope, owned-system scope and applicable approval rules. Identity assurance is defined with the identity-provider design.
+- Initial external business roles are approved by the inviting Manager at submission; each affected System Owner independently approves only system access roles for their system. Initial internal roles are selected by the System Owner during Member creation.
+- After identity creation, a user may request an additional business role through their Manager. The System Owner may separately grant roles directly for an owned system. An explicitly assigned Delegate may provide owner-side onboarding approval only when the inviter/Manager and affected System Owner are the same person; the Delegate must be independent of the inviter/Manager and External User. Delegates do not approve direct owner grants.
+- Source imports and lifecycle events require authenticated, versioned source contracts and defined exception handling.
+- Provider failures, delayed work and unknown outcomes must remain visible rather than being treated as verified. Evidence must be attributable, immutable, and retained under approved policy.
+- Connector coverage must identify supported direct and inherited access paths; unresolved paths require escalation and must not be reported as removed.
 
 ## 6. References
 
-- [Current system architecture](current_system_architecture.md)
+- [Target system architecture](target_system_architecture.md)
 - [External user process](external_user.md) and [internal user process](internal_user.md)
 - [Business roles process](business_roles.md) and [systems and system roles process](system_roles.md)
 - [Access review process](access_review.md) and [assignment process](assignment.md)
-- [Lifecycle API](backend/src/api/lifecycle.ts) and [lifecycle workflows](backend/src/workflows/lifecycle.ts)
+- [Business role grant process](additional_business_role_grants.md), [business role request process](additional_business_role_request.md), and [user self-service process](user_self_service.md)
+- [Target blueprint](initial_blueprint.md) and [Entra implementation specification](entraImplementation.md)
