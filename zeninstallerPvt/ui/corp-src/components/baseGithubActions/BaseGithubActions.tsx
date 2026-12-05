@@ -80,10 +80,6 @@ export interface BaseGithubActionsEntrypointProps {
   runError: string | null;
   azureAccount: AzureAccount | null;
   operation: StageOperation;
-  forcePlan: () => Promise<void>;
-  forceDeploy: (start: (isCurrent: () => boolean) => Promise<boolean>) => Promise<void>;
-  forceIdle: () => void;
-  forceError: (kind: "plan" | "deploy") => void;
   githubSession?: GithubSession | null;
   githubSessionKey?: string | null;
 }
@@ -376,10 +372,6 @@ function BaseGithubActionsContent({
   runError,
   azureAccount,
   operation,
-  forcePlan,
-  forceDeploy,
-  forceIdle,
-  forceError,
   githubSession,
   githubSessionKey,
   managementAccess,
@@ -389,6 +381,7 @@ function BaseGithubActionsContent({
 }: Props & { managementAccess?: CardResourceAccess; planAccess?: CardResourceAccess; planAppError?: string; providers?: UnregisteredProviders }) {
   const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   const [planOutputOpen, setPlanOutputOpen] = useState(false);
+  const [prevPrerequisiteState, setPrevPrerequisiteState] = useState<{ blocked: boolean; changed: number } | null>(null);
   const {
     readPlan,
     readPlanPending,
@@ -401,6 +394,20 @@ function BaseGithubActionsContent({
   useEffect(() => {
     if (readPlan) onPlanSummary(readPlan.summary);
   }, [onPlanSummary, readPlan]);
+
+  // Auto-expand prerequisites panel when there are outstanding actions (blocked or changed),
+  // reset when status changes per card design rules.
+  // Keep prerequisites calculated here for proper scoping.
+  const prerequisites = prerequisiteAssessment ?? assessPrerequisites(stageDef.prerequisites, variableValues, cardStatus, deployedEnv);
+  const currentState = { blocked: prerequisites.blocked, changed: prerequisites.changed.length };
+  useEffect(() => {
+    if (!prevPrerequisiteState || prevPrerequisiteState.blocked !== currentState.blocked || prevPrerequisiteState.changed !== currentState.changed) {
+      // Prerequisites status changed: reset panel to its default state
+      const hasOutstandingActions = currentState.blocked || currentState.changed > 0;
+      setPrerequisitesOpen(hasOutstandingActions);
+      setPrevPrerequisiteState(currentState);
+    }
+  }, [currentState.blocked, currentState.changed, prevPrerequisiteState]);
 
   // One instance per card. The permissions come straight from this stage's definition, so there
   // is no shared pending flag to leak and no union of every stage's permissions to over-grant.
@@ -437,9 +444,7 @@ function BaseGithubActionsContent({
       return remoteTerminal.start(isCurrent);
     }));
 
-
   // Keep plan and deployment controls gated by the same live prerequisite state as the summary.
-  const prerequisites = prerequisiteAssessment ?? assessPrerequisites(stageDef.prerequisites, variableValues, cardStatus, deployedEnv);
   const prerequisitesMet = !prerequisites.blocked;
   const canRefreshPrerequisites = prerequisites.changed.length > 0 && prerequisites.missing.length === 0 && prerequisites.incomplete.length === 0;
   const hasDetails = stage.status === "success" && !!stage.planJsonId && stage.planJsonUrl !== "";
@@ -449,20 +454,6 @@ function BaseGithubActionsContent({
     <Box>
       <Typography variant="body1" color="text.secondary">
         {stageDef.description ?? "This card allows you to manage the deployment of this stage: " + stageDef.label}
-      </Typography>
-      <Box role="group" aria-label="Operation state controls" sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
-        <Button size="small" variant="outlined" onClick={forceIdle}>Idle</Button>
-        <Button size="small" variant="outlined" onClick={() => void forcePlan()}>Plan active</Button>
-        <Button size="small" variant="outlined" onClick={() => void forceDeploy(remoteTerminal.start)}>Deploy active</Button>
-        <Button size="small" variant="outlined" onClick={() => forceError("plan")}>Plan error</Button>
-        <Button size="small" variant="outlined" onClick={() => forceError("deploy")}>Deploy error</Button>
-      </Box>
-      <Typography role="status" variant="body2">
-        Operation: {operation.state === "idle" ? "idle" : `${operation.kind} ${operation.state}`}
-        {operation.state === "error" ? ` — ${operation.error}` : ""}
-      </Typography>
-      <Typography variant="body2" color="warning.main">
-        Plan and deploy start real workflows even with unmet prerequisites. Changing state stops local tracking, not a dispatched workflow.
       </Typography>
       <RemoteTerminal session={remoteTerminal} />
     </Box>
@@ -476,49 +467,50 @@ function BaseGithubActionsContent({
     <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
       {stageDef.prerequisites.length > 0 && (
         <CollapsiblePanel label="Prerequisites" id={`${card.cardId}-prerequisites`} open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)} stage>
-          <Typography variant="sectionLabel" sx={{ mb: 0.75 }}>Prerequisites</Typography>
-          {stageDef.prerequisites.map((prerequisite, index) => {
-            if (prerequisite.type === "varGroup") {
-              return prerequisite.keys.map((key) => {
-                const value = variableValues[key]?.trim() ?? "";
-                const changed = deployedEnv != null && (variableValues[key] ?? "") !== (deployedEnv[key] ?? "");
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
+            {stageDef.prerequisites.map((prerequisite, index) => {
+              if (prerequisite.type === "varGroup") {
+                return prerequisite.keys.map((key) => {
+                  const value = variableValues[key]?.trim() ?? "";
+                  const changed = deployedEnv != null && (variableValues[key] ?? "") !== (deployedEnv[key] ?? "");
+                  return (
+                    <Box key={`${stageDef.dir}-${key}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
+                      <PrerequisiteStatusIcon met={!!value} changed={changed} />
+                      <Typography data-sensitive="true" color={value ? "text.secondary" : "text.muted"} sx={{ wordBreak: "break-all" }}>
+                        {key}: {value || "not set"}
+                      </Typography>
+                    </Box>
+                  );
+                });
+              }
+              if (prerequisite.type === "stageVar") {
                 return (
-                  <Box key={`${stageDef.dir}-${key}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
-                    <PrerequisiteStatusIcon met={!!value} changed={changed} />
-                    <Typography data-sensitive="true" color={value ? "text.secondary" : "text.muted"} sx={{ wordBreak: "break-all" }}>
-                      {key}: {value || "not set"}
-                    </Typography>
-                  </Box>
+                  <StageVarEditor
+                    key={`${stageDef.dir}-${index}`}
+                    prereq={prerequisite}
+                    savedValues={variableValues}
+                    deployedValues={deployedEnv ?? undefined}
+                    account={account}
+                    repo={repoName}
+                    selectedEnv={selectedEnv}
+                    onVariableConfirmed={onVariableConfirmed}
+                    idPrefix={card.cardId}
+                    githubSession={githubSession}
+                  />
                 );
-              });
-            }
-            if (prerequisite.type === "stageVar") {
+              }
+              const met = checkPrerequisite(prerequisite, cardStatus, variableValues);
+              const changed = prerequisite.type === "var" && deployedEnv != null && (variableValues[prerequisite.key] ?? "") !== (deployedEnv[prerequisite.key] ?? "");
               return (
-                <StageVarEditor
-                  key={`${stageDef.dir}-${index}`}
-                  prereq={prerequisite}
-                  savedValues={variableValues}
-                  deployedValues={deployedEnv ?? undefined}
-                  account={account}
-                  repo={repoName}
-                  selectedEnv={selectedEnv}
-                  onVariableConfirmed={onVariableConfirmed}
-                  idPrefix={card.cardId}
-                  githubSession={githubSession}
-                />
+                <Box key={`${stageDef.dir}-${index}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
+                  <PrerequisiteStatusIcon met={met} changed={changed} />
+                  <Typography color={met ? "text.secondary" : "text.muted"} sx={{ flex: 1 }}>
+                    {prereqLabel(prerequisite, variableValues)}
+                  </Typography>
+                </Box>
               );
-            }
-            const met = checkPrerequisite(prerequisite, cardStatus, variableValues);
-            const changed = prerequisite.type === "var" && deployedEnv != null && (variableValues[prerequisite.key] ?? "") !== (deployedEnv[prerequisite.key] ?? "");
-            return (
-              <Box key={`${stageDef.dir}-${index}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
-                <PrerequisiteStatusIcon met={met} changed={changed} />
-                <Typography color={met ? "text.secondary" : "text.muted"} sx={{ flex: 1 }}>
-                  {prereqLabel(prerequisite, variableValues)}
-                </Typography>
-              </Box>
-            );
-          })}
+            })}
+          </Box>
         </CollapsiblePanel>
       )}
       {canRefreshPrerequisites && (
