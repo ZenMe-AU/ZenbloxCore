@@ -80,14 +80,9 @@ export function createGaCardModel({
   const runError = run?.state === "error" ? run.error : null;
   const inputsMissing = prerequisiteAssessment.missing.length > 0 || prerequisiteAssessment.incomplete.length > 0;
   const deployDisabled = !repoDone || isStale || prerequisiteAssessment.blocked || !!runError;
-  const requirements = repoDone
-    ? []
-    : [
-        {
-          label: repoDependencyLabel ?? "Repository & environment",
-          target: "repo_v2" as CardId,
-        },
-      ];
+  const requirements = !repoDone && stageDef.external
+    ? [{ label: stageDef.external.label, target: "repo_v2" as CardId }]
+    : [];
   const locked = requirements.length > 0 || prerequisiteAssessment.blocked;
   let cardSummary: string | undefined;
   if (!locked) {
