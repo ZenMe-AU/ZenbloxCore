@@ -8,9 +8,8 @@ import { Box, Button, ButtonBase, CircularProgress, Collapse, Typography } from 
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
-import type { AppContext } from "../../appContext";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
@@ -21,9 +20,6 @@ import { CORE_RESOURCE_GROUP_KEYS, CORP_NAME_KEYS, DEPLOYMENT_TERMINAL_KEYS, DNS
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import { useCoreInfraV2, type UseCoreInfraV2 } from "./useCoreInfraV2";
 
-type Props = {
-  appCtxStore: AppContext;
-};
 
 const CORE_ENVIRONMENT_KEYS = [...CORP_NAME_KEYS, ...DNS_KEYS, ...TFSTATE_BACKEND_KEYS, ...CORE_RESOURCE_GROUP_KEYS];
 const CORE_ENVIRONMENT_HIDDEN_KEYS = [...TFSTATE_BACKEND_KEYS, ...CORE_RESOURCE_GROUP_KEYS];
@@ -271,8 +267,8 @@ function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
   );
 }
 
-function CardEntrypoint({ appCtxStore }: Props) {
-  const { baseCardContext, privateContext } = useCoreInfraV2(appCtxStore);
+function CardEntrypoint({ appCtx }: CardEntrypointProps) {
+  const { baseCardContext, privateContext } = useCoreInfraV2(appCtx);
   return (
     <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} blockedIntro={<Intro />}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>

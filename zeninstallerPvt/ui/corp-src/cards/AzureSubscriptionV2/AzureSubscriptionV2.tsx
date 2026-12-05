@@ -152,8 +152,8 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureSub
   );
 }
 
-function CardEntrypoint({ appCtxStore }: { appCtxStore: AppContext }) {
-  const cardHook = useAzureSubscriptionV2(appCtxStore);
+function CardEntrypoint({ appCtx }: CardEntrypointProps) {
+  const cardHook = useAzureSubscriptionV2(appCtx);
   const { baseCardContext, privateContext } = cardHook;
   return (
     <BaseCard

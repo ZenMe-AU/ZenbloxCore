@@ -9,8 +9,7 @@ import CheckIcon from "@mui/icons-material/Check";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
 import RefreshIcon from "@mui/icons-material/Refresh";
-import type { AppContext } from "../../appContext";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
 import ErrorText from "../../components/ErrorText";
 import ViewLink from "../../components/ViewLink";
 import WarningNotice from "../../components/WarningNotice";
@@ -20,7 +19,6 @@ import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import { CREATE_STACK_URL, GITHUB_ROLE_OUTPUT, samlStackName } from "./config";
 import { useAwsSsoStackV2, type UseAwsSsoStackV2 } from "./useAwsSsoStackV2";
 
-type Props = { appCtxStore: AppContext };
 
 function Intro() {
   return (
@@ -129,8 +127,8 @@ function CardContentMain({ privateContext }: UseAwsSsoStackV2) {
   );
 }
 
-function CardEntrypoint({ appCtxStore }: Props) {
-  const card = useAwsSsoStackV2(appCtxStore);
+function CardEntrypoint({ appCtx }: CardEntrypointProps) {
+  const card = useAwsSsoStackV2(appCtx);
   return (
     <BaseCard
       baseCardContext={card.baseCardContext}

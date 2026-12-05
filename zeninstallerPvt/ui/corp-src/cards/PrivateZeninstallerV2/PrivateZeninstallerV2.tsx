@@ -9,9 +9,8 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { useTheme } from "@mui/material/styles";
-import type { AppContext } from "../../appContext";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
 import { StatusIcon } from "../../components/Card";
 import CollapsiblePanel from "../../components/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
@@ -30,9 +29,6 @@ import type { BackendPart } from "./useBackendPart";
 import type { WebPart } from "./useWebPart";
 import { usePrivateZeninstallerV2, type UsePrivateZeninstallerV2 } from "./usePrivateZeninstallerV2";
 
-type Props = {
-  appCtxStore: AppContext;
-};
 
 const when = (unixSeconds: number) => new Date(unixSeconds * 1000).toLocaleString();
 
@@ -313,8 +309,8 @@ function CardContentMain({ privateContext }: UsePrivateZeninstallerV2) {
   );
 }
 
-function CardEntrypoint({ appCtxStore }: Props) {
-  const { baseCardContext, privateContext } = usePrivateZeninstallerV2(appCtxStore);
+function CardEntrypoint({ appCtx }: CardEntrypointProps) {
+  const { baseCardContext, privateContext } = usePrivateZeninstallerV2(appCtx);
   return (
     <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} blockedIntro={<Intro />}>
       <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />

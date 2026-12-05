@@ -5,8 +5,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
-import type { AppContext } from "../../appContext";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
 import Caption from "../../components/Caption";
 import ErrorText from "../../components/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
@@ -19,7 +18,6 @@ import StepRow from "../StepRow";
 import { AWS_SSO_ADMIN_GROUPS, AWS_SSO_SCOPES } from "./config";
 import { useAwsSsoV2, type UseAwsSsoV2 } from "./useAwsSsoV2";
 
-type Props = { appCtxStore: AppContext };
 
 function Intro() {
   return (
@@ -136,8 +134,8 @@ function CardContentMain({ baseCardContext, privateContext }: UseAwsSsoV2) {
   );
 }
 
-function CardEntrypoint({ appCtxStore }: Props) {
-  const card = useAwsSsoV2(appCtxStore);
+function CardEntrypoint({ appCtx }: CardEntrypointProps) {
+  const card = useAwsSsoV2(appCtx);
   return (
     <BaseCard
       baseCardContext={card.baseCardContext}

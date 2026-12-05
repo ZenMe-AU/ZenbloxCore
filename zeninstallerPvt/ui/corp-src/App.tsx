@@ -311,23 +311,23 @@ function AppDashboard() {
                 {branchQuery.isError && <Button onClick={() => void branchQuery.refetch()}>Retry loading repository branches</Button>}
               </Box>
 
-              <GithubLoginV2 {...appCtxStore} />
-              <RepoV2 appCtxStore={appCtxStore} />
-              <AzureLoginV2 appCtxStore={appCtxStore} />
-              <AzureSubscriptionCardV2 appCtxStore={appCtxStore} />
-              <AzureAppRegistrationCardV2 appCtxStore={appCtxStore} />
-              <CoreInfraV2 appCtxStore={appCtxStore} />
-              <DnsVerifyV2 appCtxStore={appCtxStore} />
-              <CreateAdminUsersV2 appCtxStore={appCtxStore} />
-              <AccessPassV2 appCtxStore={appCtxStore} />
-              <PrivateZeninstallerV2 appCtxStore={appCtxStore} />
+              <GithubLoginV2 appCtx={appCtxStore} />
+              <RepoV2 appCtx={appCtxStore} />
+              <AzureLoginV2 appCtx={appCtxStore} />
+              <AzureSubscriptionCardV2 appCtx={appCtxStore} />
+              <AzureAppRegistrationCardV2 appCtx={appCtxStore} />
+              <CoreInfraV2 appCtx={appCtxStore} />
+              <DnsVerifyV2 appCtx={appCtxStore} />
+              <CreateAdminUsersV2 appCtx={appCtxStore} />
+              <AccessPassV2 appCtx={appCtxStore} />
+              <PrivateZeninstallerV2 appCtx={appCtxStore} />
 
-              <AvdGalleryV2 {...appCtxStore} />
-              <PawImageV2 {...appCtxStore} />
-              <PawDeployV2 {...appCtxStore} />
+              <AvdGalleryV2 appCtx={appCtxStore} />
+              <PawImageV2 appCtx={appCtxStore} />
+              <PawDeployV2 appCtx={appCtxStore} />
 
-              <AwsSsoV2 appCtxStore={appCtxStore} />
-              <AwsSsoStackV2 appCtxStore={appCtxStore} />
+              <AwsSsoV2 appCtx={appCtxStore} />
+              <AwsSsoStackV2 appCtx={appCtxStore} />
 
               <GaSubscriptionBudget key={GA_SUBSCRIPTION_BUDGET_CARD_ID} {...gaSubscriptionBudgetProps} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
               <GaCloudFront key={GA_CLOUDFRONT_CARD_ID} {...gaCloudFrontProps} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />

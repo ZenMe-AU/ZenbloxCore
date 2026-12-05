@@ -7,7 +7,7 @@ import { Box, Typography } from "@mui/material";
 import { useState, type ReactElement } from "react";
 import type { AppContext } from "../../appContext";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel";
 import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
 import ViewLink from "../../components/ViewLink";
@@ -68,7 +68,7 @@ function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
   );
 }
 
-function CardEntrypoint(appCtx: AppContext): ReactElement {
+function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = usePawImageV2(appCtx);
   return (
     <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} blockedIntro={<Intro />}

@@ -9,7 +9,7 @@ import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { warningMessageIconSx } from "../../config/styles";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
 import FieldLabel from "../../components/FieldLabel";
@@ -242,8 +242,8 @@ function CardContentMain({ baseCardContext, privateContext }: UseAzureAppRegistr
   );
 }
 
-function CardEntrypoint({ appCtxStore }: { appCtxStore: AppContext }) {
-  const cardHook = useAzureAppRegistrationV2(appCtxStore);
+function CardEntrypoint({ appCtx }: CardEntrypointProps) {
+  const cardHook = useAzureAppRegistrationV2(appCtx);
   const { baseCardContext, privateContext } = cardHook;
   return (
     <BaseCard
