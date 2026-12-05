@@ -9,6 +9,7 @@ import type { AppContext } from "../../appContext";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel";
+import ExternalLink from "../../components/ExternalLink";
 import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
 import ViewLink from "../../components/ViewLink";
 import { DEPLOY_WORKFLOW } from "../../hooks/util/usePrivAvdDeployV2";
@@ -36,7 +37,7 @@ function Action({ privateContext }: Pick<UsePawImageV2, "privateContext">) {
 
 function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
   void baseCardContext;
-  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken, vmSizes, vmSizesLoading, vmSizesError, latestImageVersion, packageAccountName } = privateContext;
+  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken, vmSizes, vmSizesLoading, vmSizesError, vmSizePickerUrl, latestImageVersion, packageAccountName } = privateContext;
   const vmSizeOptions = useMemo(
     () => vmSizes.map((size) => ({ value: size.name, label: `${size.name.replace(/^Standard_/, "")} · ${size.vCpus} vCPU, ${size.memoryGb} GiB` })),
     [vmSizes],
@@ -47,6 +48,7 @@ function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
       options: vmSizeOptions,
       optionsLoading: vmSizesLoading,
       optionsError: vmSizesError ? "Couldn't load the VM size list — type the size name manually." : null,
+      hint: vmSizePickerUrl && <ExternalLink href={vmSizePickerUrl} label="Available SKUs can be found here">Available SKUs can be found here</ExternalLink>,
     }
     : resource);
   const resources = [...configured, galleryImageVersion(latestImageVersion), ...(packageAccountName ? [packageStorageAccount(packageAccountName)] : [])];

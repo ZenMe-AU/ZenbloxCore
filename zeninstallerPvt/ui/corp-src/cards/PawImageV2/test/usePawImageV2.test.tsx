@@ -251,6 +251,10 @@ describe("PawImageV2", () => {
     const card = await renderCard(store);
     await vi.waitFor(() => expect(card.container.querySelector('input[role="combobox"]#variable-TF_VAR_BUILD_VM_SIZE')).not.toBeNull());
     expect(mocks.vmSizes).toHaveBeenCalledWith(expect.objectContaining({ homeAccountId: "home" }), "sub", "australiaeast", "tenant");
+    // The portal's size picker for the same subscription and region, filtered like the list.
+    const picker = card.container.querySelector<HTMLAnchorElement>('a[aria-label="Available SKUs can be found here (opens in new tab)"]')!;
+    expect(picker.href).toContain("/#@tenant/view/Microsoft_Azure_Compute/SpecPickerV3.ReactView/regionId/australiaeast/subscriptionId/sub/");
+    expect(decodeURIComponent(picker.href)).toContain('"securityType":"TrustedLaunch","architecture":"x64"');
     await card.unmount();
   });
 
@@ -300,6 +304,8 @@ describe("PawImageV2", () => {
     const card = await renderCard(store);
     await vi.waitFor(() => expect(card.container.textContent).toContain("Couldn't load the VM size list"));
     expect(card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_BUILD_VM_SIZE")?.value).toBe("Standard_D4as_v6");
+    // The hint stays beside the error, so the sizes can still be looked up.
+    expect(card.container.querySelector('a[aria-label="Available SKUs can be found here (opens in new tab)"]')).not.toBeNull();
     await card.unmount();
   });
 

@@ -36,7 +36,7 @@ export type PrivAvdResource = {
   readonly label: string;
   readonly defaultValue: string;
   readonly editable?: boolean;
-  readonly hint?: string;
+  readonly hint?: ReactNode;
   readonly options?: readonly SelectionOption[]; // Picked from this list instead of typed; empty falls back to typing it.
   readonly optionsLoading?: boolean;
   readonly optionsError?: string | null; // Why the list couldn't load.
@@ -97,7 +97,7 @@ function ResourceRow({
         options={resource.options}
         error={resource.optionsError}
         loading={!!resource.optionsLoading}
-        placeholder={resource.hint ?? ""}
+        placeholder={typeof resource.hint === "string" ? resource.hint : ""}
         editing={editing}
         setEditing={setEditing}
       />
@@ -131,7 +131,7 @@ function ResourceRow({
       editing={editing}
       setEditing={setEditing}
       width={260}
-      hint={resource.hint}
+      hint={typeof resource.hint === "string" ? resource.hint : undefined}
     />
   );
 }
@@ -288,7 +288,11 @@ export function PrivAvdDeployContent({
                 keyHints={Object.fromEntries(
                   settings
                     .filter((resource) => resource.optionsError || resource.hint)
-                    .map((resource) => [resource.key, <Typography variant="body2" color="text.secondary">{resource.optionsError ?? resource.hint}</Typography>]),
+                    .map((resource) => [resource.key, (
+                      <Typography variant="body2" color="text.secondary">
+                        {resource.optionsError}{resource.optionsError && resource.hint && " "}{resource.hint}
+                      </Typography>
+                    )]),
                 )}
               />
             )}

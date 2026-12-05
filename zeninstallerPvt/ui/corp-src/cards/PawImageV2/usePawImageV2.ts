@@ -13,7 +13,7 @@ import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } fr
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { unsavedSettingKeys, usePrivAvdDeployV2, type PrivAvdDeploy } from "../../hooks/util/usePrivAvdDeployV2";
 import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
-import { getLatestGalleryImageVersion, listTrustedLaunchVmSizes, type AzureVmSize } from "./azure";
+import { getAzureVmSizePickerUrl, getLatestGalleryImageVersion, listTrustedLaunchVmSizes, type AzureVmSize } from "./azure";
 import { PRIVAVD_IMAGE_DIR, PRIVAVD_IMAGE_RESOURCES, packageStorageAccountName, pawImageAccess } from "./config";
 import { canTransition, cardId, getBaseCardContext, initialCardContext, initialState, reducer, type Lifecycle, azureLoginCardId, githubLoginCardId, repoCardId } from "./stateMachine";
 
@@ -32,6 +32,7 @@ export interface UsePawImageV2 {
     vmSizes: AzureVmSize[]; // What the build VM can be in the PAW region; empty means the size is typed.
     vmSizesLoading: boolean;
     vmSizesError: string | null;
+    vmSizePickerUrl: string | null; // The portal's size picker for the same subscription and region; null until both are known.
     latestImageVersion: string | null; // The version the last build published; null before the first one.
     packageAccountName: string | null; // The storage account the build uploads its packages to; null until it is worked out.
   };
@@ -123,6 +124,7 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
   const deployAllowed = canTransition(state, "action") && access.status === "ready";
   return { baseCardContext, privateContext: { appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken,
     vmSizes: vmSizesQuery.data ?? [], vmSizesLoading: vmSizesQuery.isLoading, vmSizesError: vmSizesQuery.error?.message ?? null,
+    vmSizePickerUrl: subscriptionId && location ? getAzureVmSizePickerUrl(tenantId, subscriptionId, location, values.TF_VAR_BUILD_VM_SIZE ?? "") : null,
     latestImageVersion: latestVersionQuery.data ?? null,
     packageAccountName: packageAccountQuery.data ?? null } };
 }

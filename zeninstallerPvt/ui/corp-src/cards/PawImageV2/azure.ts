@@ -10,6 +10,24 @@ import type { AzureAccount } from "../../types";
 
 export type AzureVmSize = { name: string; vCpus: number; memoryGb: number };
 
+// The size picker the portal's Create VM page opens, filtered to what the build VM can be: Trusted Launch, x64, Gen 2, Windows prices.
+// It shows each size's availability and quota and can request more; the size picked there isn't sent back. Not a documented form, so it can break.
+export function getAzureVmSizePickerUrl(tenantId: string | undefined, subscriptionId: string, location: string, selectedSize: string): string {
+  const json = (value: unknown) => encodeURIComponent(JSON.stringify(value));
+  const pricing = { hideCost: false, pricingPlatform: "Windows", showSpotPricing: false, spotPriority: "Regular", thirdPartyProducts: [] };
+  const filtering = {
+    excludedSpecIds: [], securityType: "TrustedLaunch", architecture: "x64", minDataDiskCount: 0, hyperVGeneration: 2, hibernationEnabled: false,
+    requiresSpot: false, ultraSSD: false, disableNonEphemeralSizes: false, acceleratedNetworkingEnabled: false, requiresPremiumDisks: false,
+  };
+  return `https://portal.azure.com/#${tenantId ? `@${tenantId}/` : ""}view/Microsoft_Azure_Compute/SpecPickerV3.ReactView`
+    + `/regionId/${encodeURIComponent(location)}/subscriptionId/${encodeURIComponent(subscriptionId)}`
+    + `/instanceCount~/1/multiSelect~/false/deployableResourceType/VirtualMachines`
+    + `/deployableOptionCapabilities~/${json(["changeSize", "changeZone", "changeRegion"])}`
+    + `/platform/Windows/pricingProps~/${json(pricing)}/specFiltering~/${json(filtering)}`
+    + (selectedSize ? `/selectedSpecId/${encodeURIComponent(selectedSize)}` : "")
+    + `/showQuotaRequests~/true`;
+}
+
 type ComputeSku = {
   resourceType: string;
   name: string;
