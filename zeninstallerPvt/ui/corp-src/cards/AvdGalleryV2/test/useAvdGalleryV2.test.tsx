@@ -292,6 +292,26 @@ describe("AvdGalleryV2", () => {
     await act(async () => root.unmount());
   });
 
+  it("holds the Azure access check until the Terraform state's names are saved to GitHub", async () => {
+    const azureAccount = { homeAccountId: "home", environment: "login", tenantId: "home-tenant", localAccountId: "local", username: "user@example.com" };
+    appStore.update("azure_login_v2", { title: "Azure login 2", currentBaseCardStatus: "complete", currentStatus: "complete", azureAccount, azureTenantId: "picked-tenant" });
+    variablesHook.mockReturnValue({ values: { AZURE_SUBSCRIPTION_ID: "sub" }, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
+    function Harness() {
+      useAvdGalleryV2(appStore);
+      return null;
+    }
+
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(withQueryClient(<Harness />)));
+    expect(accessHook).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "" }), expect.anything());
+
+    const values = { AZURE_SUBSCRIPTION_ID: "sub", TF_STATE_RESOURCE_GROUP: "state-rg", TF_STATE_STORAGE_ACCOUNT: "statestore" };
+    variablesHook.mockReturnValue({ values, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
+    await act(async () => root.render(withQueryClient(<Harness />)));
+    expect(accessHook).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "sub" }), expect.anything());
+    await act(async () => root.unmount());
+  });
+
   it("shows loading while the Azure access check runs", async () => {
     accessHook.mockReturnValue({ status: "checking" });
     let card: ReturnType<typeof useAvdGalleryV2> | undefined;

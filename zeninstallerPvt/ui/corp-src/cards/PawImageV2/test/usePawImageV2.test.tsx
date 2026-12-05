@@ -140,6 +140,17 @@ describe("PawImageV2", () => {
     await hook.unmount();
   });
 
+  it("holds the Azure access check until the gallery's names are saved to GitHub", async () => {
+    setGallery(store, "complete");
+    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub" } });
+    const hook = await renderHook(store);
+    expect(mocks.access).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "" }), expect.anything());
+    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_GALLERY_RG: "paw_gallery", TF_VAR_IMAGE_NAME: "PrivilegedWorkstation" } });
+    await hook.rerender();
+    expect(mocks.access).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "sub" }), expect.anything());
+    await hook.unmount();
+  });
+
   it("shows its intro and the force unlock while blocked; force unlocking shows the content but leaves the card blocked", async () => {
     setGallery(store, "ready");
     const card = await renderCard(store);

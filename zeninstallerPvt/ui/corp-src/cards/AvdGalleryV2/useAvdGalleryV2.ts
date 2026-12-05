@@ -90,7 +90,9 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   // Checked as Azure login 2's account against the subscription and names the workflow reads from the environment, once they are in.
   const subscriptionId = variables.loading ? "" : values.AZURE_SUBSCRIPTION_ID ?? "";
   const tfState = { resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "" };
-  const access = useCardResourceAccessV2({ azureAccount, subscriptionId, tenantId }, avdGalleryAccess(values.TF_VAR_GALLERY_RG || GALLERY_GROUP_DEFAULT, tfState));
+  // Check only after names are saved.
+  const tfStateIn = !!tfState.resourceGroup && !!tfState.storageAccount;
+  const access = useCardResourceAccessV2({ azureAccount, subscriptionId: tfStateIn ? subscriptionId : "", tenantId }, avdGalleryAccess(values.TF_VAR_GALLERY_RG || GALLERY_GROUP_DEFAULT, tfState));
   // The subscription's regions for the PAW location; when the list fails to load, the region is typed by hand.
   const locationsQuery = useQuery({
     queryKey: ["avd_gallery_v2", "locations", azureAccount?.homeAccountId, subscriptionId, tenantId],

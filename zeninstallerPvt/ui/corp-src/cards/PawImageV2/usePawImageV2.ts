@@ -91,7 +91,11 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
     retry: false,
     queryFn: () => getLatestGalleryImageVersion(azureAccount!, subscriptionId, galleryGroup, imageName, tenantId),
   });
-  const access = useCardResourceAccessV2({ azureAccount, subscriptionId, tenantId }, pawImageAccess(values.TF_VAR_GALLERY_RG ?? "", values.TF_VAR_IMAGE_NAME ?? ""));
+  // Check only after names are saved.
+  const access = useCardResourceAccessV2(
+    { azureAccount, subscriptionId: galleryGroup && imageName ? subscriptionId : "", tenantId },
+    pawImageAccess(galleryGroup, imageName),
+  );
   const missingSettings = unsavedSettingKeys(PRIVAVD_IMAGE_RESOURCES, values);
   const lifecycle = deriveLifecycle(unmet, deployment.status === "loading" || variables.loading || access.status === "checking",
     deployment.deploying, variables.error, deployment.error, deployment.done, missingSettings);
