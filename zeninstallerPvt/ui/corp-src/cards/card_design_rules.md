@@ -309,3 +309,71 @@ pnpm exec vitest run --config corp-src/cards/<CardName>/vitest.config.ts
 ```
 
 Keep card-specific tests in the card's `test` folder so the normal UI Vitest configuration discovers them. Cross-card tests remain in `corp-src/test`.
+
+## BaseGithubActions: Deployment Stage Cards
+
+[BaseGithubActions](../components/baseGithubActions/BaseGithubActions.tsx) is the specialized base component for GitHub Actions deployment stage cards (e.g., GaSubscriptionBudget, GaCloudFront). It uses BaseCard internally for card presentation and extends the standard contract to handle deployment operations.
+
+### Entry Pattern
+
+BaseGithubActions cards follow the **appCtx-first** entry pattern like BaseCard cards:
+
+```ts
+// config.ts
+export const GA_STAGE_CARD_ID = "stage_GA_StageName" satisfies CardId;
+
+// GaStageName.tsx — wrapper component
+import BaseGithubActions, { BaseGithubActionsEntrypointProps } from "../../components/baseGithubActions/BaseGithubActions";
+
+type Props = Omit<BaseGithubActionsEntrypointProps, "stageDef">;
+
+export default function GaStageName(props: Props) {
+  return <BaseGithubActions {...props} stageDef={GA_STAGE} />;
+}
+```
+
+The wrapper:
+- Receives `BaseGithubActionsEntrypointProps` (which includes `appCtx: AppContext`)
+- Omits the `stageDef` prop (provided by the wrapper itself)
+- Passes all props plus the stage-specific `stageDef` to BaseGithubActions
+
+### Access Checking Hook
+
+[useBaseGithubActionsAccess](../components/baseGithubActions/useBaseGithubActionsAccess.ts) consolidates permission and provider checks into a single hook:
+
+```ts
+const accessContext = useBaseGithubActionsAccess({
+  stageDef,
+  variableValues,
+  azureAccount,
+});
+// Returns: { managementAccess, planAccess, planAppError, providers }
+```
+
+This hook:
+- Checks management permissions for the stage's Azure resources
+- Checks plan app service principal access to the Terraform state location
+- Checks for unregistered Azure resource providers
+- Returns typed results for the content component to consume
+
+The hook pattern allows access checking logic to remain centralized and reusable, while the component focuses on presentation and user interaction.
+
+### Error Handling
+
+BaseGithubActions logs technical errors to the console with the `base_github_actions` card ID prefix (`[base_github_actions]`) and displays user-friendly messages in the UI. Error formatters follow the same pattern as BaseCard cards: map exceptions to contextual, non-technical text.
+
+### Differences from BaseCard
+
+- **Scope:** BaseGithubActions manages a single deployment **stage** (plan + deploy cycle), not an independent card workflow. Prerequisite checks, variable state, and remote terminal integration are built-in.
+- **Props:** BaseGithubActionsEntrypointProps includes 25+ props for stage operation, variable management, and permission checking. This is intentional: stages encapsulate complex deployment orchestration that BaseCard alone does not cover.
+- **State Machine:** Currently, state is managed via props and internal component state. Future refactoring may extract this into a reducer like BaseCard cards, but the current approach prioritizes code clarity and iterative deployment-stage development.
+- **Access Checking:** Consolidated into `useBaseGithubActionsAccess()` for single-source-of-truth permission logic. All stage-specific access rules are centralized in this hook.
+- **Shared Rules:** Like BaseCard, BaseGithubActions applies shared prerequisite evaluation and publishes to AppContext for cross-card coordination.
+
+### Design Rule Summary
+
+✅ BaseGithubActions cards **must** receive `appCtx` as the first prop in their wrapper component.  
+✅ Card wrappers **must** use `Omit<BaseGithubActionsEntrypointProps, "stageDef">` to avoid prop conflicts.  
+✅ Error logging **must** use the `[base_github_actions]` prefix or card-specific error formatters.  
+✅ GA card IDs **must** follow the pattern `stage_GA_<StageName>` and be defined in `config.ts`.  
+✅ Permission and provider checks **must** use `useBaseGithubActionsAccess()` hook instead of calling access hooks directly.

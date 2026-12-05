@@ -29,10 +29,9 @@ import type {
 } from "./types";
 import { createVariable, updateVariable } from "./api";
 import type { GithubSession } from "./api";
-import { useAzurePermissions, useServicePrincipalId } from "../../hooks/util/useAzurePermissions";
-import { useCardResourceAccess, type CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
-import { planAppAccess, stageAccess, stageProviders } from "./gaConfig";
-import { useUnregisteredProviders, type UnregisteredProviders } from "../../hooks/util/useProviderRegistration";
+import { useAzurePermissions } from "../../hooks/util/useAzurePermissions";
+import type { CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
+import type { UnregisteredProviders } from "../../hooks/util/useProviderRegistration";
 import WarningNotice from "../WarningNotice";
 import Caption from "../Caption";
 // import { getApiStorageAccountName, getWebPubSubName } from "../../logic/naming"; // Deprecated: the terminal backend now only needs a sign-in to its tenant; kept for reference.
@@ -54,6 +53,52 @@ import AzureAccessCheck from "../AzureAccessCheck";
 import CollapsiblePanel from "../CollapsiblePanel";
 import type { StageOperation } from "./useDeploymentPlan";
 import FailureLog from "./FailureLog";
+import type { AppContext } from "../../appContext";
+import { useBaseGithubActionsAccess } from "./useBaseGithubActionsAccess";
+
+export interface BaseGithubActionsEntrypointProps {
+  appCtx: AppContext;
+  card: CardChrome;
+  stageDef: StageDefinition;
+  stage: Stage;
+  prerequisiteAssessment?: PrerequisiteAssessment;
+  latestSha?: string;
+  deployDisabled: boolean;
+  deployedEnv: Record<string, string> | null;
+  variableValues: Record<string, string>;
+  cardStatus: Record<CardId, CardStatus>;
+  account: Account | null;
+  repoName: string;
+  selectedEnv: GhEnv | null;
+  onVariableConfirmed: (key: string, value: string) => void;
+  trackDeploy?: (start: (isCurrent: () => boolean) => Promise<boolean>) => Promise<void>;
+  onPlanSummary: (s: PlanSummary) => void;
+  onRunStatusUpdate: () => Promise<void>;
+  statusUpdateRunning: boolean;
+  statusUpdateCountdown: number;
+  statusUpdateDisabled: boolean;
+  runError: string | null;
+  azureAccount: AzureAccount | null;
+  operation: StageOperation;
+  forcePlan: () => Promise<void>;
+  forceDeploy: (start: (isCurrent: () => boolean) => Promise<boolean>) => Promise<void>;
+  forceIdle: () => void;
+  forceError: (kind: "plan" | "deploy") => void;
+  githubSession?: GithubSession | null;
+  githubSessionKey?: string | null;
+}
+
+const cardId = "base_github_actions";
+
+function formatError(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error instanceof Error) {
+    console.error(`[${cardId}] Error:`, error);
+    return "An error occurred. Check the console for details.";
+  }
+  console.error(`[${cardId}] Unknown error:`, error);
+  return "An unexpected error occurred.";
+}
 
 function checkPrerequisite(prereq: Prerequisite, cardStatus: Record<CardId, CardStatus>, variableValues: Record<string, string>): boolean {
   switch (prereq.type) {
@@ -153,7 +198,7 @@ function StageVarEditor({
         statuses.push({ key, status: "success" });
         onVariableConfirmed(key, value);
       } catch (e) {
-        console.error(`Failed to ${isNew ? "create" : "update"} variable "${key}":`, e);
+        console.error(`[${cardId}] Failed to ${isNew ? "create" : "update"} variable "${key}":`, e);
         statuses.push({ key, status: "error", error: "Update failed" });
       }
     }
@@ -292,36 +337,7 @@ function RunStatusUpdateButton({
   );
 }
 
-type Props = {
-  card: CardChrome;
-  stageDef: StageDefinition;
-  stage: Stage;
-  prerequisiteAssessment?: PrerequisiteAssessment;
-  latestSha?: string;
-  deployDisabled: boolean;
-  deployedEnv: Record<string, string> | null;
-  variableValues: Record<string, string>;
-  cardStatus: Record<CardId, CardStatus>;
-  account: Account | null;
-  repoName: string;
-  selectedEnv: GhEnv | null;
-  onVariableConfirmed: (key: string, value: string) => void;
-  trackDeploy?: (start: (isCurrent: () => boolean) => Promise<boolean>) => Promise<void>;
-  onPlanSummary: (s: PlanSummary) => void;
-  onRunStatusUpdate: () => Promise<void>;
-  statusUpdateRunning: boolean;
-  statusUpdateCountdown: number;
-  statusUpdateDisabled: boolean;
-  runError: string | null;
-  azureAccount: AzureAccount | null;
-  operation: StageOperation;
-  forcePlan: () => Promise<void>;
-  forceDeploy: (start: (isCurrent: () => boolean) => Promise<boolean>) => Promise<void>;
-  forceIdle: () => void;
-  forceError: (kind: "plan" | "deploy") => void;
-  githubSession?: GithubSession | null;
-  githubSessionKey?: string | null;
-};
+type Props = BaseGithubActionsEntrypointProps;
 
 function Action({ repoFullName, runId }: { repoFullName: string | null; runId?: string }) {
   if (!repoFullName || !runId) return null;
@@ -722,29 +738,13 @@ function BaseGithubActionsContent({
 }
 
 function ArmBaseGithubActions(props: Props) {
-  const { variableValues } = props;
-  const subscriptionId = variableValues.AZURE_SUBSCRIPTION_ID ?? "";
-  // START LOADING PHASE - CHECK PREREQUISITES
-  const managementAccess = useCardResourceAccess({
-    azureAccount: props.azureAccount,
-    subscriptionId,
-    tenantId: variableValues.AZURE_TENANT_ID || undefined,
-  }, stageAccess(props.stageDef.dir));
-  const planApp = useServicePrincipalId(props.azureAccount, variableValues.AZURE_PLAN_CLIENT_ID ?? "", variableValues.AZURE_TENANT_ID || undefined);
-  const tfState = { resourceGroup: variableValues.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: variableValues.TF_STATE_STORAGE_ACCOUNT ?? "" };
-  // No subscription keeps the check idle, so a missing object id never falls back to checking the signed-in user.
-  const planAccess = useCardResourceAccess({
-    azureAccount: props.azureAccount,
-    subscriptionId: planApp.id && tfState.resourceGroup && tfState.storageAccount ? subscriptionId : "",
-    tenantId: variableValues.AZURE_TENANT_ID || undefined,
-  }, planAppAccess(planApp.id ?? "", tfState));
-  const providers = useUnregisteredProviders({
-    azureAccount: props.azureAccount,
-    subscriptionId,
-    tenantId: variableValues.AZURE_TENANT_ID || undefined,
-  }, stageProviders(props.stageDef.dir));
-  // END LOADING PHASE - CHECK PREREQUISITES
-  return <BaseGithubActionsContent {...props} managementAccess={managementAccess} planAccess={planAccess} planAppError={planApp.error} providers={providers} />;
+  const { stageDef, variableValues, azureAccount } = props;
+  const accessContext = useBaseGithubActionsAccess({
+    stageDef,
+    variableValues,
+    azureAccount,
+  });
+  return <BaseGithubActionsContent {...props} {...accessContext} />;
 }
 
 // Every deploy runs in the remote terminal, so every stage checks access.
