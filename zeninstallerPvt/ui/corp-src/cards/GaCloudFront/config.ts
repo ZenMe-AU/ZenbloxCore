@@ -22,5 +22,4 @@ export const GA_CLOUDFRONT_STAGE = {
     { type: "varGroup", keys: AZURE_VARIABLE_KEYS, label: "Azure variables configured" },
     { type: "varGroup", keys: AWS_VARIABLE_KEYS, label: "AWS variables configured" },
   ],
-  external: { label: "Repository & environment" },
 } satisfies StageDefinition;

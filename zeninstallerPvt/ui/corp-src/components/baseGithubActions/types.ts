@@ -98,7 +98,6 @@ export type StageDefinition = {
   workflowId: string;
   deployWorkflowId: string;
   prerequisites: Prerequisite[];
-  external?: { label: string };
   optional?: boolean;
   azurePermissions?: readonly string[];
   planPermissions?: readonly string[];

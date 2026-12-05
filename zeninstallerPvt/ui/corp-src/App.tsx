@@ -164,6 +164,7 @@ function AppDashboard() {
     ...gaStageCardInputs,
     cardId: GA_SUBSCRIPTION_BUDGET_CARD_ID,
     stageDef: GA_SUBSCRIPTION_BUDGET_STAGE,
+    externalDependency: { label: "Repository & environment", target: "repo_v2" },
   });
   const {
     stageDef: gaCloudFrontStageDef,
@@ -172,6 +173,7 @@ function AppDashboard() {
     ...gaStageCardInputs,
     cardId: GA_CLOUDFRONT_CARD_ID,
     stageDef: GA_CLOUDFRONT_STAGE,
+    externalDependency: { label: "Repository & environment", target: "repo_v2" },
   });
 
   const progressCards = [

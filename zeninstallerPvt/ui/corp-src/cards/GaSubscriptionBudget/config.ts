@@ -27,5 +27,4 @@ export const GA_SUBSCRIPTION_BUDGET_STAGE = {
       },
     },
   ],
-  external: { label: "Repository & environment" },
 } satisfies StageDefinition;

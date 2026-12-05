@@ -51,6 +51,7 @@ export function createGaCardModel({
   onVariableConfirmed,
   onToggle,
   onRequirementClick,
+  externalDependency,
 }: {
   cardId: CardId;
   stageDef: GaDefinition;
@@ -66,6 +67,7 @@ export function createGaCardModel({
   onVariableConfirmed: (key: string, value: string) => void;
   onToggle: (id: CardId) => void;
   onRequirementClick: (id: CardId) => void;
+  externalDependency?: { label: string; target: CardId };
 }): GaCardModel {
   const cardStatus = Object.fromEntries(Object.entries(allCards).map(([id, hook]) => [id, hook.status])) as Record<CardId, CardStatus>;
   const stage: Stage = plan.stages.find((s) => s.stage === stageDef.dir) ?? {
@@ -80,9 +82,7 @@ export function createGaCardModel({
   const runError = run?.state === "error" ? run.error : null;
   const inputsMissing = prerequisiteAssessment.missing.length > 0 || prerequisiteAssessment.incomplete.length > 0;
   const deployDisabled = !repoDone || isStale || prerequisiteAssessment.blocked || !!runError;
-  const requirements = !repoDone && stageDef.external
-    ? [{ label: stageDef.external.label, target: "repo_v2" as CardId }]
-    : [];
+  const requirements = !repoDone && externalDependency ? [externalDependency] : [];
   const locked = requirements.length > 0 || prerequisiteAssessment.blocked;
   let cardSummary: string | undefined;
   if (!locked) {
