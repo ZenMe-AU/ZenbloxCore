@@ -88,7 +88,7 @@ export function createGaCardModel({
           target: "repo_v2" as CardId,
         },
       ];
-  const locked = requirements.length > 0;
+  const locked = requirements.length > 0 || prerequisiteAssessment.blocked;
   let cardSummary: string | undefined;
   if (!locked) {
     try {
