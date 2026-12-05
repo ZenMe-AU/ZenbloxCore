@@ -73,6 +73,24 @@ describe("usePrivAvdDeployV2", () => {
     await card.unmount();
   });
 
+  it("links a failed deploy to its first failed step in GitHub Actions", async () => {
+    const failed = { stage: { stage: "deployPaw", deployStatus: "failed", deployRunId: "42" }, createdAt: 1 } as StageReport;
+    const fetchStageReport = vi.fn(async () => failed);
+    const jobs = {
+      jobs: [{
+        html_url: "https://github.com/zbluke/zb-core-pvt-luke/actions/runs/42/job/9",
+        steps: [{ number: 1, conclusion: "success" }, { number: 8, conclusion: "failure" }, { number: 9, conclusion: "skipped" }],
+      }],
+    };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(jobs)));
+    const card = setup({ fetchStageReport } as unknown as ApiProvider);
+    await card.render(testEnv);
+    await vi.waitFor(() => expect(card.current().failedStepUrl).toBe("https://github.com/zbluke/zb-core-pvt-luke/actions/runs/42/job/9#step:8:1"));
+    expect(fetchMock).toHaveBeenCalledWith("https://api.github.com/repos/zbluke/zb-core-pvt-luke/actions/runs/42/jobs", expect.anything());
+    fetchMock.mockRestore();
+    await card.unmount();
+  });
+
   it("reads nothing until GitHub Login 2 signs in", async () => {
     const card = setup(null);
     await card.render(testEnv);

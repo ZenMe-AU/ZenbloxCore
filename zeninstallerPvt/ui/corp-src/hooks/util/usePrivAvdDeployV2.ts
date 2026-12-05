@@ -6,7 +6,7 @@
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { armExists } from "../../api/azureArm";
-import type { ApiProvider } from "../../api/github";
+import { fetchFailedStepUrl, type ApiProvider } from "../../api/github";
 import { ARM_SCOPES } from "../../config/azureConfig";
 import type { AzureTokenGetter } from "../../auth/msal";
 import type { GithubSession } from "../../components/baseGithubActions/api";
@@ -31,6 +31,7 @@ const MAX_WAIT_MS = 3 * 60 * 60_000; // The golden-image build alone runs for ov
 // The deploy state every PrivAVD card shares; each card adds its own cardId, requirements and label.
 export interface PrivAvdDeploy extends Pick<CardHook, "done" | "status" | "summary"> {
   report: Stage | null;
+  failedStepUrl: string | null; // Where a failed deploy stopped in GitHub Actions, once looked up.
   deploying: boolean;
   error: string | null;
   terminal: UseRemoteTerminal;
@@ -86,6 +87,14 @@ export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, github
   }, [readable, refetchReport]);
 
   const deployStatus = report?.stage.deployStatus;
+  const failedRunId = deployStatus === "failed" ? report?.stage.deployRunId : undefined;
+  const failedStep = useQuery({
+    queryKey: ["privavd_deploy", "failed-step", account?.id, repoName, failedRunId],
+    enabled: !!githubSession && !!account && !!failedRunId,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => fetchFailedStepUrl(githubSession!.token.reveal(), account!, repoName, failedRunId!),
+  });
   const done = deployStatus === "success";
   const status: CardStatus =
     loading || deploying ? "loading" : done ? "complete" : deployStatus === "failed" ? "error" : deployStatus === "cancelled" ? "warning" : "idle";
@@ -106,6 +115,7 @@ export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, github
     status,
     summary,
     report: report?.stage ?? null,
+    failedStepUrl: failedStep.data ?? null,
     deploying,
     error,
     terminal,

@@ -78,7 +78,7 @@ jobs:
         run: pnpm install
 
       - name: Sign in to the tenant that owns the Web PubSub
-        id: az_login
+        id: runner_az_login
         uses: azure/login@v3
         with:
           client-id: ${{ vars.WEBPUBSUB_CLIENT_ID }}
@@ -104,9 +104,10 @@ jobs:
         run: az config set core.login_experience_v2=off
 
       - name: Attach the terminal and run the device login
-        id: login
+        id: user_login
         working-directory: ${{ env.AGENT_DIR }}
-        run: node agent.js
+        shell: bash
+        run: node agent.js 2>&1 | tee /tmp/deploy_output.txt
         env:
           SESSION_ID: ${{ inputs.session_id }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
@@ -127,29 +128,34 @@ jobs:
       # ── Record ──────────────────────────────────────────────────────────────
       - name: Make sure the log explains itself
         if: ${{ !cancelled() }}
+        id: explain
         env:
           DEPS: ${{ steps.deps.outcome }}
-          AZ_LOGIN: ${{ steps.az_login.outcome }}
+          RUNNER_AZ_LOGIN: ${{ steps.runner_az_login.outcome }}
           MINT: ${{ steps.mint.outcome }}
-          LOGIN: ${{ steps.login.outcome }}
+          USER_LOGIN: ${{ steps.user_login.outcome }}
           SCRIPT: ${{ steps.script.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          [ -s /tmp/deploy_output.txt ] && exit 0
+          # The sign-in runs in a terminal, so its output carries colour codes and carriage returns the card would show raw.
+          [ -f /tmp/deploy_output.txt ] && sed -i -E 's/\x1b\[[0-9;?]*[A-Za-z]//g; s/\r//g' /tmp/deploy_output.txt
 
-          for pair in "DEPS:Installing the agent's dependencies" \
-                      "AZ_LOGIN:Signing in to mint the relay token" \
-                      "MINT:Minting the Web PubSub client URL" \
-                      "LOGIN:The interactive sign-in" \
-                      "SCRIPT:Running the stage script"; do
-            var=${pair%%:*}
+          for pair in "deps:Installing the agent's dependencies" \
+                      "runner_az_login:Signing in to mint the relay token" \
+                      "mint:Minting the Web PubSub client URL" \
+                      "user_login:The interactive sign-in" \
+                      "script:Running the stage script"; do
+            step=${pair%%:*}
+            var=${step^^}
             if [ "${!var}" = "failure" ]; then
-              { echo "${pair#*:} failed."; echo; echo "Full output: $RUN_URL"; } > /tmp/deploy_output.txt
+              echo "failed_step=$step" >> "$GITHUB_OUTPUT"
+              [ -s /tmp/deploy_output.txt ] || { echo "${pair#*:} failed."; echo; echo "Full output: $RUN_URL"; } > /tmp/deploy_output.txt
               exit 0
             fi
           done
 
-          { echo "The deploy did not complete."; echo; echo "Full output: $RUN_URL"; } > /tmp/deploy_output.txt
+          [ "$SCRIPT" = "success" ] || echo "failed_step=setup" >> "$GITHUB_OUTPUT"
+          [ -s /tmp/deploy_output.txt ] || { echo "The deploy did not complete."; echo; echo "Full output: $RUN_URL"; } > /tmp/deploy_output.txt
 
       - name: Upload the run log
         if: ${{ !cancelled() }}
@@ -167,6 +173,7 @@ jobs:
           DIR: ${{ inputs.dir }}
           JOB_STATUS: ${{ job.status }}
           OUTCOME: ${{ steps.script.outcome }}
+          FAILED_STEP: ${{ steps.explain.outputs.failed_step }}
           LOG_ID: ${{ steps.log.outputs.artifact-id }}
           LOG_URL: ${{ steps.log.outputs.artifact-url }}
         run: |
@@ -178,11 +185,12 @@ jobs:
             STATUS=failed
           fi
           PAYLOAD=$(jq -nc \
-            --arg stage "$DIR" --arg status "$STATUS" \
+            --arg stage "$DIR" --arg status "$STATUS" --arg failedStep "$FAILED_STEP" \
             --arg deployRunId "${{ github.run_id }}" --arg deployLogUrl "$LOG_URL" \
             --argjson deployedAt "$(date +%s)" --argjson deployLogId "${LOG_ID:-null}" \
             '{ stage: $stage, deployStatus: $status, deployRunId: $deployRunId,
-               deployedAt: $deployedAt, deployLogId: $deployLogId, deployLogUrl: $deployLogUrl }')
+               deployedAt: $deployedAt, deployLogId: $deployLogId, deployLogUrl: $deployLogUrl }
+             + if $failedStep == "" then {} else { deployFailedStep: $failedStep } end')
           echo "payload=$PAYLOAD" >> $GITHUB_OUTPUT
           echo "state=$([ "$STATUS" = success ] && echo success || echo failure)" >> $GITHUB_OUTPUT
           echo "$STATUS"

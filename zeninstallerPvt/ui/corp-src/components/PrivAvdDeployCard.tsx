@@ -37,16 +37,16 @@ export type PrivAvdResource = {
   readonly defaultValue: string;
   readonly editable?: boolean;
   readonly hint?: ReactNode;
-  readonly options?: readonly SelectionOption[]; // Picked from this list instead of typed; empty falls back to typing it.
+  readonly options?: readonly SelectionOption[]; // Dropdown choices; empty falls back to typing.
   readonly optionsLoading?: boolean;
   readonly optionsError?: string | null; // Why the list couldn't load.
-  readonly setting?: boolean; // A value the workflow uses (e.g. a version), saved from the Prerequisites table before Deploy, not something it creates.
-  readonly lead?: boolean; // Shown above Deploy, e.g. the region every resource goes to.
-  readonly group?: boolean; // The resource group the card's other resources go in; it heads the table.
-  readonly hidden?: boolean; // Always saved as defaultValue for the workflow but not shown, e.g. an image definition's publisher.
-  // Shows a name the workflow derives from other variables (e.g. a group named after the host pool); not saved itself.
+  readonly setting?: boolean; // Workflow input saved in Prerequisites, not created.
+  readonly lead?: boolean; // Shown above Deploy (e.g. region).
+  readonly group?: boolean; // The resource group; heads the table.
+  readonly hidden?: boolean; // Not shown; always saved as defaultValue.
+  // Derived from other variables; not saved.
   readonly display?: (value: (key: string) => string) => string;
-  // The resource in Azure, from the resources' current values; the card looks it up and links it once it is there.
+  // Azure lookup target, linked once it exists.
   readonly arm?: (value: (key: string) => string) => PrivAvdArmTarget;
 };
 
@@ -67,6 +67,16 @@ type PrivAvdDeployContentProps = Omit<PrivAvdDeployCardProps, "card"> & {
   tenantId: string | undefined; // Portal links open in this tenant.
   getAzureToken: AzureTokenGetter; // Looks the resources up in Azure.
   prerequisites?: ReactNode; // What else must hold before Deploy, e.g. the card's Azure access check; shown with the settings.
+};
+
+// Keyed by the step ids in deployPrivAvd.yml.
+const deployFailedStepText: Partial<Record<string, string>> = {
+  deps: "Could not set up the terminal",
+  runner_az_login: "The runner could not sign in to Azure",
+  mint: "Could not connect the terminal",
+  user_login: "Azure sign-in failed",
+  script: "Deploy script failed",
+  setup: "Could not prepare the deploy",
 };
 
 function ResourceRow({
@@ -251,8 +261,7 @@ export function PrivAvdDeployContent({
   // Open while a setting isn't in GitHub yet, and Deploy waits for it; the user's own toggle wins.
   const settingsUnsaved = !variables.loading && unsavedSettingKeys(resources, variables.values).length > 0;
   const prerequisitesOpen = prerequisitesToggled ?? settingsUnsaved;
-  // A setting GitHub doesn't hold when the card first loads starts at its default, still to be saved. Only then:
-  // a setting cleared and saved later stays empty. Worked out again for another repository or environment.
+  // Fill defaults only on first load
   const variablesScope = variables.target
     ? JSON.stringify([variables.target.account.id, variables.target.repository.name, variables.target.environment.name])
     : null;
@@ -326,8 +335,6 @@ export function PrivAvdDeployContent({
           />
         </Box>
       </Box>
-      {/* Under the button, right above the terminal it points to. The icon sits on the first line's centre.
-          Why Deploy is held back is a warning; otherwise it is a note on how the run signs in. */}
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.75 }}>
         <Box sx={{ typography: "body1", height: "1lh", display: "flex", alignItems: "center", flexShrink: 0 }}>
           {settingsUnsaved ? (
@@ -347,9 +354,7 @@ export function PrivAvdDeployContent({
       <RemoteTerminal session={privAvd.terminal} />
 
       {groups.length > 0 && (
-        // "Resources" once the card's deploy is done and all of it is in Azure, as Private hosting environment 2 does;
-        // until then it is what Deploy creates, even where some of it is already there.
-        <ResourceGroupList title={privAvd.done && created.every(exists) ? "Resources" : "Resources to be created"} groups={groups} editing={null} onEditingChange={() => {}} />
+        <ResourceGroupList title={privAvd.done && created.every(exists) ? "Resources" : "Resources to be created"} groups={groups} editing={null} onEditingChange={() => { }} />
       )}
 
       {report?.deployStatus && (
@@ -365,8 +370,14 @@ export function PrivAvdDeployContent({
             ) : (
               <WarningAmberIcon aria-hidden="true" sx={{ typography: "caption", color: "error.main", flexShrink: 0 }} />
             )}
+            <Typography>{{ success: "Deploy succeeded", failed: deployFailedStepText[report.deployFailedStep ?? ""] ?? "Deploy failed", cancelled: "Deploy cancelled" }[report.deployStatus]}</Typography>
             {report.deployedAt && <Typography color="text.secondary">{new Date(report.deployedAt * 1000).toLocaleString()}</Typography>}
-            {repoFullName && report.deployRunId && <ViewLink href={getWorkflowRunUrl(repoFullName, report.deployRunId)} />}
+            {repoFullName && report.deployRunId && (
+              <ViewLink
+                href={privAvd.failedStepUrl ?? getWorkflowRunUrl(repoFullName, report.deployRunId)}
+                label={privAvd.failedStepUrl ? "View failed step on GitHub Actions" : "View run on GitHub Actions"}
+              />
+            )}
           </Box>
           {report.deployStatus === "failed" && (
             <Box sx={{ pl: "21px" }}>
