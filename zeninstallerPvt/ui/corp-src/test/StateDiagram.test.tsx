@@ -85,7 +85,7 @@ it("shows and hides the read-only diagram from the BaseCard context menu", async
         const title = container.querySelector("#card-title-proto_card")!;
         await act(async () => title.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 30, clientY: 40 })));
         const showItem = document.body.querySelector('[role="menuitemcheckbox"]');
-        expect(showItem?.textContent).toContain("Show state diagram");
+        expect(showItem?.textContent).toContain("Show card info");
         await act(async () => (showItem as HTMLElement)?.click());
         expect(container.querySelector("#card-content-proto_card svg")).not.toBeNull();
         const cardContent = container.querySelector("#card-content-proto_card")!;
@@ -94,7 +94,7 @@ it("shows and hides the read-only diagram from the BaseCard context menu", async
 
         await act(async () => title.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 30, clientY: 40 })));
         const hideItem = document.body.querySelector('[role="menuitemcheckbox"]');
-        expect(hideItem?.textContent).toContain("Hide state diagram");
+        expect(hideItem?.textContent).toContain("Hide card info");
         await act(async () => (hideItem as HTMLElement)?.click());
         expect(container.querySelector("#card-content-proto_card svg")).toBeNull();
 

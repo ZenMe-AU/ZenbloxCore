@@ -247,7 +247,7 @@ export default function BaseCard<StateId extends string = Lifecycle>({
             <ListItemIcon>
               {showStateDiagram ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
             </ListItemIcon>
-            <ListItemText>{showStateDiagram ? "Hide state diagram" : "Show state diagram"}</ListItemText>
+            <ListItemText>{showStateDiagram ? "Hide card info" : "Show card info"}</ListItemText>
           </MenuItem>
         </Menu>
       )}

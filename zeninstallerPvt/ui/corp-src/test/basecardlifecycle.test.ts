@@ -42,7 +42,7 @@ it("owns title expansion and the state-diagram context menu without App controls
 
     await act(async () => title?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 20 })));
     const showDiagram = document.body.querySelector<HTMLElement>('[role="menuitemcheckbox"]');
-    expect(showDiagram?.textContent).toContain("Show state diagram");
+    expect(showDiagram?.textContent).toContain("Show card info");
     await act(async () => showDiagram?.click());
     expect(container.textContent).toContain("Card ID: proto_card");
   } finally {
