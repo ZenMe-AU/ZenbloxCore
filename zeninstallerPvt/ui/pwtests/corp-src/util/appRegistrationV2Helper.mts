@@ -88,6 +88,8 @@ export async function recheckAppRegistrationAccess(card: Locator, action: Locato
 }
 
 export async function verifySavedClientIds(card: Locator): Promise<void> {
+  await expect(card.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 120_000 });
+  await expectCardComplete(card.page(), "azure_app_registration_v2");
   const appStep = card.getByText("Create app registration", { exact: true }).locator("..");
   const appId = (await appStep.locator('[data-sensitive="true"]').textContent())?.match(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/i)?.[0];
   if (!appId) throw new Error("The app registration step did not report a client ID.");
@@ -97,5 +99,4 @@ export async function verifySavedClientIds(card: Locator): Promise<void> {
   await expect(card.getByRole("textbox", { name: "AZURE_CLIENT_ID", exact: true })).toHaveValue(appId, { timeout: 60_000 });
   await expect(card.getByRole("textbox", { name: "AZURE_PLAN_CLIENT_ID", exact: true })).toHaveValue(appId, { timeout: 60_000 });
   await expect(card.getByRole("button", { name: "Save variables", exact: true })).toBeDisabled({ timeout: 60_000 });
-  await expectCardComplete(card.page(), "azure_app_registration_v2");
 }

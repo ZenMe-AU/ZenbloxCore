@@ -32,6 +32,7 @@ test("Happy path", async ({ page, context }, testInfo) => {
 });
 
 test("Mock Entra permissions allow app registration", async ({ page, context }, testInfo) => {
+  test.setTimeout(180_000);
   const viewportName = getViewportName(testInfo);
   const prepared = await prepareMockAppRegistrationCard(page, context, `mock-entra-permissions-${viewportName.toLowerCase()}`);
   await prepared.appRegistrationCard.getByRole("textbox", { name: "App registration name", exact: true }).fill("mock-entra-permissions");
@@ -44,6 +45,12 @@ test("Mock Entra permissions allow app registration", async ({ page, context }, 
   await expectSuccessfulSteps(prepared.appRegistrationCard, ["Confirm Microsoft permissions", "Create app registration"]);
   expect(prepared.azure.appDisplayName).toBe("mock-entra-permissions");
   await verifySavedClientIds(prepared.appRegistrationCard);
+  expect(prepared.github.variables).toEqual(
+    expect.objectContaining({
+      AZURE_CLIENT_ID: "00000000-0000-0000-0000-000000000002",
+      AZURE_PLAN_CLIENT_ID: "00000000-0000-0000-0000-000000000002",
+    })
+  );
 });
 
 test("Rechecks app registration access after permissions become available", async ({ page, context }, testInfo) => {
