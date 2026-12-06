@@ -3,10 +3,12 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import BaseGithubActions, { type BaseGithubActionsEntrypointProps } from "../../components/baseGithubActions/BaseGithubActions";
+import type { ReactElement } from "react";
+import BaseGithubActions, { type CardEntrypointProps } from "../../components/baseGithubActions/BaseGithubActions";
+import { GA_SUBSCRIPTION_BUDGET_STAGE } from "./config";
 
-type Props = BaseGithubActionsEntrypointProps;
-
-export default function GaSubscriptionBudget(props: Props) {
-  return <BaseGithubActions {...props} />;
+function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
+  return <BaseGithubActions appCtx={appCtx} stageDef={GA_SUBSCRIPTION_BUDGET_STAGE} />;
 }
+
+export default CardEntrypoint;

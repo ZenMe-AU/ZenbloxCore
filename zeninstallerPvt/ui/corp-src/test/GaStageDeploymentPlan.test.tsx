@@ -9,7 +9,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Account, Branch, GhEnv } from "../types";
 import type { UseDeploymentPlan } from "../components/baseGithubActions/useDeploymentPlan";
-import { GA_DEFINITIONS } from "../components/baseGithubActions/gaDefinitions";
+import { GA_CLOUDFRONT_STAGE } from "../cards/GaCloudFront/config";
+import { GA_SUBSCRIPTION_BUDGET_STAGE } from "../cards/GaSubscriptionBudget/config";
+
+const GA_DEFINITIONS = [GA_SUBSCRIPTION_BUDGET_STAGE, GA_CLOUDFRONT_STAGE];
 import { SensitiveToken } from "../appContext";
 
 const apiMocks = vi.hoisted(() => ({

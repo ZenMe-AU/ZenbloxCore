@@ -85,14 +85,17 @@ export function getBaseCardContext(state: State) {
   } as const;
 }
 
+// The hook derives the lifecycle from the stage each render, so any derived state must reach any other.
+const derivedLifecycles: Lifecycle[] = ["blocked", "loading", "ready", "action", "complete", "error"];
+
 export const stateGraph: BaseCardStateGraph<Lifecycle> = {
-  blocked: { label: "Blocked", baseCardLifecycle: "blocked", transitions: ["blocked", "loading", "forceUnlocked"] },
-  loading: { label: "Loading", baseCardLifecycle: "loading", transitions: ["loading", "ready", "error", "blocked"] },
-  ready: { label: "Ready", baseCardLifecycle: "ready", transitions: ["ready", "action", "error", "blocked"] },
-  action: { label: "Deploying", baseCardLifecycle: "action", transitions: ["action", "commit", "error"] },
+  blocked: { label: "Blocked", baseCardLifecycle: "blocked", transitions: [...derivedLifecycles, "forceUnlocked"] },
+  loading: { label: "Loading", baseCardLifecycle: "loading", transitions: derivedLifecycles },
+  ready: { label: "Ready", baseCardLifecycle: "ready", transitions: derivedLifecycles },
+  action: { label: "Deploying", baseCardLifecycle: "action", transitions: [...derivedLifecycles, "commit"] },
   commit: { label: "Committing", baseCardLifecycle: "commit", transitions: ["commit", "complete", "error"] },
-  complete: { label: "Complete", baseCardLifecycle: "complete", transitions: ["complete", "loading"] },
-  error: { label: "Error", baseCardLifecycle: "error", transitions: ["error", "loading"] },
+  complete: { label: "Complete", baseCardLifecycle: "complete", transitions: derivedLifecycles },
+  error: { label: "Error", baseCardLifecycle: "error", transitions: derivedLifecycles },
   forceUnlocked: { label: "Force unlocked", baseCardLifecycle: "forceUnlocked", transitions: ["forceUnlocked", "blocked"] },
 };
 

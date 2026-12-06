@@ -6,7 +6,7 @@
 import type { StageDefinition, AzureAccount } from "./types";
 import { useCardResourceAccess, type CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
 import { useServicePrincipalId } from "../../hooks/util/useAzurePermissions";
-import { planAppAccess, stageAccess, stageProviders } from "./gaConfig";
+import { planAppAccess } from "./gaConfig";
 import { useUnregisteredProviders, type UnregisteredProviders } from "../../hooks/util/useProviderRegistration";
 
 export interface BaseGithubActionsAccessContext {
@@ -35,7 +35,7 @@ export function useBaseGithubActionsAccess({
       subscriptionId,
       tenantId,
     },
-    stageAccess(stageDef.dir),
+    stageDef.deployAccess(variableValues),
   );
 
   // Check plan app service principal permissions
@@ -69,7 +69,7 @@ export function useBaseGithubActionsAccess({
       subscriptionId,
       tenantId,
     },
-    stageProviders(stageDef.dir),
+    stageDef.planAccess.resourceProviders,
   );
 
   return { managementAccess, planAccess, planAppError: planApp.error, providers };

@@ -3,126 +3,119 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { describe, expect, it, vi } from "vitest";
-import type { GhEnv } from "../types";
-import { GA_CLOUDFRONT_CARD_ID, GA_CLOUDFRONT_STAGE } from "../cards/GaCloudFront/config";
-import { createGaCardModel } from "../components/baseGithubActions/createGaCardModel";
+import { describe, expect, it } from "vitest";
+import { createGaCardModel, deriveLifecycle } from "../components/baseGithubActions/createGaCardModel";
+import type { Stage } from "../components/baseGithubActions/types";
 import type { UseDeploymentPlan } from "../components/baseGithubActions/useDeploymentPlan";
-import { GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE } from "../cards/GaSubscriptionBudget/config";
-import type { GaDefinition } from "../components/baseGithubActions/gaDefinitions";
+import { GA_SUBSCRIPTION_BUDGET_STAGE } from "../cards/GaSubscriptionBudget/config";
 
-function makePlan(): UseDeploymentPlan {
+const variables = {
+  AZURE_CLIENT_ID: "client",
+  AZURE_PLAN_CLIENT_ID: "plan-client",
+  AZURE_SUBSCRIPTION_ID: "subscription",
+  AZURE_TENANT_ID: "tenant",
+  CONTACT_EMAILS: "owner@example.com",
+};
+
+function plan(stage: Partial<Stage> = {}, overrides: Partial<UseDeploymentPlan> = {}) {
   return {
-    latestSha: "latest",
-    stages: [
-      { stage: "SubscriptionBudget", status: "success", runId: "budget-run" },
-      { stage: "CloudFront", status: "success", runId: "cloudfront-run" },
-    ],
+    stages: [{ stage: "SubscriptionBudget", status: "pending", ...stage } as Stage],
     stageSummaries: {},
-    hasPlan: true,
-    stagesLoading: false,
     runs: {},
     deployedEnv: null,
-    onRun: vi.fn().mockResolvedValue(undefined),
-    deployStage: vi.fn().mockResolvedValue(undefined),
-    forcePlan: vi.fn(),
-    forceDeploy: vi.fn(),
-    forceIdle: vi.fn(),
-    forceError: vi.fn(),
-    setStageSummary: vi.fn(),
+    ...overrides,
   };
 }
 
-function configuredVariables(stageDef: GaDefinition): Record<string, string> {
-  const values: Record<string, string> = {};
-  for (const prerequisite of stageDef.prerequisites) {
-    if (prerequisite.type === "var") values[prerequisite.key] = "configured";
-    else if (prerequisite.type === "varGroup" || prerequisite.type === "stageVar") {
-      for (const key of prerequisite.keys) values[key] = "configured";
-    }
-  }
-  return values;
+function model(overrides: Partial<Parameters<typeof createGaCardModel>[0]> = {}) {
+  return createGaCardModel({
+    stageDef: GA_SUBSCRIPTION_BUDGET_STAGE,
+    plan: plan(),
+    variableValues: variables,
+    unmet: [],
+    blockedSummary: "",
+    loading: false,
+    accessError: false,
+    branchError: false,
+    ...overrides,
+  });
 }
 
-describe("createGaCardModel", () => {
-  it("uses the explicit repository prerequisite target when locked", () => {
-    const onRequirementClick = vi.fn();
-    const model = createGaCardModel({
-      cardId: GA_SUBSCRIPTION_BUDGET_CARD_ID,
-      stageDef: GA_SUBSCRIPTION_BUDGET_STAGE,
-      plan: makePlan(),
-      allCards: {},
-      repoDone: false,
-      repoDependencyLabel: "Repository setup",
-      expandedIds: new Set(),
-      account: null,
-      repoName: "repo",
-      selectedEnv: null,
-      variableValues: configuredVariables(GA_SUBSCRIPTION_BUDGET_STAGE),
-      onVariableConfirmed: vi.fn(),
-      onToggle: vi.fn(),
-      onRequirementClick,
-    });
+describe("deriveLifecycle", () => {
+  const ready = { unmet: [], loading: false, error: false, inputsMissing: false, running: false, effectiveStatus: "pending" } as const;
 
-    expect(model.card.requirements).toEqual([{ label: "Repository setup", target: "repo_v2" }]);
-    model.card.onRequirementClick("repo_v2");
-    expect(onRequirementClick).toHaveBeenCalledWith("repo_v2");
+  it("blocks only on unmet card prerequisites", () => {
+    expect(deriveLifecycle({ ...ready, unmet: ["repo_v2"] })).toBe("blocked");
+    expect(deriveLifecycle({ ...ready, inputsMissing: true })).toBe("ready");
   });
 
-  it("uses explicit card identities and stage directories for expansion, planning, and deployment", async () => {
-    const plan = makePlan();
-    const onToggle = vi.fn();
-    const onRequirementClick = vi.fn();
-    const start = vi.fn().mockResolvedValue(true);
-    const selectedEnv = { id: 1, name: "PROD", url: "https://github.example/env" } as GhEnv;
-    const models = [
-      createGaCardModel({
-        cardId: GA_SUBSCRIPTION_BUDGET_CARD_ID,
-        stageDef: GA_SUBSCRIPTION_BUDGET_STAGE,
-        plan,
-        allCards: {},
-        repoDone: true,
-        expandedIds: new Set([GA_SUBSCRIPTION_BUDGET_CARD_ID]),
-        account: null,
-        repoName: "repo",
-        selectedEnv,
-        variableValues: configuredVariables(GA_SUBSCRIPTION_BUDGET_STAGE),
-        onVariableConfirmed: vi.fn(),
-        onToggle,
-        onRequirementClick,
-      }),
-      createGaCardModel({
-        cardId: GA_CLOUDFRONT_CARD_ID,
-        stageDef: GA_CLOUDFRONT_STAGE,
-        plan,
-        allCards: {},
-        repoDone: true,
-        expandedIds: new Set([GA_CLOUDFRONT_CARD_ID]),
-        account: null,
-        repoName: "repo",
-        selectedEnv,
-        variableValues: configuredVariables(GA_CLOUDFRONT_STAGE),
-        onVariableConfirmed: vi.fn(),
-        onToggle,
-        onRequirementClick,
-      }),
-    ];
+  it("unblocks as soon as prerequisites complete", () => {
+    expect(deriveLifecycle({ ...ready, unmet: ["repo_v2"], effectiveStatus: "deployed" })).toBe("blocked");
+    expect(deriveLifecycle({ ...ready, effectiveStatus: "deployed" })).toBe("complete");
+  });
 
-    for (const model of models) {
-      expect(model.card.expanded).toBe(true);
-      model.card.onToggle();
-      await model.onRunStatusUpdate();
-      model.onPlanSummary({ create: 1, update: 0, delete: 0, replace: 0 });
-      await model.trackDeploy?.(start);
-    }
+  it("maps plan and run state to BaseCard lifecycles", () => {
+    expect(deriveLifecycle({ ...ready, effectiveStatus: "success" })).toBe("action");
+    expect(deriveLifecycle({ ...ready, running: true, effectiveStatus: "failed" })).toBe("action");
+    expect(deriveLifecycle({ ...ready, effectiveStatus: "failed" })).toBe("error");
+    expect(deriveLifecycle({ ...ready, error: true })).toBe("error");
+  });
+});
 
-    expect(models.map(({ card }) => card.cardId)).toEqual([GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_CLOUDFRONT_CARD_ID]);
-    expect(onToggle.mock.calls).toEqual([[GA_SUBSCRIPTION_BUDGET_CARD_ID], [GA_CLOUDFRONT_CARD_ID]]);
-    expect(plan.onRun).toHaveBeenNthCalledWith(1, "SubscriptionBudget");
-    expect(plan.onRun).toHaveBeenNthCalledWith(2, "CloudFront");
-    expect(plan.deployStage).toHaveBeenNthCalledWith(1, "SubscriptionBudget", start);
-    expect(plan.deployStage).toHaveBeenNthCalledWith(2, "CloudFront", start);
-    expect(plan.setStageSummary).toHaveBeenNthCalledWith(1, "SubscriptionBudget", { create: 1, update: 0, delete: 0, replace: 0 });
-    expect(plan.setStageSummary).toHaveBeenNthCalledWith(2, "CloudFront", { create: 1, update: 0, delete: 0, replace: 0 });
+describe("createGaCardModel", () => {
+  it("finds its own stage by directory, or starts it pending", () => {
+    expect(model({ plan: plan({ status: "success", runId: "plan-1" }) }).stage).toMatchObject({ stage: "SubscriptionBudget", runId: "plan-1" });
+    expect(model({ plan: plan({}, { stages: [] }) }).stage).toEqual({ stage: "SubscriptionBudget", status: "pending" });
+  });
+
+  it("shows the blocking prerequisite and disables every action while blocked", () => {
+    const result = model({ unmet: ["repo_v2"], blockedSummary: "Repository & environment 2 (repo_v2)" });
+
+    expect(result.lifecycle).toBe("blocked");
+    expect(result.summary).toBe("Repository & environment 2 (repo_v2)");
+    expect(result.deployDisabled).toBe(true);
+    expect(result.statusUpdateDisabled).toBe(true);
+  });
+
+  it("names missing variables and keeps planning disabled until they are set", () => {
+    const result = model({ variableValues: { ...variables, CONTACT_EMAILS: "" } });
+
+    expect(result.lifecycle).toBe("ready");
+    expect(result.summary).toBe("CONTACT_EMAILS not set");
+    expect(result.statusUpdateDisabled).toBe(true);
+  });
+
+  it("allows a refresh but not a deploy when an input changed since the plan", () => {
+    const result = model({
+      plan: plan({ status: "success", runId: "plan-1" }, { deployedEnv: { ...variables, CONTACT_EMAILS: "old@example.com" } }),
+    });
+
+    expect(result.actionPrerequisites.changed).toContain("CONTACT_EMAILS");
+    expect(result.statusUpdateDisabled).toBe(false);
+    expect(result.deployDisabled).toBe(true);
+  });
+
+  it("enables deploy for a successful plan with unchanged inputs", () => {
+    const result = model({ plan: plan({ status: "success", runId: "plan-1" }) });
+
+    expect(result.lifecycle).toBe("action");
+    expect(result.deployDisabled).toBe(false);
+  });
+
+  it("reports active runs and run errors", () => {
+    const active = model({ plan: plan({}, { runs: { SubscriptionBudget: { state: "active", kind: "deploy", countdown: 10, retryCount: 0 } } }) });
+    expect(active.lifecycle).toBe("action");
+    expect(active.summary).toBe("Deployment running...");
+    expect(active.statusUpdateDisabled).toBe(true);
+
+    const failed = model({ plan: plan({}, { runs: { SubscriptionBudget: { state: "error", kind: "plan", error: "Failed to trigger workflow" } } }) });
+    expect(failed.lifecycle).toBe("error");
+    expect(failed.summary).toBe("Failed to trigger workflow");
+    expect(failed.deployDisabled).toBe(true);
+  });
+
+  it("puts access and branch failures ahead of the plan status", () => {
+    expect(model({ accessError: true })).toMatchObject({ lifecycle: "error", summary: "Insufficient permissions to deploy" });
+    expect(model({ branchError: true })).toMatchObject({ lifecycle: "error", summary: "Unable to load repository branches" });
   });
 });

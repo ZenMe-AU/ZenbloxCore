@@ -8,32 +8,6 @@ import type { AppContextCardId } from "../../appContext";
 
 export type AzureAccount = AccountInfo;
 
-export type CardStatus = "idle" | "loading" | "complete" | "warning" | "error" | "skipped" | "unavailable" | "locked";
-
-export type Requirement = { label: string; target: AppContextCardId };
-
-export type CardChrome = {
-  cardId: AppContextCardId;
-  status: CardStatus;
-  summary?: string;
-  locked: boolean;
-  requirements: Requirement[];
-  unavailable: boolean;
-  expanded: boolean;
-  onToggle: () => void;
-  onRequirementClick: (id: AppContextCardId) => void;
-};
-
-export interface CardHook {
-  readonly cardId: AppContextCardId;
-  done: boolean;
-  status: CardStatus;
-  summary?: string;
-  cardRequirements?: AppContextCardId[];
-  cardDependencyLabel?: string;
-  stage?: string;
-}
-
 export type Account = {
   login: string;
   type: "User" | "Organization";
@@ -52,7 +26,6 @@ export type GhEnv = {
   url: string;
 };
 
-export type PrerequisiteCard = { type: "card"; cardId: AppContextCardId };
 export type PrerequisiteVar = { type: "var"; key: string };
 export type PrerequisiteVarGroup = { type: "varGroup"; keys: readonly string[]; label: string };
 export type PrerequisiteStageVar = {
@@ -61,28 +34,26 @@ export type PrerequisiteStageVar = {
   label: string;
   descriptions?: Partial<Record<string, string>>;
 };
-export type Prerequisite = PrerequisiteCard | PrerequisiteVar | PrerequisiteVarGroup | PrerequisiteStageVar;
-
-export type DeploymentPrerequisiteStageVar = {
-  type: "stageVar";
-  keys: readonly string[];
-  descriptions?: Partial<Record<string, string>>;
-};
-export type DeploymentPrerequisitePermission = { type: "azurePermission" | "planPermission"; permission: string };
-export type DeploymentPrerequisite = DeploymentPrerequisiteStageVar | DeploymentPrerequisitePermission;
+export type Prerequisite = PrerequisiteVar | PrerequisiteVarGroup | PrerequisiteStageVar;
 
 export type StageDefinition = {
+  cardId: AppContextCardId;
+  prerequisiteIds: readonly AppContextCardId[];
   dir: string;
   label: string;
   description?: string;
   workflowId: string;
   deployWorkflowId: string;
-  prerequisites: Prerequisite[];
-  deploymentPrerequisites?: DeploymentPrerequisite[];
+  prerequisites: readonly Prerequisite[];
   optional?: boolean;
-  azurePermissions?: readonly string[];
-  planPermissions?: readonly string[];
+  planAccess: StagePlanAccess;
+  deployAccess: (variables: Readonly<Record<string, string>>) => CardResourceAccessRequest;
 };
+
+export type StagePlanAccess = Readonly<{
+  resourceProviders: readonly string[];
+  graphPermissions: readonly string[];
+}>;
 
 export type StageStatus = "deployed" | "success" | "failed" | "pending" | "skipped";
 export type DeployStatus = "success" | "failed" | "cancelled";

@@ -3,27 +3,16 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Box, Button, LinearProgress, Link, Typography } from "@mui/material";
-import { type AppContextCardId } from "./appContext";
-import { type CardId } from "./types";
-import type { CardHook } from "./components/baseGithubActions/types";
 import { groupSx } from "./config/cardLayout";
-import { createResultStorage } from "./logic/resultStorage";
 import ProtoCard from "./cards/ProtoCard/ProtoCard";
-import { useGithubVariablesCacheSession, useGithubVariablesV2 } from "./hooks/useGithubVariablesV2";
+import { useGithubVariablesCacheSession } from "./hooks/useGithubVariablesV2";
 import { INITIAL_URL_PARAMS } from "./hooks/useUrlStateManager";
-import { createGithubApi } from "./api/github";
-import { createRepoApi } from "./cards/RepoV2/api";
-import { useDeploymentPlan as useGaDeploymentPlan } from "./components/baseGithubActions/useDeploymentPlan";
-import { GA_DEFINITIONS } from "./components/baseGithubActions/gaDefinitions";
 import GaCloudFront from "./cards/GaCloudFront/GaCloudFront";
-import { GA_CLOUDFRONT_CARD_ID } from "./cards/GaCloudFront/config";
-import { useGaCloudFrontModel } from "./cards/GaCloudFront/useGaCloudFrontModel";
+import { GA_CLOUDFRONT_CARD_ID, GA_CLOUDFRONT_STAGE } from "./cards/GaCloudFront/config";
 import GaSubscriptionBudget from "./cards/GaSubscriptionBudget/GaSubscriptionBudget";
-import { GA_SUBSCRIPTION_BUDGET_CARD_ID } from "./cards/GaSubscriptionBudget/config";
-import { useGaSubscriptionBudgetModel } from "./cards/GaSubscriptionBudget/useGaSubscriptionBudgetModel";
+import { GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE } from "./cards/GaSubscriptionBudget/config";
 
 import Header from "./components/Header";
 import Footer from "./components/Footer";
@@ -51,9 +40,7 @@ import { createAppContext } from "./appContext";
 
 // ─── App ──────────────────────────────────────────────────────────────────────
 
-const EXPANDED_CARDS_KEY = "zeninstaller_corp_expanded_cards";
-const { save: saveExpandedCards, load: loadExpandedCards } = createResultStorage<(AppContextCardId | CardId)[]>(EXPANDED_CARDS_KEY);
-const CORE_PROGRESS_CARDS = [
+const PROGRESS_CARDS = [
   ["github_login_v2", "GitHub Login 2"],
   ["repo_v2", "Repository & environment 2"],
   ["azure_login_v2", "Azure login 2"],
@@ -63,155 +50,33 @@ const CORE_PROGRESS_CARDS = [
   ["dns_verify_v2", "Verify DNS domain 2"],
   ["create_admin_users_v2", "Create admin users 2"],
   ["private_zeninstaller_v2", "Private Zeninstaller 2"],
+  [GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE.label],
+  [GA_CLOUDFRONT_CARD_ID, GA_CLOUDFRONT_STAGE.label],
 ] as const;
 
 function AppDashboard() {
   const [appCtxStore] = useState(() => createAppContext(Object.fromEntries(INITIAL_URL_PARAMS.entries())));
   useGithubVariablesCacheSession(appCtxStore);
   const appContext = useSyncExternalStore(appCtxStore.subscribe, appCtxStore.getSnapshot, appCtxStore.getSnapshot);
-  const login = appContext.cards.github_login_v2;
-  const githubToken = login?.initialised && login.currentBaseCardStatus === "complete" ? login.githubToken : null;
-  const githubMode = login?.initialised && login.currentBaseCardStatus === "complete" ? login.githubMode : null;
-  const githubSession = useMemo(() => githubToken && githubMode ? { token: githubToken, mode: githubMode } : null, [githubToken, githubMode]);
-  const githubSessionKey = useMemo(() => githubSession ? crypto.randomUUID() : null, [githubSession]);
-  const repoCard = appContext.cards.repo_v2;
-  const repository = repoCard?.initialised && repoCard.currentBaseCardStatus === "complete" ? repoCard.githubRepository : null;
-  const azureCard = appContext.cards.azure_login_v2;
-  const azureAccount = azureCard?.initialised && azureCard.currentBaseCardStatus === "complete" ? azureCard.azureAccount : null;
-  const githubApi = useMemo(() => githubToken ? createGithubApi(githubToken.reveal()) : null, [githubToken]);
-  const repoApi = useMemo(() => githubSession ? createRepoApi(githubSession.token, githubSession.mode) : null, [githubSession]);
-  const githubVariables = useGithubVariablesV2({ target: repository, api: githubApi });
-  const branchQuery = useQuery({
-    queryKey: ["ga-stage", "branches", githubSessionKey, repository?.account.id, repository?.repository.name],
-    enabled: !!repoApi && !!repository,
-    retry: false,
-    queryFn: () => repoApi!.fetchBranches(repository!.account, repository!.repository.name),
-  });
-  const selectedEnv = repository ? { ...repository.environment, url: repository.environment.settingsUrl } : null;
-  const repoReady = !!repository && !!githubSession && branchQuery.isSuccess;
-
-  const gaPlan = useGaDeploymentPlan({
-    account: repository?.account ?? null,
-    repoName: repository?.repository.name ?? null,
-    stageDefinitions: GA_DEFINITIONS,
-    selectedEnv,
-    branches: branchQuery.data ?? [],
-    branchMatchError: branchQuery.isError ? "Unable to load repository branches" : null,
-    envReady: repoReady,
-    githubSession,
-    githubSessionKey,
-  });
-
-  // ── Accordion + completion flags ───────────────────────────────────────────
-  // A Set, not a single id, so multiple cards can stay expanded at once. Persisted so
-  // reloading or navigating back restores what was open.
-  const [expandedIds, setExpandedIds] = useState<Set<AppContextCardId | CardId>>(() => new Set(loadExpandedCards() ?? []));
-  useEffect(() => {
-    saveExpandedCards(Array.from(expandedIds));
-  }, [expandedIds]);
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      // Only trigger on Shift + C without other modifier keys
-      if (event?.shiftKey && (event?.key === "c" || event?.key === "C")) {
-        if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches("input, textarea, select") || event.target.closest('[role="dialog"]'))) return;
-        event.preventDefault();
-        const panel = event.target instanceof HTMLElement ? event.target.closest('[id^="card-content-"]') : null;
-        const headingId = panel?.getAttribute("aria-labelledby");
-        if (headingId) document.getElementById(headingId)?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
-        setExpandedIds(new Set());
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
-  const toggle = (id: AppContextCardId | CardId) =>
-    setExpandedIds((cur) => {
-      const next = new Set(cur);
-      if (next.has(id as CardId)) next.delete(id as CardId);
-      else next.add(id as CardId);
-      return next;
-    });
-  // Jumping to a prerequisite adds it to the expanded set rather than replacing it, so the card
-  // you came from stays open too.
   const openCard = (id: string) => {
-    if (id.startsWith("stage_")) setExpandedIds((cur) => new Set(cur).add(id as CardId));
     requestAnimationFrame(() => {
       const card = document.getElementById(`card-${id}`);
       const button = card?.querySelector<HTMLButtonElement>("h3 button");
-      if (!id.startsWith("stage_") && button?.getAttribute("aria-expanded") === "false") button.click();
+      if (button?.getAttribute("aria-expanded") === "false") button.click();
       button?.focus({ preventScroll: true });
       card?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "center" });
     });
   };
 
-  // Build allCards from appContext.cards for GA card model
-  const allCards = Object.fromEntries(
-    Object.entries(appContext.cards).map(([id, entry]) => [
-      id,
-      {
-        cardId: id as AppContextCardId,
-        done: entry?.initialised && entry?.currentStatus === "complete",
-        status: entry?.initialised ? entry?.currentBaseCardStatus : ("loading" as const),
-      },
-    ])
-  ) as Record<AppContextCardId, CardHook>;
-  
-  // DEBUG: Log what's available to GA cards
-  if (Object.keys(appContext.cards).length > 0) {
-    console.debug("[App] appContext.cards keys:", Object.keys(appContext.cards));
-  }
-
-  const gaSubscriptionBudgetModel = useGaSubscriptionBudgetModel({
-    plan: gaPlan,
-    allCards,
-    expandedIds: expandedIds as Set<AppContextCardId>,
-    account: repository?.account ?? null,
-    repoName: repository?.repository.name ?? "",
-    selectedEnv,
-    variableValues: githubVariables.values,
-    onVariableConfirmed: githubVariables.onConfirmed,
-    onToggle: toggle,
-    onRequirementClick: openCard,
-  });
-
-  const gaCloudFrontModel = useGaCloudFrontModel({
-    plan: gaPlan,
-    allCards,
-    expandedIds: expandedIds as Set<AppContextCardId>,
-    account: repository?.account ?? null,
-    repoName: repository?.repository.name ?? "",
-    selectedEnv,
-    variableValues: githubVariables.values,
-    onVariableConfirmed: githubVariables.onConfirmed,
-    onToggle: toggle,
-    onRequirementClick: openCard,
-  });
-
-  const progressCards = [
-    ...CORE_PROGRESS_CARDS.map(([id, title]) => ({
-      id,
-      title,
-      lifecycle: appContext.cards[id]?.initialised ? appContext.cards[id].currentBaseCardStatus : "loading",
-    })),
-    {
-      id: GA_SUBSCRIPTION_BUDGET_CARD_ID,
-      title: gaSubscriptionBudgetModel.stageDef.label,
-      lifecycle: gaSubscriptionBudgetModel.card.locked ? "blocked" : gaSubscriptionBudgetModel.card.status,
-    },
-    {
-      id: GA_CLOUDFRONT_CARD_ID,
-      title: gaCloudFrontModel.stageDef.label,
-      lifecycle: gaCloudFrontModel.card.locked ? "blocked" : gaCloudFrontModel.card.status,
-    },
-  ];
+  const progressCards = PROGRESS_CARDS.map(([id, title]) => ({
+    id,
+    title,
+    lifecycle: appContext.cards[id]?.initialised ? appContext.cards[id].currentBaseCardStatus : "loading",
+  }));
   const completedCount = progressCards.filter((item) => item.lifecycle === "complete").length;
-  const uninitialisedCards = CORE_PROGRESS_CARDS.filter(([id]) => !appContext.cards[id]?.initialised);
+  const uninitialisedCards = PROGRESS_CARDS.filter(([id]) => !appContext.cards[id]?.initialised);
   const activeRefreshingCards = progressCards.filter((item) => item.lifecycle === "loading");
-  const refreshActive = uninitialisedCards.length > 0
-    || activeRefreshingCards.length > 0
-    || branchQuery.isFetching;
+  const refreshActive = uninitialisedCards.length > 0 || activeRefreshingCards.length > 0;
   const [refreshHold, setRefreshHold] = useState(true);
   const [startupRefreshComplete, setStartupRefreshComplete] = useState(false);
   // ponytail: temporary quiet-period hold because card state is published in effects one card at a time.
@@ -231,7 +96,6 @@ function AppDashboard() {
   const refreshingCardTitles = Array.from(new Set([
     ...uninitialisedCards.map(([, title]) => title),
     ...activeRefreshingCards.map((item) => item.title),
-    ...(branchQuery.isFetching ? ["Repository & environment 2"] : []),
   ]));
   const nextStep = progressCards.find((item) => !["complete", "blocked", "loading", "unavailable"].includes(item.lifecycle));
 
@@ -323,7 +187,6 @@ function AppDashboard() {
                     }),
                   }}
                 />
-                {branchQuery.isError && <Button onClick={() => void branchQuery.refetch()}>Retry loading repository branches</Button>}
               </Box>
 
               <GithubLoginV2 appCtx={appCtxStore} />
@@ -344,8 +207,8 @@ function AppDashboard() {
               <AwsSsoV2 appCtx={appCtxStore} />
               <AwsSsoStackV2 appCtx={appCtxStore} />
 
-              <GaSubscriptionBudget key={GA_SUBSCRIPTION_BUDGET_CARD_ID} appCtx={appCtxStore} {...gaSubscriptionBudgetModel} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
-              <GaCloudFront key={GA_CLOUDFRONT_CARD_ID} appCtx={appCtxStore} {...gaCloudFrontModel} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
+              <GaSubscriptionBudget appCtx={appCtxStore} />
+              <GaCloudFront appCtx={appCtxStore} />
 
               {/* ProtoCard: Pass protocard=true in URL to show it at the end of the card list. */}
               {INITIAL_URL_PARAMS.get("protocard") === "true" && <ProtoCard appCtx={appCtxStore} />}

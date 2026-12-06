@@ -3,65 +3,42 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { ComponentProps } from "react";
 import { describe, expect, it } from "vitest";
+import { createAppContext } from "../../../appContext";
 import { GRAPH_PERMISSIONS } from "../../../config/azureConfig";
 import GaCloudFront from "../GaCloudFront";
 import { GA_CLOUDFRONT_CARD_ID, GA_CLOUDFRONT_STAGE } from "../config";
-import type { CardId, CardStatus } from "../../../types";
 
 describe("GaCloudFront", () => {
-  const props: ComponentProps<typeof GaCloudFront> = {
-    card: {
-      cardId: GA_CLOUDFRONT_CARD_ID,
-      status: "idle",
-      locked: false,
-      requirements: [],
-      unavailable: false,
-      expanded: false,
-      onToggle: () => {},
-      onRequirementClick: () => {},
-    },
-    stage: { stage: "CloudFront", status: "pending" },
-    deployDisabled: true,
-    deployedEnv: null,
-    variableValues: {},
-    cardStatus: {} as Record<CardId, CardStatus>,
-    account: null,
-    repoName: "",
-    selectedEnv: null,
-    onVariableConfirmed: () => {},
-    onPlanSummary: () => {},
-    onRunStatusUpdate: async () => {},
-    statusUpdateRunning: false,
-    statusUpdateCountdown: 0,
-    statusUpdateDisabled: true,
-    runError: null,
-    azureAccount: null,
-    operation: { state: "idle" },
-    forcePlan: async () => {},
-    forceDeploy: async () => {},
-    forceIdle: () => {},
-    forceError: () => {},
-  };
-
-  it("defines its own stage, permissions, and prerequisites", () => {
+  it("defines its own stage, permissions, card prerequisites and inputs", () => {
     expect(GA_CLOUDFRONT_CARD_ID).toBe("stage_GA_CloudFront");
     expect(GA_CLOUDFRONT_STAGE).toMatchObject({
+      cardId: GA_CLOUDFRONT_CARD_ID,
       dir: "CloudFront",
       workflowId: "plan.yml",
       deployWorkflowId: "deploy.yml",
-      azurePermissions: [GRAPH_PERMISSIONS.ApplicationReadWriteAll],
+      planAccess: { resourceProviders: ["Microsoft.Network"], graphPermissions: [GRAPH_PERMISSIONS.ApplicationReadAll] },
     });
+    expect(GA_CLOUDFRONT_STAGE.prerequisiteIds).toEqual(["repo_v2", "core_infra_v2", "azure_subscription_v2", "azure_app_registration_v2", "aws_sso_stack_v2"]);
     expect(GA_CLOUDFRONT_STAGE.prerequisites).toEqual(expect.arrayContaining([
-      { type: "var", key: "NAME" },
-      { type: "var", key: "DNS" },
       expect.objectContaining({ type: "varGroup", label: "Azure variables configured" }),
       expect.objectContaining({ type: "varGroup", label: "AWS variables configured" }),
     ]));
   });
 
-  it("composes the shared stage card with its explicit definition", () => {
-    expect(GaCloudFront(props).props.stageDef).toBe(GA_CLOUDFRONT_STAGE);
+  it("checks the DNS zone CNAME records and app registration creation before deploying", () => {
+    const access = GA_CLOUDFRONT_STAGE.deployAccess({ CORE_RESOURCE_GROUP: "core-rg", DNS: "example.com" });
+    expect(access.armRoles).toEqual([{
+      scope: { resourceGroup: "core-rg", resource: "Microsoft.Network/dnsZones/example.com" },
+      actions: expect.arrayContaining(["Microsoft.Network/dnsZones/CNAME/write", "Microsoft.Network/dnsZones/CNAME/delete"]),
+    }]);
+    expect(access.entraRoles).toEqual(["microsoft.directory/applications/create"]);
+    expect(GA_CLOUDFRONT_STAGE.deployAccess({}).armRoles).toEqual([]);
+  });
+
+  it("enters through appCtx like every other card", () => {
+    const appCtx = createAppContext();
+    const element = GaCloudFront({ appCtx });
+    expect(element.props).toEqual({ appCtx, stageDef: GA_CLOUDFRONT_STAGE });
   });
 });
