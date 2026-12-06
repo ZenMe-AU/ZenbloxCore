@@ -232,6 +232,17 @@ async function createAccounts(run: AdminUsersRun, ids: Map<string, string>): Pro
       // An existing user account keeps the manager it has; an adm_ account's is always its user account, or Entra can't pair the two.
       const kept = kind === "user" && existed && !!(await getUserManagerId(azureAccount, user.id, tid));
       if (!kept) await setUserManager(azureAccount, user.id, manager.id, tid);
+      let managerMembership: string | null = null;
+      if (kind === "user") {
+        const privilegedAccounts = ids.get(PRIVILEGED_GROUP);
+        if (!privilegedAccounts) throw new Error(`Could not find ${PRIVILEGED_GROUP} group`);
+        if (await isGroupMember(azureAccount, privilegedAccounts, manager.id, tid)) {
+          managerMembership = `${manager.displayName} already a member of ${PRIVILEGED_GROUP}`;
+        } else {
+          await addGroupMember(azureAccount, privilegedAccounts, manager.id, tid);
+          managerMembership = `added ${manager.displayName} to ${PRIVILEGED_GROUP}`;
+        }
+      }
       // An existing account without an employee ID gets this one; Entra pairs the two accounts by it.
       const backfill = !!found && !found.employeeId?.trim();
       if (backfill) await updateUser(azureAccount, user.id, { employeeId: a.employeeId.trim() }, tid);
@@ -245,6 +256,7 @@ async function createAccounts(run: AdminUsersRun, ids: Map<string, string>): Pro
       const membership = [
         kept ? "manager kept" : `manager ${manager.displayName}`,
         groups.length ? `member of ${groups.join(", ")}` : "in no groups",
+        ...(managerMembership ? [managerMembership] : []),
         ...roles.map((r) => (usePim ? `eligible for ${r}` : r)),
         ...(backfill ? [`employee ID ${a.employeeId.trim()} added`] : []),
       ].join(", ");

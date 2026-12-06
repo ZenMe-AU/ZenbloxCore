@@ -267,7 +267,7 @@ export default function AdminUserRow({ adminUsers, admin: a, index, open, onTogg
                   <TableCell sx={head}>
                     <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
                       Manager
-                      <InfoTip label="Manager information" description="Only their manager can give them an Access Pass.">
+                      <InfoTip label="Manager information" description="The selected manager gets PrivilegedAccounts membership. Only their manager can give them an Access Pass.">
                         <InfoOutlinedIcon aria-hidden="true" sx={{ typography: "body2", color: "text.muted" }} />
                       </InfoTip>
                     </Box>
