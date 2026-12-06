@@ -2,9 +2,9 @@
 
 ## 1. Purpose and Scope
 
-This document defines the System Owner's target responsibilities, including independent per-system onboarding approval for system access roles, initial internal business-role assignment, and direct grants to existing users. Users may also request additional business roles through their Manager. The scope includes internal Member creation, scoped reviews, and identity import and lifecycle operations.
+This document defines the System Owner's target responsibilities, including independent per-system approval of external and internal onboarding system access roles, approval of user-submitted additional business-role requests, and direct grants to existing users. The scope includes internal Member requests, scoped reviews, and lifecycle operations.
 
-A System Owner is the accountable governance persona assigned to a system in the system registry. A system may also have explicitly assigned delegates. Only a Delegate explicitly assigned to the affected system may provide independent owner-side approval for onboarding system access, and only when the inviter/Manager is also that system's owner. The Delegate must differ from the inviter/Manager and External User. System ownership is not a business role or an application role.
+A System Owner is the accountable governance persona assigned to a system in the system registry. A system may also have explicitly assigned delegates. Only a Delegate explicitly assigned to the affected system may provide independent owner-side approval for onboarding system access, and only when the initiating Manager is also that system's owner. The Delegate must differ from the initiating Manager and the external or internal user. System ownership is not a business role or an application role.
 
 ## 2. Business Context Diagram
 
@@ -19,26 +19,23 @@ flowchart LR
   subgraph zbig[Planned zbig application]
     portal[React portal]
     api[API and workflow services]
-    source[Authoritative employee source]
     worker[Background workers]
     directory[Microsoft Entra and provider connectors]
     store[(Azure Table Storage and immutable evidence store)]
   end
-  owner -->|Act as inviter, assign or grant business roles, decide system access and review owned-system assignments| portal
-  owner -->|Submit imports and lifecycle events| api
+  owner -->|Decide system access roles for owned systems, grant business roles and review assignments| portal
+  owner -->|Submit lifecycle events| api
   external -->|Accept invitation and view assigned access| portal
   internal -->|Request business roles and view assigned access| portal
-  manager -->|Start external invitation, approve initial roles and approve user requests| portal
+  manager -->|Start external invitations or internal-user requests; approve business roles| portal
   igaAdmin -->|Configure and retry eligible operations| portal
   portal -->|Sessions, snapshots and commands| api
-  api -->|Read source records| source
   api -->|Queue and process work| worker
   api -->|Create and read identities| directory
   worker -->|Provision, remove and read back grants| directory
   api --> store
   worker --> store
   directory --> store
-  source --> store
 ```
 
 ## 3. Interaction Tables
@@ -52,9 +49,9 @@ Each action ID has a matching process flow in section 4.
 | Manager, including a System Owner acting as inviter | zbig onboarding | **SO01:** Start an external-user case, select business roles and system access roles, and approve the business roles at submission. |
 | System Owner | zbig onboarding approvals | **SO02:** Independently approve or reject system access roles for an owned system. |
 | System Owner | zbig onboarding and directory | **SO03:** Cancel or explicitly expire an eligible external-user case. |
-| System Owner | zbig onboarding and directory | **SO04:** Create an internal Member from a current authoritative employee record and assign baseline groups and initial business roles. |
-| System Owner | zbig import API | **SO05:** Submit employee records through the import API. |
+| System Owner or explicitly assigned Delegate for same-person conflict | zbig internal-user approvals | **SO04:** Independently approve or reject system access roles in a Manager-submitted internal-user request. |
 | System Owner | zbig lifecycle API | **SO06:** Submit lifecycle events, inspect event outcomes and retry eligible failures. |
+| System Owner or explicitly assigned Delegate | zbig governance approvals | **SO07:** Approve or reject a user's additional business-role request for an owned system (shared flow BUR02). |
 | System Owner | zbig governance | **SO08:** Attest or revoke an active assignment for an owned system. |
 | System Owner | zbig directory | **SO09:** Inspect users and displayed application-role assignments. |
 | System Owner | zbig portal and API | **SO10:** View available cases, requests, assignments, work and status. |
@@ -65,12 +62,13 @@ Each action ID has a matching process flow in section 4.
 | System | System | Description |
 | --- | --- | --- |
 | zbig portal | zbig API | Sends authenticated snapshot and command requests; the API resolves tenant and actor scope. |
-| zbig API | Authoritative source and Azure Table Storage | Reads source records and persists cases, decisions, requests, assignments and operational state. |
+| zbig API | Azure Table Storage and immutable evidence store | Persists cases, decisions, requests, assignments and operational state. |
 | zbig onboarding workflow | Microsoft Entra connector | Issues invitations; acceptance creates and links the Guest; approved business-role and system-role grants are then applied and verified. |
+| zbig internal-user workflow | Microsoft Entra and provider connectors | Creates and verifies the Member after all owner decisions; then removes grants from and disables a selected Guest. |
 | zbig governance workflow | Provider connectors | Adds or removes assignment-specific grant reasons and verifies provider outcomes. |
 | zbig API | Background workers | Queues onboarding, lifecycle, governance and revocation work for asynchronous processing. |
 | Lifecycle worker | Provider connectors | Processes authorized lifecycle events, including identity changes and leaver disablement, then records outcomes. |
-| Import client | Import and lifecycle API | Submits authenticated source records or lifecycle event payloads under a defined source contract. |
+| Lifecycle event client | zbig lifecycle API | Submits authenticated lifecycle-event payloads under a defined source contract. |
 
 Source authentication, provider permissions, connector coverage, and evidence retention are deployment-design decisions.
 
@@ -138,36 +136,24 @@ flowchart TD
 
 The expiry service must process accepted cases when their approved engagement expiry arrives; case state alone must not suppress access removal. System Owners may cancel eligible cases or request explicit expiry under the approved lifecycle policy. Case-grant removal and governance-assignment revocation are separate operations.
 
-### SO04: Create Internal Member
+### SO04: Decide Internal-User System Access Roles
 
 ```mermaid
 flowchart TD
-  A[System Owner selects internal-user creation] --> B[Choose employee record, account settings and validated roles for owned systems]
-  B --> C[Submit record ID, source version and initial business roles]
-  C --> D{Record, version, manager, roles and uniqueness valid?}
-  D -->|No| E[Reject or refresh selection]
-  D -->|Yes| F[Queue Member creation]
-  F --> G[Create a separate Member]
-  G --> H[Apply baseline groups and selected business roles]
-  H --> I{Read-back confirms grants?}
-  I -->|Yes| J[Show identity and operation outcome]
-  I -->|No| K[Record failure for resolution]
+  A[Manager submits internal-user request and approves business roles]
+  A --> B[Route this system's requested access roles to its System Owner]
+  B --> C[System Owner or eligible Delegate checks scope, independence, policy and current request]
+  C -->|Invalid or stale| D[Reject decision command]
+  C -->|Valid| E{Decision for this system}
+  E -->|Reject| F[Reject only this system's access roles]
+  E -->|Approve| G[Approve only this system's access roles]
+  F --> H{All affected system decisions resolved?}
+  G --> H
+  H -->|No| I[Keep request pending; do not create Member]
+  H -->|Yes| J[Return decisions to I02 for Member creation]
 ```
 
-Initial business roles are selected and granted during Member creation. After creation, internal users may request additional roles through their Manager or a System Owner may grant validated roles for systems they own through SO11. Member creation does not automatically convert, link or retire an external Guest.
-
-### SO05: Import Employee Records
-
-```mermaid
-flowchart TD
-  A[System Owner submits records to the import API] --> B[Provide CSV or SCIM-shaped data]
-  B --> C[Validate payload, fields, references, duplicates and versions]
-  C -->|Invalid| D[Reject import and return validation errors]
-  C -->|Valid| E[Persist source records with provenance]
-  E --> F[Records become available for Member creation - SO04]
-```
-
-The source-record schema, batch limits, authentication, versioning, duplicate handling, and exception process must be specified before implementation. Source-record ingestion remains distinct from identity creation and provisioning commands.
+The Manager approves business roles at submission; each System Owner decides only system access roles for their system. A rejection affects only that system's roles. The owner-side approver must differ from the initiating Manager and the internal-user subject. If the Manager is also the affected System Owner, only an explicitly assigned Delegate may decide, and that Delegate must differ from the Manager and subject. SO04 records decisions; I02 creates the Member only after all affected system decisions resolve. I02 creates and verifies the Member before it removes grants from and disables a selected Guest. If Member creation fails, the selected Guest remains unchanged. Ordinary external onboarding remains a separate invitation flow. After creation, internal users may request additional roles through the System Owner or an explicitly assigned Delegate under SO07, or a System Owner may grant validated roles for systems they own through SO11.
 
 ### SO06: Submit and Process Lifecycle Events
 
@@ -192,6 +178,30 @@ flowchart TD
 ```
 
 Lifecycle processing is asynchronous. The leaver path must declare which app-role, inherited, or external access paths it can verify and how unresolved grants are escalated.
+
+### SO07: Approve or Reject a User-Submitted Additional Business-Role Request
+
+Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request).
+
+```mermaid
+flowchart TD
+  A[User submits a request for a validated role] --> B[Resolve the role's system owner and explicitly assigned delegates]
+  B --> C[Route to one eligible approver]
+  C --> D{Approver active, in scope, independent and request current?}
+  D -->|No| E[Keep pending or reject; do not grant]
+  D -->|Yes| F{Owner or Delegate decision}
+  F -->|Reject| G[Record rejection and reason]
+  F -->|Approve| H[Recheck ownership, policy, eligibility, mapping and SoD]
+  H --> I{Still valid?}
+  I -->|No| J[Reject stale request; do not grant]
+  I -->|Yes| K[Create fulfillment operation]
+  K --> L[Write mapped grants and read back]
+  L --> M{Read-back confirmed?}
+  M -->|Yes| N[Record verified assignment]
+  M -->|No or unknown| O[Keep operation open for reconciliation or retry]
+```
+
+The requested role's accountable System Owner is the approver; an explicitly assigned Delegate may approve for that system instead. The requester's Manager and IGA Administrator do not approve this flow. The requester cannot approve their own request; if the System Owner is the requester, route only to an eligible independent Delegate. Do not fall back to the Manager or IGA Administrator when no eligible owner or Delegate is available. `SO07` approves a user-submitted request; `SO11` is a separate owner-initiated direct grant.
 
 ### SO08: Attest or Revoke Assignment
 
@@ -239,14 +249,14 @@ The owner governance audit view contains the actor's own command receipts, not a
 
 ### SO11: Grant an Additional Business Role
 
-Shared flow: [BR01: Grant Additional Business Role to an Existing User](additional_business_role_grants.md#br01-grant-additional-business-role-to-an-existing-user). The System Owner selects an existing active Member or accepted Guest and a validated business role for a system they own. This is a separate grant path; user requests follow the Manager-only request use case. External Guests must remain associated with an accepted, current onboarding case.
+Shared flow: [BR01: Grant Additional Business Role to an Existing User](additional_business_role_grants.md#br01-grant-additional-business-role-to-an-existing-user). The System Owner selects an existing active Member or accepted Guest and a validated business role for a system they own. This is a separate owner-initiated grant path; user-submitted requests require a separate `SO07` approval decision. External Guests must remain associated with an accepted, current onboarding case.
 
 ## 5. Controls and Limitations
 
 - The backend must enforce authenticated tenant scope, owned-system scope and applicable approval rules. Identity assurance is defined with the identity-provider design.
-- Initial external business roles are approved by the inviting Manager at submission; each affected System Owner independently approves only system access roles for their system. Initial internal roles are selected by the System Owner during Member creation.
-- After identity creation, a user may request an additional business role through their Manager. The System Owner may separately grant roles directly for an owned system. An explicitly assigned Delegate may provide owner-side onboarding approval only when the inviter/Manager and affected System Owner are the same person; the Delegate must be independent of the inviter/Manager and External User. Delegates do not approve direct owner grants.
-- Source imports and lifecycle events require authenticated, versioned source contracts and defined exception handling.
+- Initial external and internal business roles are approved by the responsible Manager at submission; each affected System Owner independently approves only system access roles for their system. Internal Member creation waits until all affected system-role decisions resolve.
+- After identity creation, a user may request an additional business role for a system through `SO07`; the accountable System Owner or an explicitly assigned Delegate approves, and the requester cannot approve their own request. The System Owner may separately grant roles directly for an owned system through `SO11`. For onboarding, an explicitly assigned Delegate may provide owner-side system-access approval only when the inviter/Manager and affected System Owner are the same person; that separate fallback remains subject to its own independence rules. Delegates do not initiate direct owner grants.
+- Lifecycle events require authenticated, versioned source contracts and defined exception handling.
 - Provider failures, delayed work and unknown outcomes must remain visible rather than being treated as verified. Evidence must be attributable, immutable, and retained under approved policy.
 - Connector coverage must identify supported direct and inherited access paths; unresolved paths require escalation and must not be reported as removed.
 
@@ -257,4 +267,4 @@ Shared flow: [BR01: Grant Additional Business Role to an Existing User](addition
 - [Business roles process](business_roles.md) and [systems and system roles process](system_roles.md)
 - [Access review process](access_review.md) and [assignment process](assignment.md)
 - [Business role grant process](additional_business_role_grants.md), [business role request process](additional_business_role_request.md), and [user self-service process](user_self_service.md)
-- [Target blueprint](initial_blueprint.md) and [Entra implementation specification](entraImplementation.md)
+- [Target blueprint](initial_blueprint.md) and [Entra implementation specification](proposed_entra_implementation.md)

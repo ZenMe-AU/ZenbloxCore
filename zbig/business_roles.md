@@ -91,7 +91,7 @@ Each action ID has a matching process flow in section 4. Automatic assignment ex
 | External user | zbig onboarding | **B07:** Accept the invitation required for onboarding role fulfillment. |
 | System Owner | zbig governance | **B11:** Grant an additional validated business role for an owned system to an existing internal or external user (shared flow BR01). |
 | Internal user or External user | zbig governance | **B12:** Request an additional validated business role for themselves (shared flow BUR01). |
-| Requester's Manager | zbig governance approvals | **B13:** Approve or reject the additional business-role request; this is the only approval stage. |
+| System Owner or explicitly assigned Delegate | zbig governance approvals | **B13:** Approve or reject the additional business-role request for an owned system; this is the only approval stage. |
 | System owner | zbig governance | **B14:** Attest or revoke a business-role assignment for an owned system (shared flow AR01). |
 | Assessor | zbig governance | **B15:** Plan and assess a campaign, then investigate flagged assignments (shared flow AS01). |
 | Internal user or External user | zbig portal and API | **B17:** View their scoped requests, assignments and status (shared flow US01). |
@@ -152,7 +152,7 @@ flowchart TD
   E --> F[Future onboarding role proposals use current routing]
 ```
 
-This setting identifies the responsible Manager for external onboarding. The Manager is the inviter and approves selected initial business roles at submission; it does not create a separate Manager task. A later user request resolves that user's own Manager and requires only that Manager's approval. The separate System Owner grant is initiated by the owner.
+This setting identifies the responsible Manager for external onboarding. The Manager is the inviter and approves selected initial business roles at submission; it does not create a separate Manager task. A later user request resolves the requested role's System Owner and any explicitly assigned Delegate for approval. The separate System Owner grant is initiated by the owner.
 
 ### B04: Validate Draft Role
 
@@ -167,7 +167,7 @@ flowchart TD
   G --> H[Role is available to eligible request paths]
 ```
 
-Availability is still subject to current actor, policy, system and other workflow checks. The Manager selects and approves initial business roles during external onboarding. A System Owner selects initial internal roles during Member creation and can grant additional roles only for systems they own.
+Availability is still subject to current actor, policy, system and other workflow checks. The Manager selects and approves initial business roles during external onboarding and Manager-submitted internal-user requests. For an internal-user request, the Manager must be authorized and independent of the subject; self-approval is rejected. Affected System Owners independently decide system access roles for their systems; Member creation waits until all such decisions resolve. A System Owner can grant additional business roles only for systems they own.
 
 ### B05: Retire Role
 
@@ -245,11 +245,11 @@ Shared flow: [BR01: Grant Additional Business Role to an Existing User](addition
 
 ### B12: Request an Additional Business Role
 
-Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). An eligible internal or external user requests a role for themselves; only their Manager approves. A direct System Owner grant is a separate B11 path.
+Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). An eligible internal or external user requests a role for themselves; the requested role's System Owner or an explicitly assigned Delegate approves through BUR02. A direct System Owner grant is a separate B11 path.
 
-### B13: Manager Decision
+### B13: System Owner Decision
 
-Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request). The requester's Manager is the only approver; no System Owner or IGA Administrator approval follows.
+Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request). The requester cannot approve their own request; no Manager or IGA Administrator approval follows.
 
 ### B14: Attest or Revoke Assignment
 
@@ -284,8 +284,8 @@ The expiry service must process accepted cases when their approved engagement ex
 
 - The backend checks the tenant and active actor, owner scope, approver independence, eligibility and current approval policy. Governance commands use an idempotency key and snapshot version; stale writes are rejected.
 - Catalog definitions, system ownership and onboarding approval routing are distinct. A business role cannot be used to assign a governance persona or infer system ownership.
-- Initial external business roles are approved by the inviting Manager; initial internal business roles are selected by the System Owner during Member creation. After creation, users may request additional roles through their Manager, and the System Owner may separately grant roles for owned systems.
-- A user-submitted additional-role request has Manager-only approval. The direct System Owner grant is a separate path. Initial business-role approval remains separate from system-role approval. The catalog must state whether a business role may bundle groups and application roles.
+- Initial external and internal business roles are approved by the responsible Manager at submission. For internal-user requests, the Manager must differ from the subject; each affected System Owner independently decides system access roles, and Member creation waits until all decisions resolve. After creation, users may request additional roles for approval by the requested role's System Owner or an explicitly assigned Delegate, and the System Owner may separately grant roles for owned systems.
+- A user-submitted additional-role request has one System Owner or assigned Delegate approval stage; the requester cannot approve their own request. The direct System Owner grant is a separate path. Initial business-role approval remains separate from system-role approval. The catalog must state whether a business role may bundle groups and application roles.
 - Policy and system ownership are stored separately from governance transactions; concurrent external changes are not atomically serialized with governance commands. Retirement guards are scoped to the governance records described above.
 - Provider provisioning, authoritative read-back, policy administration, and immutable evidence are required product capabilities. Effective-access visibility must be described according to each connector's coverage.
 
@@ -294,4 +294,4 @@ The expiry service must process accepted cases when their approved engagement ex
 - [Target system architecture](target_system_architecture.md), [external user process](external_user.md), and [internal user process](internal_user.md)
 - [Business role grant process](additional_business_role_grants.md), [business role request process](additional_business_role_request.md), [request use case](additional_business_role_request_use_case.md), [user self-service process](user_self_service.md), and [systems and system roles process](system_roles.md)
 - [Access review process](access_review.md)
-- [Target blueprint](initial_blueprint.md) and [Entra implementation specification](entraImplementation.md)
+- [Target blueprint](initial_blueprint.md) and [Entra implementation specification](proposed_entra_implementation.md)

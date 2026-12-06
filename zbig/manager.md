@@ -2,7 +2,7 @@
 
 ## 1. Purpose and Scope
 
-This document defines the Manager's target responsibilities in zbig: sponsoring External Users, approving initial external business roles, and approving or rejecting additional business-role requests from internal and external users.
+This document defines the Manager's target responsibilities in zbig: sponsoring External Users, initiating internal-user requests, and approving initial business roles at submission. System Owners or their explicitly assigned Delegates approve user-submitted additional business-role requests and decide system access roles for their systems.
 
 A Manager is an authoritative identity association resolved from HR or the accepted external-user onboarding case. It is a governance persona and is distinct from a business role, system role, and System Owner. Manager authority must be checked at the time a command is submitted or fulfilled.
 
@@ -23,8 +23,8 @@ flowchart LR
   end
   internal -->|Request additional business role| portal
   external -->|Request additional business role| portal
-  manager -->|Sponsor external user, approve initial roles and decide role requests| portal
-  owner -->|Decide system access and grant or attest owned-system roles| portal
+  manager -->|Start external invitations or internal-user requests; approve business roles| portal
+  owner -->|Approve user role requests, decide system access and grant or attest owned-system roles| portal
   delegate -->|Resolve same-person onboarding owner conflict| portal
   portal -->|Authenticated snapshots and commands| api
   api -->|Persist cases, requests, decisions and operations| state
@@ -39,7 +39,7 @@ flowchart LR
 | User | System | Description |
 | --- | --- | --- |
 | Manager | zbig onboarding | **M01:** Start a manager-linked external-user case and approve selected initial business roles at submission. |
-| Manager | zbig governance | **M02:** Approve or reject an internal or external user's additional business-role request. |
+| Manager | zbig internal-user onboarding | **M02:** Submit an internal-user request, supply or select identity details, and approve business roles at submission. |
 | Manager | zbig external-user governance | **M03:** Sponsor or renew eligible External User access and ensure engagement expiry remains current. |
 | Manager | zbig lifecycle | **M04:** Respond to lifecycle changes and review moves or leavers affecting their direct reports. |
 
@@ -79,27 +79,27 @@ The Manager is the sponsor and the inviting approver for the initial business ro
 
 The external invitation and onboarding case retain the Manager association. Case expiry, cancellation and Manager association changes affect future and existing access according to approved policy.
 
-### M02: Approve or Reject an Additional Business-Role Request
+### M02: Submit Internal-User Request and Approve Business Roles
 
 ```mermaid
 flowchart TD
-  A[Internal or External User submits a role request] --> B[Resolve current authoritative Manager]
-  B --> C{Requester and requested role eligible?}
-  C -->|No| D[Reject or return request]
-  C -->|Yes| E[Route request only to the requester Manager]
-  E --> F{Manager reviews current request}
-  F -->|Reject| G[Record rejection and reason]
-  F -->|Approve| H{Manager authority, eligibility, duration, existing access and SoD still valid?}
-  H -->|No| I[Reject stale or invalid request]
-  H -->|Yes| J[Create fulfillment operation]
-  J --> K[Write mapped grants and read back]
-  K -->|Verified| L[Record verified assignment]
-  K -->|Failed or unknown| M[Keep operation open for reconciliation or retry]
+  A[Manager starts an internal-user request] --> B{Existing External User for this person?}
+  B -->|Yes| C[Select Guest from search and copy all available person details]
+  B -->|No| D[Enter name, surname, telephone number and external email]
+  C --> E[Select location, account status, business roles and system access roles]
+  D --> E
+  E --> F{Manager authorized and independent of subject; identity, roles and uniqueness valid?}
+  F -->|No| G[Reject or correct request]
+  F -->|Yes| H[Manager approves business roles at submission]
+  H --> I[Route system access roles to each System Owner]
+  I --> J[System Owners decide independently; use assigned Delegate only for same-person conflict]
+  J --> K{All system-role decisions resolved?}
+  K -->|No| L[Keep request pending; do not create Member]
+  L --> J
+  K -->|Yes| M[Continue to Member creation and Guest retirement under I02]
 ```
 
-The Manager is the only approver in this process. For an internal requester, the Manager comes from the current authoritative association. For an external requester, the Manager must match the accepted onboarding case. The Manager cannot delegate this request to a System Owner or IGA Administrator unless a separately approved substitution process exists.
-
-The Manager must provide a reason or decision context where policy requires it. The backend rechecks eligibility, duration, role mapping, existing access and separation-of-duties policy at approval and fulfillment. A stale or changed request is not fulfilled against an earlier state.
+The Manager must be authorized and differ from the internal-user subject; self-approval is rejected. The Manager approves business roles only. Each affected System Owner decides only system access roles for that system; a rejection affects only that system. The owner-side approver must differ from the Manager and internal-user subject. If the Manager is also the affected System Owner, only an explicitly assigned Delegate may decide, and that Delegate must differ from the Manager and subject. No invitation or acceptance step applies. Member creation waits until all system-role decisions resolve; provisioning and selected-Guest retirement follow I02. Manual entry does not automatically match or retire a Guest by email.
 
 ### M03: Sponsor and Review External User Access
 
@@ -130,17 +130,16 @@ flowchart TD
   F --> G[Escalate requests that cannot be reassigned]
 ```
 
-Manager changes do not retroactively rewrite existing approvals. Pending requests may require reassignment or rejection, and stale approval links must recheck the current authoritative Manager and request state.
+Manager changes do not retroactively rewrite existing approvals. Pending user-submitted role requests recheck their current state and applicable onboarding-case eligibility; Manager changes do not create Manager approval authority for those requests.
 
 ## 5. Controls and Limitations
 
 - zbig must resolve Manager authority from authoritative HR or the accepted external-user case, not a client-supplied display name.
-- An internal Manager association is resolved from the current authoritative employee record. An external requester is associated with the Manager on their accepted, active onboarding case.
-- Manager approval is required once for a user's additional business-role request; no System Owner or IGA Administrator approval is added to that path.
-- Manager approval covers business roles only. System access roles require an independent decision from each affected System Owner, or an explicitly assigned Delegate for that system only when the owner is also the inviter/Manager.
-- Approval links and API commands must recheck Manager identity, tenant scope, independence, request version, expiry and policy before recording a decision or fulfillment.
+- Manager associations are resolved from the current authoritative employee record or accepted external-user case for sponsorship and onboarding purposes. They do not determine approver authority for additional business-role requests.
+- Manager approval covers business roles only for external onboarding and internal-user requests. In internal-user requests, the Manager must be authorized and independent from the subject. System access roles require an independent decision from each affected System Owner, or an explicitly assigned Delegate for that system only when the owner is also the initiating Manager. Internal Member creation waits until all affected system-role decisions resolve.
+- Manager commands must recheck Manager identity, tenant scope, case/request version where applicable, expiry and policy before recording an onboarding or sponsorship change.
 - Missing Manager associations, ended external cases and stale requests must fail closed or remain pending according to policy.
-- A successful Manager approval is not evidence of verified provisioning. Provider write and read-back outcomes remain separate operational states.
+- Manager approval of initial external business roles is not evidence of verified provisioning. Provider write and read-back outcomes remain separate operational states.
 
 ## 6. References
 

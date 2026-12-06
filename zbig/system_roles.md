@@ -2,7 +2,7 @@
 
 ## 1. Purpose and Scope
 
-This document defines governed systems and system roles, including independent System Owner decisions during external onboarding and owner grants of additional business roles.
+This document defines governed systems and system roles, including independent System Owner decisions during external onboarding and Manager-requested internal-user creation, plus owner grants of additional business roles.
 
 Here, a **system role** means an application role defined on a system's service principal. A **business role** is a requestable catalog entry for one system that maps to groups and optionally application-role values. A **System owner** is a governance persona assigned to a system, not an application role. A group is another type of mapped grant, not an application role.
 
@@ -36,7 +36,7 @@ flowchart LR
   internal -->|View assigned access and status| portal
   external -->|Accept invitation and view assigned access| portal
   owner -->|Grant business roles, approve system roles and review access| portal
-  manager -->|Invite external users and approve business roles| portal
+  manager -->|Invite external users or request internal users; approve business roles| portal
   assessor -->|Campaign and finding commands| api
   portal -->|Sessions, snapshots and commands| api
   api --> registry
@@ -82,10 +82,12 @@ Each action ID has a matching process flow in section 4. Automatic expiry and ma
 | IGA Administrator | zbig administration, catalog and governance | **S01-S05, S14:** Configure systems, role mappings and internal identity bindings; validate or retire catalog entries; monitor and retry eligible operations (shared flow AR03). |
 | System owner | zbig governance | **S06:** Grant an additional business role for an owned system to an existing internal or external user (shared flow BR01). |
 | Internal user or External user | zbig governance | **S07:** Request an additional validated business role for themselves (shared flow BUR01). |
-| Requester's Manager | zbig governance approvals | **S08:** Approve or reject the request; this is the only approval stage. |
+| System Owner or explicitly assigned Delegate | zbig governance approvals | **S08:** Approve or reject the request for an owned system (shared flow BUR02); this is the only approval stage. |
 | Manager, including a System Owner acting as inviter | zbig onboarding | **S09:** Select and approve business roles and select separate system access roles for an external-user case. |
+| Manager | zbig internal-user onboarding | **S16:** Submit an internal-user request and approve business roles at submission. |
 | External user | zbig onboarding | **S10:** Accept the invitation required for onboarding role fulfillment. |
 | System owner | zbig onboarding approvals | **S11:** Independently approve or reject system access roles for an owned system. |
+| System Owner or explicitly assigned Delegate for same-person conflict | zbig internal-user approvals | **S16:** Independently approve or reject system access roles in an internal-user request. |
 | System owner | zbig governance | **S12:** Attest or revoke a mapped assignment for an owned system (shared flow AR01). |
 | Assessor | zbig governance | **S13:** Review campaign assignments and investigate findings that may result in revocation (shared flow AS01). |
 | IGA Administrator or System owner | zbig directory | **S15:** Inspect users and their displayed system-role assignments. |
@@ -98,6 +100,7 @@ Each action ID has a matching process flow in section 4. Automatic expiry and ma
 | zbig governance configuration | system registry | Resolves the selected active system and its service-principal ID. |
 | zbig governance configuration | Microsoft Entra and provider connectors | Validates group and application-role definitions for draft catalog mappings. |
 | zbig onboarding workflow | Microsoft Entra connector | Creates the Guest on acceptance and writes approved system-role grant reasons independently per system, then verifies them. |
+| zbig internal-user workflow | Microsoft Entra and provider connectors | Waits for all system-role decisions before Member creation; after verification, removes grants from and disables a selected Guest. |
 | zbig governance workflow | Provider connectors | Writes or removes assignment-specific grant reasons and verifies provider outcomes. |
 | zbig background worker | Workflow services and Azure Table Storage | Processes queued operations, expiry, retry and reconciliation state. |
 | zbig API and connectors | Azure Table Storage and immutable evidence store | Persist systems, definitions, users, policies, requests, grant reasons, operations and attributable evidence. |
@@ -176,7 +179,7 @@ flowchart TD
   E --> F[Actor may view scoped status - US01]
 ```
 
-Binding does not itself grant an application role. External actors link to their Guest on invitation acceptance. Users may request additional business roles through their Manager; a System Owner may separately grant roles through S06.
+Binding does not itself grant an application role. External actors link to their Guest on invitation acceptance. Users may request additional business roles for themselves through S07; a System Owner may separately grant roles through S06.
 
 ### S06: Grant Additional Business Role
 
@@ -184,11 +187,11 @@ Shared flow: [BR01: Grant Additional Business Role to an Existing User](addition
 
 ### S07: Request Additional Business Role
 
-Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). An internal or external user can request a validated business role for themselves; their Manager is the only approver.
+Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). An internal or external user can request a validated business role for themselves; the requested role's System Owner or an explicitly assigned Delegate approves through BUR02.
 
-### S08: Manager Decision
+### S08: System Owner Decision
 
-Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request). No System Owner or IGA Administrator approval follows.
+Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request). The requester cannot approve their own request; no Manager or IGA Administrator approval follows.
 
 ### S09: Select Business Roles and System Access Roles for Onboarding
 
@@ -249,6 +252,25 @@ flowchart TD
 
 Each distinct affected system has one decision, even when several system roles target it. A rejection applies only to that system's roles and does not block approved roles for other systems. The owner-side approver must differ from the inviter/Manager and the external-user subject. The accountable System Owner decides unless that owner is also the inviter/Manager; then an authorized Delegate explicitly assigned to that system may decide. Delegates may approve only in this same-person conflict and must differ from both the inviter/Manager and the external-user subject. If no eligible Delegate is available, that system's roles remain pending.
 
+### S16: Decide Internal-User System Access Roles
+
+```mermaid
+flowchart TD
+  A[Manager submits internal-user request and approves business roles] --> B[Route system access roles to each affected System Owner]
+  B --> C[System Owner or eligible Delegate checks scope, independence, policy and request version]
+  C -->|Invalid or stale| D[Reject decision command]
+  C -->|Valid| E{Decision for this system}
+  E -->|Reject| F[Reject only this system's roles]
+  E -->|Approve| G[Approve only this system's roles]
+  F --> H{All affected system decisions resolved?}
+  G --> H
+  H -->|No| I[Keep request pending; do not create Member]
+  I --> B
+  H -->|Yes| J[Return decisions to I02 for Member creation]
+```
+
+Each distinct affected system has one decision, regardless of how many roles target it. A rejection applies only to that system's roles; approved roles for other systems remain eligible. The initiating Manager must be authorized and differ from the internal-user subject; self-approval is rejected. The owner-side approver must also differ from the Manager and subject. If the Manager is also the affected System Owner, only an explicitly assigned, active Delegate may decide, and that Delegate must differ from the Manager and subject. S16 does not wait for invitation acceptance because no invitation is sent; I02 creates the Member only after all system-role decisions resolve. This internal-request gate is separate from S11's external invitation acceptance gate.
+
 ### S12: Attest or Revoke Assignment
 
 Shared process flow: [AR01: Review, Attest or Revoke an Assignment](access_review.md#ar01-review-attest-or-revoke-an-assignment). Other valid reasons for the same application role remain. The action revokes a governance assignment, not an independently selected app-role definition. Outcomes for assignments without directory backing are not provider verification.
@@ -288,8 +310,8 @@ Case expiry and assignment expiry must be distinct, durable workflows. Define ti
 
 - A system role is scoped by tenant and service principal; a business role maps to a system and may bundle groups and application roles. Neither grants the System owner persona.
 - The backend must check authenticated actors, tenant scope, ownership, approval independence, eligibility and current policies. Governance commands use idempotency keys and snapshot versions; stale writes are rejected.
-- The inviter/Manager approves business roles at submission. Each affected System Owner independently approves or rejects only system access roles for their system; the Manager cannot approve that system access.
-- The target process creates and links the Guest on invitation acceptance, processes each affected System Owner decision independently, and separates business-role approval from system-role approval.
+- For external onboarding and internal-user requests, the Manager approves business roles at submission. Each affected System Owner independently approves or rejects only system access roles for their system; the Manager cannot approve that system access. Internal Member creation waits until all affected system-role decisions resolve.
+- External onboarding creates and links the Guest on invitation acceptance. A separate internal-user request sends no invitation, creates the Member after all decisions resolve, and retires a selected Guest only after Member creation and verification.
 - Policy, system ownership and governance state require coordinated version checks so concurrent changes cannot silently invalidate commands. Role retirement is distinct from deleting an application role or revoking existing grants.
 - Provider reads, writes and evidence must reflect the declared connector scope. Unsupported access paths remain unresolved and must not be reported as removed; decision and operation evidence must be immutable and attributable.
 
@@ -298,4 +320,4 @@ Case expiry and assignment expiry must be distinct, durable workflows. Define ti
 - [Target system architecture](target_system_architecture.md), [business roles process](business_roles.md), [internal user process](internal_user.md), and [external user process](external_user.md)
 - [Business role grant process](additional_business_role_grants.md), [business role request process](additional_business_role_request.md), [request use case](additional_business_role_request_use_case.md), and [user self-service process](user_self_service.md)
 - [Access review process](access_review.md)
-- [Target blueprint](initial_blueprint.md) and [Entra implementation specification](entraImplementation.md)
+- [Target blueprint](initial_blueprint.md) and [Entra implementation specification](proposed_entra_implementation.md)

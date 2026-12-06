@@ -13,12 +13,14 @@ flowchart LR
   assessor[Assessor]
   admin[IGA Administrator]
   subgraph zbig[Planned zbig application]
+    portal[Portal]
     api[Governance API and workflows]
     worker[Background worker]
     directory[Entra directory]
     store[(Azure Table Storage and immutable evidence store)]
   end
-  assessor -->|Plan campaigns, assess assignments, investigate findings| api
+  assessor -->|Plan campaigns, assess assignments, investigate findings| portal
+  portal -->|Authenticated campaign and assessment commands| api
   admin -->|Monitor and retry eligible operations| api
   api -->|Persist campaigns, decisions, findings and operations| store
   api -->|Queue revocations| worker
@@ -35,7 +37,7 @@ A campaign snapshots active governance assignments generally, including assignme
 
 | User | System | Description |
 | --- | --- | --- |
-| Assessor | zbig governance API | **AS01:** Plan a campaign, assess its assigned items, record certification or findings, and investigate flagged items. |
+| Assessor | zbig portal and governance API | **AS01:** Plan a campaign, assess its assigned items, record certification or findings, and investigate flagged items. |
 | IGA Administrator | zbig administration and governance | Monitor operation status and retry eligible failed operations through the shared [access review process](access_review.md#ar03-monitor-and-retry-a-failed-review-operation). |
 | Background worker | zbig governance worker | Process directory-backed revocations and persist outcomes. |
 
@@ -43,7 +45,7 @@ A campaign snapshots active governance assignments generally, including assignme
 
 | System | System | Description |
 | --- | --- | --- |
-| Assessor client | zbig governance API | Reads scoped snapshots and submits campaign and assessment commands. |
+| Assessor portal | zbig governance API | Reads scoped snapshots and submits campaign and assessment commands. |
 | zbig governance API | Azure Table Storage and immutable evidence store | Persists campaign snapshots, review decisions, findings, operations and attributable evidence. |
 | zbig governance API | zbig background worker | Queues directory-backed assignment revocations. |
 | zbig background worker | Provider connectors | Removes assignment-specific grant reasons and verifies provider outcomes. |
@@ -57,9 +59,9 @@ Connector coverage, read-back guarantees, and evidence retention must be defined
 ```mermaid
 flowchart TD
   A[Assessor reads governance snapshot] --> B[Submit plan-campaign]
-  B --> C{Active assignments exist and reviewer workload stays within 50?}
-  C -->|No| D[Reject campaign]
-  C -->|Yes| E[Snapshot active assignments for this reviewer]
+  B --> C{Scope is valid and each reviewer's planned campaign workload stays within 50?}
+  C -->|No| D[Reject campaign or revise scope]
+  C -->|Yes| E[Lock campaign population and reviewer assignments]
   E --> F[Submit assess for an undecided item]
   F --> G{Decision}
   G -->|Certified| H[Record certified decision]
@@ -79,7 +81,7 @@ flowchart TD
 
 The API must support campaign snapshots and versioned commands such as `plan-campaign`, `assess` and `investigate`. Commands require a current snapshot version and an idempotency key. Campaign names and payload sizes must be bounded. Provider failures and unknown outcomes must come from operation processing, not a user-controlled test flag.
 
-Campaign planning includes every active governance assignment in the tenant, without a system or identity-type filter. It is rejected if no active assignments exist or if adding the campaign would put the reviewer's outstanding undecided items above 50. A campaign and its findings are visible only to their assigned reviewer.
+Campaign planning selects and locks a policy-defined population, which may be scoped by tenant, application, package, risk, or identity population; it is not required to include every active tenant assignment. Assign eligible reviewers during planning and enforce a maximum of 50 decisions per reviewer per campaign across all batches. Monitor aggregate concurrent workload across campaigns separately to reduce reviewer fatigue. A campaign and its findings are visible only to their assigned reviewer.
 
 Assessment accepts `certified` or `flagged` for an undecided item in the reviewer's campaign. Flagging creates an open finding. It does not recheck whether the assignment remains active after the snapshot; revocation investigation does require the assignment to still be active. A finding can be investigated once, while open, by its assigned reviewer. `resolve` closes the finding; `revoke` marks it `revocation-requested` and creates an operation.
 
