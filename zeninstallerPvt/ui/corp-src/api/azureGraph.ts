@@ -462,6 +462,61 @@ export async function listUsersManagedBySignedInUser(account: AzureAccount, over
     .sort((a: EntraUser, b: EntraUser) => a.displayName.localeCompare(b.displayName));
 }
 
+// Access Pass V2 lists privileged accounts managed by the signed-in user's direct reports.
+export async function listSecondLevelPrivilegedUsers(account: AzureAccount, groupName: string, overrideTenantId?: string, signal?: AbortSignal): Promise<EntraUser[]> {
+  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
+  signal?.throwIfAborted();
+  const filter = `displayName eq '${groupName.replace(/'/g, "''")}'`;
+  const groups: { value?: { id: string }[]; "@odata.nextLink"?: string } =
+    await gFetch(token, GRAPH, `/groups?$filter=${encodeURIComponent(filter)}&$select=id&$top=2`, { signal });
+  if (!Array.isArray(groups?.value)) throw new Error("Graph returned an invalid group list");
+  if (!groups.value.length) throw new Error(`The ${groupName} group was not found in this tenant.`);
+  if (groups.value.length !== 1 || groups["@odata.nextLink"]) throw new Error(`More than one ${groupName} group was found in this tenant.`);
+  const groupId = groups.value[0].id;
+  if (!groupId) throw new Error(`The ${groupName} group has no ID`);
+
+  const directReports = async (path: string): Promise<EntraUser[]> => {
+    const users: EntraUser[] = [];
+    let next: string | null = path;
+    while (next) {
+      const page: { value?: { id: string; displayName?: string; userPrincipalName?: string }[]; "@odata.nextLink"?: string } =
+        await gFetch(token, GRAPH, next, { signal });
+      if (!Array.isArray(page?.value)) throw new Error("Graph returned an invalid direct reports list");
+      users.push(...page.value.map((user) => ({
+        id: user.id,
+        displayName: user.displayName ?? user.userPrincipalName ?? user.id,
+        userPrincipalName: user.userPrincipalName ?? "",
+      })));
+      const link = page["@odata.nextLink"];
+      if (link && !link.startsWith(`${GRAPH}/`)) throw new Error("Graph returned an unexpected direct reports URL");
+      next = link ? link.slice(GRAPH.length) : null;
+    }
+    return users;
+  };
+  const select = "directReports/microsoft.graph.user?$select=id,displayName,userPrincipalName";
+  const managers = await directReports(`/me/${select}`);
+  const candidates = new Map<string, EntraUser>();
+  for (let i = 0; i < managers.length; i += 10) {
+    const reports = await Promise.all(managers.slice(i, i + 10).map((manager) => directReports(`/users/${encodeURIComponent(manager.id)}/${select}`)));
+    for (const user of reports.flat()) {
+      if (/^adm_/i.test(user.userPrincipalName)) candidates.set(user.id, user);
+    }
+  }
+  const users = [...candidates.values()];
+  const eligible: EntraUser[] = [];
+  for (let i = 0; i < users.length; i += 10) {
+    const batch = users.slice(i, i + 10);
+    const memberships = await Promise.all(batch.map((user) => gFetch(token, GRAPH, `/users/${encodeURIComponent(user.id)}/checkMemberGroups`, {
+      method: "POST", body: JSON.stringify({ groupIds: [groupId] }), signal,
+    })));
+    for (const [index, membership] of memberships.entries()) {
+      if (!Array.isArray(membership?.value)) throw new Error("Graph returned an invalid group membership result");
+      if (membership.value.includes(groupId)) eligible.push(batch[index]);
+    }
+  }
+  return eligible.sort((a, b) => a.displayName.localeCompare(b.displayName));
+}
+
 const TAP_POLICY_PATH = "/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/TemporaryAccessPass";
 
 // Ensures the tenant's authentication methods policy allows Temporary Access Pass, enabling

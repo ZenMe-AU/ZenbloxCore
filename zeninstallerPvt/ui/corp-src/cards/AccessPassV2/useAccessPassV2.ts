@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { AppContext } from "../../appContext";
 import {
   createTemporaryAccessPassForUser, deleteUserAuthenticationMethod, ensureTemporaryAccessPassEnabled,
-  isSignedInUserInternalMember, listUserAuthenticationMethods, listUsersManagedBySignedInUser, resetUserPassword, temporaryAccessPassMethodExists,
+  isSignedInUserInternalMember, listUserAuthenticationMethods, listSecondLevelPrivilegedUsers, resetUserPassword, temporaryAccessPassMethodExists,
 } from "../../api/azureGraph";
 import { getMsal } from "../../auth/msal";
 import { checkPrerequisites } from "../../components/useBaseCard";
@@ -17,6 +17,7 @@ import { getAuthMethodDeletePath, toTapErrorMessage, type AccessPassResult } fro
 import { isConsentError } from "../../logic/consent";
 import { generateRandomPassword } from "../../logic/password";
 import { createResultStorage } from "../../logic/resultStorage";
+import { PRIVILEGED_GROUP } from "../CreateAdminUsersV2/config";
 import {
   canTransition, cardId, createInitialState, getBaseCardContext, initialState, isRunning, PAGE_SIZE, reducer,
   type Event, type StepId, type StoredResults,
@@ -40,7 +41,7 @@ export interface UseAccessPassV2 {
   privateContext: typeof initialState.privateContext & {
     appContext: ReturnType<AppContext["getSnapshot"]>;
     dispatch: Dispatch<Event>;
-    managerUsers: Awaited<ReturnType<typeof listUsersManagedBySignedInUser>>;
+    managerUsers: Awaited<ReturnType<typeof listSecondLevelPrivilegedUsers>>;
     managerUsersLoading: boolean;
     managerUsersError: string | null;
     running: boolean;
@@ -81,12 +82,12 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     retry: false,
     queryFn: async ({ signal }) => {
       if (!readyIdentity) throw new Error("Sign in with Azure login 2 before loading managed users");
-      const users = await listUsersManagedBySignedInUser(readyIdentity.account, readyIdentity.tenantId);
+      const users = await listSecondLevelPrivilegedUsers(readyIdentity.account, PRIVILEGED_GROUP, readyIdentity.tenantId, signal);
       signal.throwIfAborted();
       return users;
     },
   });
-  const managerUsers = readyIdentity ? usersQuery.data ?? [] : [];
+  const managerUsers = readyIdentity && !usersQuery.isError ? usersQuery.data ?? [] : [];
   const managerUsersError = readyIdentity && usersQuery.error ? toTapErrorMessage(usersQuery.error, "users") : null;
   const membershipQuery = useQuery({
     queryKey: [cardId, "internal-member", identityKey],

@@ -16,7 +16,7 @@ import { createAppContext, type AppContext } from "../../../appContext";
 import theme from "../../../theme";
 
 const mocks = vi.hoisted(() => ({
-  listUsersManagedBySignedInUser: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
+  listSecondLevelPrivilegedUsers: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
   resetUserPassword: vi.fn(), deleteUserAuthenticationMethod: vi.fn(), createTemporaryAccessPassForUser: vi.fn(),
   temporaryAccessPassMethodExists: vi.fn(), getMsal: vi.fn(),
   isSignedInUserInternalMember: vi.fn(),
@@ -39,7 +39,7 @@ describe("AccessPassV2 UI", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     localStorage.removeItem(STORAGE_KEY);
-    mocks.listUsersManagedBySignedInUser.mockResolvedValue([{ id: "user-1", displayName: "Test User", userPrincipalName: "test@example.com" }]);
+    mocks.listSecondLevelPrivilegedUsers.mockResolvedValue([{ id: "user-1", displayName: "Test User", userPrincipalName: "adm_test@example.com" }]);
     mocks.isSignedInUserInternalMember.mockResolvedValue(true);
     mocks.ensureTemporaryAccessPassEnabled.mockResolvedValue(false);
     mocks.listUserAuthenticationMethods.mockResolvedValue([]);
@@ -72,7 +72,7 @@ describe("AccessPassV2 UI", () => {
   }
 
   it("shows the static message and toggles completion before any listed user is complete", async () => {
-      mocks.listUsersManagedBySignedInUser.mockResolvedValue([
+      mocks.listSecondLevelPrivilegedUsers.mockResolvedValue([
         { id: "user-1", displayName: "First User", userPrincipalName: "first@example.com" },
         { id: "user-2", displayName: "Second User", userPrincipalName: "second@example.com" },
       ]);
@@ -105,7 +105,7 @@ describe("AccessPassV2 UI", () => {
     expect(container.textContent).toContain(readyMessage);
     expect(page.getByRole("button", { name: "Mark Card Complete" }).element().hasAttribute("disabled")).toBe(true);
     expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "blocked", currentStatus: "blocked" });
-    expect(mocks.listUsersManagedBySignedInUser).not.toHaveBeenCalled();
+    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
     expect(mocks.resetUserPassword).not.toHaveBeenCalled();
     await userEvent.click(page.getByRole("button", { name: /This card is force-unlocked/ }));
     expect(container.textContent).toContain("The following prerequisites are incomplete");
@@ -216,11 +216,11 @@ describe("AccessPassV2 UI", () => {
   });
 
   it("shows the message and allows completion with an empty managed-user list", async () => {
-    mocks.listUsersManagedBySignedInUser.mockResolvedValue([]);
+    mocks.listSecondLevelPrivilegedUsers.mockResolvedValue([]);
     const store = createAppContext();
     login(store);
     await render(store);
-    await expect.poll(() => container.textContent).toContain("No users managed by your signed-in account");
+    await expect.poll(() => container.textContent).toContain("No privileged accounts were found two management levels");
     expect(container.textContent).toContain(readyMessage);
     await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
     await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });

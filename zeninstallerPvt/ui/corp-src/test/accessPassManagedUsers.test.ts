@@ -1,0 +1,81 @@
+/**
+ * @license SPDX-FileCopyrightText: © 2026 Zenme Pty Ltd <info@zenme.com.au>
+ * @license SPDX-License-Identifier: MIT
+ */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AccountInfo } from "@azure/msal-browser";
+import { listSecondLevelPrivilegedUsers } from "../api/azureGraph";
+
+vi.mock("../auth/msal", () => ({ getToken: vi.fn(async () => "token") }));
+
+const account = { tenantId: "tenant" } as AccountInfo;
+const user = (id: string, upn: string) => ({ id, displayName: id, userPrincipalName: upn });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const graph = "https://graph.microsoft.com/v1.0";
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("listSecondLevelPrivilegedUsers", () => {
+  it("returns only second-level adm_ accounts in the group, across pages", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      const query = new URL(url).searchParams;
+      calls.push(`${path}?${query}`);
+      if (path === "/v1.0/groups") return json({ value: [{ id: "privileged" }] });
+      if (path === "/v1.0/me/directReports/microsoft.graph.user") {
+        return query.has("$skiptoken")
+          ? json({ value: [user("manager2", "normal2@example.com")] })
+          : json({ value: [user("manager1", "adm_direct@example.com")], "@odata.nextLink": `${graph}/me/directReports/microsoft.graph.user?$skiptoken=next` });
+      }
+      if (path === "/v1.0/users/manager1/directReports/microsoft.graph.user") {
+        return query.has("$skiptoken")
+          ? json({ value: [user("not-member", "adm_not-member@example.com")] })
+          : json({
+            value: [user("member", "ADM_member@example.com"), user("normal", "normal@example.com")],
+            "@odata.nextLink": `${graph}/users/manager1/directReports/microsoft.graph.user?$skiptoken=next`,
+          });
+      }
+      if (path === "/v1.0/users/manager2/directReports/microsoft.graph.user") {
+        return json({ value: [user("member", "ADM_member@example.com"), user("no-upn", "")] });
+      }
+      if (path.endsWith("/checkMemberGroups")) {
+        expect(JSON.parse(String(init?.body))).toEqual({ groupIds: ["privileged"] });
+        return json({ value: path.includes("/member/") ? ["privileged"] : [] });
+      }
+      throw new Error(`Unexpected request ${url}`);
+    }));
+
+    await expect(listSecondLevelPrivilegedUsers(account, "PrivilegedAccounts", "tenant")).resolves.toEqual([
+      user("member", "ADM_member@example.com"),
+    ]);
+    expect(calls.filter((path) => path.includes("checkMemberGroups"))).toHaveLength(2);
+    expect(calls.some((path) => path.includes("/users/member/directReports"))).toBe(false);
+  });
+
+  it.each([
+    [{ value: [] }, "not found"],
+    [{ value: [{ id: "one" }, { id: "two" }] }, "More than one"],
+  ])("reports missing or ambiguous groups", async (response, message) => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(response)));
+    await expect(listSecondLevelPrivilegedUsers(account, "PrivilegedAccounts", "tenant")).rejects.toThrow(message);
+  });
+
+  it("fails rather than returning partial results when membership cannot be checked", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("/groups?")) return json({ value: [{ id: "privileged" }] });
+      if (url.includes("/me/directReports/")) return json({ value: [user("manager", "normal@example.com")] });
+      if (url.includes("/users/manager/directReports/")) return json({ value: [user("member", "adm_member@example.com")] });
+      return json({ error: "denied" }, 403);
+    }));
+    await expect(listSecondLevelPrivilegedUsers(account, "PrivilegedAccounts", "tenant")).rejects.toThrow("403");
+  });
+
+  it("rejects pagination links outside Graph", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.includes("/groups?")
+      ? json({ value: [{ id: "privileged" }] })
+      : json({ value: [], "@odata.nextLink": "https://example.com/steal-token" })));
+    await expect(listSecondLevelPrivilegedUsers(account, "PrivilegedAccounts", "tenant")).rejects.toThrow("unexpected direct reports URL");
+  });
+});
