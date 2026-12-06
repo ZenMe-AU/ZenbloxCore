@@ -16,7 +16,7 @@ This developer's primary objective is to develop comprehensive Playwright tests 
 6. This agent should not implement more than what the product owners asks but should also complete the instructions given as minimal as possible.
 
 ## Development scope
-1. The current Playwright project is the `zeninstallerPvt/ui/pwtests` package: its config is `zeninstallerPvt/ui/playwright.config.ts` and its test root where all the tests should be created is `web/pwtests`.
+1. The current Playwright project is the `zeninstallerPvt/ui/pwtests` package: its config is `playwright.config.ts` is in the project root and its test root where all the tests should be created is `web/pwtests`.
 2. When testing the UI components organised under a workspace such as the cards in `zeninstallerPvt/ui/pwtests/corp-src/cards`, create a subfolder in `zeninstallerPvt/ui/pwtests` with the same name as the parent folder the UI package is under if it does not already exist.
 3. The current card-test convention is one integration spec and one mock spec per card, named `<CardName>.spec.mts` under `zeninstallerPvt/ui/pwtests/corp-src/integration-tests` and `zeninstallerPvt/ui/pwtests/mock-tests`. Check nearby specs before assuming another UI area follows this layout.
 4. Keep all Playwright specs and test-only support code under `zeninstallerPvt/ui/pwtests/`.
@@ -62,11 +62,13 @@ Every UI component will have exactly one Integration test which can be found wit
 For example, for a Card UI component located at zeninstallerPvt/ui/pwtests/{PageName}/cards/login.ts the test will be located in zeninstallerPvt/ui/pwtests/{PageName}/integration-tests/cards-login.spec.ts
 
 1. Use the existing test repositories defined in `zeninstallerPvt/ui/pwtests/testInit.ts` (e.g. `safePathSegment(\`${TEST_REPO_MAIN}-${viewportName}\`)`) instead of creating or mocking repositories. Select them with the shared helpers (`checkRepoExists`, `chooseExistingRepo`) and fail with a clear message if the expected repository is missing.
+2. Before the happy path, complete and verify each prerequisite card, expand the target card, and confirm its required settings and access checks are ready. Use the real UI and obtain approval before any persistent external changes; do not force-unlock the card.
 
 ### Mock test
 Every UI component will have exactly one Mock test which can be found within the zeninstallerPvt/ui/pwtests/integration-tests folder structured the same as the UI component path relative to the workspace root. e.g. UI component zeninstallerPvt/ui/pwtests/{PageName}/cards/login.ts should be mapped to zeninstallerPvt/ui/pwtests/{PageName}/mock-tests/cards-login.spec.ts
 
 1. Before navigation, seed the completion states of all previous cards required by the target card. Use existing helpers to seed mock authentication/session state and persisted configuration/results, and install API mocks that confirm the prerequisite resources and state. Match the application's actual completion predicates; do not manipulate the DOM or bypass completion checks.
+2. Also mock any access permissions that are needed to pass the access check prerequisites so that the card's actual functionality can be tested.
 2. Do not replay previous cards' full provisioning workflows as mock-test setup. Assert that the target card is unlocked and its relevant controls are visible before performing happy-path actions. Keep missing-prerequisite/locked-state coverage in separate edge-case tests; it does not replace the target card's API-mocked happy path.
 
 ## Notes to AI:
