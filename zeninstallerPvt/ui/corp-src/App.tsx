@@ -17,12 +17,13 @@ import { INITIAL_URL_PARAMS } from "./hooks/useUrlStateManager";
 import { createGithubApi } from "./api/github";
 import { createRepoApi } from "./cards/RepoV2/api";
 import { useDeploymentPlan as useGaDeploymentPlan } from "./components/baseGithubActions/useDeploymentPlan";
-import { createGaCardModel } from "./components/baseGithubActions/createGaCardModel";
 import { GA_DEFINITIONS } from "./components/baseGithubActions/gaDefinitions";
 import GaCloudFront from "./cards/GaCloudFront/GaCloudFront";
-import { GA_CLOUDFRONT_CARD_ID, GA_CLOUDFRONT_STAGE } from "./cards/GaCloudFront/config";
+import { GA_CLOUDFRONT_CARD_ID } from "./cards/GaCloudFront/config";
+import { useGaCloudFrontModel } from "./cards/GaCloudFront/useGaCloudFrontModel";
 import GaSubscriptionBudget from "./cards/GaSubscriptionBudget/GaSubscriptionBudget";
-import { GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE } from "./cards/GaSubscriptionBudget/config";
+import { GA_SUBSCRIPTION_BUDGET_CARD_ID } from "./cards/GaSubscriptionBudget/config";
+import { useGaSubscriptionBudgetModel } from "./cards/GaSubscriptionBudget/useGaSubscriptionBudgetModel";
 
 import Header from "./components/Header";
 import Footer from "./components/Footer";
@@ -156,12 +157,15 @@ function AppDashboard() {
       },
     ])
   ) as Record<AppContextCardId, CardHook>;
+  
+  // DEBUG: Log what's available to GA cards
+  if (Object.keys(appContext.cards).length > 0) {
+    console.debug("[App] appContext.cards keys:", Object.keys(appContext.cards));
+  }
 
-  const gaStageCardInputs = {
+  const gaSubscriptionBudgetModel = useGaSubscriptionBudgetModel({
     plan: gaPlan,
     allCards,
-    repoDone: repoReady,
-    repoDependencyLabel: branchQuery.isError ? "Unable to load repository branches" : repoCard?.initialised ? repoCard.title : "Repository & environment 2",
     expandedIds: expandedIds as Set<AppContextCardId>,
     account: repository?.account ?? null,
     repoName: repository?.repository.name ?? "",
@@ -170,24 +174,19 @@ function AppDashboard() {
     onVariableConfirmed: githubVariables.onConfirmed,
     onToggle: toggle,
     onRequirementClick: openCard,
-  };
-  const {
-    stageDef: gaSubscriptionBudgetStageDef,
-    ...gaSubscriptionBudgetProps
-  } = createGaCardModel({
-    ...gaStageCardInputs,
-    cardId: GA_SUBSCRIPTION_BUDGET_CARD_ID,
-    stageDef: GA_SUBSCRIPTION_BUDGET_STAGE,
-    externalDependency: { label: "Repository & environment", target: "repo_v2" as AppContextCardId },
   });
-  const {
-    stageDef: gaCloudFrontStageDef,
-    ...gaCloudFrontProps
-  } = createGaCardModel({
-    ...gaStageCardInputs,
-    cardId: GA_CLOUDFRONT_CARD_ID,
-    stageDef: GA_CLOUDFRONT_STAGE,
-    externalDependency: { label: "Repository & environment", target: "repo_v2" as AppContextCardId },
+
+  const gaCloudFrontModel = useGaCloudFrontModel({
+    plan: gaPlan,
+    allCards,
+    expandedIds: expandedIds as Set<AppContextCardId>,
+    account: repository?.account ?? null,
+    repoName: repository?.repository.name ?? "",
+    selectedEnv,
+    variableValues: githubVariables.values,
+    onVariableConfirmed: githubVariables.onConfirmed,
+    onToggle: toggle,
+    onRequirementClick: openCard,
   });
 
   const progressCards = [
@@ -198,13 +197,13 @@ function AppDashboard() {
     })),
     {
       id: GA_SUBSCRIPTION_BUDGET_CARD_ID,
-      title: gaSubscriptionBudgetStageDef.label,
-      lifecycle: gaSubscriptionBudgetProps.card.locked ? "blocked" : gaSubscriptionBudgetProps.card.status,
+      title: gaSubscriptionBudgetModel.stageDef.label,
+      lifecycle: gaSubscriptionBudgetModel.card.locked ? "blocked" : gaSubscriptionBudgetModel.card.status,
     },
     {
       id: GA_CLOUDFRONT_CARD_ID,
-      title: gaCloudFrontStageDef.label,
-      lifecycle: gaCloudFrontProps.card.locked ? "blocked" : gaCloudFrontProps.card.status,
+      title: gaCloudFrontModel.stageDef.label,
+      lifecycle: gaCloudFrontModel.card.locked ? "blocked" : gaCloudFrontModel.card.status,
     },
   ];
   const completedCount = progressCards.filter((item) => item.lifecycle === "complete").length;
@@ -345,8 +344,8 @@ function AppDashboard() {
               <AwsSsoV2 appCtx={appCtxStore} />
               <AwsSsoStackV2 appCtx={appCtxStore} />
 
-              <GaSubscriptionBudget key={GA_SUBSCRIPTION_BUDGET_CARD_ID} appCtx={appCtxStore} {...gaSubscriptionBudgetProps} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
-              <GaCloudFront key={GA_CLOUDFRONT_CARD_ID} appCtx={appCtxStore} {...gaCloudFrontProps} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
+              <GaSubscriptionBudget key={GA_SUBSCRIPTION_BUDGET_CARD_ID} appCtx={appCtxStore} {...gaSubscriptionBudgetModel} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
+              <GaCloudFront key={GA_CLOUDFRONT_CARD_ID} appCtx={appCtxStore} {...gaCloudFrontModel} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
 
               {/* ProtoCard: Pass protocard=true in URL to show it at the end of the card list. */}
               {INITIAL_URL_PARAMS.get("protocard") === "true" && <ProtoCard appCtx={appCtxStore} />}

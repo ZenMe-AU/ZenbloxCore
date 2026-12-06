@@ -1,4 +1,5 @@
 packages:
+  - zbGrc-ui
   - corpSetup/CloudFront/source/authGuardLambdaEdge
   - corpSetup/CloudFront/source/loginApp
   - selfService/web
@@ -12,6 +13,8 @@ overrides:
   '@opentelemetry/sdk-node@>=0.57.0 <0.217.0': ^0.217.0
   "@playwright/test": 1.64.1
   '@vue/server-renderer@<3.5.42': ^3.5.42
+  # Keep Vue's runtime aligned with the patched server renderer.
+  'vue@<3.5.42': ^3.5.42
   body-parser@>=2.0.0 <2.4.0: ^2.4.0
   follow-redirects@>=1.16.0 <=1.16.1: ^1.16.2
   object-path@<0.11.8: ^0.11.8
