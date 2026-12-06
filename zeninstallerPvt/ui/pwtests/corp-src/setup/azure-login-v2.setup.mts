@@ -6,7 +6,7 @@
 import { expect, test as setup } from "@playwright/test";
 import fs from "fs";
 import { CORP_URL } from "../../testInit";
-import { authDir, azureV2SessionStorageFile, azureV2StorageStateFile, saveAzureV2SessionStorage } from "../util/setupHelper.mts";
+import { authDir, azureV2SessionStorageFile, azureV2StorageStateFile, saveAzureV2SessionStorage } from "../util/setupHelperV2.mts";
 import { expandAzureLoginCardV2, waitForConfirmedAzureTenantV2 } from "../util/cardHelperV2.mts";
 
 setup("Manual setup for corp Azure V2 auth tests", async ({ page, context }) => {

@@ -8,7 +8,7 @@ import { expect, type BrowserContext, type Locator, type Page, type TestInfo } f
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
 import { expectSnapshot, safePathSegment } from "../../../../../.playwright/testHelper.js";
 import { CORP_URL, SUBSCRIPTION_ID, TEST_REPO_MAIN } from "../../testInit";
-import { restoreAzureV2SessionStorage, restoreGithubV2SessionStorage } from "../util/setupHelper.mts";
+import { restoreAzureV2SessionStorage, restoreGithubV2SessionStorage } from "../util/setupHelperV2.mts";
 import { appRegistrationAction, completeAppRegistrationPrerequisites, recheckAppRegistrationAccess, verifySavedClientIds } from "../util/appRegistrationV2Helper.mts";
 import { expandAzureAppRegistrationCardV2 } from "../util/cardHelperV2.mts";
 

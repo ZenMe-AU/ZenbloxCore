@@ -17,7 +17,7 @@ import {
   mockTenantId,
   savedAzureVariables,
   type MockAzureState,
-} from "../util/mockTestHelper.mts";
+} from "../util/mockTestHelperV2.mts";
 import {
   expandAzureLoginCardV2 as expandAzureLoginCard,
   expandAzureSubscriptionCardV2 as expandAzureSubscriptionCard,

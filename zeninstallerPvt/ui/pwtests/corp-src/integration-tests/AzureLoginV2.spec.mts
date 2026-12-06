@@ -6,7 +6,7 @@
 // UI component: ../../../corp-src/cards/AzureLoginV2/AzureLoginV2.tsx
 import { expect, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
-import { restoreAzureV2SessionStorage } from "../util/setupHelper.mts";
+import { restoreAzureV2SessionStorage } from "../util/setupHelperV2.mts";
 import { CORP_URL } from "../../testInit";
 import { expectSnapshot, expectVisibleWithin } from "../../../../../.playwright/testHelper.js";
 import { expandAzureLoginCardV2 as expandAzureLoginCard, expandAzureSubscriptionCardV2, waitForConfirmedAzureTenantV2 } from "../util/cardHelperV2.mts";

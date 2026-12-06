@@ -14,9 +14,9 @@ import {
   selectCloneOption,
   selectEnvironmentWithMissingBranch,
   waitForMainBranch,
-} from "../util/testHelper.mts";
+} from "../util/testHelperV2.mts";
 import { expectSnapshot, expectVisibleWithin, logMockAPI } from "../../../../../.playwright/testHelper.js";
-import { installMockGitHubV2, installRelayNetworkGuard } from "../util/mockTestHelper.mts";
+import { installMockGitHubV2, installRelayNetworkGuard } from "../util/mockTestHelperV2.mts";
 import { expandRepoCardV2 as expandRepoCard } from "../util/cardHelperV2.mts";
 
 const unexpectedByPage = new WeakMap<import("@playwright/test").Page, string[]>();

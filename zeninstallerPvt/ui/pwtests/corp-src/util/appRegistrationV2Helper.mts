@@ -5,7 +5,7 @@
 
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { sensitiveTextMasks } from "../../../../../.playwright/testHelper.js";
-import { checkRepoExists, chooseExistingRepo, createNewRepo, waitForMainBranch } from "./testHelper.mts";
+import { checkRepoExists, chooseExistingRepo, createNewRepo, waitForMainBranch } from "./testHelperV2.mts";
 import { expandAzureLoginCardV2, expandAzureSubscriptionCardV2, expandRepoCardV2, waitForConfirmedAzureTenantV2 } from "./cardHelperV2.mts";
 
 export async function expectCardComplete(page: Page, id: string): Promise<void> {

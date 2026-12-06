@@ -6,7 +6,7 @@
 // UI component: ../../../corp-src/cards/AzureLoginV2/AzureLoginV2.tsx
 import { expect, type Locator, type Page } from "@playwright/test";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
-import { installMockAzure, mockSecondTenantId, mockTenantId } from "../util/mockTestHelper.mts";
+import { installMockAzure, mockSecondTenantId, mockTenantId } from "../util/mockTestHelperV2.mts";
 import { CORP_URL } from "../../testInit";
 import { expectSnapshot } from "../../../../../.playwright/testHelper.js";
 import { expandAzureLoginCardV2 as expandAzureLoginCard, expandAzureSubscriptionCardV2, waitForConfirmedAzureTenantV2 } from "../util/cardHelperV2.mts";

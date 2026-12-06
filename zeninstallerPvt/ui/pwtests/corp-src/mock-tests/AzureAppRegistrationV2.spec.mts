@@ -18,7 +18,7 @@ import {
   mockSubscriptionId,
   mockTenantId,
   type MockAzureState,
-} from "../util/mockTestHelper.mts";
+} from "../util/mockTestHelperV2.mts";
 import {
   expandAzureAppRegistrationCardV2 as expandAzureAppRegistrationCard,
   expandAzureLoginCardV2 as expandAzureLoginCard,

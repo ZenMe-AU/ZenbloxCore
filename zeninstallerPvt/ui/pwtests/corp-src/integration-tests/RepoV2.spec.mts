@@ -6,9 +6,9 @@
 // UI component: ../../../corp-src/cards/RepoV2/RepoV2.tsx
 import { expect, type Page, type Locator } from "@playwright/test";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
-import { restoreGithubV2SessionStorage } from "../util/setupHelper.mts";
+import { restoreGithubV2SessionStorage } from "../util/setupHelperV2.mts";
 import { CORP_URL, TEST_REPO_FROM_PROD, TEST_REPO_MAIN, TEST_REPO_NO_ENV } from "../../testInit";
-import { checkRepoExists, chooseExistingRepo, createNewRepo, selectEnvironmentWithMissingBranch, waitForMainBranch } from "../util/testHelper.mts";
+import { checkRepoExists, chooseExistingRepo, createNewRepo, selectEnvironmentWithMissingBranch, waitForMainBranch } from "../util/testHelperV2.mts";
 import { expectSnapshot, safePathSegment, expectVisibleWithin, waitForLocatorContentLoaded } from "../../../../../.playwright/testHelper.js";
 import { expandRepoCardV2 as expandRepoCard } from "../util/cardHelperV2.mts";
 

@@ -6,7 +6,7 @@
 // UI component: ../../../corp-src/cards/GithubLoginV2/GithubLoginV2.tsx
 import { expect } from "@playwright/test";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
-import { getCorpGithubAuthModeV2, restoreGithubV2SessionStorage } from "../util/setupHelper.mts";
+import { getCorpGithubAuthModeV2, restoreGithubV2SessionStorage } from "../util/setupHelperV2.mts";
 import { CORP_URL } from "../../testInit";
 import { expectSnapshot, expectVisibleWithin } from "../../../../../.playwright/testHelper.js";
 import { expandGithubLoginCardV2 as expandGithubLoginCard } from "../util/cardHelperV2.mts";

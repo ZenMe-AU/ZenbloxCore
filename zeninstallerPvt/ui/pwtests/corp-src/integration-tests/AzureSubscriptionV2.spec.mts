@@ -6,8 +6,8 @@
 // UI component: ../../../corp-src/cards/AzureSubscriptionV2/AzureSubscriptionV2.tsx
 import { type BrowserContext, expect, type Locator, type Page } from "@playwright/test";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
-import { restoreAzureV2SessionStorage, restoreGithubV2SessionStorage } from "../util/setupHelper.mts";
-import { checkRepoExists, chooseExistingRepo, createNewRepo } from "../util/testHelper.mts";
+import { restoreAzureV2SessionStorage, restoreGithubV2SessionStorage } from "../util/setupHelperV2.mts";
+import { checkRepoExists, chooseExistingRepo, createNewRepo } from "../util/testHelperV2.mts";
 import { expectSnapshot, safePathSegment, expectVisibleWithin } from "../../../../../.playwright/testHelper.js";
 import { CORP_URL, SUBSCRIPTION_ID, TEST_REPO_MAIN } from "../../testInit";
 import {

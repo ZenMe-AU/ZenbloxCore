@@ -3,9 +3,16 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { CORP_URL } from "../../testInit";
-import { expandCard } from "./cardHelper.mts";
+
+export async function expandCard(card: Locator) {
+  await expect(card).toBeVisible();
+  const toggle = card.locator('button[aria-label][aria-expanded][aria-controls^="card-content-"]');
+  await expect(toggle).toHaveAttribute("aria-expanded", /^(true|false)$/);
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
 
 async function expandV2Card(page: Page, id: string) {
   const card = page.locator(`#card-${id}`);

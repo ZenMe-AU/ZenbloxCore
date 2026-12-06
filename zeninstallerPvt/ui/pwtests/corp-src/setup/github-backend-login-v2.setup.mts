@@ -12,7 +12,7 @@ import {
   githubV2SessionStorageFile,
   githubV2StorageStateFile,
   saveGithubV2SessionStorage,
-} from "../util/setupHelper.mts";
+} from "../util/setupHelperV2.mts";
 import { expandGithubLoginCardV2 } from "../util/cardHelperV2.mts";
 
 setup("Manual GitHub V2 OAuth login for corp auth tests", async ({ page, context }) => {

@@ -8,7 +8,7 @@ import { expect } from "@playwright/test";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
 import { GITHUB_API_URL } from "../../testInit";
 import { expectSnapshot } from "../../../../../.playwright/testHelper.js";
-import { installGithubOAuthCallback, prepareGithubLoginMock } from "../util/mockTestHelper.mts";
+import { installGithubOAuthCallback, prepareGithubLoginMock } from "../util/mockTestHelperV2.mts";
 import { expandGithubLoginCardV2 as expandGithubLoginCard } from "../util/cardHelperV2.mts";
 
 test("Happy path", async ({ page, context }, testInfo) => {

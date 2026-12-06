@@ -12,22 +12,15 @@ import type { BrowserContext } from "@playwright/test";
 import { CORP_URL } from "../../testInit";
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
-const githubPatSetupFile = path.resolve(currentDirectory, "../setup/github-pat-login.setup.mts");
-const githubBackendSetupFile = path.resolve(currentDirectory, "../setup/github-backend-login.setup.mts");
-const azureSetupFile = path.resolve(currentDirectory, "../setup/azure-login.setup.mts");
-const githubPatV2SetupFile = path.resolve(currentDirectory, "../setup/github-pat-login-v2.setup.mts");
-const githubBackendV2SetupFile = path.resolve(currentDirectory, "../setup/github-backend-login-v2.setup.mts");
-const azureV2SetupFile = path.resolve(currentDirectory, "../setup/azure-login-v2.setup.mts");
+const githubPatSetupFile = path.resolve(currentDirectory, "../archive/setup/github-pat-login.setup.mts");
+const githubBackendSetupFile = path.resolve(currentDirectory, "../archive/setup/github-backend-login.setup.mts");
+const azureSetupFile = path.resolve(currentDirectory, "../archive/setup/azure-login.setup.mts");
 export const authDir = path.join(currentDirectory, "../.auth");
+
 export const githubStorageStateFile = path.join(authDir, "github-login.storage.json");
 export const githubSessionStorageFile = path.join(authDir, "github-login.session.json");
 export const azureStorageStateFile = path.join(authDir, "azure-login.storage.json");
 export const azureSessionStorageFile = path.join(authDir, "azure-login.session.json");
-export const githubV2StorageStateFile = path.join(authDir, "github-login-v2.storage.json");
-export const githubV2SessionStorageFile = path.join(authDir, "github-login-v2.session.json");
-export const azureV2StorageStateFile = path.join(authDir, "azure-login-v2.storage.json");
-export const azureV2SessionStorageFile = path.join(authDir, "azure-login-v2.session.json");
-
 export type CorpGithubAuthMode = "backend" | "direct";
 
 export function getCorpGithubAuthMode(): CorpGithubAuthMode | null {
@@ -44,33 +37,11 @@ export function getCorpGithubAuthMode(): CorpGithubAuthMode | null {
   }
 }
 
-export function getCorpGithubAuthModeV2(): CorpGithubAuthMode | null {
-  if (!fs.existsSync(githubV2SessionStorageFile)) {
-    return null;
-  }
-
-  try {
-    const sessionStorage = JSON.parse(fs.readFileSync(githubV2SessionStorageFile, "utf-8")) as Record<string, string>;
-    const auth = JSON.parse(sessionStorage.github_login_v2_auth ?? "null") as { mode?: string } | null;
-    return auth?.mode === "backend" || auth?.mode === "direct" ? auth.mode : null;
-  } catch {
-    return null;
-  }
-}
-
 export function corpGithubAuthStateExists(expectedMode?: CorpGithubAuthMode) {
   if (!fs.existsSync(githubStorageStateFile) || !fs.existsSync(githubSessionStorageFile)) {
     return false;
   }
   const mode = getCorpGithubAuthMode();
-  return mode !== null && (expectedMode === undefined || mode === expectedMode);
-}
-
-export function corpGithubAuthStateExistsV2(expectedMode?: CorpGithubAuthMode) {
-  if (!fs.existsSync(githubV2StorageStateFile) || !fs.existsSync(githubV2SessionStorageFile)) {
-    return false;
-  }
-  const mode = getCorpGithubAuthModeV2();
   return mode !== null && (expectedMode === undefined || mode === expectedMode);
 }
 
@@ -124,15 +95,6 @@ export async function restoreGithubSessionStorage(context: BrowserContext) {
   await restoreSessionStorageFrom(context, githubSessionStorageFile, error);
 }
 
-export async function saveGithubV2SessionStorage(context: BrowserContext) {
-  await saveSessionStorageTo(context, githubV2SessionStorageFile);
-}
-
-export async function restoreGithubV2SessionStorage(context: BrowserContext) {
-  const error = `GitHub V2 auth state does not exist. Please run the setup script to create it: ${githubPatV2SetupFile} or ${githubBackendV2SetupFile}.`;
-  await restoreSessionStorageFrom(context, githubV2SessionStorageFile, error);
-}
-
 export async function saveAzureSessionStorage(context: BrowserContext) {
   await saveSessionStorageTo(context, azureSessionStorageFile);
 }
@@ -140,13 +102,4 @@ export async function saveAzureSessionStorage(context: BrowserContext) {
 export async function restoreAzureSessionStorage(context: BrowserContext) {
   const error = `Azure auth state does not exist. Please run the setup script to create it: ${azureSetupFile}.`;
   await restoreSessionStorageFrom(context, azureSessionStorageFile, error);
-}
-
-export async function saveAzureV2SessionStorage(context: BrowserContext) {
-  await saveSessionStorageTo(context, azureV2SessionStorageFile);
-}
-
-export async function restoreAzureV2SessionStorage(context: BrowserContext) {
-  const error = `Azure V2 auth state does not exist. Please run the setup script to create it: ${azureV2SetupFile}.`;
-  await restoreSessionStorageFrom(context, azureV2SessionStorageFile, error);
 }
