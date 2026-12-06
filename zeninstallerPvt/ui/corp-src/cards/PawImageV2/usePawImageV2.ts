@@ -11,11 +11,12 @@ import { useCardAppContext } from "../../components/useBaseCard";
 import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
 import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
-import { unsavedSettingKeys, usePrivAvdDeployV2, type PrivAvdDeploy } from "../../hooks/util/usePrivAvdDeployV2";
+import { unsavedSettingKeys, usePrivAvdDeployV2, usePrivAvdDone, type PrivAvdDeploy } from "../../hooks/util/usePrivAvdDeployV2";
 import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
 import { getAzureVmSizePickerUrl, getLatestGalleryImageVersion, listTrustedLaunchVmSizes, type AzureVmSize } from "./azure";
-import { PRIVAVD_IMAGE_DIR, PRIVAVD_IMAGE_RESOURCES, packageStorageAccountName, pawImageAccess } from "./config";
+import { galleryImageVersion, packageStorageAccount, PRIVAVD_IMAGE_DIR, PRIVAVD_IMAGE_RESOURCES, packageStorageAccountName, pawImageAccess } from "./config";
 import { canTransition, cardId, getBaseCardContext, initialCardContext, initialState, reducer, type Lifecycle, azureLoginCardId, githubLoginCardId, repoCardId } from "./stateMachine";
+import { fetchDeployReports } from "./api";
 
 export interface UsePawImageV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
@@ -52,13 +53,13 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
   const { appContext, unmet, blockedSummary } = useCardAppContext(appStore, initialCardContext);
   const { githubApi, githubSession, fetchLog, target, selectedEnv } = useGithubTargetV2(appContext, { githubLoginCardId, repoCardId }, unmet.length === 0);
   const { azureAccount, tenantId, getAzureToken } = useAzureTokenV2(appContext, azureLoginCardId, unmet.length === 0);
-  const deployment = usePrivAvdDeployV2({
+  const lastDeploy = usePrivAvdDeployV2({
     dir: PRIVAVD_IMAGE_DIR,
     account: target?.account ?? null,
     repoName: target?.repository.name ?? "",
     selectedEnv,
-    githubApi,
     githubSession,
+    fetchDeployReports,
     getAzureToken,
   });
   const variables = useGithubVariablesV2({ target, api: githubApi });
@@ -85,7 +86,7 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
   const imageName = values.TF_VAR_IMAGE_NAME ?? "";
   // Looked up again after each build.
   const latestVersionQuery = useQuery({
-    queryKey: ["paw_image_v2", "latest_version", azureAccount?.homeAccountId, subscriptionId, galleryGroup, imageName, tenantId, deployment.report?.deployedAt],
+    queryKey: ["paw_image_v2", "latest_version", azureAccount?.homeAccountId, subscriptionId, galleryGroup, imageName, tenantId, lastDeploy.report?.deployedAt],
     enabled: !!azureAccount && !!subscriptionId && !!galleryGroup && !!imageName,
     staleTime: Infinity,
     retry: false,
@@ -96,6 +97,8 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
     { azureAccount, subscriptionId: galleryGroup && imageName ? subscriptionId : "", tenantId },
     pawImageAccess(galleryGroup, imageName),
   );
+  const builtResources = [...PRIVAVD_IMAGE_RESOURCES, galleryImageVersion(latestVersionQuery.data ?? null), ...(packageAccountQuery.data ? [packageStorageAccount(packageAccountQuery.data)] : [])];
+  const deployment = usePrivAvdDone(lastDeploy, builtResources, variables.loading ? null : values, getAzureToken);
   const missingSettings = unsavedSettingKeys(PRIVAVD_IMAGE_RESOURCES, values);
   const lifecycle = deriveLifecycle(unmet, deployment.status === "loading" || variables.loading || access.status === "checking",
     deployment.deploying, variables.error, deployment.error, deployment.done, missingSettings);

@@ -10,9 +10,10 @@ import { useCardAppContext } from "../../components/useBaseCard";
 import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
 import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
-import { usePrivAvdDeployV2, type PrivAvdDeploy } from "../../hooks/util/usePrivAvdDeployV2";
-import { HOST_POOL_DEFAULT, PRIVAVD_PAW_DIR, pawDeployAccess } from "./config";
+import { usePrivAvdDeployV2, usePrivAvdDone, type PrivAvdDeploy } from "../../hooks/util/usePrivAvdDeployV2";
+import { HOST_POOL_DEFAULT, PRIVAVD_PAW_DIR, PRIVAVD_PAW_RESOURCES, pawDeployAccess } from "./config";
 import { canTransition, cardId, getBaseCardContext, initialCardContext, initialState, reducer, type Lifecycle, azureLoginCardId, githubLoginCardId, repoCardId } from "./stateMachine";
+import { fetchDeployReports } from "./api";
 
 export interface UsePawDeployV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
@@ -42,13 +43,13 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
   const { appContext, unmet, blockedSummary } = useCardAppContext(appStore, initialCardContext);
   const { githubApi, githubSession, fetchLog, target, selectedEnv } = useGithubTargetV2(appContext, { githubLoginCardId, repoCardId }, unmet.length === 0);
   const { azureAccount, tenantId, getAzureToken } = useAzureTokenV2(appContext, azureLoginCardId, unmet.length === 0);
-  const deployment = usePrivAvdDeployV2({
+  const lastDeploy = usePrivAvdDeployV2({
     dir: PRIVAVD_PAW_DIR,
     account: target?.account ?? null,
     repoName: target?.repository.name ?? "",
     selectedEnv,
-    githubApi,
     githubSession,
+    fetchDeployReports,
     getAzureToken,
   });
   const variables = useGithubVariablesV2({ target, api: githubApi });
@@ -66,6 +67,7 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
     imageName,
     enablePim: values.TF_VAR_ENABLE_PIM === "true",
   }, tfState));
+  const deployment = usePrivAvdDone(lastDeploy, PRIVAVD_PAW_RESOURCES, variables.loading ? null : values, getAzureToken);
   const lifecycle = deriveLifecycle(unmet, deployment.status === "loading" || variables.loading || access.status === "checking",
     deployment.deploying, variables.error, deployment.error, deployment.done);
   const unmetChanged = state.baseCardContext.unmetCardPrerequisites.length !== unmet.length

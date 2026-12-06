@@ -9,7 +9,6 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import BlockIcon from "@mui/icons-material/Block";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import { armResourceId, resourceGroupScope } from "../api/azureArm";
 import { getAzureResourceUrl } from "../logic/consoleUrls";
 import { getWorkflowRunUrl } from "../logic/github";
 import CollapsiblePanel from "./CollapsiblePanel";
@@ -24,7 +23,7 @@ import FailureLog from "./baseGithubActions/FailureLog";
 import RemoteTerminal from "./RemoteTerminal/RemoteTerminal";
 import type { UseGithubVariablesV2 } from "../hooks/useGithubVariablesV2";
 import CloudVariableDetailV2 from "../cards/CloudVariableDetailV2";
-import { settingResources, unsavedSettingKeys, usePrivAvdFound, type PrivAvdDeploy, type PrivAvdTarget } from "../hooks/util/usePrivAvdDeployV2";
+import { createdResources, privAvdArmPath, privAvdValue, settingResources, unsavedSettingKeys, usePrivAvdFound, type PrivAvdDeploy, type PrivAvdTarget } from "../hooks/util/usePrivAvdDeployV2";
 import type { AzureTokenGetter } from "../auth/msal";
 import type { CardChrome } from "../types";
 
@@ -179,24 +178,11 @@ export function PrivAvdDeployContent({
       .catch(console.error);
   }, [report?.deployLogId, report?.deployStatus, account, repoName, fetchLog]);
 
-  const valueOf = (resource: PrivAvdResource): string =>
-    resource.display ? resource.display(value)
-    : resource.hidden ? resource.defaultValue // Not shown, so a saved value can't be checked; always the default.
-    : (overrides[resource.key] ?? (variables.values[resource.key] || resource.defaultValue)).trim();
-  const value = (key: string) => {
-    const resource = resources.find((candidate) => candidate.key === key);
-    return resource ? valueOf(resource) : (variables.values[key] ?? "").trim();
-  };
+  const value = privAvdValue(resources, variables.values, overrides);
+  const valueOf = (resource: PrivAvdResource): string => value(resource.key);
   // The workflow doesn't report each resource, so they are looked up in Azure and linked once found.
   const subscriptionId = variables.values.AZURE_SUBSCRIPTION_ID ?? "";
-  const armPath = (resource: PrivAvdResource): string | null => {
-    const target = resource.arm?.(value);
-    if (!target || !subscriptionId) return null;
-    const id = target.type && target.name
-      ? armResourceId(subscriptionId, target.resourceGroup, target.type, target.name)
-      : resourceGroupScope(subscriptionId, target.resourceGroup);
-    return `${id}?api-version=${target.apiVersion}`;
-  };
+  const armPath = (resource: PrivAvdResource): string | null => privAvdArmPath(resource, value, subscriptionId);
   const paths = variables.loading ? [] : resources.map(armPath).filter((path): path is string => !!path);
   const found = usePrivAvdFound(paths, getAzureToken, report?.deployedAt);
   const exists = (resource: PrivAvdResource) => {
@@ -238,8 +224,7 @@ export function PrivAvdDeployContent({
       setEditing={(on) => setEditingKeys((keys) => (on ? [...keys, resource.key] : keys.filter((k) => k !== resource.key)))}
     />
   );
-  // What the workflow creates, as Private hosting environment 2 lists it: one group and what goes in it.
-  const created = resources.filter((resource) => !resource.lead && !resource.setting && !resource.hidden);
+  const created = createdResources(resources);
   const groupResource = created.find((resource) => resource.group);
   const groups: ResourceGroupData[] = groupResource
     ? [{

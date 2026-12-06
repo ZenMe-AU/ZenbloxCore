@@ -5,8 +5,8 @@
 
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { armExists } from "../../api/azureArm";
-import { fetchFailedStepUrl, type ApiProvider } from "../../api/github";
+import { armExists, armResourceId, resourceGroupScope } from "../../api/azureArm";
+import { fetchFailedStepUrl } from "../../api/github";
 import { ARM_SCOPES } from "../../config/azureConfig";
 import type { AzureTokenGetter } from "../../auth/msal";
 import type { GithubSession } from "../../components/baseGithubActions/api";
@@ -20,7 +20,9 @@ export type PrivAvdTarget = {
   selectedEnv: GhEnv | null;
 };
 
-type PrivAvdGithub = { githubApi: ApiProvider | null; githubSession: GithubSession | null };
+// The card's own deploy reports, newest first.
+export type FetchDeployReports = (token: string, account: Account, repo: string, envName: string, perPage: number, page: number) => Promise<(StageReport | null)[]>;
+type PrivAvdGithub = { githubSession: GithubSession | null; fetchDeployReports: FetchDeployReports };
 type PrivAvdAzure = { getAzureToken: AzureTokenGetter };
 
 export const DEPLOY_WORKFLOW = "deployPrivAvd.yml";
@@ -31,6 +33,7 @@ const MAX_WAIT_MS = 3 * 60 * 60_000; // The golden-image build alone runs for ov
 // The deploy state every PrivAVD card shares; each card adds its own cardId, requirements and label.
 export interface PrivAvdDeploy extends Pick<CardHook, "done" | "status" | "summary"> {
   report: Stage | null;
+  lastSuccess: Stage | null | undefined; // Looked up only after a failure; undefined while looking.
   failedStepUrl: string | null; // Where a failed deploy stopped in GitHub Actions, once looked up.
   deploying: boolean;
   error: string | null;
@@ -39,18 +42,29 @@ export interface PrivAvdDeploy extends Pick<CardHook, "done" | "status" | "summa
   refresh: () => Promise<void>; // Reads the deploy result from GitHub again, e.g. after a run started elsewhere.
 }
 
+const REPORTS_PER_PAGE = 100; // GitHub's maximum.
+
+async function findLastSuccess(read: (page: number) => Promise<(StageReport | null)[]>): Promise<StageReport | null> {
+  for (let page = 1; ; page++) {
+    const reports = await read(page);
+    const success = reports.find((report) => report?.stage.deployStatus === "success");
+    if (success) return success;
+    if (reports.length < REPORTS_PER_PAGE) return null;
+  }
+}
+
 function awaitingReport(startedAt: number, read: { data?: StageReport | null; dataUpdatedAt: number; errorUpdatedAt: number }): boolean {
   if (read.data && read.data.createdAt > startedAt) return false;
   if (read.errorUpdatedAt > Math.max(startedAt, read.dataUpdatedAt)) return false;
   return Math.max(read.dataUpdatedAt, read.errorUpdatedAt) < startedAt + MAX_WAIT_MS;
 }
 
-export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, githubApi, githubSession, getAzureToken }: PrivAvdTarget & PrivAvdGithub & PrivAvdAzure & { dir: string }): PrivAvdDeploy {
+export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, githubSession, fetchDeployReports, getAzureToken }: PrivAvdTarget & PrivAvdGithub & PrivAvdAzure & { dir: string }): PrivAvdDeploy {
   const terminal = useRemoteTerminal({ account, repoName, workflowId: DEPLOY_WORKFLOW, dir, planRunId: undefined, selectedEnv, githubSession, getAzureToken });
   const startTerminal = terminal.start;
 
   const envName = selectedEnv?.name;
-  const readable = !!githubApi && !!account && !!repoName && !!envName;
+  const readable = !!githubSession && !!account && !!repoName && !!envName;
   const queryKey = ["privavd_deploy", "report", account?.id, repoName, envName, dir] as const;
   const targetKey = JSON.stringify(queryKey);
 
@@ -62,7 +76,7 @@ export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, github
     enabled: readable,
     staleTime: Infinity,
     retry: false,
-    queryFn: () => githubApi!.fetchStageReport(account!, repoName, envName!, dir, "deploy"),
+    queryFn: async () => (await fetchDeployReports(githubSession!.token.reveal(), account!, repoName, envName!, 1, 1))[0] ?? null,
     refetchInterval: (current) => (startedHere && awaitingReport(startedHere.at, current.state) ? POLL_MS : false),
   });
   const report = query.data ?? null;
@@ -95,6 +109,13 @@ export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, github
     retry: false,
     queryFn: () => fetchFailedStepUrl(githubSession!.token.reveal(), account!, repoName, failedRunId!),
   });
+  const lastSuccess = useQuery({
+    queryKey: ["privavd_deploy", "last-success", account?.id, repoName, envName, dir, report?.createdAt],
+    enabled: readable && !!report && deployStatus !== "success",
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => findLastSuccess((page) => fetchDeployReports(githubSession!.token.reveal(), account!, repoName, envName!, REPORTS_PER_PAGE, page)),
+  });
   const done = deployStatus === "success";
   const status: CardStatus =
     loading || deploying ? "loading" : done ? "complete" : deployStatus === "failed" ? "error" : deployStatus === "cancelled" ? "warning" : "idle";
@@ -115,6 +136,7 @@ export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, github
     status,
     summary,
     report: report?.stage ?? null,
+    lastSuccess: lastSuccess.isLoading ? undefined : (lastSuccess.data?.stage ?? null),
     failedStepUrl: failedStep.data ?? null,
     deploying,
     error,
@@ -136,6 +158,50 @@ export function usePrivAvdFound(paths: readonly string[], getAzureToken: AzureTo
       return paths.filter((_, index) => exists[index]);
     },
   });
+}
+
+// A resource's value as the workflow will read it: unsaved edits first, then GitHub, then the default.
+export const privAvdValue = (resources: readonly PrivAvdResource[], values: Record<string, string>, overrides: Record<string, string> = {}) => {
+  const value = (key: string): string => {
+    const resource = resources.find((candidate) => candidate.key === key);
+    if (!resource) return (values[key] ?? "").trim();
+    return resource.display ? resource.display(value)
+      : resource.hidden ? resource.defaultValue // Not shown, so a saved value can't be checked; always the default.
+        : (overrides[key] ?? (values[key] || resource.defaultValue)).trim();
+  };
+  return value;
+};
+
+export function privAvdArmPath(resource: PrivAvdResource, value: (key: string) => string, subscriptionId: string): string | null {
+  const target = resource.arm?.(value);
+  if (!target || !subscriptionId) return null;
+  const id = target.type && target.name
+    ? armResourceId(subscriptionId, target.resourceGroup, target.type, target.name)
+    : resourceGroupScope(subscriptionId, target.resourceGroup);
+  return `${id}?api-version=${target.apiVersion}`;
+}
+
+// What the workflow creates, as Private hosting environment 2 lists it: one group and what goes in it.
+export const createdResources = (resources: readonly PrivAvdResource[]): PrivAvdResource[] =>
+  resources.filter((resource) => !resource.lead && !resource.setting && !resource.hidden);
+
+// A deploy that isn't a success still counts as done while everything it creates is in Azure and an earlier one succeeded.
+export function usePrivAvdDone(deploy: PrivAvdDeploy, resources: readonly PrivAvdResource[], values: Record<string, string> | null, getAzureToken: AzureTokenGetter): PrivAvdDeploy {
+  const fallback = !deploy.done && !!deploy.report;
+  const value = privAvdValue(resources, values ?? {});
+  const paths = fallback && values
+    ? createdResources(resources).map((resource) => privAvdArmPath(resource, value, values.AZURE_SUBSCRIPTION_ID ?? "")).filter((path): path is string => !!path)
+    : [];
+  const found = usePrivAvdFound(paths, getAzureToken, deploy.report?.deployedAt);
+  if (!fallback) return deploy;
+  const loading = { ...deploy, status: "loading", summary: "Loading status..." } as const;
+  if (found.isLoading) return loading;
+  const allFound = paths.length > 0 && paths.every((path) => found.data?.includes(path));
+  if (!allFound) return deploy;
+  if (deploy.lastSuccess === undefined) return loading;
+  if (!deploy.lastSuccess) return deploy;
+  const summary = `Deployed · last deploy ${deploy.report?.deployStatus === "cancelled" ? "cancelled" : "failed"}`;
+  return { ...deploy, done: true, status: "complete", summary };
 }
 
 // A setting filled in from the Prerequisites table, before Deploy.

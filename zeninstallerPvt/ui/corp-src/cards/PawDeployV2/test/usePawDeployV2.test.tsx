@@ -6,6 +6,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
@@ -58,7 +59,8 @@ async function renderHook(store: ReturnType<typeof createAppContext>) {
     return null;
   }
   const root = createRoot(document.createElement("div"));
-  const render = () => act(async () => root.render(<Harness />));
+  const client = new QueryClient();
+  const render = () => act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
   await render();
   return { card: () => card!, rerender: render, unmount: () => act(async () => root.unmount()) };
 }
@@ -67,7 +69,8 @@ async function renderCard(store: ReturnType<typeof createAppContext>) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
-  const render = () => act(async () => root.render(<ThemeProvider theme={theme}><PawDeployV2 {...store} /></ThemeProvider>));
+  const client = new QueryClient();
+  const render = () => act(async () => root.render(<QueryClientProvider client={client}><ThemeProvider theme={theme}><PawDeployV2 {...store} /></ThemeProvider></QueryClientProvider>));
   await render();
   const button = (text: string) => [...container.querySelectorAll("button")].find((element) => element.textContent?.includes(text));
   return {

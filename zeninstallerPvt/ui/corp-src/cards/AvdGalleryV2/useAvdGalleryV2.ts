@@ -12,7 +12,7 @@ import { useCardAppContext } from "../../components/useBaseCard";
 import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
 import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
-import { unsavedSettingKeys, usePrivAvdDeployV2, type PrivAvdDeploy } from "../../hooks/util/usePrivAvdDeployV2";
+import { unsavedSettingKeys, usePrivAvdDeployV2, usePrivAvdDone, type PrivAvdDeploy } from "../../hooks/util/usePrivAvdDeployV2";
 import {
   canTransition,
   cardId,
@@ -26,6 +26,7 @@ import {
   repoCardId,
 } from "./stateMachine";
 import { avdGalleryAccess, GALLERY_GROUP_DEFAULT, PRIVAVD_GALLERY_DIR, PRIVAVD_GALLERY_RESOURCES } from "./config";
+import { fetchDeployReports } from "./api";
 
 export interface UseAvdGalleryV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
@@ -76,13 +77,13 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   const { appContext, unmet, blockedSummary } = useCardAppContext(appStore, initialCardContext);
   const { githubApi, githubSession, fetchLog, target, selectedEnv } = useGithubTargetV2(appContext, { githubLoginCardId, repoCardId }, unmet.length === 0);
   const { azureAccount, tenantId, getAzureToken } = useAzureTokenV2(appContext, azureLoginCardId, unmet.length === 0);
-  const deployment = usePrivAvdDeployV2({
+  const lastDeploy = usePrivAvdDeployV2({
     dir: PRIVAVD_GALLERY_DIR,
     account: target?.account ?? null,
     repoName: target?.repository.name ?? "",
     selectedEnv,
-    githubApi,
     githubSession,
+    fetchDeployReports,
     getAzureToken,
   });
   const variables = useGithubVariablesV2({ target, api: githubApi });
@@ -101,6 +102,7 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
     retry: false,
     queryFn: () => listLocations(azureAccount!, subscriptionId, tenantId),
   });
+  const deployment = usePrivAvdDone(lastDeploy, PRIVAVD_GALLERY_RESOURCES, variables.loading ? null : values, getAzureToken);
   const missingSettings = unsavedSettingKeys(PRIVAVD_GALLERY_RESOURCES, values);
   const lifecycle = deriveLifecycle({
     unmet,
