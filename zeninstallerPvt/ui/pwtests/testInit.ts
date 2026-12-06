@@ -21,6 +21,7 @@ export const GRAPH_APP_ROLE_ASSIGNMENT_SCOPE = `${MICROSOFT_GRAPH_URL}/approleas
 /* GITHUB_TOKEN must be configured in web/.env file due to Github commit security */
 // #TODO: make sure the subscription ID is correctly configured for the local tenant
 export const SUBSCRIPTION_ID = "Zenme Azure 1";
+export const COMPANY_SHORT_CODE = "pwtestsV2";
 
 // Repo names to be used repo creation
 export const TEST_REPO_MAIN = "pwtestsV2"; // creating repo with env variables

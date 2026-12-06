@@ -4,230 +4,141 @@
  */
 
 // UI component: ../../../corp-src/cards/CoreInfraV2/CoreInfraV2.tsx
-import { expect } from "@playwright/test";
+import { expect, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
-import { CORP_URL, SUBSCRIPTION_ID, TEST_REPO_MAIN } from "../../testInit";
-import { expectSnapshot, expectVisibleWithin, safePathSegment } from "../../../../../.playwright/testHelper.js";
+import { expectSnapshot, safePathSegment } from "../../../../../.playwright/testHelper.js";
+import { COMPANY_SHORT_CODE, CORP_URL, SUBSCRIPTION_ID, TEST_DNS_DOMAIN, TEST_REPO_MAIN } from "../../testInit";
+import { getCoreResourceGroupName, getCoreStorageAccountName } from "../../../corp-src/logic/naming.ts";
 import {
-	expandAzureAppRegistrationCardV2 as expandAzureAppRegistrationCard,
-	expandAzureLoginCardV2 as expandAzureLoginCard,
-	expandAzureSubscriptionCardV2 as expandAzureSubscriptionCard,
-	expandRepoCardV2 as expandRepoCard,
-} from "../util/cardHelperV2.mts";
-import { checkRepoExists, chooseExistingRepo, createNewRepo } from "../util/testHelperV2.mts";
+  appRegistrationAction,
+  completeAppRegistrationPrerequisites,
+  expectCardComplete,
+  recheckAppRegistrationAccess,
+} from "../util/appRegistrationV2Helper.mts";
+import { expandAzureAppRegistrationCardV2, expandCoreInfraCardV2 } from "../util/cardHelperV2.mts";
 import { restoreAzureV2SessionStorage, restoreGithubV2SessionStorage } from "../util/setupHelperV2.mts";
-import { coreInfraStepLabels, expectSuccessfulSteps } from "../util/mockTestHelperV2.mts";
+
+test.describe.configure({ mode: "serial", retries: 0 });
 
 test("Happy path", async ({ page, context }, testInfo) => {
-  await runHappyPath({ page, context }, testInfo);
+  test.setTimeout(1_800_000);
+  const card = await test.step("Complete prerequisite cards and prepare the hosting card", () =>
+    prepareCoreInfraCard(page, context, testInfo));
+  await runHappyPath(page, card, testInfo);
 });
 
-async function runHappyPath({ page, context }: { page: import("@playwright/test").Page; context: import("@playwright/test").BrowserContext }, testInfo: import("@playwright/test").TestInfo): Promise<void> {
-  const viewportName = getViewportName(testInfo);
-  const companyShortCode = process.env.PWTESTS_CORE_INFRA_COMPANY_CODE?.trim() ?? "";
-  expect(
-    companyShortCode,
-    "Set PWTESTS_CORE_INFRA_COMPANY_CODE to a unique lowercase 3-14 character code so the default storage name fits Azure's 24-character limit."
-  ).toMatch(/^[a-z0-9]{3,14}$/);
-  test.setTimeout(600_000);
-  let setupAlreadyExists = false;
-
-  await test.step("Prepare the selected Azure subscription", async () => {
-    await prepareExistingAzureSubscription(page, context, viewportName);
-  });
-
-  const terraformCard = page.locator("#card-core_infra_v2");
-
-  await test.step("Open backend card where core infrastructure does not exist", async () => {
-    await expectVisibleWithin(terraformCard.getByText("Company short code"), "Company short code field", 50_000);
-
-    setupAlreadyExists = await terraformCard
-      .getByRole("button", { name: "Re-run" })
-      .isVisible()
-      .catch(() => false);
-    if (setupAlreadyExists) {
-      await expectVisibleWithin(terraformCard.getByRole("button", { name: "Re-run" }), "Re-run button", 50_000);
-      await expectSnapshot(page, terraformCard, testInfo, "already-existing-start", viewportName);
-    } else {
-      const companyInput = terraformCard.getByRole("textbox", { name: "COMPANY_SHORT_CODE", exact: true });
-      await companyInput.fill(companyShortCode);
-      const saveVariablesButton = terraformCard.getByRole("button", { name: /^Save\s+(?:\d+\s+)?variables?$/ });
-      if (await saveVariablesButton.isEnabled()) {
-        await saveVariablesButton.click();
-        await expect(terraformCard.getByRole("button", { name: /^Save\s+variables$/ })).toBeDisabled({ timeout: 60_000 });
-      }
-      await expect(companyInput).toHaveValue(companyShortCode);
-      await terraformCard.getByRole("button", { name: "Edit Storage account", exact: true }).click();
-      const storageInput = terraformCard.getByRole("textbox", { name: "Storage account", exact: true });
-      await expect(storageInput).toHaveValue(`zbcore${companyShortCode}stor`);
-      await expect(terraformCard.getByRole("button", { name: "Create private hosting environment", exact: true })).toBeDisabled();
-      await terraformCard.getByRole("button", { name: "Confirm Storage account", exact: true }).click();
-      await expect(storageInput).toBeHidden({ timeout: 60_000 });
-      await expectVisibleWithin(terraformCard.getByText("Create private hosting environment"), "Create private hosting environment button", 50_000);
-      await expectSnapshot(page, terraformCard, testInfo, "not-setup-start", viewportName);
-    }
-  });
-
-  await test.step("Provision the Terraform state backend", async () => {
-    const card = page.locator("#card-core_infra_v2");
-    await card.getByRole("button", {
-      name: setupAlreadyExists ? "Re-run" : "Create private hosting environment",
-      exact: true,
-    }).click();
-    await expect(card.getByText("Running...", { exact: true })).toBeHidden({ timeout: 500_000 });
-
-    await expectSuccessfulSteps(card, coreInfraStepLabels(companyShortCode));
-    for (const key of ["TF_STATE_RESOURCE_GROUP", "TF_STATE_STORAGE_ACCOUNT", "TF_STATE_CONTAINER"]) {
-      await expect(card.getByText(key, { exact: true })).toHaveCount(0);
-    }
-    await expect(card.getByRole("button", { name: /^Save variables?$/ })).toBeDisabled({ timeout: 60_000 });
-    await expectVisibleWithin(card.getByRole("button", { name: "Start over" }), "Start over button", 50_000);
-    await expect(card.getByText(/Failed|Consent redirect failed|Additional consent required/i)).toHaveCount(0);
-    await expectSnapshot(page, card, testInfo, "provisioned", viewportName);
-  });
-
-  await test.step("Verify the completed card state", async () => {
-    let card = page.locator("#card-core_infra_v2");
-    const resources = card.getByText("Resources", { exact: true });
-    if (!(await resources.isVisible().catch(() => false))) {
-      await card.getByRole("button", { name: "Start over" }).click();
-      await page.reload();
-      card = page.locator("#card-core_infra_v2");
-      if (
-        !(await card
-          .getByText("Company short code")
-          .isVisible()
-          .catch(() => false))
-      ) {
-        await card.getByText("Private hosting environment", { exact: true }).click();
-      }
-    }
-    await expectVisibleWithin(card.getByText("Terraform state backend", { exact: true }), "Terraform state backend title", 50_000);
-    await expectVisibleWithin(card.getByText(`Resource group: zbcore-${companyShortCode}-rg`, { exact: true }), "Persisted resource-group status", 50_000);
-    await expectVisibleWithin(card.getByText(`zbcore${companyShortCode}stor`, { exact: true }), "Persisted storage-account name", 50_000);
-    await expectVisibleWithin(card.getByText(/^State container: terraformstate$/, { exact: true }), "Persisted state-container name", 50_000);
-    await expectVisibleWithin(card.getByRole("button", { name: "Re-run" }), "Re-run button", 50_000);
-    await expectSnapshot(page, card, testInfo, "end", viewportName);
-  });
-
-  await test.step("Re-run existing core infrastructure setup", async () => {
-    const card = page.locator("#card-core_infra_v2");
-    const resources = card.getByText("Resources", { exact: true });
-
-    if (!(await resources.isVisible().catch(() => false))) {
-      await card.getByRole("button", { name: "Start over" }).click();
-    }
-
-    await expectVisibleWithin(resources, "Infrastructure resources", 50_000);
-    const rerunButton = card.getByRole("button", { name: "Re-run" });
-    await expectVisibleWithin(rerunButton, "Re-run button", 50_000);
-    await rerunButton.click();
-    await expect(card.getByText("Running...", { exact: true })).toBeHidden({ timeout: 500_000 });
-    await expectSuccessfulSteps(card, coreInfraStepLabels(companyShortCode));
-    for (const stepLabel of [
-      `Create resource group zbcore-${companyShortCode}-rg`,
-      `Create Log Analytics workspace zbcore-${companyShortCode}-law`,
-      `Create storage account zbcore${companyShortCode}stor`,
-    ]) {
-      const row = card.getByText(stepLabel, { exact: true }).locator("../..");
-      await expect(row).toContainText("Already exists");
-    }
-    await expect(card.getByText("Lock the storage account against deletion", { exact: true }).locator("../..")).toContainText("Already locked");
-    await expect(card.getByText("Send state writes and deletes to the workspace", { exact: true }).locator("../..")).toContainText("Already configured");
-    await expectVisibleWithin(card.getByText("Already exists", { exact: true }).first(), "Already exists status", 50_000);
-    await expectVisibleWithin(card.getByRole("button", { name: "Start over" }), "Start over button", 50_000);
-    await expect(card.getByText(/Failed|Consent redirect failed|Additional consent required/i)).toHaveCount(0);
-    await expectSnapshot(page, card, testInfo, "rerun-complete", viewportName);
-  });
-}
-
-async function prepareExistingAzureSubscription(
-  page: import("@playwright/test").Page,
-  context: import("@playwright/test").BrowserContext,
-  viewportName: string
-) {
+async function prepareCoreInfraCard(page: Page, context: BrowserContext, testInfo: TestInfo): Promise<Locator> {
+  const repoName = safePathSegment(`${TEST_REPO_MAIN}-${getViewportName(testInfo)}`);
   await restoreGithubV2SessionStorage(context);
   await restoreAzureV2SessionStorage(context);
   await page.goto(CORP_URL);
+  await completeAppRegistrationPrerequisites(page, repoName, SUBSCRIPTION_ID, { requireExistingRepo: true });
 
-  const azureCard = await expandAzureLoginCard(page);
-  const tenantSelect = azureCard.getByRole("combobox", { name: "Tenant" });
-  await expectVisibleWithin(tenantSelect, "Azure tenant selector", 50_000);
-  const tenantId = (await tenantSelect.locator("input").inputValue()).trim();
-  expect(tenantId, "The restored Azure tenant ID should not be empty").not.toBe("");
-  await tenantSelect.click();
-  await page.getByRole("option").filter({ hasText: tenantId }).click();
-
-	const repoCard = await expandRepoCard(page);
-	const repoName = safePathSegment(`${TEST_REPO_MAIN}-${viewportName}`);
-	if (!(await checkRepoExists(page, repoCard, repoName))) {
-		await createNewRepo(page, repoCard, repoName);
-	}
-	await chooseExistingRepo(page, repoCard, repoName);
-
-	await expect(repoCard.getByText("Loading environments...", { exact: true })).toBeHidden({ timeout: 120_000 });
-	await repoCard.getByText("PROD", { exact: true }).click();
-	const createBranchButton = repoCard.getByRole("button", { name: "Create New Branch: PROD" });
-	const subscriptionCard = await expandAzureSubscriptionCard(page);
-	const selectEnvironmentMessage = subscriptionCard.getByText(
-		"Select a repository & environment to save the tenant and subscription to GitHub.",
-		{ exact: true },
-	);
-	await expect.poll(async () => await createBranchButton.isVisible() || await selectEnvironmentMessage.count() === 0, {
-		timeout: 30_000,
-		message: "PROD branch state did not finish loading",
-	}).toBeTruthy();
-	if (await createBranchButton.isVisible()) {
-		await expect(createBranchButton).toBeEnabled();
-		await createBranchButton.click();
-		await expect(createBranchButton).toBeHidden({ timeout: 30_000 });
-		await expect(repoCard.getByText("Failed to create branch", { exact: true })).toHaveCount(0);
-	}
-
-  await expect(selectEnvironmentMessage).toHaveCount(0);
-  await expectVisibleWithin(subscriptionCard.getByText(/Pick the subscription to deploy into\./i), "Subscription card prompt", 50_000);
-  await expect(subscriptionCard.getByText("Loading subscriptions...", { exact: true })).toBeHidden({ timeout: 60_000 });
-  await expectVisibleWithin(subscriptionCard.getByRole("combobox"), "Azure subscription selector", 50_000);
-  const subscriptionSelect = subscriptionCard.getByRole("combobox");
-  await subscriptionSelect.click();
-  const subscriptionOption = page.getByRole("option").filter({ hasText: SUBSCRIPTION_ID });
-  await expectVisibleWithin(subscriptionOption, `Subscription ${SUBSCRIPTION_ID} option`, 50_000);
-  await subscriptionOption.click();
-  await expect(subscriptionCard.getByRole("progressbar")).toHaveCount(0, { timeout: 60_000 });
-  const pendingSave = subscriptionCard.getByRole("button", { name: "Save 3 variables", exact: true });
-  const cleanSave = subscriptionCard.getByRole("button", { name: "Save variables", exact: true });
-  await expectVisibleWithin(pendingSave, "Save all three Azure target variables", 60_000);
-  await expect(pendingSave).toBeEnabled();
-  await pendingSave.click();
-  await expect(cleanSave).toBeDisabled({ timeout: 60_000 });
-
-  const appRegistrationCard = await expandAzureAppRegistrationCard(page);
-  const coreInfraCard = page.locator("#card-core_infra_v2");
-  await coreInfraCard.getByText("Private hosting environment", { exact: true }).click();
-  const appRegistrationRequirement = coreInfraCard.getByText("Complete the Azure app registration", { exact: true });
-  const connectionInputs = appRegistrationCard.locator('[data-sensitive="true"] input');
-  await expect(connectionInputs).toHaveCount(2, { timeout: 50_000 });
-  await expect
-    .poll(
-      async () =>
-        !(await appRegistrationRequirement.isVisible()) ||
-        (await appRegistrationCard
-          .getByText(/\d+ not configured|doesn't exist in the selected tenant|Missing on the selected subscription|doesn't match AZURE_CLIENT_ID/i)
-          .count()) > 0,
-      { timeout: 60_000 }
-    )
-    .toBe(true);
-  if (await appRegistrationRequirement.isVisible()) {
-    const appNameInput = appRegistrationCard.locator("input:visible").first();
-    await expectVisibleWithin(appNameInput, "App registration name input", 50_000);
-    await appNameInput.fill(safePathSegment(`zeninstaller-${repoName}-${Date.now().toString(36)}`));
-    await appRegistrationCard.getByRole("button", { name: /^(?:Create app registration|Grant Reader access on this subscription)$/ }).click();
-    await expectVisibleWithin(appRegistrationCard.getByRole("button", { name: "Try again" }), "App registration completion", 300_000);
-    await expectVisibleWithin(
-      appRegistrationCard.getByText(/Connection details saved(?: — no changes needed)?\./i),
-      "Saved app registration connection details",
-      60_000
-    );
+  const appCard = await expandAzureAppRegistrationCardV2(page);
+  const appStatus = page.locator("#card-title-azure_app_registration_v2 .visually-hidden");
+  const appAction = appRegistrationAction(appCard);
+  await expect(appStatus, "App registration did not finish checking its prerequisites")
+    .toHaveText(/^(Ready|Complete|Error|Commit)$/, { timeout: 120_000 });
+  await expect(appStatus, "App registration must be ready or complete").toHaveText(/^(Ready|Complete)$/);
+  if ((await appStatus.textContent())?.trim() !== "Complete") {
+    const prerequisites = appCard.locator('button[aria-controls="azure-app-registration-v2-prerequisites"]');
+    if (await prerequisites.getAttribute("aria-expanded") === "false") await prerequisites.click();
+    const appName = appCard.getByRole("textbox", { name: "App registration name", exact: true });
+    await expect(appName).toBeVisible();
+    if (!(await appName.inputValue()).trim()) await appName.fill(safePathSegment(`zeninstaller-${repoName}`));
+    await recheckAppRegistrationAccess(appCard, appAction, testInfo);
+    await appAction.click();
+    await expect(appCard.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 300_000 });
   }
-  await expect(appRegistrationRequirement).toBeHidden({ timeout: 60_000 });
+  for (const id of ["github_login_v2", "repo_v2", "azure_login_v2", "azure_subscription_v2", "azure_app_registration_v2"]) {
+    await expectCardComplete(page, id);
+  }
+
+  const card = await expandCoreInfraCardV2(page);
+  const settings = card.locator('button[aria-controls="core-environment-v2-settings"]');
+  await expect(settings).toBeVisible({ timeout: 120_000 });
+  if (await settings.getAttribute("aria-expanded") === "false") await settings.click();
+  const settingsPanel = card.locator("#core-environment-v2-settings");
+  await expect(page.locator("#card-title-core_infra_v2 .visually-hidden")).toHaveText(/^(Ready|Complete|Error)$/, { timeout: 120_000 });
+  await expect(settingsPanel.getByRole("progressbar", { name: "Loading variables" })).toBeHidden({ timeout: 60_000 });
+  const companyCode = card.getByRole("textbox", { name: "COMPANY_SHORT_CODE", exact: true });
+  const domain = card.getByRole("textbox", { name: "DNS Domain", exact: true });
+  await expect(companyCode).toBeVisible();
+  await expect(domain).toBeVisible();
+  for (const [input, value, label] of [[companyCode, COMPANY_SHORT_CODE, "company code"], [domain, TEST_DNS_DOMAIN, "domain"]] as const) {
+    const saved = await input.inputValue();
+    expect(saved === "" || saved === value, `The existing ${label} differs from the configured test value`).toBe(true);
+    if (!saved) await input.fill(value);
+  }
+  const save = settingsPanel.getByRole("button", { name: /^Save(?: \d+)? variables?$/ });
+  await expect(save).toBeVisible();
+  if (await save.isEnabled()) await save.click();
+  await expect(settingsPanel.getByRole("button", { name: "Save variables", exact: true })).toBeDisabled({ timeout: 60_000 });
+  await expect(companyCode).toHaveValue(COMPANY_SHORT_CODE);
+  await expect(domain).toHaveValue(TEST_DNS_DOMAIN);
+  await expect(card.getByRole("button", { name: /^(Create private hosting environment|Re-run)$/ }))
+    .toBeEnabled({ timeout: 120_000 });
+  return card;
+}
+
+async function runHappyPath(page: Page, card: Locator, testInfo: TestInfo): Promise<void> {
+  const viewportName = getViewportName(testInfo);
+  await expectSnapshot(page, card, testInfo, "start", viewportName);
+
+  await test.step("Create the private hosting environment", async () => {
+    await runHosting(card);
+    await expectCardComplete(page, "core_infra_v2");
+    await expectSavedResults(card);
+    await expectSnapshot(page, card, testInfo, "provisioned", viewportName);
+  });
+
+  await test.step("Verify the saved setup after reload", async () => {
+    await page.reload();
+    card = await expandCoreInfraCardV2(page);
+    await expectCardComplete(page, "core_infra_v2");
+    const group = card.getByRole("region", { name: getCoreResourceGroupName(COMPANY_SHORT_CODE), exact: true });
+    await expect(group.getByRole("row").filter({ hasText: getCoreStorageAccountName(COMPANY_SHORT_CODE) })).toContainText("Exists");
+    await expect(group.getByRole("row").filter({ hasText: "terraformstate" })).toContainText("Exists");
+    await expect(group.getByRole("row").filter({ hasText: TEST_DNS_DOMAIN })).toContainText("Exists");
+    const settings = card.locator('button[aria-controls="core-environment-v2-settings"]');
+    if (await settings.getAttribute("aria-expanded") === "false") await settings.click();
+    await expect(card.getByRole("textbox", { name: "COMPANY_SHORT_CODE", exact: true })).toHaveValue(COMPANY_SHORT_CODE);
+    await expect(card.getByRole("textbox", { name: "DNS Domain", exact: true })).toHaveValue(TEST_DNS_DOMAIN);
+    await expectSavedResults(card);
+    await expect(card.getByRole("button", { name: "Re-run", exact: true })).toBeEnabled({ timeout: 120_000 });
+    await expectSnapshot(page, card, testInfo, "reloaded", viewportName);
+  });
+
+  await test.step("Re-run the existing setup", async () => {
+    await runHosting(card);
+    await expectCardComplete(page, "core_infra_v2");
+    await expectSavedResults(card);
+    await expectSnapshot(page, card, testInfo, "end", viewportName);
+  });
+}
+
+async function expectSavedResults(card: Locator): Promise<void> {
+  const toggle = card.locator('button[aria-controls="private-hosting-v2-connection-details"]');
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+  const results = card.getByRole("region", { name: "Results saved to GitHub" });
+  for (const name of ["ZenInstaller Private App Client ID", "Web PubSub Endpoint", "Web PubSub Client ID",
+    "Web PubSub Tenant ID", "API URL", "App Insights Connection String"]) {
+    await expect(results.getByRole("textbox", { name, exact: true })).not.toHaveValue("", { timeout: 120_000 });
+  }
+  await expect(results.getByRole("button", { name: "Save variables", exact: true })).toBeDisabled({ timeout: 120_000 });
+  const settings = card.locator('button[aria-controls="core-environment-v2-settings"]');
+  if (await settings.getAttribute("aria-expanded") === "false") await settings.click();
+  await expect(card.locator("#core-environment-v2-settings").getByRole("button", { name: "Save variables", exact: true }))
+    .toBeDisabled({ timeout: 120_000 });
+}
+
+async function runHosting(card: Locator): Promise<void> {
+  const action = card.getByRole("button", { name: /^(Create private hosting environment|Re-run)$/ });
+  await expect(action).toBeEnabled({ timeout: 120_000 });
+  await action.click();
+  for (const stage of ["core_infra", "create_domain", "private_frontend_infra", "remote_terminal_infra"]) {
+    const stageButton = card.locator(`button[aria-controls="deployment-stage-${stage}"]`);
+    await expect(stageButton).toContainText(/Completed|Failed|Action required/, { timeout: 900_000 });
+    await expect(stageButton).toContainText("Completed");
+  }
 }

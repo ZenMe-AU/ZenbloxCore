@@ -12,7 +12,7 @@ export async function expectCardComplete(page: Page, id: string): Promise<void> 
   await expect(page.locator(`#card-title-${id} .visually-hidden`), `${id} must be complete`).toHaveText("Complete", { timeout: 120_000 });
 }
 
-export async function completeAppRegistrationPrerequisites(page: Page, repoName: string, subscription: string): Promise<void> {
+export async function completeAppRegistrationPrerequisites(page: Page, repoName: string, subscription: string, options: { requireExistingRepo?: boolean } = {}): Promise<void> {
   const azureCard = await expandAzureLoginCardV2(page);
   await expect(azureCard.getByText(/Signed in as/i)).toBeVisible({ timeout: 50_000 });
   const tenantId = await waitForConfirmedAzureTenantV2(page);
@@ -20,7 +20,10 @@ export async function completeAppRegistrationPrerequisites(page: Page, repoName:
   await expectCardComplete(page, "github_login_v2");
 
   const repoCard = await expandRepoCardV2(page);
-  if (!(await checkRepoExists(page, repoCard, repoName))) await createNewRepo(page, repoCard, repoName);
+  if (!(await checkRepoExists(page, repoCard, repoName))) {
+    if (options.requireExistingRepo) throw new Error(`The required test repository "${repoName}" does not exist.`);
+    await createNewRepo(page, repoCard, repoName);
+  }
   await chooseExistingRepo(page, repoCard, repoName);
   await expect(repoCard.getByText("Loading environments...", { exact: true })).toBeHidden({ timeout: 120_000 });
   const prod = repoCard.getByRole("button", { name: "PROD", exact: true });
