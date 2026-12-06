@@ -429,9 +429,11 @@ export function isInternalTenantMember(user: SignedInUserMembership): boolean {
 }
 
 // Only members without EXT is treated as internal staff.
-export async function isSignedInUserInternalMember(account: AzureAccount, overrideTenantId?: string): Promise<boolean> {
+export async function isSignedInUserInternalMember(account: AzureAccount, overrideTenantId?: string, signal?: AbortSignal): Promise<boolean> {
   const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-  const user: SignedInUserMembership = await gFetch(token, GRAPH, "/me?$select=userType,userPrincipalName");
+  signal?.throwIfAborted();
+  const user: SignedInUserMembership = await gFetch(token, GRAPH, "/me?$select=userType,userPrincipalName", { signal });
+  if (!user?.userType || !user.userPrincipalName) throw new Error("Graph did not return the signed-in user's type and user principal name");
   return isInternalTenantMember(user);
 }
 
@@ -462,10 +464,7 @@ export async function listUsersManagedBySignedInUser(account: AzureAccount, over
     .sort((a: EntraUser, b: EntraUser) => a.displayName.localeCompare(b.displayName));
 }
 
-// Access Pass V2 lists privileged accounts managed by the signed-in user's direct reports.
-export async function listSecondLevelPrivilegedUsers(account: AzureAccount, groupName: string, overrideTenantId?: string, signal?: AbortSignal): Promise<EntraUser[]> {
-  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-  signal?.throwIfAborted();
+async function getUniqueAccessPassGroupId(token: string, groupName: string, signal?: AbortSignal): Promise<string> {
   const filter = `displayName eq '${groupName.replace(/'/g, "''")}'`;
   const groups: { value?: { id: string }[]; "@odata.nextLink"?: string } =
     await gFetch(token, GRAPH, `/groups?$filter=${encodeURIComponent(filter)}&$select=id&$top=2`, { signal });
@@ -474,6 +473,25 @@ export async function listSecondLevelPrivilegedUsers(account: AzureAccount, grou
   if (groups.value.length !== 1 || groups["@odata.nextLink"]) throw new Error(`More than one ${groupName} group was found in this tenant.`);
   const groupId = groups.value[0].id;
   if (!groupId) throw new Error(`The ${groupName} group has no ID`);
+  return groupId;
+}
+
+export async function isSignedInUserInAccessPassGroup(account: AzureAccount, groupName: string, overrideTenantId?: string, signal?: AbortSignal): Promise<boolean> {
+  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
+  signal?.throwIfAborted();
+  const groupId = await getUniqueAccessPassGroupId(token, groupName, signal);
+  const membership: { value?: string[] } = await gFetch(token, GRAPH, "/me/checkMemberGroups", {
+    method: "POST", body: JSON.stringify({ groupIds: [groupId] }), signal,
+  });
+  if (!Array.isArray(membership?.value)) throw new Error("Graph returned an invalid group membership result");
+  return membership.value.includes(groupId);
+}
+
+// Access Pass V2 lists privileged accounts managed by the signed-in user's direct reports.
+export async function listSecondLevelPrivilegedUsers(account: AzureAccount, groupName: string, overrideTenantId?: string, signal?: AbortSignal): Promise<EntraUser[]> {
+  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
+  signal?.throwIfAborted();
+  const groupId = await getUniqueAccessPassGroupId(token, groupName, signal);
 
   const directReports = async (path: string): Promise<EntraUser[]> => {
     const users: EntraUser[] = [];

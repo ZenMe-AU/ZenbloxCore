@@ -41,6 +41,33 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
     dispatch, canCreate, canConfirmUser, canMarkCardComplete, markCardComplete, confirmUser, createPass, requestAccessPassConsent, refresh, goToPage,
   } = privateContext;
   const pagedUsers = managerUsers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  if (membership !== "member") {
+    return (
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <Intro />
+        {membership === "checking" ? (
+          <Typography role="status">Checking internal user status and PrivilegedAccounts membership...</Typography>
+        ) : (
+          <Box sx={{ "& .MuiTypography-root": { overflowWrap: "anywhere" } }}>
+            <WarningNotice message={membership === "non-member"
+              ? "The signed-in user must belong to PrivilegedAccounts to use this card."
+              : membership === "external" ? "The signed-in user must be an internal tenant member to use this card."
+              : `Could not verify user access. ${membershipError ?? ""}`}>
+              <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, pl: 3 }}>
+                <Button size="small" variant="outlined" onClick={retryMembershipCheck}>Retry membership check</Button>
+                {membershipError?.toLowerCase().includes("consent") && (
+                  <Button size="small" variant="outlined" onClick={() => void requestAccessPassConsent()}>Grant consent</Button>
+                )}
+              </Box>
+            </WarningNotice>
+          </Box>
+        )}
+        <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+          <Button variant="contained" disabled>Mark Card Complete</Button>
+        </Box>
+      </Box>
+    );
+  }
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
       <Intro />
@@ -189,21 +216,11 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
         )}
       </Box>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-        {membership === "external" && (
-          <WarningNotice message="Please login with one of the above internal admin accounts to mark this card as complete." />
-        )}
-        {membership === "error" && (
-          <WarningNotice message={`Could not verify internal membership. Marking the card complete is disabled. ${membershipError ?? ""}`}>
-            <Button onClick={retryMembershipCheck}>Retry membership check</Button>
-          </WarningNotice>
-        )}
         <Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 1.5 }}>
-          {membership !== "external" && membership !== "error" && (
-            <Typography role="status" color="text.primary">
-              Access to backup administrators have been verified, we are ready to lock down the environment.
-            </Typography>
-          )}
-          <Button variant="contained" disabled={!canMarkCardComplete} onClick={markCardComplete}>
+          <Typography role="status" color="text.primary">
+            Access to backup administrators have been verified, we are ready to lock down the environment.
+          </Typography>
+          <Button variant="contained" disabled={!canMarkCardComplete} onClick={() => void markCardComplete()}>
             {cardCompleted ? "Mark Card Incomplete" : "Mark Card Complete"}
           </Button>
         </Box>

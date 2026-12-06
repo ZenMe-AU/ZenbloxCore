@@ -5,7 +5,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AccountInfo } from "@azure/msal-browser";
-import { listSecondLevelPrivilegedUsers } from "../api/azureGraph";
+import { isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listSecondLevelPrivilegedUsers } from "../api/azureGraph";
 
 vi.mock("../auth/msal", () => ({ getToken: vi.fn(async () => "token") }));
 
@@ -15,6 +15,41 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const graph = "https://graph.microsoft.com/v1.0";
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("isSignedInUserInternalMember", () => {
+  it.each([
+    [{ userType: "Member", userPrincipalName: "staff@example.com" }, true],
+    [{ userType: "Guest", userPrincipalName: "guest@example.com" }, false],
+    [{ userType: "Member", userPrincipalName: "guest#EXT#@example.com" }, false],
+  ])("checks the signed-in user's tenant membership", async (user, expected) => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(user)));
+    await expect(isSignedInUserInternalMember(account, "tenant")).resolves.toBe(expected);
+  });
+
+  it("rejects an incomplete user profile", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ userType: "Member" })));
+    await expect(isSignedInUserInternalMember(account, "tenant")).rejects.toThrow("did not return");
+  });
+});
+
+describe("isSignedInUserInAccessPassGroup", () => {
+  it.each([true, false])("checks the signed-in user's group membership (member=%s)", async (member) => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/groups?")) return json({ value: [{ id: "privileged" }] });
+      expect(url).toBe(`${graph}/me/checkMemberGroups`);
+      expect(JSON.parse(String(init?.body))).toEqual({ groupIds: ["privileged"] });
+      return json({ value: member ? ["privileged"] : [] });
+    }));
+    await expect(isSignedInUserInAccessPassGroup(account, "PrivilegedAccounts", "tenant")).resolves.toBe(member);
+  });
+
+  it("fails closed when the group lookup or membership check fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.includes("/groups?")
+      ? json({ value: [{ id: "privileged" }] })
+      : json({ error: "denied" }, 403)));
+    await expect(isSignedInUserInAccessPassGroup(account, "PrivilegedAccounts", "tenant")).rejects.toThrow("403");
+  });
+});
 
 describe("listSecondLevelPrivilegedUsers", () => {
   it("returns only second-level adm_ accounts in the group, across pages", async () => {

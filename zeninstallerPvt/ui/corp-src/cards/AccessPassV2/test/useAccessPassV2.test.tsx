@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   listSecondLevelPrivilegedUsers: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
   resetUserPassword: vi.fn(), deleteUserAuthenticationMethod: vi.fn(), createTemporaryAccessPassForUser: vi.fn(),
   temporaryAccessPassMethodExists: vi.fn(), getMsal: vi.fn(), generateRandomPassword: vi.fn(),
-  isSignedInUserInternalMember: vi.fn(),
+  isSignedInUserInAccessPassGroup: vi.fn(), isSignedInUserInternalMember: vi.fn(),
 }));
 vi.mock("../../../api/azureGraph", () => mocks);
 vi.mock("../../../auth/msal", () => ({ getMsal: mocks.getMsal }));
@@ -49,6 +49,7 @@ describe("useAccessPassV2", () => {
     localStorage.clear();
     vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.listSecondLevelPrivilegedUsers.mockResolvedValue([{ id: "user-1", displayName: "Test User", userPrincipalName: "adm_test@example.com" }]);
+    mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(true);
     mocks.isSignedInUserInternalMember.mockResolvedValue(true);
     mocks.ensureTemporaryAccessPassEnabled.mockResolvedValue(false);
     mocks.listUserAuthenticationMethods.mockResolvedValue([]);
@@ -155,6 +156,7 @@ describe("useAccessPassV2", () => {
     const store = createAppContext();
     login(store);
     await render(store);
+    await waitFor(() => expect(mocks.listSecondLevelPrivilegedUsers).toHaveBeenCalledTimes(1));
     await act(async () => login(store, "tenant-2"));
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
     await act(async () => first.resolve([{ id: "old-user", displayName: "Old tenant" }]));
@@ -289,7 +291,7 @@ describe("useAccessPassV2", () => {
     await act(async () => latest.privateContext.markCardComplete());
     expect(latest.baseCardContext.done).toBe(true);
     expect(latest.privateContext.managerUsersError).toContain("Graph unavailable");
-    expect(mocks.isSignedInUserInternalMember).toHaveBeenCalledWith(account, "tenant-1");
+    expect(mocks.isSignedInUserInAccessPassGroup).toHaveBeenCalledWith(account, "PrivilegedAccounts", "tenant-1", expect.any(AbortSignal));
   });
 
   it("clears the displayed users and blocks pass creation after a failed refresh", async () => {
@@ -306,23 +308,140 @@ describe("useAccessPassV2", () => {
     expect(mocks.ensureTemporaryAccessPassEnabled).not.toHaveBeenCalled();
   });
 
-  it("blocks completion while membership is pending, external or failed and retries verification", async () => {
-    const membership = deferred<boolean>();
-    mocks.isSignedInUserInternalMember.mockReturnValueOnce(membership.promise);
+  it("rechecks membership before creating a pass and stops if access was revoked", async () => {
     const store = createAppContext();
     login(store);
     await render(store);
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
+    await confirm();
+    mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(false);
+    await act(async () => latest.privateContext.createPass());
+    await waitFor(() => expect(latest.privateContext.membership).toBe("non-member"));
+    expect(mocks.ensureTemporaryAccessPassEnabled).not.toHaveBeenCalled();
+    expect(mocks.resetUserPassword).not.toHaveBeenCalled();
+    expect(mocks.createTemporaryAccessPassForUser).not.toHaveBeenCalled();
+    expect(latest.privateContext.managerUsers).toEqual([]);
+  });
+
+  it("blocks an external user even when group membership would succeed", async () => {
+    mocks.isSignedInUserInternalMember.mockResolvedValue(false);
+    mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(true);
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await waitFor(() => expect(latest.privateContext.membership).toBe("external"));
+    expect(latest.privateContext.canConfirmUser).toBe(false);
+    expect(latest.privateContext.canMarkCardComplete).toBe(false);
+    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
+    await act(async () => latest.privateContext.markCardComplete());
+    await act(async () => latest.privateContext.createPass());
+    expect(latest.baseCardContext.done).toBe(false);
+    expect(mocks.resetUserPassword).not.toHaveBeenCalled();
+  });
+
+  it.each(["create", "complete"])("rechecks internal status before %s", async (action) => {
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
+    if (action === "create") await confirm();
+    mocks.isSignedInUserInternalMember.mockResolvedValue(false);
+    await act(async () => action === "create" ? latest.privateContext.createPass() : latest.privateContext.markCardComplete());
+    await waitFor(() => expect(latest.privateContext.membership).toBe("external"));
+    expect(latest.baseCardContext.done).toBe(false);
+    expect(mocks.ensureTemporaryAccessPassEnabled).not.toHaveBeenCalled();
+    expect(mocks.resetUserPassword).not.toHaveBeenCalled();
+  });
+
+  it("blocks access if checking internal status fails", async () => {
+    mocks.isSignedInUserInternalMember.mockRejectedValue(new Error("Cannot read user type"));
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await waitFor(() => expect(latest.privateContext.membership).toBe("error"));
+    expect(latest.privateContext.membershipError).toContain("Cannot read user type");
+    expect(latest.privateContext.canMarkCardComplete).toBe(false);
+    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
+  });
+
+  it("rechecks membership before marking the card complete", async () => {
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await waitFor(() => expect(latest.privateContext.canMarkCardComplete).toBe(true));
+    mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(false);
+    await act(async () => latest.privateContext.markCardComplete());
+    await waitFor(() => expect(latest.privateContext.membership).toBe("non-member"));
+    expect(latest.privateContext.cardCompleted).toBe(false);
+    expect(latest.baseCardContext.done).toBe(false);
+  });
+
+  it("stops a running workflow when a membership refresh finds access revoked", async () => {
+    const policy = deferred<boolean>();
+    mocks.ensureTemporaryAccessPassEnabled.mockReturnValueOnce(policy.promise);
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
+    await confirm();
+    let running!: Promise<void>;
+    await act(async () => { running = latest.privateContext.createPass(); });
+    await waitFor(() => expect(mocks.ensureTemporaryAccessPassEnabled).toHaveBeenCalledTimes(1));
+    mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(false);
+    await act(async () => latest.privateContext.retryMembershipCheck());
+    await waitFor(() => expect(latest.privateContext.membership).toBe("non-member"));
+    await act(async () => { policy.resolve(false); await running; });
+    expect(mocks.listUserAuthenticationMethods).not.toHaveBeenCalled();
+    expect(mocks.resetUserPassword).not.toHaveBeenCalled();
+    expect(mocks.createTemporaryAccessPassForUser).not.toHaveBeenCalled();
+  });
+
+  it("stops before creating a pass if the membership recheck fails", async () => {
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
+    await confirm();
+    mocks.isSignedInUserInAccessPassGroup.mockRejectedValue(new Error("Membership check failed"));
+    await act(async () => latest.privateContext.createPass());
+    await waitFor(() => expect(latest.privateContext.membership).toBe("error"));
+    expect(mocks.ensureTemporaryAccessPassEnabled).not.toHaveBeenCalled();
+    expect(mocks.resetUserPassword).not.toHaveBeenCalled();
+  });
+
+  it("does not load saved passes or users when the signed-in user is not a group member", async () => {
+    savePass();
+    mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(false);
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await waitFor(() => expect(latest.privateContext.membership).toBe("non-member"));
+    expect(latest.privateContext.passes).toEqual({});
+    expect(mocks.temporaryAccessPassMethodExists).not.toHaveBeenCalled();
+    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).passes["user-1"]).toEqual(pass);
+  });
+
+  it("blocks the card while membership is pending, absent or failed and retries verification", async () => {
+    const membership = deferred<boolean>();
+    mocks.isSignedInUserInAccessPassGroup.mockReturnValueOnce(membership.promise);
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    expect(latest.baseCardContext.lifecycle).toBe("loading");
     expect(latest.privateContext.membership).toBe("checking");
     expect(latest.privateContext.canMarkCardComplete).toBe(false);
+    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
     await act(async () => latest.privateContext.markCardComplete());
     expect(latest.privateContext.cardCompleted).toBe(false);
     await act(async () => membership.resolve(false));
-    await waitFor(() => expect(latest.privateContext.membership).toBe("external"));
+    await waitFor(() => expect(latest.privateContext.membership).toBe("non-member"));
     expect(latest.privateContext.canMarkCardComplete).toBe(false);
+    expect(latest.privateContext.canConfirmUser).toBe(false);
+    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
     await act(async () => latest.privateContext.markCardComplete());
     expect(latest.baseCardContext.done).toBe(false);
-    mocks.isSignedInUserInternalMember.mockRejectedValueOnce(new Error("Graph unavailable"));
+    mocks.isSignedInUserInAccessPassGroup.mockRejectedValueOnce(new Error("Graph unavailable"));
     await act(async () => latest.privateContext.retryMembershipCheck());
     await waitFor(() => expect(latest.privateContext.membership).toBe("error"));
     expect(latest.privateContext.canMarkCardComplete).toBe(false);
@@ -333,26 +452,26 @@ describe("useAccessPassV2", () => {
     expect(latest.baseCardContext.done).toBe(true);
   });
 
-  it("does not restore the published completion status for an external account", async () => {
+  it("does not restore or change completion for a non-member", async () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       identityKey: JSON.stringify([account.homeAccountId, account.environment, "tenant-1"]),
       passes: {}, deliveryConfirmed: {}, completed: {}, cardCompleted: true,
     }));
-    mocks.isSignedInUserInternalMember.mockResolvedValue(false);
+    mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(false);
     const store = createAppContext();
     login(store);
     await render(store);
-    await waitFor(() => expect(latest.privateContext.membership).toBe("external"));
+    await waitFor(() => expect(latest.privateContext.membership).toBe("non-member"));
     expect(latest.baseCardContext.done).toBe(false);
     expect(store.getSnapshot().cards.access_pass_v2).not.toMatchObject({ currentBaseCardStatus: "complete" });
     expect(latest.privateContext.cardCompleted).toBe(true);
     await act(async () => latest.privateContext.markCardComplete());
-    expect(latest.privateContext.cardCompleted).toBe(false);
+    expect(latest.privateContext.cardCompleted).toBe(true);
   });
 
   it.each(["tenant", "account"])("ignores a late membership response after a %s change", async (change) => {
     const first = deferred<boolean>();
-    mocks.isSignedInUserInternalMember.mockReturnValueOnce(first.promise).mockResolvedValueOnce(false);
+    mocks.isSignedInUserInAccessPassGroup.mockReturnValueOnce(first.promise).mockResolvedValueOnce(false);
     const store = createAppContext();
     login(store);
     await render(store);
@@ -361,9 +480,9 @@ describe("useAccessPassV2", () => {
       azureAccount: change === "account" ? { ...account, homeAccountId: "other-home" } : account,
       azureTenantId: change === "tenant" ? "tenant-2" : "tenant-1",
     }));
-    await waitFor(() => expect(latest.privateContext.membership).toBe("external"));
+    await waitFor(() => expect(latest.privateContext.membership).toBe("non-member"));
     await act(async () => first.resolve(true));
-    expect(latest.privateContext.membership).toBe("external");
+    expect(latest.privateContext.membership).toBe("non-member");
     expect(latest.privateContext.canMarkCardComplete).toBe(false);
   });
 
