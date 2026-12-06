@@ -123,6 +123,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     queryKey: [cardId, "validate-passes", identityKey],
     enabled: !!readyIdentity && authorised && state.privateContext.validationPending,
     retry: false,
+    staleTime: 0, // Always check Entra again instead of reusing the last result.
     gcTime: 0,
     queryFn: async ({ signal }) => {
       if (!readyIdentity) throw new Error("Sign in with Azure login 2 before checking saved passes");

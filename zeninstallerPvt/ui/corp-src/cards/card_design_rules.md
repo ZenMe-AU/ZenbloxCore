@@ -1,17 +1,23 @@
 # Card Design Standards
 
-This document describes the card architecture demonstrated by <CardName> and gives a migration guide for cards moving to the BaseCard model.
+**🔵 START HERE: Prefer [ProtoCard](./ProtoCard/ProtoCard.tsx) as your template when building new cards with BaseCard.**
+ProtoCard demonstrates all standards in this document with detailed developer directives. Copy its structure, follow its component pattern, and study its inline comments for each section.
+
+This document describes the card architecture demonstrated by ProtoCard and gives a migration guide for cards moving to the BaseCard model.
+
+BaseCard is the primary base design, and ProtoCard is the preferred standard for new cards using it. [BaseGithubActions](../components/baseGithubActions/BaseGithubActions.tsx) is the specialised base design for GitHub Actions deployment stages; it uses BaseCard for card presentation. The ProtoCard contract below describes the primary design, not the existing specialised stage interface. See the [UI design decision](../../README.md#design-decisions).
 
 ## Design Goals
 
 - Each card owns its workflow state machine and domain behavior.
 - Follow domain-driven boundaries: card folders are bounded modules; card-specific domain behavior and dependencies remain inside the owning card unless a cross-card boundary is explicitly required.
 - Shared code is used only in rare situations and requires explicit approval. Do not move card-specific behavior into shared components, hooks, utilities, or types for convenience or anticipated reuse.
-- BaseCard owns shared card presentation: expansion, status chrome, loading and blocked content, force-unlock display, and the optional state diagram.
+- BaseCard owns shared card presentation: expansion, status chrome, loading and blocked content, force-unlock display, and the card info panel.
 - `AppContext` is the only cross-card contract. A card explicitly publishes the smallest typed projection that another card needs. It owns the card registry and the typed shared data cards publish for other cards to consume, including titles and lifecycle/status needed for prerequisite discovery and checks.
 - `baseCardContext` is the public BaseCard state consumed by the entrypoint and card UI.
 - `privateContext` is the card-local runtime model: services, callbacks, local workflow/UI state, and the current AppContext snapshot. It is not the cross-card publication contract.
 - Shared rules, especially prerequisite evaluation, have one implementation.
+- **Error handling:** Exception messages are internal implementation details and must never be displayed to users as raw text. All errors shown in the UI must be mapped through dedicated formatter functions that produce user-friendly, contextual messages appropriate for each error type. Formatters reside in the card or shared error-handling module and handle exception-to-UI-message translation consistently. Formatters MUST log the original technical error details to the browser console for debugging, ensuring developers can diagnose issues while users see only user-friendly messages.
 
 ## Ownership
 
@@ -24,6 +30,7 @@ This document describes the card architecture demonstrated by <CardName> and giv
 ### Card state machine
 
 - **Workflow state:** Own card-specific events, transitions, and transition guards.
+- **Card ID and title constants:** Define `cardId` and `cardTitle` as top-level `const` values in the state machine file. Use these constants in all state configuration, logging, and cross-card identification. This ensures card identity can be changed in one place and is consistent for console debugging and error reporting.
 - **Public BaseCard projection:** Keep card ID, title, prerequisite IDs, unmet prerequisite IDs, summary, lifecycle, state-machine snapshot, and completion data under `baseCardContext`. Do not mirror them in `privateContext`.
 
 ### Card hook
@@ -39,7 +46,7 @@ This document describes the card architecture demonstrated by <CardName> and giv
 
 ### BaseCard
 
-- **Shared presentation:** Own expansion, status chrome, loading and blocked content, prerequisite links, the force-unlock display override, and the optional state diagram.
+- **Shared presentation:** Own expansion, status chrome, loading and blocked content, prerequisite links, the force-unlock display override, and the card info panel.
 - **Override behavior:** Cards may provide intro or content slots. Force unlocking changes only BaseCard display state; it never completes prerequisites or the workflow.
 - **Shared rule:** Prerequisite matching is implemented once in `checkPrerequisites`; cards do not reimplement it.
 
@@ -66,7 +73,7 @@ The `lifecycle` omission is intentional: the reducer stores the workflow lifecyc
 
 TanStack Query owns server-state caching, deduplication, cancellation, and refresh status. The hook projects the query result needed by its own UI into `privateContext`; it publishes only stable cross-card output to AppContext after the card's workflow confirms that output.
 
-The shared `Lifecycle` union includes `forceUnlocked`. A card's graph should cover the states required by its workflow and any BaseCard display-state behavior it chooses to demonstrate. <CardName> includes `blocked -> forceUnlocked -> blocked` so its state diagram can describe the override. BaseCard owns the actual force-unlock UI state; it does not dispatch a force-unlock event into <CardName>'s reducer.
+The shared `Lifecycle` union includes `forceUnlocked`. A card's graph should cover the states required by its workflow and any BaseCard display-state behavior it chooses to demonstrate. <CardName> includes `blocked -> forceUnlocked -> blocked` so its card info panel can describe the override. BaseCard owns the actual force-unlock UI state; it does not dispatch a force-unlock event into <CardName>'s reducer.
 
 ## BaseCard Contract
 
@@ -94,6 +101,33 @@ BaseCard selects content according to its display lifecycle:
 - Other lifecycle states: render the card children.
 
 Pass the AppContext snapshot when BaseCard needs registered card titles for prerequisite links. It is a read-only snapshot, not the store or a dispatch channel.
+
+## Prerequisites: Card-Level vs. Action-Level
+
+**Important distinction for developers (internal architecture):**
+
+There are two fundamentally different types of prerequisites that drive different UX behaviors:
+
+### Card-Level Prerequisites
+- **Definition:** Preconditions that make the entire card unusable and must be satisfied before the card UI is visible.
+- **Examples:** Missing Azure account login, missing GitHub repository selection, missing subscription.
+- **Result:** Card enters `blocked` lifecycle state → entire card is hidden; only `blockedIntro` is shown via BaseCard.
+- **Implementation:** Card-level prerequisites are stored in `baseCardContext.prerequisiteIds` and checked via the shared `checkPrerequisites` helper.
+
+### Action-Level Prerequisites
+- **Definition:** Preconditions required only to execute a specific action (like "run", "save", "deploy") but do not block the card itself.
+- **Examples:** Missing Azure RBAC roles, missing consent scopes, unregistered resource providers, missing service principal access.
+- **Result:** Card remains `ready` or other non-blocked state → entire card UI is visible and interactive.
+- **Implementation:** Action-level prerequisites are checked via `useCardResourceAccessV2()` or card-specific access checks (e.g., `useRbacCheck()`); they report status as "ready", "warning", or "error".
+
+**When to use each:**
+- Use **card-level prerequisites** when the user cannot meaningfully interact with the card at all without the prerequisite (e.g., no account = no subscriptions to pick).
+- Use **action-level prerequisites** when the user can inspect and configure the card, but a specific operation (like creating resources or assigning roles) requires additional permissions or setup that may be fixable within the card's context (e.g., missing RBAC roles can be granted by a tenant admin, then rechecked).
+
+**UI vs. Internal Terminology:**
+- **In code and architecture:** Use precise terminology: "card-level prerequisites" vs. "action-level prerequisites" to be explicit about scope and behavior.
+- **In the UI:** Always label panels and messages as "Prerequisites" or "Required permissions" without exposing the internal distinction. The user does not need to know whether a gap blocks the card or just an action—they only need to know what to fix before proceeding. Cards naturally expose the difference through their UX: card-level prerequisites hide the UI; action-level prerequisites show warnings and disable buttons.
+- **Example:** A Prerequisites panel showing both card selections and access checks is correct; the user sees one unified list of what's needed. Do not create separate "Card Prerequisites" and "Action Requirements" labels in the UI.
 
 ## State Machine Pattern
 
@@ -163,14 +197,17 @@ Use `.tsx` for the hook file only if it contains JSX; otherwise use `.ts`. For e
 
 ## Component Pattern
 
-- Every card implementation file follows <CardName>'s explicit top-level component shape and order:
-  1. `Intro` for card-specific introduction content; every card must pass `<Intro />` to BaseCard as `blockedIntro`, so the intro remains visible when blocked.
-  2. `PrerequisitesPanel` when the card needs an editable prerequisite/lifecycle panel.
-  3. `ResultsPanel` when the card needs a diagnostic/results panel.
-  4. `CardContentMain` to compose the intro, any panels, and the card's action content.
-  5. `CardEntrypoint` to call the card hook and wrap `CardContentMain` in BaseCard.
+**→ See [ProtoCard](/zeninstallerPvt/ui/corp-src/cards/ProtoCard/ProtoCard.tsx) for a complete working example of every pattern below.**
+
+- Every primary-design card implementation file follows ProtoCard's explicit top-level component shape and order:
+  1. `Intro` for card-specific introduction content; every card must pass `<Intro />` to BaseCard as `blockedIntro`, so the intro remains visible when blocked. _(See ProtoCard.tsx: Intro)_
+  2. `PrerequisitesPanel` when the card needs an editable prerequisite/lifecycle panel. _(See ProtoCard.tsx: PrerequisitesPanel)_
+  3. `ResultsPanel` when the card needs a diagnostic/results panel. _(See ProtoCard.tsx: ResultsPanel)_
+  4. `CardContentMain` to compose the intro, any panels, and the card's action content. _(See ProtoCard.tsx: CardContentMain)_
+  5. `CardEntrypoint` to call the card hook and wrap `CardContentMain` in BaseCard. Must be a proper React component with the shared `CardEntrypointProps` from BaseCard. _(See ProtoCard.tsx: CardEntrypoint)_
   6. A default export of `CardEntrypoint`.
 - The card implementation module exposes only that default export. Keep `Intro`, panels, `CardContentMain`, and other implementation details private; do not add named exports for test access.
+- **CardEntrypoint must use CardEntrypointProps from BaseCard:** Import with `import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard"`. Declare the component as `function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement`. This shared interface ensures consistency across all cards and enables React to properly instantiate the component via JSX syntax (e.g., `<CardName appCtx={appContext} />`). Do not define a local Props interface or use arrow functions that bypass the standard pattern.
 - `PrerequisitesPanel` and `ResultsPanel` are optional. If implemented, both use the same destructured `UseCard` prop shape; neither creates another context contract or accepts pieces of the context as separate props.
 - Keep `CardEntrypoint` small: call the card hook, render BaseCard, and pass normal content as children. Do not put reducer logic or whole panel implementations in the entrypoint.
 - Pass `baseCardContext` to panels that need the standard BaseCard lifecycle or metadata.
@@ -187,7 +224,7 @@ Use `.tsx` for the hook file only if it contains JSX; otherwise use `.ts`. For e
 - Keep panels mounted while collapsed so draft state and automatic saving continue to work.
 - Keep card-specific UI in small components such as prerequisite panels, results, intro, and actions.
 - Always provide `blockedIntro={<Intro />}`. Use BaseCard's `blockedContent` and `loadingContent` slots rather than copying shared blocked/loading controls into each card.
-- State diagrams should reflect the card's state graph. A custom diagram layout is optional; the default StateDiagram layout can be used when no card-specific arrangement is needed.
+- State diagrams shown inside the card info panel should reflect the card's state graph. A custom diagram layout is optional; the default StateDiagram layout can be used when no card-specific arrangement is needed.
 
 Use the card hook's result type consistently for the optional panels and main content. In the example below, `UseCard` is a placeholder for that type; <CardName> names it `Use<CardName>`.
 
@@ -211,16 +248,30 @@ function CardContentMain({ baseCardContext, privateContext }: UseCard) {
   );
 }
 
-const CardEntrypoint = (appCtx: AppContext): ReactElement => {
+/**
+ * CARD ENTRYPOINT
+ *
+ * React component that calls the card hook and renders BaseCard.
+ * Uses CardEntrypointProps from BaseCard for consistency across all cards.
+ * Type the entrypoint as a React component (function), not a bare function that returns ReactElement.
+ */
+function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = useCard(appCtx);
   return (
     <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext}>
       <CardContentMain baseCardContext={card.baseCardContext} privateContext={card.privateContext} />
     </BaseCard>
   );
-};
+}
 
 export default CardEntrypoint;
+```
+
+Import `CardEntrypointProps` from BaseCard:
+
+```ts
+import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard";
+```
 ```
 
 When a panel is omitted, omit its function and its invocation from `CardContentMain`; preserve the remaining structure and prop shape.
@@ -258,3 +309,71 @@ pnpm exec vitest run --config corp-src/cards/<CardName>/vitest.config.ts
 ```
 
 Keep card-specific tests in the card's `test` folder so the normal UI Vitest configuration discovers them. Cross-card tests remain in `corp-src/test`.
+
+## BaseGithubActions: Deployment Stage Cards
+
+[BaseGithubActions](../components/baseGithubActions/BaseGithubActions.tsx) is the specialized base component for GitHub Actions deployment stage cards (e.g., GaSubscriptionBudget, GaCloudFront). It uses BaseCard internally for card presentation and extends the standard contract to handle deployment operations.
+
+### Entry Pattern
+
+BaseGithubActions cards follow the **appCtx-first** entry pattern like BaseCard cards:
+
+```ts
+// config.ts
+export const GA_STAGE_CARD_ID = "stage_GA_StageName" satisfies CardId;
+
+// GaStageName.tsx — wrapper component
+import BaseGithubActions, { BaseGithubActionsEntrypointProps } from "../../components/baseGithubActions/BaseGithubActions";
+
+type Props = Omit<BaseGithubActionsEntrypointProps, "stageDef">;
+
+export default function GaStageName(props: Props) {
+  return <BaseGithubActions {...props} stageDef={GA_STAGE} />;
+}
+```
+
+The wrapper:
+- Receives `BaseGithubActionsEntrypointProps` (which includes `appCtx: AppContext`)
+- Omits the `stageDef` prop (provided by the wrapper itself)
+- Passes all props plus the stage-specific `stageDef` to BaseGithubActions
+
+### Access Checking Hook
+
+[useBaseGithubActionsAccess](../components/baseGithubActions/useBaseGithubActionsAccess.ts) consolidates permission and provider checks into a single hook:
+
+```ts
+const accessContext = useBaseGithubActionsAccess({
+  stageDef,
+  variableValues,
+  azureAccount,
+});
+// Returns: { managementAccess, planAccess, planAppError, providers }
+```
+
+This hook:
+- Checks management permissions for the stage's Azure resources
+- Checks plan app service principal access to the Terraform state location
+- Checks for unregistered Azure resource providers
+- Returns typed results for the content component to consume
+
+The hook pattern allows access checking logic to remain centralized and reusable, while the component focuses on presentation and user interaction.
+
+### Error Handling
+
+BaseGithubActions logs technical errors to the console with the `base_github_actions` card ID prefix (`[base_github_actions]`) and displays user-friendly messages in the UI. Error formatters follow the same pattern as BaseCard cards: map exceptions to contextual, non-technical text.
+
+### Differences from BaseCard
+
+- **Scope:** BaseGithubActions manages a single deployment **stage** (plan + deploy cycle), not an independent card workflow. Prerequisite checks, variable state, and remote terminal integration are built-in.
+- **Props:** BaseGithubActionsEntrypointProps includes 25+ props for stage operation, variable management, and permission checking. This is intentional: stages encapsulate complex deployment orchestration that BaseCard alone does not cover.
+- **State Machine:** Currently, state is managed via props and internal component state. Future refactoring may extract this into a reducer like BaseCard cards, but the current approach prioritizes code clarity and iterative deployment-stage development.
+- **Access Checking:** Consolidated into `useBaseGithubActionsAccess()` for single-source-of-truth permission logic. All stage-specific access rules are centralized in this hook.
+- **Shared Rules:** Like BaseCard, BaseGithubActions applies shared prerequisite evaluation and publishes to AppContext for cross-card coordination.
+
+### Design Rule Summary
+
+✅ BaseGithubActions cards **must** receive `appCtx` as the first prop in their wrapper component.  
+✅ Card wrappers **must** use `Omit<BaseGithubActionsEntrypointProps, "stageDef">` to avoid prop conflicts.  
+✅ Error logging **must** use the `[base_github_actions]` prefix or card-specific error formatters.  
+✅ GA card IDs **must** follow the pattern `stage_GA_<StageName>` and be defined in `config.ts`.  
+✅ Permission and provider checks **must** use `useBaseGithubActionsAccess()` hook instead of calling access hooks directly.

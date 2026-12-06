@@ -8,10 +8,10 @@ import type { RoleAssignment } from "../types";
 // A check that ran and found something missing, as opposed to one that couldn't run; the card shows it as a warning.
 export class MissingAccessError extends Error {
   name = "MissingAccessError";
-  scopes: readonly string[]; // The Azure scopes it is missing at; empty when it isn't about a scope.
-  constructor(message: string, scopes: readonly string[] = []) {
+  permissions: readonly string[]; // Missing permissions: Azure scopes or Entra role actions; structured for UI formatting.
+  constructor(message: string, permissions: readonly string[] = []) {
     super(message);
-    this.scopes = scopes;
+    this.permissions = permissions;
   }
 }
 

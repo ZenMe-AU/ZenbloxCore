@@ -57,6 +57,22 @@ describe("usePrivAvdDeployV2", () => {
     await card.unmount();
   });
 
+  it("reads the deploy result again on refresh, e.g. after a run started in GitHub Actions", async () => {
+    const fetchStageReport = vi.fn(async (): Promise<StageReport | null> => null);
+    const card = setup({ fetchStageReport } as unknown as ApiProvider);
+    await card.render(testEnv);
+    expect(card.current().done).toBe(false);
+
+    fetchStageReport.mockResolvedValue(deployed(Date.now()));
+    await act(async () => {
+      await card.current().refresh();
+      await new Promise((resolve) => setTimeout(resolve, 0)); // TanStack Query hands the new result to React on a timer.
+    });
+    expect(fetchStageReport).toHaveBeenCalledTimes(2);
+    expect(card.current().done).toBe(true);
+    await card.unmount();
+  });
+
   it("reads nothing until GitHub Login 2 signs in", async () => {
     const card = setup(null);
     await card.render(testEnv);

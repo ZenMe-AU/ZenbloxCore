@@ -5,11 +5,14 @@
 
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { armExists } from "../../api/azureArm";
 import type { ApiProvider } from "../../api/github";
+import { ARM_SCOPES } from "../../config/azureConfig";
 import type { AzureTokenGetter } from "../../auth/msal";
 import type { GithubSession } from "../../components/baseGithubActions/api";
 import { useRemoteTerminal, type UseRemoteTerminal } from "../../components/RemoteTerminal/useRemoteTerminal";
 import type { Account, CardHook, CardStatus, GhEnv, Stage, StageReport } from "../../types";
+import type { PrivAvdResource } from "../../components/PrivAvdDeployCard";
 
 export type PrivAvdTarget = {
   account: Account | null;
@@ -32,6 +35,7 @@ export interface PrivAvdDeploy extends Pick<CardHook, "done" | "status" | "summa
   error: string | null;
   terminal: UseRemoteTerminal;
   deploy: () => Promise<void>;
+  refresh: () => Promise<void>; // Reads the deploy result from GitHub again, e.g. after a run started elsewhere.
 }
 
 function awaitingReport(startedAt: number, read: { data?: StageReport | null; dataUpdatedAt: number; errorUpdatedAt: number }): boolean {
@@ -76,6 +80,11 @@ export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, github
     if (!(await startTerminal())) setStarted((current) => (current === run ? null : current));
   }, [readable, targetKey, startTerminal]);
 
+  const refetchReport = query.refetch;
+  const refresh = useCallback(async () => {
+    if (readable) await refetchReport();
+  }, [readable, refetchReport]);
+
   const deployStatus = report?.stage.deployStatus;
   const done = deployStatus === "success";
   const status: CardStatus =
@@ -101,5 +110,34 @@ export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, github
     error,
     terminal,
     deploy,
+    refresh,
   };
 }
+
+export function usePrivAvdFound(paths: readonly string[], getAzureToken: AzureTokenGetter, deployedAt: number | undefined) {
+  return useQuery({
+    queryKey: ["privavd_deploy", "found", paths, deployedAt],
+    enabled: paths.length > 0,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      const token = await getAzureToken(ARM_SCOPES);
+      const exists = await Promise.all(paths.map((path) => armExists(token, path)));
+      return paths.filter((_, index) => exists[index]);
+    },
+  });
+}
+
+// A setting filled in from the Prerequisites table, before Deploy.
+const isSetting = (resource: PrivAvdResource): boolean => !!resource.setting && !resource.lead && !resource.hidden;
+// The variables Deploy saves to GitHub: every resource except the names shown only for display and the settings,
+// which the Prerequisites table saves and shows, so Results doesn't list them again.
+export const savedVariableKeys = (resources: readonly PrivAvdResource[]): string[] =>
+  resources.filter((resource) => !resource.display && !isSetting(resource)).map((resource) => resource.key);
+// Of those, the ones saved but never shown, e.g. an image definition's publisher.
+export const hiddenVariableKeys = (resources: readonly PrivAvdResource[]): string[] =>
+  resources.filter((resource) => resource.hidden && !resource.display).map((resource) => resource.key);
+export const settingResources = (resources: readonly PrivAvdResource[]): PrivAvdResource[] => resources.filter(isSetting);
+// Of the settings, the ones GitHub doesn't hold yet: the card waits in configure until they are saved.
+export const unsavedSettingKeys = (resources: readonly PrivAvdResource[], values: Record<string, string>): string[] =>
+  settingResources(resources).filter((resource) => !values[resource.key]).map((resource) => resource.key);

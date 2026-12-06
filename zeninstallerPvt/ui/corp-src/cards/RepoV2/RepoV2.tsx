@@ -5,17 +5,13 @@
 
 import { Box } from "@mui/material";
 import type { AppContext } from "../../appContext";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import ViewLink from "../../components/ViewLink";
 import RepoDetail, { Intro as RepoDetailIntro } from "./RepoDetail";
 import EnvDetail from "./EnvDetail";
 import { getRepoUrl } from "./githubUrls";
 import { TEMPLATE_REPO, VALID_ENVS } from "../../config/githubConfig";
 import { useRepoV2, type UseRepoV2 } from "./useRepoV2";
-
-type Props = {
-  appCtxStore: AppContext;
-};
 
 function Intro() {
   return <RepoDetailIntro />;
@@ -90,8 +86,8 @@ export function CardContentMain({ privateContext: { repo, env } }: UseRepoV2) {
   );
 }
 
-function CardEntrypoint({ appCtxStore }: Props) {
-  const card = useRepoV2(appCtxStore);
+function CardEntrypoint({ appCtx }: CardEntrypointProps) {
+  const card = useRepoV2(appCtx);
   const { baseCardContext, privateContext } = card;
   return (
     <BaseCard

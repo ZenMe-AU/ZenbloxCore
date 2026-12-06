@@ -31,33 +31,27 @@ export default function Footer() {
           border: "1px solid",
           borderColor: "divider",
           px: { xs: 2, sm: 3 },
-          py: 2.5,
+          py: 1,
           boxShadow: (theme) => theme.palette.card.shadow,
           // Matches the intro panel's body2 text (CardIntro): 0.875rem / 1.5.
           "& .MuiTypography-root, & .MuiLink-root, & .MuiButton-root": { typography: "body2" },
         }}
       >
-        <Typography component="h2" variant="h2" sx={{ mb: 2 }}>
-          Help &amp; information
-        </Typography>
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", md: "repeat(4, minmax(0, 1fr))" }, gap: 2 }}>
-          <Box>
+          <Box sx={{ display: "flex", alignItems: "center" }}>
             <Button variant="outlined" size="small" onClick={() => setShortcutsOpen(true)} aria-haspopup="dialog">
               View keyboard shortcuts
             </Button>
           </Box>
-          <Box>
-            <Typography variant="body2" color="text.secondary">
-              Contact information coming soon.
-            </Typography>
-          </Box>
-          <Box>
-            <Link href={`${DOCS_BASE}/Privacy_Policy`}>Privacy policy</Link>
+          <Box sx={{ display: "flex", alignItems: "center" }}>
             <Typography variant="body2" color="text.secondary">
               Terms of use coming soon.
             </Typography>
           </Box>
-          <Box>
+          <Box sx={{ display: "flex", alignItems: "center" }}>
+            <Link href={`${DOCS_BASE}/Privacy_Policy`}>Privacy policy</Link>
+          </Box>
+          <Box sx={{ display: "flex", alignItems: "center" }}>
             <Link href={`${DOCS_BASE}/`}>Support documentation</Link>
           </Box>
         </Box>

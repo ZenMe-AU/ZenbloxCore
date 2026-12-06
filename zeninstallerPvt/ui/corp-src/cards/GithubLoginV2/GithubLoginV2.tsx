@@ -8,7 +8,7 @@ import { Box, Button, CircularProgress, IconButton, InputAdornment, Link, TextFi
 import ClearIcon from "@mui/icons-material/Clear";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import ViewLink from "../../components/ViewLink";
 import { getGithubUserUrl, GITHUB_LOGIN_URL } from "./githubUrls";
 import RefreshButton from "../../components/RefreshButton";
@@ -258,7 +258,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
   );
 }
 
-const CardEntrypoint = (appCtx: AppContext): ReactElement => {
+const CardEntrypoint = ({ appCtx }: CardEntrypointProps): ReactElement => {
   const card = useGithubLoginV2(appCtx);
   const { baseCardContext, privateContext } = card;
   return (

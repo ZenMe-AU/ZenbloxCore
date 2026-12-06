@@ -11,6 +11,7 @@ import type {
 } from "../../components/basecardlifecycle";
 
 export const cardId = "azure_subscription_v2" as const;
+export const cardTitle = "Choose Azure subscription" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -26,7 +27,7 @@ export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["ca
 
 export const initialCardContext = {
   cardId,
-  title: "Choose Azure subscription 2",
+  title: cardTitle,
   prerequisiteIds: [azureLoginCardId, repoCardId],
 } satisfies Omit<BaseCardContext, "lifecycle">;
 

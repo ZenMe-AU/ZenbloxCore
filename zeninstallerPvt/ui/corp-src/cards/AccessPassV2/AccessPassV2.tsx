@@ -8,8 +8,7 @@ import {
   Box, Button, Checkbox, FormControlLabel, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from "@mui/material";
 import type { Theme } from "@mui/material/styles";
-import type { AppContext } from "../../appContext";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CopyRow from "../../components/CopyRow";
 import ErrorText from "../../components/ErrorText";
 import ExternalLink from "../../components/ExternalLink";
@@ -229,8 +228,8 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
   );
 }
 
-const CardEntrypoint = ({ appCtxStore }: { appCtxStore: AppContext }) => {
-  const card = useAccessPassV2(appCtxStore);
+const CardEntrypoint = ({ appCtx }: CardEntrypointProps) => {
+  const card = useAccessPassV2(appCtx);
   return (
     <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} blockedIntro={<Intro />}
       action={<ViewLink href={getEntraUsersUrl()} label="Open Entra users list" />}>

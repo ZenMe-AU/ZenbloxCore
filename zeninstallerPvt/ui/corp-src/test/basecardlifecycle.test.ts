@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
 import { expect, it } from "vitest";
 import { createAppContext, SensitiveToken, type SharedCard } from "../appContext";
-import BaseCard from "../components/BaseCard";
+import BaseCard from "../components/baseCard";
 import { checkPrerequisites, type BaseCardContext } from "../components/useBaseCard";
 import { initialState as initialGithubState, reducer as githubReducer, toBaseCardLifecycle as githubToBaseCardLifecycle } from "../cards/GithubLoginV2/stateMachine";
 import {
@@ -42,7 +42,7 @@ it("owns title expansion and the state-diagram context menu without App controls
 
     await act(async () => title?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 20 })));
     const showDiagram = document.body.querySelector<HTMLElement>('[role="menuitemcheckbox"]');
-    expect(showDiagram?.textContent).toContain("Show state diagram");
+    expect(showDiagram?.textContent).toContain("Show card info");
     await act(async () => showDiagram?.click());
     expect(container.textContent).toContain("Card ID: proto_card");
   } finally {

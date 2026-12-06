@@ -225,6 +225,44 @@ it("restores the V2 repository chain from the initial URL params", async () => {
   }
 });
 
+it("stays complete while a refresh runs and after it fails, so downstream cards aren't blocked", async () => {
+  const store = createAppContext({ account: "v2-user", repo: "test-repo", env: "PROD" });
+  let latest: UseRepoV2 | undefined;
+  function Harness() {
+    const value = useRepoV2(store);
+    useEffect(() => { latest = value; }, [value]);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  try {
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>));
+    await act(async () => store.update("github_login_v2", {
+      title: "GitHub login 2", currentBaseCardStatus: "complete", currentStatus: "signed-in",
+      githubAccount: { login: "v2-user" }, githubToken: new SensitiveToken("token"), githubMode: "direct",
+    }));
+    await waitFor(() => expect(getPublishedRepo(store)?.currentBaseCardStatus).toBe("complete"));
+
+    let failAll!: () => void;
+    const down = new Promise<never>((_, reject) => { failAll = () => reject(new Error("Failed to fetch")); });
+    down.catch(() => {});
+    for (const call of [api.fetchOrgList, api.fetchRepos, api.checkTemplate, api.fetchEnvs]) call.mockReturnValue(down);
+    await act(async () => {
+      void latest!.privateContext.repo.onRefresh();
+      latest!.privateContext.env.onRefresh();
+    });
+    await waitFor(() => expect(latest?.privateContext.repo.repoLoading).toBe(true));
+    expect(getPublishedRepo(store)?.currentBaseCardStatus).toBe("complete");
+
+    await act(async () => failAll());
+    await waitFor(() => expect(latest?.privateContext.repo.repoRefreshFailed).toBe(true));
+    expect(getPublishedRepo(store)?.currentBaseCardStatus).toBe("complete");
+    expect(getPublishedRepo(store)?.githubRepository?.environment.name).toBe("PROD");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it.each([
   { branches: [{ name: "main", commit: "abc", protected: false }], source: "main" },
   { branches: [{ name: "dev", commit: "abc", protected: false }], source: "dev" },

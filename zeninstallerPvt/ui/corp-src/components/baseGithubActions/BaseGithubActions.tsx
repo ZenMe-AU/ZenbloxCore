@@ -29,10 +29,9 @@ import type {
 } from "./types";
 import { createVariable, updateVariable } from "./api";
 import type { GithubSession } from "./api";
-import { useAzurePermissions, useServicePrincipalId } from "../../hooks/util/useAzurePermissions";
-import { useCardResourceAccess, type CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
-import { planAppAccess, stageAccess, stageProviders } from "./gaConfig";
-import { useUnregisteredProviders, type UnregisteredProviders } from "../../hooks/util/useProviderRegistration";
+import { useAzurePermissions } from "../../hooks/util/useAzurePermissions";
+import type { CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
+import type { UnregisteredProviders } from "../../hooks/util/useProviderRegistration";
 import WarningNotice from "../WarningNotice";
 import Caption from "../Caption";
 // import { getApiStorageAccountName, getWebPubSubName } from "../../logic/naming"; // Deprecated: the terminal backend now only needs a sign-in to its tenant; kept for reference.
@@ -42,7 +41,7 @@ import { assessPrerequisites, isPlanBehind, type PrerequisiteAssessment } from "
 import { getVariableDisplayName } from "../../logic/variables";
 import ViewLink from "../ViewLink";
 import { getWorkflowRunUrl } from "../../logic/github";
-import BaseCard from "../BaseCard";
+import BaseCard from "../baseCard";
 import type { BaseCardContext, Lifecycle } from "../basecardlifecycle";
 import FieldLabel from "../FieldLabel";
 import InfoTip from "../InfoTip";
@@ -54,6 +53,37 @@ import AzureAccessCheck from "../AzureAccessCheck";
 import CollapsiblePanel from "../CollapsiblePanel";
 import type { StageOperation } from "./useDeploymentPlan";
 import FailureLog from "./FailureLog";
+import type { AppContext } from "../../appContext";
+import { useBaseGithubActionsAccess } from "./useBaseGithubActionsAccess";
+import { useBaseGithubActionsMachine } from "./useBaseGithubActionsMachine";
+
+export interface BaseGithubActionsEntrypointProps {
+  appCtx: AppContext;
+  card: CardChrome;
+  stageDef: StageDefinition;
+  stage: Stage;
+  prerequisiteAssessment?: PrerequisiteAssessment;
+  latestSha?: string;
+  deployDisabled: boolean;
+  deployedEnv: Record<string, string> | null;
+  variableValues: Record<string, string>;
+  cardStatus: Record<CardId, CardStatus>;
+  account: Account | null;
+  repoName: string;
+  selectedEnv: GhEnv | null;
+  onVariableConfirmed: (key: string, value: string) => void;
+  trackDeploy?: (start: (isCurrent: () => boolean) => Promise<boolean>) => Promise<void>;
+  onPlanSummary: (s: PlanSummary) => void;
+  onRunStatusUpdate: () => Promise<void>;
+  statusUpdateRunning: boolean;
+  statusUpdateCountdown: number;
+  statusUpdateDisabled: boolean;
+  runError: string | null;
+  azureAccount: AzureAccount | null;
+  operation: StageOperation;
+  githubSession?: GithubSession | null;
+  githubSessionKey?: string | null;
+}
 
 function checkPrerequisite(prereq: Prerequisite, cardStatus: Record<CardId, CardStatus>, variableValues: Record<string, string>): boolean {
   switch (prereq.type) {
@@ -292,50 +322,13 @@ function RunStatusUpdateButton({
   );
 }
 
-type Props = {
-  card: CardChrome;
-  stageDef: StageDefinition;
-  stage: Stage;
-  prerequisiteAssessment?: PrerequisiteAssessment;
-  latestSha?: string;
-  deployDisabled: boolean;
-  deployedEnv: Record<string, string> | null;
-  variableValues: Record<string, string>;
-  cardStatus: Record<CardId, CardStatus>;
-  account: Account | null;
-  repoName: string;
-  selectedEnv: GhEnv | null;
-  onVariableConfirmed: (key: string, value: string) => void;
-  trackDeploy?: (start: (isCurrent: () => boolean) => Promise<boolean>) => Promise<void>;
-  onPlanSummary: (s: PlanSummary) => void;
-  onRunStatusUpdate: () => Promise<void>;
-  statusUpdateRunning: boolean;
-  statusUpdateCountdown: number;
-  statusUpdateDisabled: boolean;
-  runError: string | null;
-  azureAccount: AzureAccount | null;
-  operation: StageOperation;
-  forcePlan: () => Promise<void>;
-  forceDeploy: (start: (isCurrent: () => boolean) => Promise<boolean>) => Promise<void>;
-  forceIdle: () => void;
-  forceError: (kind: "plan" | "deploy") => void;
-  githubSession?: GithubSession | null;
-  githubSessionKey?: string | null;
-};
+type Props = BaseGithubActionsEntrypointProps;
 
 function Action({ repoFullName, runId }: { repoFullName: string | null; runId?: string }) {
   if (!repoFullName || !runId) return null;
   return <ViewLink href={getWorkflowRunUrl(repoFullName, runId)} label="Open plan run in GitHub" />;
 }
 
-function toBaseCardLifecycle(card: CardChrome, accessError: boolean): Lifecycle {
-  if (card.locked) return "blocked";
-  if (accessError || card.status === "error" || card.status === "unavailable") return "error";
-  if (card.status === "loading") return "loading";
-  if (card.status === "complete") return "complete";
-  if (card.status === "warning") return "action";
-  return "ready";
-}
 
 function BaseGithubActionsContent({
   card,
@@ -360,10 +353,6 @@ function BaseGithubActionsContent({
   runError,
   azureAccount,
   operation,
-  forcePlan,
-  forceDeploy,
-  forceIdle,
-  forceError,
   githubSession,
   githubSessionKey,
   managementAccess,
@@ -373,6 +362,11 @@ function BaseGithubActionsContent({
 }: Props & { managementAccess?: CardResourceAccess; planAccess?: CardResourceAccess; planAppError?: string; providers?: UnregisteredProviders }) {
   const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   const [planOutputOpen, setPlanOutputOpen] = useState(false);
+  const [prevPrerequisiteState, setPrevPrerequisiteState] = useState<{ blocked: boolean; changed: number } | null>(null);
+
+  const accessError = managementAccess?.status === "error";
+  const { baseCardContext } = useBaseGithubActionsMachine(card, stageDef, accessError);
+
   const {
     readPlan,
     readPlanPending,
@@ -385,6 +379,20 @@ function BaseGithubActionsContent({
   useEffect(() => {
     if (readPlan) onPlanSummary(readPlan.summary);
   }, [onPlanSummary, readPlan]);
+
+  // Auto-expand prerequisites panel when there are outstanding actions (blocked or changed),
+  // reset when status changes per card design rules.
+  // Keep prerequisites calculated here for proper scoping.
+  const prerequisites = prerequisiteAssessment ?? assessPrerequisites(stageDef.prerequisites, variableValues, cardStatus, deployedEnv);
+  const currentState = { blocked: prerequisites.blocked, changed: prerequisites.changed.length };
+  useEffect(() => {
+    if (!prevPrerequisiteState || prevPrerequisiteState.blocked !== currentState.blocked || prevPrerequisiteState.changed !== currentState.changed) {
+      // Prerequisites status changed: reset panel to its default state
+      const hasOutstandingActions = currentState.blocked || currentState.changed > 0;
+      setPrerequisitesOpen(hasOutstandingActions);
+      setPrevPrerequisiteState(currentState);
+    }
+  }, [currentState.blocked, currentState.changed, prevPrerequisiteState]);
 
   // One instance per card. The permissions come straight from this stage's definition, so there
   // is no shared pending flag to leak and no union of every stage's permissions to over-grant.
@@ -421,9 +429,7 @@ function BaseGithubActionsContent({
       return remoteTerminal.start(isCurrent);
     }));
 
-
   // Keep plan and deployment controls gated by the same live prerequisite state as the summary.
-  const prerequisites = prerequisiteAssessment ?? assessPrerequisites(stageDef.prerequisites, variableValues, cardStatus, deployedEnv);
   const prerequisitesMet = !prerequisites.blocked;
   const canRefreshPrerequisites = prerequisites.changed.length > 0 && prerequisites.missing.length === 0 && prerequisites.incomplete.length === 0;
   const hasDetails = stage.status === "success" && !!stage.planJsonId && stage.planJsonUrl !== "";
@@ -434,24 +440,9 @@ function BaseGithubActionsContent({
       <Typography variant="body1" color="text.secondary">
         {stageDef.description ?? "This card allows you to manage the deployment of this stage: " + stageDef.label}
       </Typography>
-      <Box role="group" aria-label="Operation state controls" sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
-        <Button size="small" variant="outlined" onClick={forceIdle}>Idle</Button>
-        <Button size="small" variant="outlined" onClick={() => void forcePlan()}>Plan active</Button>
-        <Button size="small" variant="outlined" onClick={() => void forceDeploy(remoteTerminal.start)}>Deploy active</Button>
-        <Button size="small" variant="outlined" onClick={() => forceError("plan")}>Plan error</Button>
-        <Button size="small" variant="outlined" onClick={() => forceError("deploy")}>Deploy error</Button>
-      </Box>
-      <Typography role="status" variant="body2">
-        Operation: {operation.state === "idle" ? "idle" : `${operation.kind} ${operation.state}`}
-        {operation.state === "error" ? ` — ${operation.error}` : ""}
-      </Typography>
-      <Typography variant="body2" color="warning.main">
-        Plan and deploy start real workflows even with unmet prerequisites. Changing state stops local tracking, not a dispatched workflow.
-      </Typography>
       <RemoteTerminal session={remoteTerminal} />
     </Box>
   );
-  const accessError = managementAccess?.status === "error";
   const accessNotice = managementAccess && (managementAccess.status === "checking" || managementAccess.status === "warning" || accessError)
     ? <AzureAccessCheck access={managementAccess} resourceAccess errorStyle />
     : undefined;
@@ -460,49 +451,50 @@ function BaseGithubActionsContent({
     <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
       {stageDef.prerequisites.length > 0 && (
         <CollapsiblePanel label="Prerequisites" id={`${card.cardId}-prerequisites`} open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)} stage>
-          <Typography variant="sectionLabel" sx={{ mb: 0.75 }}>Prerequisites</Typography>
-          {stageDef.prerequisites.map((prerequisite, index) => {
-            if (prerequisite.type === "varGroup") {
-              return prerequisite.keys.map((key) => {
-                const value = variableValues[key]?.trim() ?? "";
-                const changed = deployedEnv != null && (variableValues[key] ?? "") !== (deployedEnv[key] ?? "");
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
+            {stageDef.prerequisites.map((prerequisite, index) => {
+              if (prerequisite.type === "varGroup") {
+                return prerequisite.keys.map((key) => {
+                  const value = variableValues[key]?.trim() ?? "";
+                  const changed = deployedEnv != null && (variableValues[key] ?? "") !== (deployedEnv[key] ?? "");
+                  return (
+                    <Box key={`${stageDef.dir}-${key}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
+                      <PrerequisiteStatusIcon met={!!value} changed={changed} />
+                      <Typography data-sensitive="true" color={value ? "text.secondary" : "text.muted"} sx={{ wordBreak: "break-all" }}>
+                        {key}: {value || "not set"}
+                      </Typography>
+                    </Box>
+                  );
+                });
+              }
+              if (prerequisite.type === "stageVar") {
                 return (
-                  <Box key={`${stageDef.dir}-${key}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
-                    <PrerequisiteStatusIcon met={!!value} changed={changed} />
-                    <Typography data-sensitive="true" color={value ? "text.secondary" : "text.muted"} sx={{ wordBreak: "break-all" }}>
-                      {key}: {value || "not set"}
-                    </Typography>
-                  </Box>
+                  <StageVarEditor
+                    key={`${stageDef.dir}-${index}`}
+                    prereq={prerequisite}
+                    savedValues={variableValues}
+                    deployedValues={deployedEnv ?? undefined}
+                    account={account}
+                    repo={repoName}
+                    selectedEnv={selectedEnv}
+                    onVariableConfirmed={onVariableConfirmed}
+                    idPrefix={card.cardId}
+                    githubSession={githubSession}
+                  />
                 );
-              });
-            }
-            if (prerequisite.type === "stageVar") {
+              }
+              const met = checkPrerequisite(prerequisite, cardStatus, variableValues);
+              const changed = prerequisite.type === "var" && deployedEnv != null && (variableValues[prerequisite.key] ?? "") !== (deployedEnv[prerequisite.key] ?? "");
               return (
-                <StageVarEditor
-                  key={`${stageDef.dir}-${index}`}
-                  prereq={prerequisite}
-                  savedValues={variableValues}
-                  deployedValues={deployedEnv ?? undefined}
-                  account={account}
-                  repo={repoName}
-                  selectedEnv={selectedEnv}
-                  onVariableConfirmed={onVariableConfirmed}
-                  idPrefix={card.cardId}
-                  githubSession={githubSession}
-                />
+                <Box key={`${stageDef.dir}-${index}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
+                  <PrerequisiteStatusIcon met={met} changed={changed} />
+                  <Typography color={met ? "text.secondary" : "text.muted"} sx={{ flex: 1 }}>
+                    {prereqLabel(prerequisite, variableValues)}
+                  </Typography>
+                </Box>
               );
-            }
-            const met = checkPrerequisite(prerequisite, cardStatus, variableValues);
-            const changed = prerequisite.type === "var" && deployedEnv != null && (variableValues[prerequisite.key] ?? "") !== (deployedEnv[prerequisite.key] ?? "");
-            return (
-              <Box key={`${stageDef.dir}-${index}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
-                <PrerequisiteStatusIcon met={met} changed={changed} />
-                <Typography color={met ? "text.secondary" : "text.muted"} sx={{ flex: 1 }}>
-                  {prereqLabel(prerequisite, variableValues)}
-                </Typography>
-              </Box>
-            );
-          })}
+            })}
+          </Box>
         </CollapsiblePanel>
       )}
       {canRefreshPrerequisites && (
@@ -662,89 +654,77 @@ function BaseGithubActionsContent({
     );
   };
 
-  const lifecycle = toBaseCardLifecycle(card, accessError);
-  const baseCardContext: BaseCardContext = {
-    cardId: card.cardId as BaseCardContext["cardId"],
+  const finalBaseCardContext: BaseCardContext = {
+    cardId: baseCardContext.cardId as BaseCardContext["cardId"],
     title: stageDef.label,
-    lifecycle,
+    lifecycle: baseCardContext.lifecycle,
     prerequisiteIds: card.requirements.map(({ target }) => target) as BaseCardContext["prerequisiteIds"],
-    unmetCardPrerequisites: lifecycle === "blocked"
+    unmetCardPrerequisites: baseCardContext.lifecycle === "blocked"
       ? card.requirements.map(({ target }) => target) as BaseCardContext["unmetCardPrerequisites"]
       : [],
-    summary: !card.locked && !card.unavailable && accessError ? "Insufficient permissions to deploy" : card.summary,
+    summary: !card.locked && !card.unavailable && accessError ? "Insufficient permissions to deploy" : baseCardContext.summary,
+    stateMachine: baseCardContext.stateMachine,
   };
 
   return (
-    <BaseCard
-      baseCardContext={baseCardContext}
-      expanded={card.expanded}
-      onToggle={card.onToggle}
-      action={!card.locked && !card.unavailable
-        ? <Action repoFullName={repoFullName} runId={stage.runId} />
-        : undefined}
-      blockedIntro={renderOperationIntro()}
-      blockedContent={(
-        <>
-          <Typography sx={{ typography: "body1", color: "text.secondary" }}>
-            Complete these setup steps first.
-          </Typography>
-          {card.requirements.map((requirement) => (
-            <Typography
-              key={requirement.target}
-              className="req-label"
-              component="button"
-              type="button"
-              onClick={() => card.onRequirementClick(requirement.target)}
-              sx={{
-                alignSelf: "flex-start",
-                fontWeight: 500,
-                color: "primary.main",
-                border: 0,
-                p: 0,
-                background: "none",
-                cursor: "pointer",
-              }}
-            >
-              {requirement.label}
-            </Typography>
-          ))}
-        </>
-      )}
-    >
-      <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        {renderOperationIntro()}
-        {renderPrerequisitesSection()}
-        {renderPlanSection()}
-        {renderLastDeployment()}
+    <>
+      <Box>
+        <BaseCard
+          baseCardContext={finalBaseCardContext}
+          expanded={card.expanded}
+          onToggle={card.onToggle}
+          action={!card.locked && !card.unavailable
+            ? <Action repoFullName={repoFullName} runId={stage.runId} />
+            : undefined}
+          blockedIntro={renderOperationIntro()}
+          blockedContent={(
+            <>
+              <Typography sx={{ typography: "body1", color: "text.secondary" }}>
+                Complete these setup steps first.
+              </Typography>
+              {card.requirements.map((requirement) => (
+                <Typography
+                  key={requirement.target}
+                  className="req-label"
+                  component="button"
+                  type="button"
+                  onClick={() => card.onRequirementClick(requirement.target)}
+                  sx={{
+                    alignSelf: "flex-start",
+                    fontWeight: 500,
+                    color: "primary.main",
+                    border: 0,
+                    p: 0,
+                    background: "none",
+                    cursor: "pointer",
+                  }}
+                >
+                  {requirement.label}
+                </Typography>
+              ))}
+            </>
+          )}
+        >
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            {renderOperationIntro()}
+            {renderPrerequisitesSection()}
+            {renderPlanSection()}
+            {renderLastDeployment()}
+          </Box>
+        </BaseCard>
       </Box>
-    </BaseCard>
+    </>
   );
 }
 
 function ArmBaseGithubActions(props: Props) {
-  const { variableValues } = props;
-  const subscriptionId = variableValues.AZURE_SUBSCRIPTION_ID ?? "";
-  // START LOADING PHASE - CHECK PREREQUISITES
-  const managementAccess = useCardResourceAccess({
-    azureAccount: props.azureAccount,
-    subscriptionId,
-    tenantId: variableValues.AZURE_TENANT_ID || undefined,
-  }, stageAccess(props.stageDef.dir));
-  const planApp = useServicePrincipalId(props.azureAccount, variableValues.AZURE_PLAN_CLIENT_ID ?? "", variableValues.AZURE_TENANT_ID || undefined);
-  const tfState = { resourceGroup: variableValues.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: variableValues.TF_STATE_STORAGE_ACCOUNT ?? "" };
-  // No subscription keeps the check idle, so a missing object id never falls back to checking the signed-in user.
-  const planAccess = useCardResourceAccess({
-    azureAccount: props.azureAccount,
-    subscriptionId: planApp.id && tfState.resourceGroup && tfState.storageAccount ? subscriptionId : "",
-    tenantId: variableValues.AZURE_TENANT_ID || undefined,
-  }, planAppAccess(planApp.id ?? "", tfState));
-  const providers = useUnregisteredProviders({
-    azureAccount: props.azureAccount,
-    subscriptionId,
-    tenantId: variableValues.AZURE_TENANT_ID || undefined,
-  }, stageProviders(props.stageDef.dir));
-  // END LOADING PHASE - CHECK PREREQUISITES
-  return <BaseGithubActionsContent {...props} managementAccess={managementAccess} planAccess={planAccess} planAppError={planApp.error} providers={providers} />;
+  const { stageDef, variableValues, azureAccount } = props;
+  const accessContext = useBaseGithubActionsAccess({
+    stageDef,
+    variableValues,
+    azureAccount,
+  });
+  return <BaseGithubActionsContent {...props} {...accessContext} />;
 }
 
 // Every deploy runs in the remote terminal, so every stage checks access.

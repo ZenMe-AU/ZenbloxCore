@@ -56,6 +56,7 @@ export interface UseAzureSubscriptionV2 {
 // Maps a raw MSAL/AADSTS failure to user-facing text — never surface the raw trace/correlation-id blob.
 function friendlySubsError(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
+  console.error(`[${cardId}] Subscriptions fetch error:`, message);
   if (message.includes("AADSTS90072")) {
     return "This account isn't a member of that tenant — sign in with a different account, or have an admin add it as a guest first.";
   }

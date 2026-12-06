@@ -8,8 +8,7 @@ import CancelIcon from "@mui/icons-material/Cancel";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import ScheduleIcon from "@mui/icons-material/Schedule";
-import type { AppContext } from "../../appContext";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import { CopyButton } from "../../components/CopyRow";
 import ErrorText from "../../components/ErrorText";
 import StatusText from "../../components/StatusText";
@@ -17,9 +16,6 @@ import { warningMessageIconSx } from "../../config/styles";
 import type { PrimaryState, VerifyState } from "./stateMachine";
 import { useDnsVerifyV2, type UseDnsVerifyV2 } from "./useDnsVerifyV2";
 
-type Props = {
-  appCtxStore: AppContext;
-};
 
 // Blocked, the domain isn't known yet.
 function Intro({ dnsName = "" }: { dnsName?: string }) {
@@ -237,8 +233,8 @@ function CardContentMain({ privateContext }: UseDnsVerifyV2) {
   );
 }
 
-function CardEntrypoint({ appCtxStore }: Props) {
-  const { baseCardContext, privateContext } = useDnsVerifyV2(appCtxStore);
+function CardEntrypoint({ appCtx }: CardEntrypointProps) {
+  const { baseCardContext, privateContext } = useDnsVerifyV2(appCtx);
   return (
     <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} blockedIntro={<Intro />}>
       <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />

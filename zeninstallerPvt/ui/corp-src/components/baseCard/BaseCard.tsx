@@ -15,10 +15,19 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { alpha, useTheme } from "@mui/material/styles";
-import type { AppContext } from "../appContext";
-import { borderHoverTint, borderTint } from "../config/styles";
-import type { BaseCardContext, Lifecycle, StateGraph } from "./basecardlifecycle";
-import StateDiagram, { type StateDiagramLayout } from "./StateDiagram";
+import type { AppContext } from "../../appContext";
+import { borderHoverTint, borderTint } from "../../config/styles";
+import type { BaseCardContext, Lifecycle, StateGraph } from "../basecardlifecycle";
+import StateDiagram, { type StateDiagramLayout } from "../StateDiagram";
+
+/**
+ * Props for card entrypoint components.
+ * All cards use this interface to accept AppContext as a prop in JSX syntax.
+ * Example: `function MyCard({ appCtx }: CardEntrypointProps): ReactElement { ... }`
+ */
+export interface CardEntrypointProps {
+  appCtx: AppContext;
+}
 
 type Props<StateId extends string> = {
   baseCardContext: BaseCardContext<StateId>;
@@ -238,7 +247,7 @@ export default function BaseCard<StateId extends string = Lifecycle>({
             <ListItemIcon>
               {showStateDiagram ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
             </ListItemIcon>
-            <ListItemText>{showStateDiagram ? "Hide state diagram" : "Show state diagram"}</ListItemText>
+            <ListItemText>{showStateDiagram ? "Hide card info" : "Show card info"}</ListItemText>
           </MenuItem>
         </Menu>
       )}

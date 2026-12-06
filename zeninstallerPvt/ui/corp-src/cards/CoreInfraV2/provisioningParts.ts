@@ -50,7 +50,6 @@ import {
   getExistingSP,
 } from "../../api/azureGraph";
 import { PRIVATE_INSTALLER_DELEGATED } from "../../config/azureConfig";
-import { AZURE_LOOKUP_CACHE_MS } from "./config";
 import {
   DIAGNOSTIC_SETTING_NAME,
   getFederatedCredential,
@@ -168,7 +167,6 @@ export function useResourceName(target: Target, rule: NameRule, fallback: string
     queryKey: ["resource-name-usable", rule.kind, azureAccount?.homeAccountId, subscriptionId, tenantId, location, name],
     enabled: !!azureAccount && !!subscriptionId && rule.pattern.test(name),
     staleTime: Infinity,
-    gcTime: AZURE_LOOKUP_CACHE_MS, // A company code or domain tried in the last hour answers from the cache.
     retry: false,
     queryFn: () => rule.usable({ azureAccount: azureAccount!, subscriptionId, tenantId, location }, name),
   });

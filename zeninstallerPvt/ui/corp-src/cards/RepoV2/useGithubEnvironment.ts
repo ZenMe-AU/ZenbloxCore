@@ -38,7 +38,6 @@ export function useGithubEnvironment(opts: UseGithubEnvironmentParams): UseGithu
   const environmentsQuery = useQuery({
     queryKey,
     enabled: !!opts.api && !!opts.account && !!opts.repo && opts.isRepoReady,
-    staleTime: 5 * 60 * 1000,
     queryFn: async () => (await opts.api!.fetchEnvs(opts.account!, opts.repo!.name)).map((env): GithubEnvironment => ({
       name: env.name,
       id: env.id,
@@ -70,7 +69,7 @@ export function useGithubEnvironment(opts: UseGithubEnvironmentParams): UseGithu
     branchMatchError,
     envsLoaded: !environmentsQuery.isPending,
     envLoading: environmentsQuery.isFetching,
-    status: environmentsQuery.isError ? "error" : environmentsQuery.isFetching ? "loading" : status,
+    status: environmentsQuery.isLoadingError ? "error" : environmentsQuery.isPending ? "loading" : status,
     envRefreshFailed: environmentsQuery.isError,
     onRefresh: () => { void environmentsQuery.refetch(); },
   };

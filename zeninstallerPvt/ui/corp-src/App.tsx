@@ -9,8 +9,7 @@ import { Box, Button, LinearProgress, Link, Typography } from "@mui/material";
 import { type CardId } from "./types";
 import { groupSx } from "./config/cardLayout";
 import { createResultStorage } from "./logic/resultStorage";
-// Prototype only: uncomment this import and the ProtoCard example at the end of the card list to enable it.
-// import ProtoCard from "./cards/ProtoCard/ProtoCard";
+import ProtoCard from "./cards/ProtoCard/ProtoCard";
 import { useGithubVariablesCacheSession, useGithubVariablesV2 } from "./hooks/useGithubVariablesV2";
 import { INITIAL_URL_PARAMS } from "./hooks/useUrlStateManager";
 import { createGithubApi } from "./api/github";
@@ -165,6 +164,7 @@ function AppDashboard() {
     ...gaStageCardInputs,
     cardId: GA_SUBSCRIPTION_BUDGET_CARD_ID,
     stageDef: GA_SUBSCRIPTION_BUDGET_STAGE,
+    externalDependency: { label: "Repository & environment", target: "repo_v2" },
   });
   const {
     stageDef: gaCloudFrontStageDef,
@@ -173,6 +173,7 @@ function AppDashboard() {
     ...gaStageCardInputs,
     cardId: GA_CLOUDFRONT_CARD_ID,
     stageDef: GA_CLOUDFRONT_STAGE,
+    externalDependency: { label: "Repository & environment", target: "repo_v2" },
   });
 
   const progressCards = [
@@ -312,29 +313,29 @@ function AppDashboard() {
                 {branchQuery.isError && <Button onClick={() => void branchQuery.refetch()}>Retry loading repository branches</Button>}
               </Box>
 
-              <GithubLoginV2 {...appCtxStore} />
-              <RepoV2 appCtxStore={appCtxStore} />
-              <AzureLoginV2 appCtxStore={appCtxStore} />
-              <AzureSubscriptionCardV2 appCtxStore={appCtxStore} />
-              <AzureAppRegistrationCardV2 appCtxStore={appCtxStore} />
-              <CoreInfraV2 appCtxStore={appCtxStore} />
-              <DnsVerifyV2 appCtxStore={appCtxStore} />
-              <CreateAdminUsersV2 appCtxStore={appCtxStore} />
-              <AccessPassV2 appCtxStore={appCtxStore} />
-              <PrivateZeninstallerV2 appCtxStore={appCtxStore} />
+              <GithubLoginV2 appCtx={appCtxStore} />
+              <RepoV2 appCtx={appCtxStore} />
+              <AzureLoginV2 appCtx={appCtxStore} />
+              <AzureSubscriptionCardV2 appCtx={appCtxStore} />
+              <AzureAppRegistrationCardV2 appCtx={appCtxStore} />
+              <CoreInfraV2 appCtx={appCtxStore} />
+              <DnsVerifyV2 appCtx={appCtxStore} />
+              <CreateAdminUsersV2 appCtx={appCtxStore} />
+              <AccessPassV2 appCtx={appCtxStore} />
+              <PrivateZeninstallerV2 appCtx={appCtxStore} />
 
-              <AvdGalleryV2 {...appCtxStore} />
-              <PawImageV2 {...appCtxStore} />
-              <PawDeployV2 {...appCtxStore} />
+              <AvdGalleryV2 appCtx={appCtxStore} />
+              <PawImageV2 appCtx={appCtxStore} />
+              <PawDeployV2 appCtx={appCtxStore} />
 
-              <AwsSsoV2 appCtxStore={appCtxStore} />
-              <AwsSsoStackV2 appCtxStore={appCtxStore} />
+              <AwsSsoV2 appCtx={appCtxStore} />
+              <AwsSsoStackV2 appCtx={appCtxStore} />
 
-              <GaSubscriptionBudget key={GA_SUBSCRIPTION_BUDGET_CARD_ID} {...gaSubscriptionBudgetProps} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
-              <GaCloudFront key={GA_CLOUDFRONT_CARD_ID} {...gaCloudFrontProps} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
+              <GaSubscriptionBudget key={GA_SUBSCRIPTION_BUDGET_CARD_ID} appCtx={appCtxStore} {...gaSubscriptionBudgetProps} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
+              <GaCloudFront key={GA_CLOUDFRONT_CARD_ID} appCtx={appCtxStore} {...gaCloudFrontProps} azureAccount={azureAccount} githubSession={githubSession} githubSessionKey={githubSessionKey} />
 
-              {/* ProtoCard example: uncomment this and the ProtoCard import above to enable the prototype. */}
-              {/* <ProtoCard {...appCtxStore} /> */}
+              {/* ProtoCard: Pass protocard=true in URL to show it at the end of the card list. */}
+              {INITIAL_URL_PARAMS.get("protocard") === "true" && <ProtoCard appCtx={appCtxStore} />}
             </Box>
           </Box>
         </Box >
