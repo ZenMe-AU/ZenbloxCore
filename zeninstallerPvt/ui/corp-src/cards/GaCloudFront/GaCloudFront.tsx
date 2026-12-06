@@ -3,11 +3,10 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import BaseGithubActions, { BaseGithubActionsEntrypointProps } from "../../components/baseGithubActions/BaseGithubActions";
-import { GA_CLOUDFRONT_STAGE } from "./config";
+import BaseGithubActions, { type BaseGithubActionsEntrypointProps } from "../../components/baseGithubActions/BaseGithubActions";
 
-type Props = Omit<BaseGithubActionsEntrypointProps, "stageDef">;
+type Props = BaseGithubActionsEntrypointProps;
 
 export default function GaCloudFront(props: Props) {
-  return <BaseGithubActions {...props} stageDef={GA_CLOUDFRONT_STAGE} />;
+  return <BaseGithubActions {...props} />;
 }

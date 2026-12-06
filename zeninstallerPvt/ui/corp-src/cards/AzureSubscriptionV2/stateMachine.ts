@@ -17,6 +17,8 @@ declare module "../../appContext" {
   interface SharedCardDataById {
     [cardId]: {
       azureSubscription: Readonly<{ id: string; displayName: string; tenantId: string }> | null;
+      tenantId: string | null;
+      subscriptionId: string | null;
     };
   }
 }

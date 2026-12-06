@@ -405,8 +405,9 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
       azureClientId: done ? savedClientId : null,
+      planClientId: done ? savedPlanClientId : null,
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, done, savedClientId]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, done, savedClientId, savedPlanClientId]);
 
   return {
     baseCardContext,

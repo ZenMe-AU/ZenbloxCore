@@ -17,7 +17,9 @@ export const cardId = "aws_sso_stack_v2" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
-    [cardId]: Record<never, never>;
+    [cardId]: {
+      roleArn: string | null;
+    };
   }
 }
 

@@ -123,8 +123,9 @@ export function useAwsSsoStackV2(appStore: AppContext): UseAwsSsoStackV2 {
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      roleArn: savedRoleArn || null,
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, savedRoleArn]);
 
   return {
     baseCardContext,

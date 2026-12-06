@@ -63,6 +63,14 @@ export type PrerequisiteStageVar = {
 };
 export type Prerequisite = PrerequisiteCard | PrerequisiteVar | PrerequisiteVarGroup | PrerequisiteStageVar;
 
+export type DeploymentPrerequisiteStageVar = {
+  type: "stageVar";
+  keys: readonly string[];
+  descriptions?: Partial<Record<string, string>>;
+};
+export type DeploymentPrerequisitePermission = { type: "azurePermission" | "planPermission"; permission: string };
+export type DeploymentPrerequisite = DeploymentPrerequisiteStageVar | DeploymentPrerequisitePermission;
+
 export type StageDefinition = {
   dir: string;
   label: string;
@@ -70,6 +78,7 @@ export type StageDefinition = {
   workflowId: string;
   deployWorkflowId: string;
   prerequisites: Prerequisite[];
+  deploymentPrerequisites?: DeploymentPrerequisite[];
   optional?: boolean;
   azurePermissions?: readonly string[];
   planPermissions?: readonly string[];

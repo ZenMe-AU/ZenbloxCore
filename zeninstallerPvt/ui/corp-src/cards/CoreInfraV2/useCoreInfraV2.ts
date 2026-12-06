@@ -592,8 +592,11 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      corpName: corpName || null,
+      dnsName: dnsName || null,
+      location: location || null,
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, corpName, dnsName, location]);
 
   return {
     baseCardContext,

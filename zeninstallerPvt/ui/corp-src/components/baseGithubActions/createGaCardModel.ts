@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @license SPDX-FileCopyrightText: © 2026 Zenme Pty Ltd <info@zenme.com.au>
  * @license SPDX-License-Identifier: MIT
  */
@@ -7,14 +7,14 @@ import type { Account, CardChrome, CardHook, CardStatus, GhEnv, PlanSummary, Sta
 import type { AppContextCardId } from "../../appContext";
 import type { StageOperation, UseDeploymentPlan } from "./useDeploymentPlan";
 import type { GaDefinition } from "./gaDefinitions";
-import { assessPrerequisites, getEffectiveStatus, getStageSummaryText, stageToCardStatus, type PrerequisiteAssessment } from "../../logic/stage";
+import { assessCardPrerequisites, assessPrerequisites } from "./assessPrerequisites";
+import { getEffectiveStatus, getStageSummaryText, stageToCardStatus } from "../../logic/stage";
 import "./gaAppContextRegistration";
 
 export type GaCardModel = {
   card: CardChrome;
   stageDef: GaDefinition;
   stage: Stage;
-  prerequisiteAssessment: PrerequisiteAssessment;
   deployDisabled: boolean;
   deployedEnv: Record<string, string> | null;
   variableValues: Record<string, string>;
@@ -43,7 +43,6 @@ export function createGaCardModel({
   stageDef,
   plan,
   allCards,
-  repoDone,
   repoDependencyLabel,
   expandedIds,
   account,
@@ -59,7 +58,6 @@ export function createGaCardModel({
   stageDef: GaDefinition;
   plan: UseDeploymentPlan;
   allCards: Record<AppContextCardId, CardHook>;
-  repoDone: boolean;
   repoDependencyLabel?: string | null;
   expandedIds: Set<AppContextCardId>;
   account: Account | null;
@@ -72,6 +70,7 @@ export function createGaCardModel({
   externalDependency?: { label: string; target: AppContextCardId };
 }): GaCardModel {
   const cardStatus = Object.fromEntries(Object.entries(allCards).map(([id, hook]) => [id, hook.status])) as Record<AppContextCardId, CardStatus>;
+  const externalDependencyMet = !externalDependency || cardStatus[externalDependency.target] === "complete";
   const stage: Stage = plan.stages.find((s) => s.stage === stageDef.dir) ?? {
     stage: stageDef.dir,
     status: "pending" as const,
@@ -79,17 +78,20 @@ export function createGaCardModel({
   const summary = plan.stageSummaries[stageDef.dir];
   const effectiveStatus = getEffectiveStatus(stage, summary, stageDef.optional);
   const prerequisiteAssessment = assessPrerequisites(
-    stageDef.prerequisites as unknown as import("../../types").Prerequisite[],
+    stageDef.prerequisites,
     variableValues,
-    cardStatus as Record<string, CardStatus>,
+    cardStatus,
     plan.deployedEnv,
   );
   const run = plan.runs[stageDef.dir];
   const isStale = run?.state === "active";
   const runError = run?.state === "error" ? run.error : null;
   const inputsMissing = prerequisiteAssessment.missing.length > 0 || prerequisiteAssessment.incomplete.length > 0;
-  const deployDisabled = !repoDone || isStale || prerequisiteAssessment.blocked || !!runError;
-  const requirements = !repoDone && externalDependency ? [externalDependency] : [];
+  const deployDisabled = !externalDependencyMet || isStale || prerequisiteAssessment.blocked || !!runError;
+  const requirements = [
+    ...(!externalDependencyMet && externalDependency ? [externalDependency] : []),
+    ...(prerequisiteAssessment.blocked ? prerequisiteAssessment.incomplete.map((cardId) => ({ label: cardId.replaceAll("_", " "), target: cardId as AppContextCardId })) : []),
+  ];
   const locked = requirements.length > 0 || prerequisiteAssessment.blocked;
   let cardSummary: string | undefined;
   if (!locked) {
@@ -126,7 +128,6 @@ export function createGaCardModel({
     card,
     stageDef,
     stage,
-    prerequisiteAssessment,
     deployDisabled,
     deployedEnv: plan.deployedEnv,
     variableValues,
@@ -138,11 +139,11 @@ export function createGaCardModel({
     trackDeploy,
     onPlanSummary: (s) => plan.setStageSummary(stageDef.dir, s),
     onRunStatusUpdate: async () => {
-      if (repoDone && !inputsMissing && !isStale) await plan.onRun(stageDef.dir);
+      if (externalDependencyMet && !inputsMissing && !isStale) await plan.onRun(stageDef.dir);
     },
     statusUpdateRunning: isStale,
     statusUpdateCountdown: run?.state === "active" ? run.countdown : 0,
-    statusUpdateDisabled: !repoDone || inputsMissing || isStale,
+    statusUpdateDisabled: !externalDependencyMet || inputsMissing || isStale,
     runError,
     latestSha: plan.latestSha,
     operation: run ?? { state: "idle" },

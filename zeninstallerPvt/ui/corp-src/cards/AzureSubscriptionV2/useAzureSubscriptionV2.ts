@@ -172,6 +172,8 @@ export function useAzureSubscriptionV2(appStore: AppContext): UseAzureSubscripti
       azureSubscription: done && selectedSubscription
         ? { id: selectedSubscription.id, displayName: selectedSubscription.displayName, tenantId: selectedSubscription.tenantId }
         : null,
+      tenantId: done && selectedSubscription ? selectedSubscription.tenantId : null,
+      subscriptionId: done && selectedSubscription ? selectedSubscription.id : null,
     } satisfies SharedCard<typeof cardId>);
   }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, done, selectedSubscription]);
 

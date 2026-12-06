@@ -18,6 +18,7 @@ declare module "../../appContext" {
   interface SharedCardDataById {
     [cardId]: {
       azureClientId: string | null;
+      planClientId: string | null;
     };
   }
 }
