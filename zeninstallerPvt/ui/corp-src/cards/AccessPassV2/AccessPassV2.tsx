@@ -24,7 +24,8 @@ import { useAccessPassV2, type UseAccessPassV2 } from "./useAccessPassV2";
 function Intro() {
   return (
     <Typography color="text.secondary" sx={{ lineHeight: 1.7 }}>
-      Create a one-hour Temporary Access Pass for a user you manage in Microsoft Entra. ZenInstaller removes the user's existing sign-in methods and resets
+      Create a one-hour Temporary Access Pass for a privileged adm_ account two management levels below you in Microsoft Entra, in the PrivilegedAccounts group.
+      ZenInstaller removes the user's existing sign-in methods and resets
       their password to a random value before issuing the pass. They may be unable to sign in until they use it, so confirm the user's identity and arrange to
       deliver the pass securely.
     </Typography>
@@ -39,6 +40,33 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
     dispatch, canCreate, canConfirmUser, canMarkCardComplete, markCardComplete, confirmUser, createPass, requestAccessPassConsent, refresh, goToPage,
   } = privateContext;
   const pagedUsers = managerUsers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  if (membership !== "member") {
+    return (
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <Intro />
+        {membership === "checking" ? (
+          <Typography role="status">Checking internal user status and PrivilegedAccounts membership...</Typography>
+        ) : (
+          <Box sx={{ "& .MuiTypography-root": { overflowWrap: "anywhere" } }}>
+            <WarningNotice message={membership === "non-member"
+              ? "The signed-in user must belong to PrivilegedAccounts to use this card."
+              : membership === "external" ? "The signed-in user must be an internal tenant member to use this card."
+              : `Could not verify user access. ${membershipError ?? ""}`}>
+              <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, pl: 3 }}>
+                <Button size="small" variant="outlined" onClick={retryMembershipCheck}>Retry membership check</Button>
+                {membershipError?.toLowerCase().includes("consent") && (
+                  <Button size="small" variant="outlined" onClick={() => void requestAccessPassConsent()}>Grant consent</Button>
+                )}
+              </Box>
+            </WarningNotice>
+          </Box>
+        )}
+        <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+          <Button variant="contained" disabled>Mark Card Complete</Button>
+        </Box>
+      </Box>
+    );
+  }
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
       <Intro />
@@ -54,10 +82,10 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
         backgroundColor: "background.default", border: "1px solid", borderColor: "divider", borderRadius: 1,
         px: 2, py: 1.5, display: "flex", flexDirection: "column", gap: 1.25,
       }}>
-        <Typography variant="sectionLabel">Select Entra user</Typography>
+        <Typography variant="sectionLabel">Select privileged Entra account</Typography>
         {managerUsers.length === 0 && !managerUsersError && (
           <Typography color="text.secondary" role="status">
-            No users managed by your signed-in account were found. Check that you signed in to the correct Entra tenant and have permission to view these users.
+            No privileged accounts were found two management levels below your signed-in account in PrivilegedAccounts. Check the tenant, management relationships, and group membership.
           </Typography>
         )}
         {managerUsers.length > 0 && (
@@ -187,21 +215,11 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
         )}
       </Box>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-        {membership === "external" && (
-          <WarningNotice message="Please login with one of the above internal admin accounts to mark this card as complete." />
-        )}
-        {membership === "error" && (
-          <WarningNotice message={`Could not verify internal membership. Marking the card complete is disabled. ${membershipError ?? ""}`}>
-            <Button onClick={retryMembershipCheck}>Retry membership check</Button>
-          </WarningNotice>
-        )}
         <Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 1.5 }}>
-          {membership !== "external" && membership !== "error" && (
-            <Typography role="status" color="text.primary">
-              Access to backup administrators have been verified, we are ready to lock down the environment.
-            </Typography>
-          )}
-          <Button variant="contained" disabled={!canMarkCardComplete} onClick={markCardComplete}>
+          <Typography role="status" color="text.primary">
+            Access to backup administrators have been verified, we are ready to lock down the environment.
+          </Typography>
+          <Button variant="contained" disabled={!canMarkCardComplete} onClick={() => void markCardComplete()}>
             {cardCompleted ? "Mark Card Incomplete" : "Mark Card Complete"}
           </Button>
         </Box>

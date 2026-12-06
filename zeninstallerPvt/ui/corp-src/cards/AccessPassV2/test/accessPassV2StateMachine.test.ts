@@ -12,7 +12,7 @@ const pass = { accessPassValue: "test-pass", tenantId: "tenant-1", targetUserId:
 const saved: StoredResults = { identityKey: "identity-1", passes: { "user-1": pass }, deliveryConfirmed: {}, completed: {} };
 const ready = () => reducer(reducer(reducer(createInitialState("identity-1", null), {
   type: "sync-prerequisites", identityKey: "identity-1", unmet: [], saved: null,
-}), { type: "membership-checked", membership: "internal" }), { type: "checked", error: null, consentRequired: false });
+}), { type: "membership-checked", membership: "member" }), { type: "checked", error: null, consentRequired: false });
 
 function started(): State {
   const confirming = reducer(ready(), { type: "confirm-user", userId: "user-1" });
@@ -114,24 +114,24 @@ describe("AccessPassV2 state machine", () => {
 
   it("permits completion without users but rejects completion while signed out or running", () => {
     expect(getBaseCardContext(reducer(ready(), { type: "mark-card-complete" })).done).toBe(true);
-    expect(() => reducer(createInitialState(null, null), { type: "mark-card-complete" })).toThrow("Cannot transition");
+    expect(() => reducer(createInitialState(null, null), { type: "mark-card-complete" })).toThrow("PrivilegedAccounts membership");
     expect(() => reducer(started(), { type: "mark-card-complete" })).toThrow("Wait for access pass creation");
   });
 
-  it.each(["checking", "external", "error"] as const)("rejects marking complete with %s membership", (membership) => {
+  it.each(["checking", "non-member", "external", "error"] as const)("rejects marking complete with %s membership", (membership) => {
     const state = reducer(ready(), { type: "membership-checked", membership });
     expect(canTransition(state, "complete")).toBe(false);
-    expect(() => reducer(state, { type: "mark-card-complete" })).toThrow("Cannot transition");
+    expect(canTransition(state, "confirming")).toBe(false);
+    expect(() => reducer(state, { type: "mark-card-complete" })).toThrow("PrivilegedAccounts membership");
     expect(getBaseCardContext(state).done).toBe(false);
   });
 
-  it("does not publish saved completion without internal membership and still permits undoing it", () => {
+  it("does not publish or change saved completion without group membership", () => {
     let state = reducer(ready(), { type: "mark-card-complete" });
-    state = reducer(state, { type: "membership-checked", membership: "external" });
+    state = reducer(state, { type: "membership-checked", membership: "non-member" });
     expect(state.privateContext.cardCompleted).toBe(true);
     expect(getBaseCardContext(state)).toMatchObject({ lifecycle: "ready", done: false });
-    state = reducer(state, { type: "mark-card-complete" });
-    expect(state.privateContext.cardCompleted).toBe(false);
+    expect(() => reducer(state, { type: "mark-card-complete" })).toThrow("PrivilegedAccounts membership");
   });
 
   it("keeps manual completion through pass creation and clears it for another identity", () => {

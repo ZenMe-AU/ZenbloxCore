@@ -16,10 +16,10 @@ import { createAppContext, type AppContext } from "../../../appContext";
 import theme from "../../../theme";
 
 const mocks = vi.hoisted(() => ({
-  listUsersManagedBySignedInUser: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
+  listSecondLevelPrivilegedUsers: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
   resetUserPassword: vi.fn(), deleteUserAuthenticationMethod: vi.fn(), createTemporaryAccessPassForUser: vi.fn(),
   temporaryAccessPassMethodExists: vi.fn(), getMsal: vi.fn(),
-  isSignedInUserInternalMember: vi.fn(),
+  isSignedInUserInAccessPassGroup: vi.fn(), isSignedInUserInternalMember: vi.fn(),
 }));
 vi.mock("../../../api/azureGraph", () => mocks);
 vi.mock("../../../auth/msal", () => ({ getMsal: mocks.getMsal }));
@@ -39,7 +39,8 @@ describe("AccessPassV2 UI", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     localStorage.removeItem(STORAGE_KEY);
-    mocks.listUsersManagedBySignedInUser.mockResolvedValue([{ id: "user-1", displayName: "Test User", userPrincipalName: "test@example.com" }]);
+    mocks.listSecondLevelPrivilegedUsers.mockResolvedValue([{ id: "user-1", displayName: "Test User", userPrincipalName: "adm_test@example.com" }]);
+    mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(true);
     mocks.isSignedInUserInternalMember.mockResolvedValue(true);
     mocks.ensureTemporaryAccessPassEnabled.mockResolvedValue(false);
     mocks.listUserAuthenticationMethods.mockResolvedValue([]);
@@ -72,7 +73,7 @@ describe("AccessPassV2 UI", () => {
   }
 
   it("shows the static message and toggles completion before any listed user is complete", async () => {
-      mocks.listUsersManagedBySignedInUser.mockResolvedValue([
+      mocks.listSecondLevelPrivilegedUsers.mockResolvedValue([
         { id: "user-1", displayName: "First User", userPrincipalName: "first@example.com" },
         { id: "user-2", displayName: "Second User", userPrincipalName: "second@example.com" },
       ]);
@@ -102,10 +103,10 @@ describe("AccessPassV2 UI", () => {
     expect(page.getByRole("button", { name: "Azure login 2 (azure_login_v2)", exact: true }).element().textContent).toBe("Azure login 2 (azure_login_v2)");
     await userEvent.click(page.getByRole("button", { name: "click here to force unlock this card." }));
     await expect.poll(() => container.textContent).toContain("This card is force-unlocked");
-    expect(container.textContent).toContain(readyMessage);
+    expect(container.textContent).toContain("Checking internal user status and PrivilegedAccounts membership");
     expect(page.getByRole("button", { name: "Mark Card Complete" }).element().hasAttribute("disabled")).toBe(true);
     expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "blocked", currentStatus: "blocked" });
-    expect(mocks.listUsersManagedBySignedInUser).not.toHaveBeenCalled();
+    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
     expect(mocks.resetUserPassword).not.toHaveBeenCalled();
     await userEvent.click(page.getByRole("button", { name: /This card is force-unlocked/ }));
     expect(container.textContent).toContain("The following prerequisites are incomplete");
@@ -182,45 +183,75 @@ describe("AccessPassV2 UI", () => {
     });
   }
 
-  it("shows the external-user warning immediately above the bottom controls and prevents completion", async () => {
-    mocks.isSignedInUserInternalMember.mockResolvedValue(false);
+  it("blocks non-members from seeing users and changing completion", async () => {
+    mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(false);
     const store = createAppContext();
     login(store);
     await render(store);
-    await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
-    const warning = "Please login with one of the above internal admin accounts to mark this card as complete.";
+    const warning = "The signed-in user must belong to PrivilegedAccounts to use this card.";
     await expect.poll(() => container.textContent).toContain(warning);
     expect(container.textContent).not.toContain(readyMessage);
     const button = page.getByRole("button", { name: "Mark Card Complete" }).element();
     expect(button.hasAttribute("disabled")).toBe(true);
-    expect(button.parentElement?.previousElementSibling?.textContent).toBe(warning);
-    expect(container.querySelector("table")!.compareDocumentPosition(button.parentElement!.previousElementSibling!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    const retry = page.getByRole("button", { name: "Retry membership check" }).element();
+    expect(retry.getBoundingClientRect().width).toBeLessThan(retry.parentElement!.getBoundingClientRect().width);
+    expect(container.querySelector("table")).toBeNull();
+    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
     expect(store.getSnapshot().cards.access_pass_v2).not.toMatchObject({ currentBaseCardStatus: "complete" });
   });
 
-  it("keeps completion disabled on membership failure and allows retry from the bottom of the card", async () => {
-    mocks.isSignedInUserInternalMember.mockRejectedValueOnce(new Error("Graph unavailable"));
+  it("keeps warning actions usable at narrow widths when consent is needed", async () => {
+    mocks.isSignedInUserInAccessPassGroup.mockRejectedValue(new Error("consent_required"));
+    const store = createAppContext();
+    login(store);
+    container.style.width = "320px";
+    await render(store);
+    await expect.poll(() => container.textContent).toContain("Could not verify user access.");
+    const retry = page.getByRole("button", { name: "Retry membership check" }).element();
+    const consent = page.getByRole("button", { name: "Grant consent" }).element();
+    const bounds = container.getBoundingClientRect();
+    for (const action of [retry, consent]) {
+      const rect = action.getBoundingClientRect();
+      expect(rect.left).toBeGreaterThanOrEqual(bounds.left);
+      expect(rect.right).toBeLessThanOrEqual(bounds.right);
+    }
+    expect(container.scrollWidth).toBeLessThanOrEqual(container.clientWidth);
+  });
+
+  it("blocks external users even if they belong to the privileged group", async () => {
+    mocks.isSignedInUserInternalMember.mockResolvedValue(false);
+    mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(true);
     const store = createAppContext();
     login(store);
     await render(store);
-    await expect.poll(() => container.textContent).toContain("Could not verify internal membership.");
+    await expect.poll(() => container.textContent).toContain("The signed-in user must be an internal tenant member");
+    expect(page.getByRole("button", { name: "Mark Card Complete" }).element().hasAttribute("disabled")).toBe(true);
+    expect(container.querySelector("table")).toBeNull();
+  });
+
+  it("keeps completion disabled on membership failure and allows retry from the bottom of the card", async () => {
+    mocks.isSignedInUserInAccessPassGroup.mockRejectedValueOnce(new Error("Graph unavailable"));
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await expect.poll(() => container.textContent).toContain("Could not verify user access.");
     expect(container.textContent).not.toContain(readyMessage);
     const button = () => page.getByRole("button", { name: "Mark Card Complete" }).element();
     expect(button().hasAttribute("disabled")).toBe(true);
     await userEvent.click(page.getByRole("button", { name: "Retry membership check" }));
     await expect.poll(() => button().hasAttribute("disabled")).toBe(false);
-    expect(container.textContent).not.toContain("Could not verify internal membership.");
+    expect(container.textContent).not.toContain("Could not verify user access.");
     expect(container.textContent).toContain(readyMessage);
     await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
     await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
   });
 
   it("shows the message and allows completion with an empty managed-user list", async () => {
-    mocks.listUsersManagedBySignedInUser.mockResolvedValue([]);
+    mocks.listSecondLevelPrivilegedUsers.mockResolvedValue([]);
     const store = createAppContext();
     login(store);
     await render(store);
-    await expect.poll(() => container.textContent).toContain("No users managed by your signed-in account");
+    await expect.poll(() => container.textContent).toContain("No privileged accounts were found two management levels");
     expect(container.textContent).toContain(readyMessage);
     await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
     await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
