@@ -26,6 +26,7 @@ const serverPort = new URL(baseURL).port || "5174";
 
 export default defineConfig({
   testDir: currentDirectory,
+  testIgnore: ["**/pwtests/corp-src/archive/**", "**/corp-src/archive/**"],
   outputDir: path.resolve(currentDirectory, "pwtest-results"),
   updateSnapshots: process.env.CI ? "none" : "missing",
   fullyParallel: true,
