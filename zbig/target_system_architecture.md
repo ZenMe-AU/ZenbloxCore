@@ -1,6 +1,6 @@
 # zbig Target System Architecture and Process Document
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
@@ -51,7 +51,7 @@ flowchart LR
 
 | Concept | Meaning in the target system |
 | --- | --- |
-| External user | A person represented by a Guest and associated with a Manager. Onboarding requires an external email, Manager, purpose and expiry. The External User authenticates through their home identity provider; invitation delivery and notification providers require deployment design. |
+| External user | A person represented by a Guest and associated with a Manager. Onboarding requires an external email, Manager and purpose. The External User authenticates through their home identity provider; invitation delivery and notification providers require deployment design. |
 | Internal user | A person represented by a Member requested by a Manager after business-role approval and all affected System Owner decisions. The Manager may select an existing Guest to prefill person details or enter them manually. No invitation is sent; after Member creation and verification, the selected Guest's access is removed and the account disabled. This is not a directory-object conversion or automatic identity link. |
 | Governance persona | An actor's authority in zbig, such as System owner, Manager or IGA Administrator. It is not a requestable business role. A person may be represented by different actors/personas. |
 | Business role | A validated catalog entry for one governed system, distinct from a system role. Initial roles are assigned during identity creation; later additions may be requested by the user for themselves with approval from that system's System Owner or an explicitly assigned Delegate, or directly granted by the System Owner for that system. Business-role and system-role approval remain separate decisions. |
@@ -181,7 +181,7 @@ Each action ID has a corresponding process flow in section 5. A row can include 
 | zbig API | Azure Table Storage and immutable evidence store | Persists tenant-scoped governance, onboarding, directory, policy, operation and attributable evidence records. |
 | zbig API | Microsoft Entra and other providers | Uses capability-scoped connectors to provision, reconcile and verify approved changes. |
 | zbig internal-user workflow | Microsoft Entra and provider connectors | Creates and verifies the Member after all system-role decisions resolve, automatically associates the internal actor, then removes grants from and disables a selected Guest. |
-| Durable workers | Workflow services and Azure Table Storage | Process queued onboarding, lifecycle, expiry and governance work; persist state and outcomes. |
+| Durable workers | Workflow services and Azure Table Storage | Process queued onboarding, lifecycle and governance work; persist state and outcomes. |
 | Provider connectors | Governed systems and evidence store | Process provider operations and record authoritative outcomes and evidence. |
 | Governance allocation | directory | Adds or removes grant reasons and reads membership back before marking directory-backed operations verified. |
 | Lifecycle event client | zbig lifecycle API | Sends authenticated lifecycle-event payloads under a defined source contract. |
@@ -211,7 +211,7 @@ flowchart TD
 ```mermaid
 flowchart TD
   A[IGA Administrator opens governance configuration] --> B[Create or edit entry and approval policy]
-  B --> C[Select system, groups, optional app roles, eligibility and durations]
+  B --> C[Select system, groups, optional app roles and eligibility]
   C --> D[Resolve onboarding owner from the system registry]
   D --> E{Input and concurrency valid?}
   E -->|No| F[Reject; correct or reload]
@@ -236,7 +236,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  A[Manager starts case and acts as inviter] --> B[Enter external identity, purpose and expiry]
+  A[Manager starts case and acts as inviter] --> B[Enter external identity and purpose]
   B --> C[Select existing business roles and separate system access roles]
   C --> D{Server validates case, scope and roles?}
   D -->|No| E[Reject or correct case]
@@ -252,10 +252,10 @@ flowchart TD
   I --> M
   L --> O[Show case and access state]
   M --> O
-  O -->|Cancellation or explicit expiry command| P[Remove case grant reasons and disable Guest]
+  O -->|Explicit cancellation| P[Remove case grant reasons and disable Guest]
 ```
 
-The inviter/Manager approves business roles at submission; no separate Manager task is created. A business-role-only invitation needs no owner stage. System-role decisions are independent per system: one owner's rejection does not block grants for another system. If the inviter/Manager also owns a system with requested access, only an authorized Delegate explicitly assigned to that system may provide the independent owner-side approval; the Delegate must differ from the inviter/Manager and external-user subject. Otherwise, the accountable System Owner decides. If no eligible Delegate is available, only that system's roles remain pending. The expiry service must process accepted cases when their approved engagement expiry arrives; case state alone must not suppress access removal. Define time-zone, grace-period, renewal, notification, and terminal-state semantics during product design. Case-grant removal and governance-assignment revocation are separate operations, and provider verification is limited to declared connector coverage.
+The inviter/Manager approves business roles at submission; no separate Manager task is created. A business-role-only invitation needs no owner stage. System-role decisions are independent per system: one owner's rejection does not block grants for another system. If the inviter/Manager also owns a system with requested access, only an authorized Delegate explicitly assigned to that system may provide the independent owner-side approval; the Delegate must differ from the inviter/Manager and external-user subject. Otherwise, the accountable System Owner decides. If no eligible Delegate is available, only that system's roles remain pending. Case-grant removal and governance-assignment revocation are separate operations, and provider verification is limited to declared connector coverage.
 
 ### P06: Accept External Invitation
 
@@ -341,7 +341,7 @@ Shared flow: [BR01: Grant Additional Business Role to an Existing User](addition
 
 ### P10: Request Additional Business Role
 
-Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). An internal or external user can request an existing business role for themselves. External requests require an accepted, current onboarding case, and any assignment expiry must remain within the case and engagement limits.
+Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). An internal or external user can request an existing business role for themselves. External requests require an accepted onboarding case.
 
 ### P11: System Owner or Delegate Decision for Additional Business Role
 
@@ -387,7 +387,7 @@ Lifecycle-event contracts must define authentication, schemas, payload limits, s
 - **Authentication and authorization:** integrate an approved identity provider and enforce tenant-scoped RBAC/ABAC, ownership, approval independence, and policy checks on every backend command. Identity assurance, MFA requirements, break-glass access, and delegation rules require security approval.
 - **Catalog and SoD:** maintain versioned system, entitlement, business-role, and policy definitions. Separate business-role approval from system-role approval. Define detective and preventive SoD modes, exceptions, conflict serialization, and role-only mapping policy before implementation.
 - **Provisioning:** use capability-scoped provider adapters and durable, idempotent operations. Reconcile unknown outcomes before retry and require authoritative read-back or provider evidence before reporting verification. Direct, inherited, and out-of-band access coverage depends on each connector and must be disclosed.
-- **External lifecycle:** provision an External User after the required acceptance and approval conditions; independently process decisions for each affected system. Define invitation delivery, expiry scheduling, cancellation, notification, and recovery semantics with the identity-provider design.
+- **External lifecycle:** provision an External User after the required acceptance and approval conditions; independently process decisions for each affected system. Define invitation delivery, cancellation, notification, and recovery semantics with the identity-provider design.
 - **Reviews and evidence:** distinguish decisions from fulfillment and verification. Store immutable, attributable evidence separately from operational state, with approved retention and export controls. Define campaign scope and effective-access coverage for each connector.
 - **Scale and recovery:** approve capacity limits, SLOs, RPO/RTO, retention, backup/restore, disaster recovery, and failure handling before production deployment.
 
@@ -395,5 +395,5 @@ Lifecycle-event contracts must define authentication, schemas, payload limits, s
 
 - [Target blueprint](initial_blueprint.md) and [business context](initial_businesscontext.md)
 - [Assessor process](assessor.md): campaign, assessment and finding investigation.
-- [Access review process](access_review.md): owner attestation, user status, assignment revocation and expiry flows.
+- [Access review process](access_review.md): owner attestation, user status and assignment revocation flows.
 - [External user use case](initial_onboarding_use_case.md): business identity distinctions and intended process.

@@ -1,6 +1,6 @@
 # Business Role Grant Process Document
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
@@ -47,10 +47,10 @@ flowchart LR
 ```mermaid
 flowchart TD
   A[System Owner selects an existing internal or external identity] --> B[Select an existing business role for an owned system]
-  B --> C[Optional fixture inputs: justification and requested duration]
+  B --> C[Optional fixture input: justification]
   C --> D{Owner scope, identity, eligibility and policy valid?}
   D -->|No| E[Reject grant and resolve prerequisites]
-  D -->|Yes| F[Check duplicate access, conflicts, mapping and expiry]
+  D -->|Yes| F[Check duplicate access, conflicts and mapping]
   F -->|Invalid| E
   F -->|Valid| G[Record the System Owner grant decision]
   G --> H[Create fulfillment operation]
@@ -60,13 +60,13 @@ flowchart TD
   J -->|No or unknown| L[Keep operation visible for reconciliation or retry]
 ```
 
-The System Owner must own the role's system. The identity must be active and eligible; an external Guest must be linked to its accepted, current onboarding case. Assignment expiry cannot exceed the relevant identity or engagement limits. The application must recheck owner scope, role mapping, eligibility, policy, existing access and separation-of-duties rules before fulfillment. This direct owner-initiated grant has no separate approval stage; user-initiated requests are approved through the separate System Owner or explicitly assigned Delegate process.
+The System Owner must own the role's system. The identity must be active and eligible; an external Guest must be linked to its accepted, non-cancelled onboarding case. The application must recheck owner scope, role mapping, eligibility, policy, existing access and separation-of-duties rules before fulfillment. This direct owner-initiated grant has no separate approval stage; user-initiated requests are approved through the separate System Owner or explicitly assigned Delegate process.
 
 ## 5. Controls and Limitations
 
 - Initial business roles are assigned during invitation or Member creation. After creation, a user may request an additional role for themselves through the self-service request process, or a System Owner may use this direct grant path for an owned system.
 - The System Owner is restricted to existing business roles for owned systems; the target identity must be active and eligible.
-- External targets must be linked to an accepted, non-cancelled, unexpired manager-linked case. Grant expiry remains bounded by applicable engagement and case dates.
+- External targets must be linked to an accepted, non-cancelled manager-linked case.
 - This process grants business roles only; it does not approve separately requested system roles.
 - Provider read-back must be authoritative for the connector's declared scope; incomplete effective-access visibility must be disclosed, and operation evidence must be immutable and attributable.
 - The catalog design must define whether business roles may bundle groups and application roles, and how mapping versions are approved and audited.

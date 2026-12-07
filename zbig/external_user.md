@@ -1,12 +1,12 @@
 # External User Process Document
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
-This document describes the intended external-user processes: manager-linked onboarding, invitation acceptance, initial business-role approval, system access approval, owner-granted role additions, reviews and expiry. It includes the people who initiate, approve, administer or support those processes, not only actions performed by the external user.
+This document describes the fixture-mode external-user processes: manager-linked onboarding, invitation acceptance, initial business-role approval, system access approval, owner-granted role additions and reviews. It includes the people who initiate, approve, administer or support those processes, not only actions performed by the external user.
 
-An external user is represented by a Guest and an onboarding case associated with a Manager, business purpose and expiry. A business role is a catalog entry for a governed system, mapped to directory groups and optionally that system's application roles. A system role is an application role defined on that system and is selected separately from a business role in the intended flow. Neither is a zbig governance persona or system ownership.
+An external user is represented by a Guest and an onboarding case associated with a Manager and business purpose. A business role is a catalog entry for a governed system, mapped to directory groups and optionally that system's application roles. A system role is an application role defined on that system and is selected separately from a business role in the intended flow. Neither is a zbig governance persona or system ownership.
 
 The identity provider, invitation delivery mechanism, provisioning permissions, and authoritative verification source are deployment-design decisions. No Internal User identity is required or automatically created, linked, or converted from the Guest.
 
@@ -62,7 +62,7 @@ The Manager who invites the external user selects and approves initial business 
 
 ### Table 1: User-to-System Interactions
 
-Each action ID has a matching process flow in section 4. Automated expiry is described separately in section 5 because it is not a user-initiated action.
+Each action ID has a matching process flow in section 4.
 
 | User | System | Description |
 | --- | --- | --- |
@@ -81,7 +81,7 @@ Each action ID has a matching process flow in section 4. Automated expiry is des
 | zbig API | Azure Table Storage and immutable evidence store | Persists cases, actors, approvals, catalog entries, requests, assignments, operations and attributable evidence. |
 | zbig onboarding workflow | Microsoft Entra connector | Issues invitations; acceptance creates the Guest, links the external actor and enables approved business-role and system-role grants. |
 | zbig governance workflow | Provider connectors | Writes or removes mapped group and application-role grant reasons and verifies provider outcomes. |
-| zbig background worker | Workflow services and Azure Table Storage | Processes queued onboarding and governance operations, external expiry, retries and resulting state. |
+| zbig background worker | Workflow services and Azure Table Storage | Processes queued onboarding and governance operations, retries and resulting state. |
 
 Provider coverage, invitation delivery, read-back guarantees, and evidence retention must be defined during deployment design.
 
@@ -91,7 +91,7 @@ Provider coverage, invitation delivery, read-back guarantees, and evidence reten
 
 ```mermaid
 flowchart TD
-  A[Manager starts invitation and onboarding case] --> B[Enter external identity, purpose, location and expiry]
+  A[Manager starts invitation and onboarding case] --> B[Enter external identity, purpose and location]
   B --> C[Select existing business roles and separate system access roles]
   C --> D{Case, roles and approvers valid?}
   D -->|No| E[Reject input or resolve prerequisites]
@@ -170,28 +170,15 @@ Shared process flow: [AR01: Review, Attest or Revoke an Assignment](access_revie
 
 Shared process flow: [AR03: Monitor and Retry Failed Operation](access_review.md#ar03-monitor-and-retry-failed-operation).
 
-## 5. Automatic Onboarding-Case Expiry and Access Removal
-
-```mermaid
-flowchart TD
-  A[Expiry service checks cases with an approved engagement end date] --> B{Expiry reached?}
-  B -->|No| C[Continue monitoring]
-  B -->|Yes| D[Queue case expiry]
-  D --> E[Remove case grant reasons and disable Guest]
-  E --> F[Governance worker handles affected assignment revocations - AR04]
-```
-
-The expiry service must process accepted cases when their approved engagement expiry arrives; case state alone must not suppress access removal. Explicit case cancellation or expiry remains a System Owner lifecycle action under [SO03](system_owner.md#so03-cancel-or-explicitly-expire-an-external-case). Governance assignment revocations follow [AR04](access_review.md#ar04-process-automatic-assignment-expiry) as separate operations. Define time-zone, grace-period, renewal, notification, and terminal-state semantics during product design. Connector coverage must disclose direct, inherited, or out-of-band access paths, and read-back must be interpreted within that coverage.
-
-## 6. Controls and Limitations
+## 5. Controls and Limitations
 
 - The requested onboarding flow has no separate Manager task: the inviter/Manager approves business roles at submission, while each distinct System Owner independently approves only system access for their system. The Manager cannot approve their own system's access; only an explicitly assigned Delegate for that system may provide the independent owner-side approval in this conflict case.
-- After creation, external users may request additional business roles for themselves; the requested role's System Owner or an explicitly assigned Delegate decides that request. A System Owner may separately initiate a grant for a system they own. External targets must remain linked to an accepted, non-cancelled, unexpired onboarding case.
+- After creation, external users may request additional business roles for themselves; the requested role's System Owner or an explicitly assigned Delegate decides that request. A System Owner may separately initiate a grant for a system they own. External targets must remain linked to an accepted, non-cancelled onboarding case.
 - The application must link the external actor to the Guest during invitation acceptance, process each affected System Owner decision independently, and grant additional business roles only through the System Owner process.
 - Provider failures, delayed work, and unknown outcomes must remain visible and must not be reported as verified. Evidence must be attributable, immutable, and retained under approved policy.
 - Policy and system ownership changes must be versioned and checked when authorizing commands so that concurrent changes cannot silently invalidate an approval.
 
-## 7. References
+## 6. References
 
 - [Target system architecture](target_system_architecture.md)
 - [Business role grant process](additional_business_role_grants.md), [business role request process](additional_business_role_request.md), and [user self-service process](user_self_service.md)

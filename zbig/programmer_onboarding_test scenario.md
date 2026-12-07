@@ -1,6 +1,6 @@
 # Programmer Onboarding Test Scenario
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
@@ -8,7 +8,7 @@ This target scenario covers a programmer's identity and access onboarding, inclu
 
 The Programmer is joining the organization. Their Manager requests an enabled internal Member account and initial access. The request includes the existing **Developer collaboration** business role for the example Source Control system, mapped to a directory group, and separate system access roles: **Repository contributor** for Source Control and **Development environment user** for Development Platform. Each system has a different accountable System Owner, independent of the Manager and Programmer. No existing Guest is selected in this scenario.
 
-In the Guest-first scenario, the Programmer initially joins as an external user. The Manager creates an external-user invitation and case with a business purpose and expiry, approves the selected business role and requests separate system access roles. The Programmer accepts the invitation and receives a Guest account and approved external access. Later, after the Programmer accepts employment, the Manager starts a separate internal-user request and selects that Guest to prefill the available person details. After the new Member is created and verified, zbig removes the selected Guest's case and governance grants and disables the Guest. This is not a conversion or an identity-object link between the Guest and Member.
+In the Guest-first scenario, the Programmer initially joins as an external user. The Manager creates an external-user invitation and case with a business purpose, approves the selected business role and requests separate system access roles. The Programmer accepts the invitation and receives a Guest account and approved external access. Later, after the Programmer accepts employment, the Manager starts a separate internal-user request and selects that Guest to prefill the available person details. After the new Member is created and verified, zbig removes the selected Guest's case and governance grants and disables the Guest. This is not a conversion or an identity-object link between the Guest and Member.
 
 Before submission, the Manager must be authorized, the identity details and requested roles must be valid, the business role must exist in the catalog, and each system must have an eligible owner. The configured baseline groups are separate from the business-role catalog. Directory, application and evidence integrations are target capabilities subject to deployment design; this document does not assert that they are implemented.
 
@@ -76,7 +76,7 @@ Each action has a matching process flow in section 4. The owner decision flow is
 
 ### Guest-First Success Scenario
 
-1. The Manager submits an external-user case and invitation for the Programmer, with a business purpose, expiry, the Developer collaboration business role and the two separate system access roles (P05).
+1. The Manager submits an external-user case and invitation for the Programmer, with a business purpose, the Developer collaboration business role and the two separate system access roles (P05).
 2. The Source Control and Development Platform owners independently approve their respective Guest system access roles (P07). The Programmer accepts the invitation (P06); these decisions may occur before or after acceptance. After acceptance, zbig creates and links the Guest, applies the Manager-approved business role and fulfills each approved system role. Provider read-back confirms the example grants.
 3. The Programmer works as an external user with the verified Guest access. Later, the Programmer accepts employment; the Manager starts a new internal-user request, explicitly selects the Programmer's Guest and selects the required initial Member roles (P01). The prior external approvals do not approve the new internal request.
 4. The owners independently approve the two internal system access roles (P02). Once all internal decisions are resolved, zbig creates and verifies the enabled Member, automatically associates the Programmer's internal actor, and applies and verifies the approved Member grants.
@@ -88,7 +88,7 @@ The outcome is successful only when the Member, actor association, intended gran
 
 ```mermaid
 flowchart TD
-  A[Manager starts external-user invitation and case] --> B[Enter the Programmer's external email, purpose, location and expiry]
+  A[Manager starts external-user invitation and case] --> B[Enter the Programmer's external email, purpose and location]
   B --> C[Select existing business role and separate system access roles]
   C --> D{Manager, case, roles and approvers valid?}
   D -->|No| E[Reject input or resolve prerequisites]
@@ -98,7 +98,7 @@ flowchart TD
   G --> I[Send invitation for the Programmer to accept in P06]
 ```
 
-The external case is associated with the Manager and has an approved business purpose and expiry. The Manager's approval covers the business role only. Invitation delivery and provider integrations are deployment-design decisions.
+The external case is associated with the Manager and has an approved business purpose. The Manager's approval covers the business role only. Invitation delivery and provider integrations are deployment-design decisions.
 
 ### P06: Accept the Guest Invitation
 

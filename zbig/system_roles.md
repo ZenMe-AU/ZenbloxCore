@@ -1,6 +1,6 @@
 # Systems and System Roles Process Document
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
@@ -77,7 +77,7 @@ The role definition records tenant, service-principal ID, role ID, value and dis
 
 ### Table 1: User-to-System Interactions
 
-Each action ID has a matching process flow in section 4. Automatic expiry and manager-association cleanup are described in section 5.
+Each action ID has a matching process flow in section 4. Manager-association cleanup is described in section 5.
 
 | User | System | Description |
 | --- | --- | --- |
@@ -104,7 +104,7 @@ Each action ID has a matching process flow in section 4. Automatic expiry and ma
 | zbig onboarding workflow | Microsoft Entra connector | Creates the Guest on acceptance and writes approved system-role grant reasons independently per system, then verifies them. |
 | zbig internal-user workflow | Microsoft Entra and provider connectors | Waits for all system-role decisions before Member creation; after verification, removes grants from and disables a selected Guest. |
 | zbig governance workflow | Provider connectors | Writes or removes assignment-specific grant reasons and verifies provider outcomes. |
-| zbig background worker | Workflow services and Azure Table Storage | Processes queued operations, expiry, retry and reconciliation state. |
+| zbig background worker | Workflow services and Azure Table Storage | Processes queued operations, retry and reconciliation state. |
 | zbig API and connectors | Azure Table Storage and immutable evidence store | Persist systems, definitions, users, policies, requests, grant reasons, operations and attributable evidence. |
 
 Provider coverage, permissions, read-back guarantees, and evidence retention must be decided for each governed system.
@@ -129,7 +129,7 @@ flowchart TD
 flowchart TD
   A[IGA Administrator creates or edits a candidate definition] --> B[Select active system and provide at least one group]
   B --> C[Optionally enter application-role values for that system]
-  C --> D[Set eligibility and durations; owner comes from system registry]
+  C --> D[Set eligibility; owner comes from system registry]
   D --> E{Input, system and concurrency valid?}
   E -->|No| F[Reject and correct or reload]
   E -->|Yes| G[Ensure groups and app-role definitions for service principal]
@@ -147,7 +147,7 @@ flowchart TD
   A[IGA Administrator selects candidate definition] --> B[Check active system and owner]
   B --> C[Check active system owner and mapped groups]
   C --> D[Check each app role exists on selected service principal]
-  D --> E[Check eligibility and duration settings]
+  D --> E[Check eligibility settings]
   E --> F{All checks pass?}
   F -->|No| G[Reject candidate; no business role is created]
   F -->|Yes| H[Create business role in the catalog]
@@ -285,17 +285,7 @@ flowchart TD
 
 This directory read returns tenant users for authorized Administrators and System owners; it is not filtered to only systems owned by the System owner. The display does not enumerate separate grant reasons for the same role.
 
-## 5. Automatic Onboarding-Case Cleanup
-
-```mermaid
-flowchart TD
-  A[Accepted case expires, or a case is cancelled or explicitly expired] --> B[Remove case-specific grant reasons and disable Guest]
-  B --> C[Governance worker handles affected assignment revocations - AR04]
-```
-
-Case expiry and assignment expiry must be distinct, durable workflows. Define time-zone and grace-period rules, cancellation authority, and provider verification before implementation. Accepted cases must not be exempt from expiry solely because they are active. Removing one grant reason must not remove a role still supported by another valid reason. Connector coverage must identify direct, inherited, and out-of-band access paths that cannot be observed or revoked.
-
-## 6. Controls and Limitations
+## 5. Controls and Limitations
 
 - A system role is scoped by tenant and service principal; a business role maps to a system and may bundle groups and application roles. Neither grants the System owner persona.
 - The backend must check authenticated actors, tenant scope, ownership, approval independence, eligibility and current policies. Governance commands use idempotency keys and snapshot versions; stale writes are rejected.
@@ -304,7 +294,7 @@ Case expiry and assignment expiry must be distinct, durable workflows. Define ti
 - Policy, system ownership and governance state require coordinated version checks so concurrent changes cannot silently invalidate commands. Removing a business role from the catalog is distinct from deleting an application role or revoking existing grants.
 - Provider reads, writes and evidence must reflect the declared connector scope. Unsupported access paths remain unresolved and must not be reported as removed; decision and operation evidence must be immutable and attributable.
 
-## 7. References
+## 6. References
 
 - [Target system architecture](target_system_architecture.md), [business roles process](business_roles.md), [internal user process](internal_user.md), and [external user process](external_user.md)
 - [Business role grant process](additional_business_role_grants.md), [business role request process](additional_business_role_request.md), [request use case](additional_business_role_request_use_case.md), and [user self-service process](user_self_service.md)

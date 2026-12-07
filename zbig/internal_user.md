@@ -1,6 +1,6 @@
 # Internal User Process Document
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
@@ -67,7 +67,7 @@ The Manager selects and approves existing business roles in the internal-user re
 
 ### Table 1: User-to-System Interactions
 
-Each action ID has a matching process flow in section 4. Automatic assignment expiry is described separately in section 5.
+Each action ID has a matching process flow in section 4.
 
 | User | System | Description |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ Each action ID has a matching process flow in section 4. Automatic assignment ex
 | zbig internal-user workflow | Microsoft Entra and provider connectors | Creates and verifies the Member after all system-role decisions resolve, automatically associates the internal actor, then removes grants from and disables a selected Guest. |
 | zbig governance workflow | Provider connectors | Writes or removes mapped group and application-role grant reasons and verifies provider outcomes. |
 | zbig lifecycle worker | Provider connectors | Processes authorized events through cloud or hybrid provisioning, or disables a matching user and removes supported memberships for a leaver. |
-| zbig background worker | Workflow services and Azure Table Storage | Processes queued operations, lifecycle events, expiry and resulting state. |
+| zbig background worker | Workflow services and Azure Table Storage | Processes queued operations, lifecycle events and resulting state. |
 
 Source authentication, provider permissions, connector coverage, and evidence retention must be defined during deployment design.
 
@@ -186,11 +186,7 @@ If no matching user exists, the leaver event must be routed according to an appr
 
 Shared process flow: [AS01: Plan Campaign, Assess Assignments and Investigate Findings](assessor.md#as01-plan-campaign-assess-assignments-and-investigate-findings). Campaigns include internal-user assignments but are not an internal-user-only process.
 
-## 5. Automatic Assignment Expiry
-
-Shared process flow: [AR04: Process Automatic Assignment Expiry](access_review.md#ar04-process-automatic-assignment-expiry). The expiry service follows approved duration, time-zone, and grace-period policy and exposes overdue work. Baseline group membership and self-service assignment reasons are distinct. Connector coverage must disclose direct, inherited, or out-of-band access paths and verification limits.
-
-## 6. Controls and Limitations
+## 5. Controls and Limitations
 
 - The backend must check tenant and authenticated-actor scope, owner scope, approver independence, eligibility and current approval policy. Governance commands must use idempotency keys and snapshot versions; stale writes are rejected.
 - Initial business roles are assigned during Member creation. After creation, internal users may request additional roles for approval by the requested role's System Owner or an explicitly assigned Delegate; a System Owner may separately initiate a grant for an owned system.
@@ -199,7 +195,7 @@ Shared process flow: [AR04: Process Automatic Assignment Expiry](access_review.m
 - Provider failures, delayed work and unknown outcomes must remain visible rather than being treated as verified. Evidence must be immutable and attributable.
 - Policy and system-ownership changes must be checked at command execution so concurrent changes cannot silently invalidate authorization.
 
-## 7. References
+## 6. References
 
 - [Target system architecture](target_system_architecture.md) and [external user process](external_user.md)
 - [Access review process](access_review.md)

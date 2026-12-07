@@ -1,9 +1,9 @@
 # zbig Test Fixtures
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 Minimum example test data for each scenario documented in zbig. Each fixture includes essential data needed to exercise the scenario, with realistic but simplified values.
-Fixture examples intentionally omit request justifications and requested assignment durations. Include engagement and assignment expiry timestamps only for scenarios that exercise expiry.
+Fixture examples intentionally omit request justifications and assignment durations. Assignments remain active until explicitly revoked or cancelled.
 
 ## 1. Actors and Identity Fixtures
 
@@ -229,7 +229,6 @@ Fixture examples intentionally omit request justifications and requested assignm
     }
   ],
   "managerApprovalTime": "2026-12-07T10:00:00Z",
-  "engagementExpiry": "2027-03-07T23:59:59Z",
   "invitationToken": "token-ext-001",
   "invitationDeliveryMethod": "email"
 }
@@ -328,7 +327,6 @@ Fixture examples intentionally omit request justifications and requested assignm
   "mappedGroups": ["grp-finance-read", "grp-finance-reporting"],
   "mappedAppRoles": [],
   "assignmentStart": "2026-12-07T16:00:00Z",
-  "assignmentExpiry": "2027-03-07T23:59:59Z",
   "status": "active",
   "verificationStatus": "verified"
 }
@@ -354,7 +352,6 @@ Fixture examples intentionally omit request justifications and requested assignm
   "mappedGroups": ["grp-payroll-admin"],
   "mappedAppRoles": ["app-role-payroll-admin"],
   "assignmentStart": "2026-12-07T14:30:00Z",
-  "assignmentExpiry": "2027-03-07T23:59:59Z",
   "status": "active",
   "verificationStatus": "verified"
 }
@@ -420,7 +417,6 @@ Fixture examples intentionally omit request justifications and requested assignm
   "targetRole": "role-finance-analyst",
   "targetSystem": "system-finance",
   "grantTime": "2026-12-07T10:00:00Z",
-  "grantExpiry": "2027-01-06T23:59:59Z",
   "status": "fulfilled",
   "verificationStatus": "verified",
   "assignmentId": "assign-004"
@@ -519,7 +515,7 @@ Fixture examples intentionally omit request justifications and requested assignm
   "assignmentId": "assign-001",
   "assignedReviewer": "assessor-1",
   "decision": "certified",
-  "reviewTime": "2026-12-07T10:00:00Z",
+  "reviewTime": "2026-12-07T10:00:00Z"
 }
 ```
 
@@ -724,7 +720,7 @@ Fixture examples intentionally omit request justifications and requested assignm
 3. External user accepts invitation → guest-456 created, external-user-1 linked
 4. System owner approves system access
 5. Grants applied and verified
-6. Assignment active until expiry
+6. Assignment remains active until explicitly revoked or cancelled
 
 **Key Fixtures:**
 - `case-external-1`
@@ -739,7 +735,7 @@ Fixture examples intentionally omit request justifications and requested assignm
 4. Member created → member-123
 5. Actor automatically linked → internal-user-1
 6. Grants applied and verified
-7. Assignment active until expiry
+7. Assignment remains active until explicitly revoked or cancelled
 
 **Key Fixtures:**
 - `req-internal-1`

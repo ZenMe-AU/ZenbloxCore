@@ -1,10 +1,10 @@
 # 4. Business Context & Architectural Diagrams
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 ## Business context
 
-An **employee** is a human identity with a direct employment relationship to the tenant organization and an authoritative HR record. Full-time, part-time, and fixed-term classifications are separate HR-source attributes, not identity types or automatic access grants. Contractors and vendor personnel are non-employees and require an accountable Manager, purpose, and engagement dates. **External Users** authenticate with their home identity provider and require an accountable Manager and expiry. The Manager is both the assigned business Manager and sponsor for External User access. Non-human identities are machine principals, not employees.
+An **employee** is a human identity with a direct employment relationship to the tenant organization and an authoritative HR record. Full-time, part-time, and fixed-term classifications are separate HR-source attributes, not identity types or automatic access grants. Contractors and vendor personnel are non-employees and require an accountable Manager, purpose, and engagement dates. **External Users** authenticate with their home identity provider and require an accountable Manager. The Manager is both the assigned business Manager and sponsor for External User access. Non-human identities are machine principals, not employees.
 
 ```mermaid
 flowchart LR
@@ -77,7 +77,7 @@ flowchart LR
 | Source | Target | Interaction description |
 | --- | --- | --- |
 | Internal User account | zbig app | Submits access requests and views personal task status. |
-| External User (contractor, vendor, or other external person) | zbig app | Submits External User access requests and views assigned work; the assigned Manager and engagement/expiry controls apply. |
+| External User (contractor, vendor, or other external person) | zbig app | Submits External User access requests and views assigned work; the assigned Manager remains accountable. |
 | System owner | zbig app | Sees the enterprise applications assigned to them and provides first-stage decisions and access reviews only within those systems; explicitly assigned delegates are shown separately. |
 | CISO delegate | zbig app | Provides independent access approval only in separately authorized workflows, and curates or validates catalog definitions; does not replace an affected System Owner in external onboarding. |
 | Assessor | zbig app | Plans and assesses campaigns, investigates findings, and requests authorized evidence exports. |

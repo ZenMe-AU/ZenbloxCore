@@ -2,7 +2,7 @@
 
 Status: proposed | 24 November 2026 | Audience: identity architects, security engineers, and implementers
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 This specification extends [the zbig blueprint](initial_blueprint.md). It describes a target design, not deployed functionality. The numbered citations in the request did not include source URLs; links below identify the actual Microsoft documentation used. Validate tenant, national cloud, SKU, API availability, service limits, and preview status before deployment. Examples use the global cloud and Microsoft Graph v1.0 unless noted.
 
@@ -21,7 +21,7 @@ C4Context
         System(api, "API and durable workers", "Authorization, policy, orchestration, reconciliation")
         SystemDb(state, "Azure Table Storage and immutable evidence store", "Operational state and immutable evidence")
     }
-    System_Ext(entra, "Microsoft Entra ID Governance", "Inbound provisioning, lifecycle, entitlement, reviews and PIM")
+    System_Ext(entra, "Microsoft Entra ID Governance", "Inbound provisioning, lifecycle, entitlement and reviews")
     System_Ext(ad, "On-premises Active Directory", "Provisioning agent and designated OUs")
     System_Ext(resources, "Applications, groups and SharePoint", "Governed resources")
     System_Ext(logic, "Azure Logic Apps", "Authenticated custom extension")
@@ -45,7 +45,7 @@ C4Context
     Rel(entra, monitor, "Diagnostic logs")
 ```
 
-The TypeScript Azure Functions API and durable workers enforce tenant-scoped RBAC/ABAC, coordinate policy and approvals, issue Graph/ARM requests through capability-specific managed identities, and store intent, operation state and immutable evidence. Entra remains authoritative for directory objects, native assignments, reviews, and PIM enforcement. Analytics is a delayed read model.
+The TypeScript Azure Functions API and durable workers enforce tenant-scoped RBAC/ABAC, coordinate policy and approvals, issue Graph/ARM requests through capability-specific managed identities, and store intent, operation state and immutable evidence. Entra remains authoritative for directory objects, native assignments and reviews. Analytics is a delayed read model.
 
 Use separate managed identities for inbound upload, entitlement orchestration, review collection, analytics, and the Logic App. Grant least-privilege app permissions with administrator consent or supported catalog-scoped roles, not broad tenant roles by default. Restrict resource access, encrypt data, use private connectivity where supported, and record actor, tenant, policy version, operation, provider correlation ID and outcome without storing tokens or TAPs. Administer through privileged roles, approval, change control, and audited break-glass accounts.
 
@@ -78,9 +78,9 @@ Configure `continueOnError` per task: blocking dependencies must not silently pr
 
 ### Prerequisites and rollout
 
-- Confirm eligible per-user licensing: inbound provisioning requires Entra ID P1/P2 or Governance; Lifecycle Workflows, automatic assignment and request custom extensions require Entra ID Governance or Entra Suite; individual access-review and PIM capabilities have their own licensing rules. Validate Microsoft licensing terms for affected users, guests, and administrators.
+- Confirm eligible per-user licensing: inbound provisioning requires Entra ID P1/P2 or Governance; Lifecycle Workflows, automatic assignment and request custom extensions require Entra ID Governance or Entra Suite; access-review capabilities have their own licensing rules. Validate Microsoft licensing terms for affected users, guests, and administrators.
 - Register enterprise provisioning apps and connector identities per tenant/source; approve directory attribute authority, retention, privacy, and cloud/region support. Obtain admin consent and limit AD service-account rights to approved OUs and attributes.
-- Deploy in order: read-only discovery and correlation; pilot cloud provisioning; hybrid test OU; lifecycle and access packages in a nonproduction tenant; reviews and SoD simulation; PIM/Conditional Access report-only pilot; staged production rollout. Hold production automation until owners approve mapping, policy, evidence, recovery and negative-path tests.
+- Deploy in order: read-only discovery and correlation; pilot cloud provisioning; hybrid test OU; lifecycle and access packages in a nonproduction tenant; reviews and SoD simulation; staged production rollout. Hold production automation until owners approve mapping, policy, evidence, recovery and negative-path tests.
 - Establish SLOs for upload-to-provision, leaver disable, entitlement reconciliation, review completion and log delivery. Alert on stale feeds, provisioning quarantine, sync/agent outages, failed extensions, failed revocation, expired reviews, and ingestion lag. Exercise rollback, recovery, and break-glass procedures.
 
 ## 2. API-Driven Inbound Provisioning & Payload Specifications
@@ -159,7 +159,7 @@ Sources: [inbound concepts and limits](https://learn.microsoft.com/en-us/entra/i
 
 ### Packages, policies and SoD
 
-Define catalogs and access packages with owner-approved Entra security/Microsoft 365 groups, enterprise application roles, and supported SharePoint Online site roles. Represent each governed Entra enterprise application by its tenant-local service-principal object ID in a separate system registry; keep it distinct from the app-registration application ID, package, business role, group, and entitlement. Assign one accountable System owner and optional explicit delegates per system, and scope owner worklists and actions to those assignments. Register each resource in its catalog, validate target ownership and supported resource role, and assign named owners. Maintain risk, expiration, assignment provenance and resource IDs. Default requestable packages to independent manager and resource-owner approvals, approved delegation, justification and expiration. Missing or self-approvers route to independent delegates; unavailable mandatory policy fails closed.
+Define catalogs and access packages with owner-approved Entra security/Microsoft 365 groups, enterprise application roles, and supported SharePoint Online site roles. Represent each governed Entra enterprise application by its tenant-local service-principal object ID in a separate system registry; keep it distinct from the app-registration application ID, package, business role, group, and entitlement. Assign one accountable System owner and optional explicit delegates per system, and scope owner worklists and actions to those assignments. Register each resource in its catalog, validate target ownership and supported resource role, and assign named owners. Maintain risk, assignment provenance and resource IDs. Default requestable packages to independent manager and resource-owner approvals and approved delegation. Missing or self-approvers route to independent delegates; unavailable mandatory policy fails closed.
 
 For approved low-risk birthright packages only, configure an automatic assignment policy using the Entra dynamic membership rule below. Enforce eligibility and SoD before enabling, simulate population changes, and use automatic removal with an approved delay for out-of-scope users. Automatic policies do not inherit zbig's request approval gate; do not use them when a synchronous mandatory SoD check cannot be guaranteed. Model conflicts and route those packages through zbig-controlled requests instead. Default to one automatic policy per package; multiple policies must not overlap or transition between scopes. Entra creates a managed dynamic security group for evaluation; do not repurpose it. `memberOf` auto-assignment rules are quarantined from 3 November 2026. Evaluation is asynchronous, and documented scope limits must be tested.
 
@@ -202,9 +202,9 @@ sequenceDiagram
     end
 ```
 
-Create a catalog **request workflow** custom extension, attach a supported Consumption Logic App, choose **Launch and wait**, and attach it at request creation when context is needed before approval. Set a bounded timeout (maximum documented 14 days), alerts and ownership. Request-created, approved, granted and removed are supported request stages; pre-expiration extensions do not support launch and wait. Configure the current V2 proof-of-possession callout security and validate the sender/endpoint using the supported integration. Do not expose a generic unauthenticated webhook or log trigger secrets. Give the Logic App a system-assigned managed identity and assign its service principal the catalog-scoped **Access package assignment manager** role; this supported app-only role is an alternative to broad `EntitlementManagement.ReadWrite.All` application permission, not a Graph permission of that name. Grant external-system read scope separately.
+Create a catalog **request workflow** custom extension, attach a supported Consumption Logic App, choose **Launch and wait**, and attach it at request creation when context is needed before approval. Configure alerts and ownership. Request-created, approved, granted and removed are supported request stages. Configure the current V2 proof-of-possession callout security and validate the sender/endpoint using the supported integration. Do not expose a generic unauthenticated webhook or log trigger secrets. Give the Logic App a system-assigned managed identity and assign its service principal the catalog-scoped **Access package assignment manager** role; this supported app-only role is an alternative to broad `EntitlementManagement.ReadWrite.All` application permission, not a Graph permission of that name. Grant external-system read scope separately.
 
-Use `assignmentRequestId`, stage and `customExtensionStageInstanceId` from the actual callout, store a durable deduplication key, and query the training system with a stable subject ID. Send only a concise, non-sensitive completion summary in `customExtensionStageInstanceDetail`; Microsoft displays it to approvers. Guard against duplicate callouts, stale instances and repeated callbacks. A timeout/failure must not be presented as approved; alert and reconcile actual request state. Verify any deny behavior at the selected stage against current service documentation: Microsoft sources have conflicting descriptions of `assignmentRequestCreated` denial. Do not rely on that denial path without a tenant test; otherwise let the request fail/expire and escalate. Disable the Logic Apps HTTP asynchronous pattern for this resume call.
+Use `assignmentRequestId`, stage and `customExtensionStageInstanceId` from the actual callout, store a durable deduplication key, and query the training system with a stable subject ID. Send only a concise, non-sensitive completion summary in `customExtensionStageInstanceDetail`; Microsoft displays it to approvers. Guard against duplicate callouts, stale instances and repeated callbacks. A failed operation must not be presented as approved; alert and reconcile actual request state. Verify any deny behavior at the selected stage against current service documentation: Microsoft sources have conflicting descriptions of `assignmentRequestCreated` denial. Do not rely on that denial path without a tenant test; otherwise keep the request unapproved and escalate. Disable the Logic Apps HTTP asynchronous pattern for this resume call.
 
 ```http
 POST https://graph.microsoft.com/v1.0/identityGovernance/entitlementManagement/assignmentRequests/{requestId}/resume
@@ -237,8 +237,8 @@ Sources: [automatic assignment](https://learn.microsoft.com/en-us/entra/id-gover
 | --- | --- | --- |
 | Microsoft 365 groups and Teams | Group/Teams access review | Quarterly owner review; verify Teams membership is represented by its group and account for nested, dynamic and indirect access. |
 | Enterprise applications and app roles | Application assignment review | Quarterly or risk-based review of supported direct and group assignment paths; inspect effective role separately. |
-| Directory and Azure resource roles | PIM access review | Review eligible and active assignments where supported; verify PIM-specific reviewer and multi-stage support rather than assuming group review settings apply. |
-| Access packages | Entitlement management review | Review package assignments and expiration; revoke only the applicable provenance, then verify resource access. |
+| Directory and Azure resource roles | Entra access review | Review supported role assignments; verify reviewer and multi-stage support rather than assuming group review settings apply. |
+| Access packages | Entitlement management review | Review package assignments; revoke only the applicable provenance, then verify resource access. |
 | Guests | Guest-only group review | Manager or owner review with explicitly approved tenant-wide block/delete action where appropriate. |
 
 Configure recurrence, scope, reviewers, fallback, deadlines, justification, reminders, auto-apply and no-response behavior per risk policy. Multi-stage reviews can be used only for eligible resource types and settings; verify tenant support for each matrix row and implement independent zbig stages where unsupported. Snapshot campaign membership, reviewer assignments, original deadline and policy version. Enforce a maximum of 50 decisions per reviewer per campaign across all batches; route documented exceptions to a Certification Manager. Monitor aggregate concurrent workload across campaigns separately. Preserve decisions separately from provider fulfillment: `revoke-decided -> removal-pending -> verification-pending -> verified-revoked`. Read back effective access after propagation; another package, group or direct assignment can retain access. Log and escalate incomplete or unsupported remediation. Approval and no-response defaults require explicit owner approval; do not equate missing telemetry with inactivity.
@@ -255,21 +255,7 @@ After inventorying external and direct application/SharePoint/Azure access, crea
 
 Sources: [review overview and licensing](https://learn.microsoft.com/en-us/entra/id-governance/access-reviews-overview), [decision helpers](https://learn.microsoft.com/en-us/entra/id-governance/review-recommendations-access-reviews), [guest review and deletion](https://learn.microsoft.com/en-us/entra/id-governance/access-reviews-external-users).
 
-## 5. PIM & Conditional Access Policy Matrix
-
-PIM enforces provider-side activation duration and expiry; zbig records eligibility, request, approval, activation and observed deactivation but does not replace PIM. Use eligible rather than standing privilege where feasible. Specify maximum durations, justification, ticket and approval in PIM role settings; ensure approvers are independent and require a fresh provider-enforced authentication challenge where supported.
-
-| Target | PIM scope and activation | Authentication and CA | Validation and caveats |
-| --- | --- | --- | --- |
-| Entra directory roles | Eligible role at directory or supported administrative-unit scope; example maximum 1 hour, approval and justification for privileged roles. | Use the supported PIM activation Conditional Access authentication-context integration to require a phishing-resistant authentication strength such as FIDO2. Add compliant-device and named-location requirements in that CA policy when supported. | Test activation from compliant/noncompliant devices and trusted/untrusted locations. CA authentication context must be correctly bound to the PIM role; the PIM MFA setting alone is not a FIDO2 requirement. |
-| Azure resource roles | Eligible Azure RBAC role at management group, subscription, resource group or resource scope; bounded activation and approval. | Enforce supported PIM activation authentication-context controls where available; separately protect Azure management sign-ins with CA for Azure management and approved device/location conditions. | Verify actual resource-scope support and effective Azure RBAC. A management-plane CA policy is not proof every activation or existing resource session is constrained. |
-| Privileged groups | Eligible PIM for Groups membership/ownership with approved duration and separate group controls. | Use supported PIM for Groups activation authentication context where available, plus CA at the protected application/resource. | Confirm group eligibility and role-assignable group restrictions; inherited access and app tokens can outlive group deactivation. |
-
-Implement separate CA policies by scope, not a claim that one rule universally binds all three PIM resources. Authentication contexts, token claims, device support and CA enforcement depend on resource and cloud capabilities; validate per scenario in a test tenant. Start policies in report-only mode, use What If and actual sign-in/activation tests, then roll out in stages. Protect and monitor at least two emergency access accounts with documented narrowly scoped exclusions and independent authentication; exclusions are risk-accepted and tested. A compliant device is not automatically a trusted location, and a network location alone does not establish device trust. Test service principals and automation separately because user CA policies do not universally govern workload identities.
-
-Monitor activation, denial, approval, expiry, active assignment drift and emergency access. Graph PIM directory-role and group APIs and Azure Resource Manager PIM APIs are distinct; grant and consent the least-privileged operation-specific permissions after confirming API and scope. On expiry verify the provider assignment is inactive and separately investigate residual sessions and downstream access. Sources: [PIM overview](https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure), [Conditional Access authentication context](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-cloud-apps#authentication-context), [PIM role settings](https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-change-default-settings).
-
-## 6. Azure Data Explorer KQL Analytics & Reporting Pipeline
+## 5. Azure Data Explorer KQL Analytics & Reporting Pipeline
 
 ### Collection and data model
 
@@ -281,7 +267,7 @@ At each completed ingestion run write normalized, tenant-partitioned snapshots t
 | --- | --- | --- |
 | `Users` | `UserId:string`, `DisplayName:string`, `Department:string`, `AccountEnabled:bool` | Directory user snapshot. |
 | `ManagerLinks` | `UserId:string`, `ManagerId:string` | Direct manager relationship, independently collected. |
-| `PackageAssignments` | `AssignmentId:string`, `UserId:string`, `PackageId:string`, `PackageName:string`, `AssignmentState:string`, `ExpiresAt:datetime` | Provider assignment, not all effective access. |
+| `PackageAssignments` | `AssignmentId:string`, `UserId:string`, `PackageId:string`, `PackageName:string`, `AssignmentState:string` | Provider assignment, not all effective access. |
 | `SnapshotRuns` | `CompletedAt:datetime`, `Status:string` | A `complete` row only after all three tables are collected and validated for that tenant and snapshot. |
 
 Set an approved collection cadence and ADX retention, classify PII, encrypt transit/storage, scope identities and apply database/table RBAC and tested row-level security or per-tenant databases. A dashboard parameter alone is not an authorization boundary: authenticate the user, derive tenant and manager identity from trusted claims, enforce manager-to-report access server-side or in a properly secured data access layer, and deny direct unrestricted ADX query access. Never let a user choose another manager ID to bypass enforcement. Monitor collection failures, completeness, duplicates, snapshot age, ingestion lag and source-to-ADX reconciliation; alert and mark reports stale. Use full snapshots/tombstones as appropriate so deleted assignments do not remain visible as current. Use immutable governance evidence as the audit source, not a dashboard cache.
@@ -308,11 +294,11 @@ PackageAssignments
 | where TenantId == tenantId and SnapshotId == snapshot and AssignmentState == "active"
 | join kind=inner reports on UserId
 | join kind=inner reportUsers on UserId
-| project DisplayName, Department, UserId, PackageName, PackageId, AssignmentId, ExpiresAt, ObservedAt
+| project DisplayName, Department, UserId, PackageName, PackageId, AssignmentId, ObservedAt
 | order by DisplayName asc, PackageName asc
 ```
 
-If no complete snapshot exists, the application must show unavailable, not an empty attestation. Build an ADX dashboard with direct-report package list, expiration and collection freshness; expose indirect or non-package access only when separately collected and labeled. Validate row-level security with cross-tenant and cross-manager negative tests, and show counts separately from revocation verification.
+If no complete snapshot exists, the application must show unavailable, not an empty attestation. Build an ADX dashboard with direct-report package list and collection freshness; expose indirect or non-package access only when separately collected and labeled. Validate row-level security with cross-tenant and cross-manager negative tests, and show counts separately from revocation verification.
 
 ### Audit and SIEM retention
 
@@ -326,5 +312,4 @@ Test that events arrive end-to-end, measure latency and missing-event alerts, ve
 2. Joiner, mover, urgent leaver and rehire test scenarios enforce approved ownership, approvals, SoD, removal and legal-hold rules; unauthorized or unsupported grant paths are blocked or explicitly monitored.
 3. Valid, duplicate, denied, timed-out and unavailable training callbacks never silently grant access; approvers see only approved context and every result is correlated to provider state.
 4. Review campaigns show coverage and advisory signal provenance; decisions, auto-application, guest block/delete and effective-access verification are auditable and failures remain open.
-5. Test PIM activation for eligible and ineligible users with allowed and denied authentication strength, device and location; validate expiry, emergency access and residual sessions for each supported target.
-6. Authorized managers see only current direct-report data in a complete snapshot; stale/partial ingestion, cross-tenant and cross-manager access, telemetry routing, retention and recovery tests behave as specified.
+5. Authorized managers see only current direct-report data in a complete snapshot; stale/partial ingestion, cross-tenant and cross-manager access, telemetry routing, retention and recovery tests behave as specified.

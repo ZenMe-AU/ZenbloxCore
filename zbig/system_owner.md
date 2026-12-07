@@ -1,6 +1,6 @@
 # System Owner Process Document
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
@@ -50,7 +50,7 @@ Each action ID has a matching process flow in section 4.
 | --- | --- | --- |
 | Manager, including a System Owner acting as inviter | zbig onboarding | **SO01:** Start an external-user case, select business roles and system access roles, and approve the business roles at submission. |
 | System Owner | zbig onboarding approvals | **SO02:** Independently approve or reject system access roles for an owned system. |
-| System Owner | zbig onboarding and directory | **SO03:** Cancel or explicitly expire an eligible external-user case. |
+| System Owner | zbig onboarding and directory | **SO03:** Cancel an eligible external-user case. |
 | System Owner or explicitly assigned Delegate for same-person conflict | zbig internal-user approvals | **SO04:** Independently approve or reject system access roles in a Manager-submitted internal-user request. |
 | System Owner | zbig lifecycle API | **SO06:** Submit lifecycle events, inspect event outcomes and retry eligible failures. |
 | System Owner or explicitly assigned Delegate | zbig governance approvals | **SO07:** Approve or reject a user's additional business-role request for an owned system (shared flow BUR02). |
@@ -80,7 +80,7 @@ Source authentication, provider permissions, connector coverage, and evidence re
 
 ```mermaid
 flowchart TD
-  A[Manager starts a manager-linked case] --> B[Enter external identity, purpose and expiry]
+  A[Manager starts a manager-linked case] --> B[Enter external identity and purpose]
   B --> C[Select existing business roles and separately select system access roles]
   C --> D{Case, roles and Manager eligibility valid?}
   D -->|No| E[Reject or correct input]
@@ -122,21 +122,20 @@ flowchart TD
 
 Each distinct system has one owner decision, regardless of how many roles are requested for that system. A rejection affects only that system's roles. The owner-side approver must differ from the inviter/Manager and the external-user subject. The accountable System Owner decides unless the inviter/Manager is that owner; then an authorized Delegate explicitly assigned to that system may decide. Delegation is permitted only for this same-person conflict, and the Delegate must differ from both the inviter/Manager and the external-user subject. If no eligible Delegate is available, keep that system's roles pending. An owner stage cannot be referred onward by its Delegate.
 
-### SO03: Cancel or Explicitly Expire an External Case
+### SO03: Cancel an External Case
 
 ```mermaid
 flowchart TD
-  A[System Owner selects an eligible case] --> B{Cancellation or explicit expiry allowed?}
+  A[System Owner selects an eligible case] --> B{Cancellation allowed?}
   B -->|No| C[Reject command]
   B -->|Yes| D[Queue case-removal operation]
   D --> E[Remove case-specific grant reasons and disable the Guest]
   E --> F{Removal outcome verified?}
   F -->|Yes| G[Record case outcome]
   F -->|No or unknown| H[Keep operation visible for reconciliation or retry]
-  G --> I[Governance worker handles affected assignment revocations separately]
 ```
 
-The expiry service must process accepted cases when their approved engagement expiry arrives; case state alone must not suppress access removal. System Owners may cancel eligible cases or request explicit expiry under the approved lifecycle policy. Case-grant removal and governance-assignment revocation are separate operations.
+Cancellation removes case-specific grant reasons and disables the Guest after provider verification. It does not automatically revoke separate governance assignments; those require an explicit revocation decision.
 
 ### SO04: Decide Internal-User System Access Roles
 

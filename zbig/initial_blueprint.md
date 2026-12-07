@@ -2,20 +2,20 @@
 
 Status: proposed architecture | updated 20 November 2026
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 This document defines the target architecture and implementation plan for the planned zbig application. Integrations, controls, and guarantees below are requirements or design proposals, not deployed capabilities. Product and security owners must approve deployment-specific choices during solution design.
 
 ## 1. Executive Summary & Business Context
 
-zbig is an enterprise identity governance and administration (IGA) platform that balances Day-1 productivity with least privilege, risk reduction, and continuous compliance. It governs who should have access, under what conditions, and for how long. It connects authoritative identity sources to a catalog of governed access and orchestrates approvals, provisioning, review, and removal across enterprise systems.
+zbig is an enterprise identity governance and administration (IGA) platform that balances Day-1 productivity with least privilege, risk reduction, and continuous compliance. It governs who should have access and under what conditions. It connects authoritative identity sources to a catalog of governed access and orchestrates approvals, provisioning, review, and removal across enterprise systems.
 
 Business outcomes:
 
 - Reduce orphaned accounts and overprivileged access through authoritative lifecycle events, reconciliation, and timely deprovisioning.
 - Progress from validated detective separation of duties (SoD) monitoring to preventive enforcement, with documented, time-limited exceptions and explicit risk ownership.
 - Improve audit readiness for SOC 2, ISO 27001, HIPAA, and FISMA by collecting attributable decisions and evidence. Adoption alone does not establish compliance or certification.
-- Govern employees, contractors, vendors, and External Users, including Manager association, expiration, and periodic review.
+- Govern employees, contractors, vendors, and External Users, including Manager association and periodic review.
 - Govern non-human identities (NHIs), including service accounts, API keys, cloud service principals, and AI agents, with accountable technical ownership and certification.
 - Reduce fulfillment time through role-based baseline access, self-service requests, and accountable approvals.
 
@@ -26,12 +26,11 @@ Business outcomes:
 | IAM | Who are you? Authentication, federation, SSO, MFA, and session policy. | Delegates authentication and consumes verified identity and assurance claims from an identity provider (IdP). |
 | IGA | Should this identity have this access? Lifecycle, entitlement policy, approvals, and certification. | Core zbig responsibility. |
 | PAM | How are privileged credentials and sessions protected? Vaulting, rotation, and session isolation. | Integrates with an external PAM provider; zbig does not implement a vault. |
-| PIM | When and for how long may privilege be activated? JIT activation and step-up. | Governs requests and calls a capable external PIM provider; the provider enforces expiry. |
 | ITDR | Is identity activity suspicious? Threat signals and response. | Exchanges authorized signals and audit events with external detection and response systems. |
 
 ### Scope and trust boundaries
 
-The React SPA is an untrusted presentation client. An authenticated backend API and asynchronous workers own authorization, policy decisions, secrets, workflow state, and connector access. Azure Table Storage is the primary store for operational state; a separate immutable evidence store is required for audit retention. External IAM, HR, PIM/PAM, target systems, and ITDR remain independent trust domains. No card state or browser-side check grants authority.
+The React SPA is an untrusted presentation client. An authenticated backend API and asynchronous workers own authorization, policy decisions, secrets, workflow state, and connector access. Azure Table Storage is the primary store for operational state; a separate immutable evidence store is required for audit retention. External IAM, HR, PAM, target systems, and ITDR remain independent trust domains. No card state or browser-side check grants authority.
 
 ## 2. Detailed Functional & System Requirements
 
@@ -42,12 +41,12 @@ The React SPA is an untrusted presentation client. An authenticated backend API 
 - Joiners receive policy-selected baseline packages effective on the approved start date. Movers recompute desired access, request required approvals, and remove no-longer-authorized grants with configurable overlap and exception controls. Leavers disable or revoke access according to policy, including sessions and privileged access where provider APIs permit.
 - Automatic birthright assignment is permitted only for an explicitly pre-approved, versioned low-risk policy with resource-owner approval, current eligibility/SoD evaluation, effective dates, and audit evidence. All other grants require the applicable request approvals below. HR authority establishes lifecycle facts, not permission to bypass access policy.
 - Track desired and observed state separately. Reconcile missed events, drift, failed operations, and orphaned accounts; provide retry, dead-letter, ownership, and escalation paths.
-- Require an accountable Manager, reason, expiry, and renewal decision for External User/vendor access. The Manager is the sponsor for this access. Trigger reminders and revoke access on expiry or Manager association termination.
+- Require an accountable Manager and purpose for External User/vendor access. The Manager is the sponsor for this access. Access is removed by an explicit cancellation or Manager association termination.
 
 ### Non-human identities and machine governance
 
 - Extend discovery, lifecycle, entitlement, SoD, and certification services to service accounts, cloud service principals, AI agents, and their API keys or other credentials. Model a workload identity separately from its credentials; an API key must be linked to an accountable workload or modeled as a governed NHI when no parent is available. Store credential metadata and vault references only, never credential values.
-- Require a named, active technical owner for every managed NHI, plus purpose, environment, application, risk, and review/expiry policy. Discovered ownerless NHIs enter an exception queue; block new grants until ownership is accepted. Reassign ownership when the owner leaves or changes responsibilities; escalate unresolved ownership without blindly disabling critical workloads.
+- Require a named, active technical owner for every managed NHI, plus purpose, environment, application, risk, and review policy. Discovered ownerless NHIs enter an exception queue; block new grants until ownership is accepted. Reassign ownership when the owner leaves or changes responsibilities; escalate unresolved ownership without blindly disabling critical workloads.
 - Govern creation, access changes, credential rotation, dormancy investigation, and retirement through connector/PAM integrations. Prefer managed workload identities or short-lived federation over static keys; inventory credential expiry and rotation outcomes. Human MFA is not a machine authentication mechanism: authorize the human operator separately and validate workload credentials and scope at execution.
 - Run dedicated NHI certifications with technical owners and independent resource owners reviewing privileged machine access, ownership, business purpose, last use, credential age/expiry, and rotation evidence. Detect dormant service credentials using documented observation windows and telemetry coverage; missing telemetry means unknown, not unused. Investigate dependencies before removal and verify credential or entitlement revocation at the provider.
 
@@ -62,18 +61,12 @@ Role mining uses reconciled, observed entitlement assignments and actual usage p
 - Model each governed system as a tenant-local catalog record for an Entra enterprise application, identified by its tenant-local service-principal object ID. Keep systems distinct from app registrations, access packages, business roles, groups, and individual entitlements. Assign exactly one accountable System owner and optional explicit delegates per system; a person may own multiple systems. Scope owner worklists and actions to those assignments, and never infer ownership from a role bundle or its display name.
 - Maintain a versioned catalog of applications, owners, roles, groups, site permissions, target mappings, risk classifications, and access packages. Entitlements must be discoverable only by authorized users.
 - Require owner-approved business names and descriptions for technical permissions: for example, map `db_owner_v2` to "Administer the finance database, including schema changes and permission management." Retain the raw permission ID and mapping version for traceability. Unmapped permissions are visibly flagged and routed for catalog curation, not presented as understood business access.
-- Self-service requests identify a subject, package, justification, duration, and context. Evaluate RBAC and ABAC rules, eligibility, conflicts, risk, and existing grants on the server.
-- For general access-package requests, default approval is two sequential independent stages: the subject's manager (the technical owner for an NHI) and the application/package owner. Resolve approvers from authoritative data, prevent self-approval, support delegated approvers and escalation, and record decisions and policy versions. If these roles resolve to one person, route the second stage to an authorized independent delegate. Missing approvers, expiry, denial, or unavailable policy fail closed. Break-glass exceptions require separate authorization, justification, expiry, and audit. The defined user-submitted additional business-role request is a specific one-stage workflow: the requested role's System Owner or an explicitly assigned independent Delegate decides; the Manager and IGA Administrator are not approvers. External-user onboarding and internal-user creation use their separately defined approval flows.
+- Self-service requests identify a subject, package, and context. Evaluate RBAC and ABAC rules, eligibility, conflicts, risk, and existing grants on the server.
+- For general access-package requests, default approval is two sequential independent stages: the subject's manager (the technical owner for an NHI) and the application/package owner. Resolve approvers from authoritative data, prevent self-approval, support delegated approvers and escalation, and record decisions and policy versions. If these roles resolve to one person, route the second stage to an authorized independent delegate. Missing approvers, denial, or unavailable policy fail closed. Break-glass exceptions require separate authorization, justification, and audit. The defined user-submitted additional business-role request is a specific one-stage workflow: the requested role's System Owner or an explicitly assigned independent Delegate decides; the Manager and IGA Administrator are not approvers. External-user onboarding and internal-user creation use their separately defined approval flows.
 - External-user invitations use a distinct process-specific approval flow: the inviting Manager automatically provides manager approval and approves selected business roles at submission. Each affected System Owner independently decides only system-access roles for their system; the Manager cannot provide both approvals. If the inviter/Manager is also an affected System Owner, only an explicitly assigned, authorized Delegate for that system may provide the independent owner-side approval. The Delegate must differ from the inviter/Manager and External User. If no eligible Delegate is available, only that system's roles remain pending. System roles are granted only for systems whose owner-side approver approves them, and only after invitation acceptance.
 - Evaluate SoD at discovery/reconciliation, request, approval, and immediately before fulfillment against current grants, pending approved requests, and policy. Each versioned rule declares detective or preventive mode: detective matches create findings and alerts without themselves blocking an otherwise authorized request; preventive matches block unless a valid scoped exception applies. Serialize conflicting decisions per subject or use an equivalent reservation/control so concurrent requests cannot bypass preventive SoD. Unavailable or stale mandatory policy evaluation blocks provisioning regardless of rule mode.
 - Provision through connector adapters, initially SCIM 2.0 where supported; support SaaS, on-premises AD, and database targets through separately secured connector implementations. Model partial fulfillment explicitly; reconcile or compensate rather than claiming success prematurely.
 - Maintain grant provenance: distinguish each assignment reason (birthright, package, approved request, role, or external/manual assignment) from the effective target entitlement. Removing one reason must not remove access still legitimately authorized by another. A certification decision must state whether it revokes an assignment or the effective entitlement; the latter requires authorized remediation of every contributing path. Connector capability declarations cover supported read/write operations, SCIM PATCH/filter/pagination behavior, throttling, effective-access evidence, and revocation limits; SCIM alone does not guarantee visibility of inherited permissions or active sessions.
-
-### Privileged access governance
-
-- Govern eligible PIM roles and requests with owner approval, eligibility and SoD checks, maximum duration, and reason. Require fresh step-up MFA from the IdP, verified by the backend against the required assurance and authentication time.
-- Request time-bounded activation from the PIM provider. The provider must enforce expiration independently of zbig availability; zbig monitors, reconciles, and escalates overdue active assignments. Session termination and credential rotation depend on the target/PAM provider's capabilities and must not be assumed.
-- Record requester, approver, role, assurance, provider operation ID, activation, expiry, and deactivation outcomes. Privileged logs must not contain credentials or tokens.
 
 ### Access reviews and compliance
 
@@ -194,7 +187,7 @@ flowchart LR
   hr[HR sources<br/>Workday and SCIM]
   machine[Machine and usage sources]
   idp[Identity provider<br/>IAM, SSO, MFA, and federation]
-  pim[PIM and PAM providers]
+  pam[PAM provider]
   saas[SaaS applications]
   ad[On-premises AD]
   db[Target databases]
@@ -208,7 +201,7 @@ flowchart LR
   hr -->|API or SCIM| zbig
   machine -->|Scoped provider APIs| zbig
   zbig -->|OIDC| idp
-  zbig -->|Provider APIs| pim
+  zbig -->|Provider APIs| pam
   zbig -->|SCIM or API| saas
   zbig -->|Connector| ad
   zbig -->|Connector| db
@@ -231,7 +224,6 @@ flowchart TD
 
   iam[IAM<br/>Authentication, federation, and MFA]
   pam[PAM<br/>Credential vault and session isolation]
-  pim[PIM<br/>JIT role activation and expiry]
   itdr[ITDR<br/>Risk detection and response]
 
   user -->|HTTPS| spa
@@ -240,9 +232,7 @@ flowchart TD
   iga -->|OIDC metadata and tokens| iam
   iga -->|Table API| state
   iga -->|Provider API| pam
-  iga -->|Provider API| pim
   iga -->|API or event stream| itdr
-  pim -->|Provider integration| pam
   itdr -->|Risk signals| iam
 ```
 
@@ -327,35 +317,6 @@ Denials, timeouts, missing approvers, and escalation at either approval stage te
 
 The policy engine records detective findings without treating them as preventive denials. Preventive exceptions must still be valid at fulfillment; neither an approval nor a stale exception snapshot overrides current enforcement.
 
-### User interaction 3: JIT elevation via PIM
-
-```mermaid
-sequenceDiagram
-  autonumber
-  actor User
-  participant Card as Privileged role card
-  participant IdP as IAM and MFA provider
-  participant API as IGA API and policy
-  participant PIM as External PIM provider
-  participant Timer as Provider expiration engine
-  participant Audit as Immutable audit service
-  User->>Card: Select eligible role and duration
-  Card->>IdP: Request fresh step-up authentication
-  IdP-->>Card: Return authenticated session or token
-  Card->>API: Request activation with assurance evidence
-  API->>API: Verify assurance, eligibility, approval, SoD, and duration
-  API->>PIM: Activate role with explicit expiration
-  PIM->>Timer: Schedule and enforce expiration
-  PIM-->>API: Activation ID and expiry
-  API->>Audit: Record activation
-  API-->>Card: Show active role and expiry
-  Timer->>PIM: Expire assignment at deadline
-  PIM-->>API: Expiration event or reconciled status
-  API->>Audit: Record deactivation outcome
-```
-
-If the provider cannot guarantee expiry, activation is unavailable. Reconciliation alerts on missed events or overdue access; it does not replace provider-side expiry.
-
 ### Component interaction: access recertification campaign
 
 ```mermaid
@@ -418,8 +379,7 @@ All externally supplied IDs are mapped to stable, opaque internal IDs. In the pa
 | `Identities` | `TenantId` | `UserId` | Source IDs, lifecycle state, manager reference, timestamps, schema version. Point-read identity; tenant scan for controlled reconciliation. Large tenants may require a versioned sharding strategy. |
 | `Systems` | `TenantId` | `SystemId` | Tenant-local enterprise-application service-principal ID, display name, status, one accountable owner ID, explicit delegate IDs, source and mapping version. Query a tenant's systems or a dedicated owner-to-system index; enforce owner assignments server-side. |
 | `AccessPackages` | `AppId` or `CatalogId` | `PackageId` | TenantId, owner, version, status, risk, entitlement references, policy reference. Query a known application or catalog partition. |
-| `EntitlementGrants` | `UserId` | `GrantId_AppId` | TenantId, package/version, desired and observed state, target reference, effective and expiry times. Point-read or list grants for a known user. |
-| `PIMRequests` | `UserId` | `RequestTimestamp_RoleId` | TenantId, request ID, role, approval, assurance, provider activation ID, expiry, state. Timestamp is fixed-width UTC ticks; add a unique request suffix to `RoleId` when collisions are possible. Query a user's time range. |
+| `EntitlementGrants` | `UserId` | `GrantId_AppId` | TenantId, package/version, desired and observed state, target reference, and effective time. Point-read or list grants for a known user. |
 | `AuditLogs` | `YYYYMM_TenantId` | `Ticks_LogId` | TenantId, event type, actor and subject references, outcome, correlation ID, immutable evidence URI/hash. Fixed-width UTC ticks plus unique log ID support monthly time ranges. This is a query projection, not the immutable audit authority. |
 
 ### Governance entity extensions and access paths
@@ -457,7 +417,7 @@ Exception expiry is checked against trusted server time on every relevant decisi
 
 Use UTC ticks in a documented epoch and fixed width consistently; `LogId` is unique even for same-tick events. Table query intervals use inclusive lower and exclusive upper RowKey bounds and fan out over each relevant monthly partition. Do not rely on clock time alone for causal ordering. Delimiter-based range bounds must use the exact encoding rules and be tested for boundary cases.
 
-Table Storage indexes only `PartitionKey` and `RowKey`. Efficient application-to-grants, campaign-to-items, approval inbox, external source-to-identity, expiry scheduling, and audit correlation queries need dedicated, tenant-scoped materialized lookup tables with their own partition/row keys, or a separately approved query service. Define their ownership, update/replay process, consistency lag, reconciliation, and deletion rules. For example, an expiry index can use `TenantId_YYYYMMDD` as partition and `ExpiryTicks_UserId_GrantId` as row key; a worker queries bounded due-time ranges and rechecks the authoritative grant before acting. Avoid unbounded scans on request paths. Source-to-identity mappings must detect conflicts and be rebuilt from authoritative state.
+Table Storage indexes only `PartitionKey` and `RowKey`. Efficient application-to-grants, campaign-to-items, approval inbox, external source-to-identity, and audit correlation queries need dedicated, tenant-scoped materialized lookup tables with their own partition/row keys, or a separately approved query service. Define their ownership, update/replay process, consistency lag, reconciliation, and deletion rules. Avoid unbounded scans on request paths. Source-to-identity mappings must detect conflicts and be rebuilt from authoritative state.
 
 Plan for partition hotspots, service-specific throttling and limits, payload/entity size limits, pagination, and retry with jitter. Avoid sensitive data in keys and minimize properties. Version entities and maintain backward-compatible readers and migration/rollback plans. Service limits and key constraints must be verified against current Azure documentation for the chosen service.
 
@@ -497,7 +457,7 @@ Send reminders and reassess controls before expiry. Re-approval requires a fresh
 - Use OAuth 2.0 authorization code with PKCE and OIDC for the SPA; validate issuer, audience, signature, expiry, tenant, and scopes/roles at the backend. Delegate SAML 2.0 federation to the IdP where required; do not treat SAML as an API authorization protocol. Define token lifetime, logout, session revocation, secure browser storage, and CSRF controls for any cookie-based session. No client secrets in the SPA.
 - API authorization accepts an access token issued for the zbig API, never an ID token or browser-reported MFA flag. Step-up uses the IdP's supported authentication-context/claims challenge and server-verifiable assurance/freshness evidence; document provider-specific claim semantics and test replay and downgrade attempts. Requesting a role or completing an interactive login is not by itself proof of fresh MFA.
 - Apply Zero Trust: explicitly authenticate and authorize every request and resource, use least privilege, and evaluate tenant, actor, subject, resource, action, device/risk, and time where relevant. Enforce RBAC and ABAC server-side, including deny-by-default and mode-aware SoD as defined above. Record policy versions and decision rationale; protect policy administration with independent approvals.
-- Use managed identities for supported Azure service-to-service authentication; minimize privileges, use separate identities for API, worker, connector, and audit writer, and isolate administrative roles. Store unavoidable third-party connector secrets in Azure Key Vault with rotation and access monitoring. PIM/PAM and on-premises agents require narrowly scoped credentials and network paths.
+- Use managed identities for supported Azure service-to-service authentication; minimize privileges, use separate identities for API, worker, connector, and audit writer, and isolate administrative roles. Store unavoidable third-party connector secrets in Azure Key Vault with rotation and access monitoring. PAM and on-premises agents require narrowly scoped credentials and network paths.
 
 ### Encryption, privacy, and audit
 
@@ -519,18 +479,17 @@ Each phase includes threat modeling, automated unit/integration tests, accessibl
 
 ### Pre-rollout gate: Identity Discovery Phase
 
-Run the read-only discovery baseline from section 2 before role modeling, automatic access changes, or enforcement promotion. Reconcile HRMS, AD, SaaS, and NHI inventories; assign finding owners and validate source authority, technical ownership, title mismatches, and missing managers. The committee signs off coverage and residual risk. Repeat discovery/reconciliation during every wave. This readiness gate is not a fifth engineering phase and does not delay urgent external PAM/MFA/JIT incident containment.
+Run the read-only discovery baseline from section 2 before role modeling, automatic access changes, or enforcement promotion. Reconcile HRMS, AD, SaaS, and NHI inventories; assign finding owners and validate source authority, technical ownership, title mismatches, and missing managers. The committee signs off coverage and residual risk. Repeat discovery/reconciliation during every wave. This readiness gate is not a fifth engineering phase and does not delay urgent external PAM/MFA incident containment.
 
-### Four engineering phases
+### Three engineering phases
 
-Engineering phases group technical dependencies, not an immutable order of business rollout. Deliver the minimum safe review and verified-revocation capability from phase 4 early when a selected rollout requires reviews first; similarly pull self-service or SoD slices forward only with their storage, authorization, approval, evidence, and connector prerequisites. Feature flags never relax foundational controls.
+Engineering phases group technical dependencies, not an immutable order of business rollout. Deliver the minimum safe review and verified-revocation capability from phase 3 early when a selected rollout requires reviews first; similarly pull self-service or SoD slices forward only with their storage, authorization, approval, evidence, and connector prerequisites. Feature flags never relax foundational controls.
 
 | Phase | Deliverables | Exit criteria |
 | --- | --- | --- |
 | **1. Task Card UI Foundation & Azure Storage** | Scaffold React/MUI shell, `CardHook`, dependency/progress logic, accessibility, scoped persistence, and URL restore. Build authenticated APIs, tenant authorization, Table schemas/ETags, operations/audit foundation, and read-only HRMS/AD/SCIM/cloud inventories. Add discovery findings, NHI owner assignment, catalog-description schema, and usage-coverage contracts; establish governance roles and CI/CD. | Card/accessibility, tenant isolation, and concurrency tests pass; discovery coverage and source authority are accepted; ownerless NHIs are flagged; immutable evidence is verified; infrastructure and threat model are approved. |
-| **2. JML Lifecycle Automation & Entitlement Catalog** | Add Workday/event ingestion, human/NHI lifecycle cards, ownership transfer, External User/credential expiry, business-readable catalog, observed-access role candidates, self-service and independent approvals. Add mode-aware detective SoD findings, basic exception lifecycle, connector operations, and effective-access verification. | Duplicate/out-of-order events and connector failures recover; owner changes and dormant-credential investigations are tested; role candidates have owner/SoD validation; approvals, detective alerts, and verified removal work end to end; existing preventive rules remain enforced. |
-| **3. PIM Elevation & Dynamic Authorization** | Add PIM cards, fresh step-up MFA, provider-enforced JIT expiry, PAM integration, expanded ABAC, validated preventive SoD promotion, and fully governed exception/re-approval controls. Extend privileged machine-access governance. | Provider expiry works during zbig outage; concurrent conflicts and stale/expired exceptions cannot bypass preventive controls; 12-month maximum and independent approvals are tested; committee approves rule validation and promotion evidence. |
-| **4. Access Certification, Outlier Detection & ITDR Telemetry** | Complete recurring human/NHI certifications, bounded assignments and micro-certifications, usage/outlier cards, campaign health and velocity alerts, verified-revocation tracking, audit exports, and ITDR exchange. Minimum review slices may be delivered earlier per rollout strategy. | At least 95% on-time decisions targeted and measured on locked scope; 50-decision reviewer target or approved deviations verified; velocity alerts produce investigation tasks; all revoke decisions have tracked operations and successful cases have authoritative confirmations; failures stay open; telemetry limitations, retention, and recovery are tested. |
+| **2. JML Lifecycle Automation & Entitlement Catalog** | Add Workday/event ingestion, human/NHI lifecycle cards, ownership transfer, business-readable catalog, observed-access role candidates, self-service and independent approvals. Add mode-aware detective SoD findings, basic exception lifecycle, connector operations, and effective-access verification. | Duplicate/out-of-order events and connector failures recover; owner changes and dormant-credential investigations are tested; role candidates have owner/SoD validation; approvals, detective alerts, and verified removal work end to end; existing preventive rules remain enforced. |
+| **3. Access Certification, Outlier Detection & ITDR Telemetry** | Complete recurring human/NHI certifications, bounded assignments and micro-certifications, usage/outlier cards, campaign health and velocity alerts, verified-revocation tracking, audit exports, and ITDR exchange. Minimum review slices may be delivered earlier per rollout strategy. | At least 95% on-time decisions targeted and measured on locked scope; 50-decision reviewer target or approved deviations verified; velocity alerts produce investigation tasks; all revoke decisions have tracked operations and successful cases have authoritative confirmations; failures stay open; telemetry limitations, retention, and recovery are tested. |
 
 ### Adaptive business rollout sequences
 
@@ -538,8 +497,8 @@ Select and document one sequence per tenant or business wave using organizationa
 
 | Strategy and organizational trigger | Tailored sequence | Execution safeguards |
 | --- | --- | --- |
-| **Default Sequence**: balanced modernization | Access Reviews -> Lifecycle Automation -> Granular Entitlements -> Self-Service -> SoD -> PIM | Start with discovered inventory and minimally curated business descriptions plus verified removals; deepen catalog granularity and mining later. Validate SoD in detective mode before hard blocking. |
-| **Risk-Containment-First**: post-incident | PAM/MFA/JIT Containment -> Access Reviews -> Self-Service | Use existing external IAM/PAM/PIM controls for immediate containment while discovery proceeds. zbig JIT still requires validated provider expiry and authorization; emergency containment does not depend on a new platform build. |
+| **Default Sequence**: balanced modernization | Access Reviews -> Lifecycle Automation -> Granular Entitlements -> Self-Service -> SoD | Start with discovered inventory and minimally curated business descriptions plus verified removals; deepen catalog granularity and mining later. Validate SoD in detective mode before hard blocking. |
+| **Risk-Containment-First**: post-incident | PAM/MFA Containment -> Access Reviews -> Self-Service | Use existing external IAM/PAM controls for immediate containment while discovery proceeds; emergency containment does not depend on a new platform build. |
 | **Compliance-Deadline-First**: fixed audit date | Access Reviews + SoD Rules (Detective Mode) -> Lifecycle Automation | Prioritize attributable evidence, campaign health, known-gap disclosure, and verified revocations. Detective findings demonstrate monitoring, not preventive enforcement or a compliance guarantee. |
 | **Operational-Relief-First**: IT fulfillment bottleneck | Lifecycle Automation + Self-Service Catalog -> Granular Governance | Automate only reconciled, low-risk packages with independent approvals and baseline policy; expand granularity and preventive rules after measured validation. |
 | **Business-Momentum-First**: stakeholder alignment | Visible Access Reviews + Self-Service Request Portal -> Deep SoD Policy Controls | Deliver understandable cards, usage evidence, and accountable fulfillment early; use detective feedback to build consensus before promoting deeper preventive policy. |
@@ -552,6 +511,6 @@ Before expanding the feature catalog, deliver one real test-tenant flow: discove
 
 Use Vitest for prerequisite/progress, policy, transition, and persistence functions; React Testing Library for shared card contracts; Playwright with axe for role-scoped browser flows and accessibility. Run repository/connector integration tests against Azurite where supported and an actual isolated Azure environment for managed identity, ETags/transactions, service-specific behavior, and immutable retention. Test the chosen SCIM provider's real capabilities; emulators cannot establish production equivalence.
 
-Required regression scenarios include cross-tenant/object access denial, reviewer reassignment races, refresh/context changes, repeated commands/events, out-of-order HR events, overlapping grant reasons, parallel toxic requests, policy/exception expiry during fulfillment, connector timeout after a successful target write, worker restart/lease loss, audit outage, failed read-back, and provider-side PIM expiry during a zbig outage. Add capacity tests for realistic inventory, campaign size, pagination, partition hotspots, and polling load. Record measured results and owners for unresolved risks; a keyword checklist or syntactically valid diagram is not evidence that these behaviors work.
+Required regression scenarios include cross-tenant/object access denial, reviewer reassignment races, refresh/context changes, repeated commands/events, out-of-order HR events, overlapping grant reasons, parallel toxic requests, policy/exception expiry during fulfillment, connector timeout after a successful target write, worker restart/lease loss, audit outage, and failed read-back. Add capacity tests for realistic inventory, campaign size, pagination, partition hotspots, and polling load. Record measured results and owners for unresolved risks; a keyword checklist or syntactically valid diagram is not evidence that these behaviors work.
 
 **Release gates:** exercise disaster recovery and immutable evidence restoration; verify accessibility and tenant isolation; measure provisioning and deprovisioning latency, failure backlog, review completion, and audit delivery lag against approved targets. Complete security/privacy plans, connector ownership, support runbooks, change control, and formal go-live approval. Use feature flags and reversible configuration; do not roll back by silently restoring revoked privileges.

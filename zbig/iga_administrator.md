@@ -1,6 +1,6 @@
 # IGA Administrator Process Document
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
@@ -54,7 +54,7 @@ Each action ID has a matching process flow in section 4.
 | --- | --- | --- |
 | IGA Administrator | zbig administration | **IA02:** Manage permitted actor records and status. |
 | IGA Administrator | zbig system registry | **IA03:** Configure governed systems, accountable System Owners and explicit delegates. |
-| IGA Administrator | zbig business-role catalog | **IA04:** Configure a candidate role definition, requester eligibility and duration policy. |
+| IGA Administrator | zbig business-role catalog | **IA04:** Configure a candidate role definition and requester eligibility. |
 | IGA Administrator | zbig approval policy | **IA05:** Configure the Manager route for external onboarding. |
 | IGA Administrator | zbig business-role catalog | **IA06:** Validate a candidate definition and create a business role. |
 | IGA Administrator | zbig business-role catalog | **IA07:** Remove an eligible business role from the catalog. |
@@ -116,7 +116,7 @@ Delegates may be configured in the system registry. For onboarding system access
 flowchart TD
   A[IGA Administrator opens catalog configuration] --> B[Create or edit a candidate definition]
   B --> C[Select active system and configure mapped groups and optional app roles]
-  C --> D[Set requester eligibility and default and maximum duration]
+  C --> D[Set requester eligibility]
   D --> E[Resolve owner from system registry and validate input]
   E --> F{Input, system and concurrency valid?}
   F -->|No| G[Reject candidate; correct or reload]
@@ -147,7 +147,7 @@ flowchart TD
   A[IGA Administrator selects candidate definition] --> B[Check active system and accountable owner]
   B --> C[Check owner status and mapped groups]
   C --> D[Check configured app roles belong to selected system]
-  D --> E[Check eligibility and duration settings]
+  D --> E[Check eligibility settings]
   E --> F{All checks pass?}
   F -->|No| G[Reject candidate; no business role is created]
   F -->|Yes| H[Create business role in the catalog]

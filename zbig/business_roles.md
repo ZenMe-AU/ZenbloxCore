@@ -1,6 +1,6 @@
 # Business Roles Process Document
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
@@ -68,7 +68,7 @@ flowchart TD
   assignment -->|May grant| appRole
 ```
 
-An existing role has an ID, name, system, mappings, eligibility, duration policy and mapping version. Invalid or incomplete definitions do not appear in the catalog as roles. Catalog policy must decide whether mappings require a group, permit application roles alone, or support both. Onboarding owner approval is resolved from the selected system's active owner assignment; per-role owner or delegate routing is not part of this target process. Grant reasons are tracked per onboarding case or governance assignment, so removing one reason must not remove another valid reason for the same grant.
+An existing role has an ID, name, system, mappings, eligibility and mapping version. Invalid or incomplete definitions do not appear in the catalog as roles. Catalog policy must decide whether mappings require a group, permit application roles alone, or support both. Onboarding owner approval is resolved from the selected system's active owner assignment; per-role owner or delegate routing is not part of this fixture process. Grant reasons are tracked per onboarding case or governance assignment, so removing one reason must not remove another valid reason for the same grant.
 
 ### Seeded Examples
 
@@ -83,7 +83,7 @@ These are illustrative examples of roles that exist and are valid. Finance analy
 
 ### Table 1: User-to-System Interactions
 
-Each action ID has a matching process flow in section 4. Automatic assignment expiry is described in section 5.
+Each action ID has a matching process flow in section 4.
 
 | User | System | Description |
 | --- | --- | --- |
@@ -106,7 +106,7 @@ Each action ID has a matching process flow in section 4. Automatic assignment ex
 | zbig API and workflows | Azure Table Storage and immutable evidence store | Persist catalog entries, policies, cases, requests, decisions, assignments, operations and attributable evidence. |
 | zbig onboarding workflow | Microsoft Entra connector | Applies approved onboarding case grant reasons after invitation acceptance and verifies provider outcomes. |
 | zbig governance workflow | Provider connectors | Writes or removes group and application-role grant reasons and verifies provider outcomes. |
-| zbig background worker | Workflow services and Azure Table Storage | Processes queued onboarding and governance operations, expiry, retry and reconciliation state. |
+| zbig background worker | Workflow services and Azure Table Storage | Processes queued onboarding and governance operations, retry and reconciliation state. |
 
 Connector scope, provider permissions, read-back guarantees, and evidence retention must be decided for each governed system.
 
@@ -131,7 +131,7 @@ System ownership does not follow from a business-role name or assignment. Onboar
 ```mermaid
 flowchart TD
   A[IGA Administrator opens governance configuration] --> B[Create or select a candidate definition]
-  B --> C[Choose system, groups, optional app roles, eligibility and durations]
+  B --> C[Choose system, groups, optional app roles and eligibility]
   C --> D[Resolve System owner from the system registry]
   D --> E{Input, system and concurrency valid?}
   E -->|No| F[Reject candidate; correct or reload]
@@ -161,7 +161,7 @@ This setting identifies the responsible Manager for external onboarding. The Man
 flowchart TD
   A[IGA Administrator selects candidate definition] --> B[Check active system and System owner]
   B --> C[Check active system owner, group and app-role mappings]
-  C --> D[Check requester eligibility and duration settings]
+  C --> D[Check requester eligibility]
   D --> E{All checks pass?}
   E -->|No| F[Reject candidate; no business role is created]
   E -->|Yes| G[Create business role in the catalog]
@@ -187,7 +187,7 @@ Removal must check active assignments and pending requests within its declared s
 
 ```mermaid
 flowchart TD
-  A[Manager starts manager-linked external case] --> B[Enter identity, purpose and expiry]
+  A[Manager starts manager-linked external case] --> B[Enter identity and purpose]
   B --> C[Select existing business roles and separately select system access roles]
   C --> D{Case, roles and Manager eligibility valid?}
   D -->|No| E[Reject input or resolve prerequisites]
@@ -255,20 +255,7 @@ Shared process flow: [AR03: Monitor and Retry Failed Operation](access_review.md
 
 Shared user status flow: [US01: View Personal Status](user_self_service.md#us01-view-personal-status). Catalog and approver worklists remain scoped to their governance personas.
 
-## 5. Automatic Onboarding-Case Expiry
-
-```mermaid
-flowchart TD
-  A[Expiry service checks cases with an approved end date] --> B{Expiry reached?}
-  B -->|No| C[Continue monitoring]
-  B -->|Yes| D[Queue case expiry]
-  D --> E[Remove case grant reasons and disable Guest]
-  E --> F[Governance worker handles affected assignment revocations - AR04]
-```
-
-The expiry service must process accepted cases when their approved engagement expiry arrives; case state alone must not suppress access removal. Cancellation and expiry remove case grant reasons and disable the Guest, while governance-assignment revocations follow [AR04](access_review.md#ar04-process-automatic-assignment-expiry) as a separate operation. Define time-zone, grace-period, renewal, notification, and terminal-state semantics during product design. Connector coverage must disclose direct, inherited, or out-of-band access paths.
-
-## 6. Controls and Limitations
+## 5. Controls and Limitations
 
 - The backend checks the tenant and active actor, owner scope, approver independence, eligibility and current approval policy. Governance commands use an idempotency key and snapshot version; stale writes are rejected.
 - Catalog definitions, system ownership and onboarding approval routing are distinct. A business role cannot be used to assign a governance persona or infer system ownership.
@@ -277,7 +264,7 @@ The expiry service must process accepted cases when their approved engagement ex
 - Policy and system ownership are stored separately from governance transactions; concurrent external changes are not atomically serialized with governance commands. Retirement guards are scoped to the governance records described above.
 - Provider provisioning, authoritative read-back, policy administration, and immutable evidence are required product capabilities. Effective-access visibility must be described according to each connector's coverage.
 
-## 7. References
+## 6. References
 
 - [Target system architecture](target_system_architecture.md), [external user process](external_user.md), and [internal user process](internal_user.md)
 - [Business role grant process](additional_business_role_grants.md), [business role request process](additional_business_role_request.md), [request use case](additional_business_role_request_use_case.md), [user self-service process](user_self_service.md), and [systems and system roles process](system_roles.md)

@@ -1,6 +1,6 @@
 # Additional Business Role Request Use Case
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
@@ -19,7 +19,7 @@ A business role exists only when its definition and mappings are valid in the ca
 - **Fulfillment:** zbig governance workflow and background worker.
 - The requester is active and bound to an enabled Member or Guest.
 - The requested business role exists, is available to the requester and is not already granted.
-- For an external requester, the Guest is linked to an accepted, current onboarding case, which supplies the engagement end date.
+- For an external requester, the Guest is linked to an accepted, non-cancelled onboarding case.
 - The requested role belongs to one governed system with an active accountable System Owner. Any Delegate approver is explicitly assigned to that system and independent from the requester.
 
 ## 3. Interaction Table
@@ -36,21 +36,21 @@ A business role exists only when its definition and mappings are valid in the ca
 
 ```mermaid
 flowchart TD
-  A[Internal or external user selects an existing business role] --> B[Submit request; fixture may omit justification and requested duration]
+  A[Internal or external user selects an existing business role] --> B[Submit request; fixture may omit justification]
   B --> C[Resolve owner and assigned delegates for the role's system]
   C --> D{Requester, role and approver eligible?}
   D -->|No| E[Reject request with reason]
   D -->|Yes| F{External requester?}
-  F -->|Yes| G[Check accepted current case and engagement end]
+  F -->|Yes| G[Check accepted, non-cancelled case]
   F -->|No| H[Check enabled Member]
-  G --> I[Check policy, duration, existing access and separation of duties]
+  G --> I[Check policy, existing access and separation of duties]
   H --> I
   I -->|Invalid| E
   I -->|Valid| J[Persist request, role mapping and policy versions]
   J --> K[Route to the System Owner or an eligible assigned Delegate]
 ```
 
-For external users, the Guest must remain linked to an accepted, current onboarding case, and any assignment expiry cannot exceed the case expiry or engagement end. Effective expiry follows applicable policy; fixture requests may omit a requested duration. The API resolves the accountable System Owner from the requested role's system and rechecks ownership, explicit Delegate assignment, approver independence, eligibility, mapping version, existing access and conflicts when the decision is made and when fulfillment is processed.
+For external users, the Guest must remain linked to an accepted, non-cancelled onboarding case. The API resolves the accountable System Owner from the requested role's system and rechecks ownership, explicit Delegate assignment, approver independence, eligibility, mapping version, existing access and conflicts when the decision is made and when fulfillment is processed.
 
 The request is routed to the requested role's System Owner or an explicitly assigned Delegate for BUR02. The requester cannot approve their own request. Do not route it to the requester's Manager or IGA Administrator. A System Owner may also initiate a separate direct-grant process.
 
@@ -76,16 +76,16 @@ The System Owner or explicitly assigned Delegate is the only approver. Fulfillme
 
 - **System Owner or Delegate rejects:** record the decision and reason; no grant is created.
 - **No eligible System Owner or Delegate:** keep the request pending or reject it according to tenant policy; do not substitute the Manager or IGA Administrator.
-- **External case is ended, expired or no longer accepted:** reject or cancel the request and do not fulfill it.
-- **Role mapping, eligibility, applicable expiry or separation-of-duties check changes:** reject or return the request for a new submission; do not fulfill against stale approval conditions.
+- **External case is cancelled or no longer accepted:** reject or cancel the request and do not fulfill it.
+- **Role mapping, eligibility or separation-of-duties check changes:** reject or return the request for a new submission; do not fulfill against stale approval conditions.
 - **Directory write or read-back fails or is unknown:** retain operation status for reconciliation or retry; do not mark the assignment verified.
 
 ## 6. Controls and Limitations
 
 - A user may request roles only for their own active, eligible identity.
-- External requests require an enabled Guest bound to the active external actor and an accepted, non-cancelled, unexpired onboarding case. The requested expiry must remain within the case and engagement limits.
+- External requests require an enabled Guest bound to the active external actor and an accepted, non-cancelled onboarding case.
 - Internal requests require an enabled Member.
-- Fixture requests may omit justification and requested duration. Server-side validation still enforces role eligibility, applicable expiry, duplicate access and separation-of-duties policy.
+- Fixture requests may omit justification. Server-side validation still enforces role eligibility, duplicate access and separation-of-duties policy.
 - Approval is by the requested role's accountable System Owner or an explicitly assigned Delegate who is independent from the requester. The Manager and IGA Administrator are not approvers. Direct System Owner grants to existing users are a separate process, not an approval stage for this request.
 - Local directory read-back and mutable operation records do not establish production enforcement, complete effective-access visibility or immutable evidence.
 

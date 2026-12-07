@@ -1,10 +1,10 @@
 # Internal and External User Access Review Process Document
 
-> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
-This document defines the shared target access-review process for internal and external users. System Owners review active governance assignments for systems they own and record an attestation or initiate revocation. Failed operations and assignment expiry follow shared governance handling. User status viewing is documented in [user_self_service.md](user_self_service.md).
+This document defines the shared fixture-mode access-review process for internal and external users. System Owners review active governance assignments for systems they own and record an attestation or initiate revocation. Failed operations follow shared governance handling. User status viewing is documented in [user_self_service.md](user_self_service.md).
 
 An access review in this document concerns an internal or external user's governance assignment; it is not an onboarding approval.
 
@@ -27,7 +27,7 @@ flowchart LR
   admin -->|Monitor and retry eligible operations| portal
   portal -->|Sessions, snapshots and commands| api
   api -->|Persist decisions and operations| store
-  api -->|Queue revocation and expiry work| worker
+  api -->|Queue revocation work| worker
   worker -->|Remove assignment grant reasons and read back| directory
   worker -->|Persist operation outcomes| store
   directory --> store
@@ -39,13 +39,12 @@ Internal and external users follow the same assignment-review workflow. The user
 
 ### Table 1: User-to-System Interactions
 
-Each action ID has a matching process flow in section 4. Assignment expiry is an automated worker process.
+Each action ID has a matching process flow in section 4.
 
 | User | System | Description |
 | --- | --- | --- |
 | System owner | zbig governance | **AR01:** Review, attest or revoke an active governance assignment for an owned system. |
 | IGA Administrator | zbig administration and governance | **AR03:** Monitor and retry eligible failed review-related operations. |
-| Background worker | zbig governance worker | **AR04:** Process assignment expiry and revocation when a linked external case ends. |
 
 ### Table 2: System-to-System Interactions
 
@@ -53,7 +52,7 @@ Each action ID has a matching process flow in section 4. Assignment expiry is an
 | --- | --- | --- |
 | zbig portal | zbig API | Sends authenticated snapshot and command requests; the API resolves the tenant and actor scope. |
 | zbig governance API | Azure Table Storage and immutable evidence store | Reads assignments and persists attestations, revocation operations and attributable evidence. |
-| zbig governance API | zbig background worker | Queues assignment revocations, expiry work and eligible retries. |
+| zbig governance API | zbig background worker | Queues assignment revocations and eligible retries. |
 | zbig background worker | Provider connectors | Removes assignment-specific grant reasons and verifies provider outcomes. |
 
 Connector coverage, read-back guarantees, and evidence retention must be defined for each governed system.
@@ -94,20 +93,6 @@ flowchart TD
 ```
 
 Unknown outcomes are reconciled before missing grant reasons are written again. Retry is bounded; a failed write or read-back is not reported as verified.
-
-### AR04: Process Automatic Assignment Expiry
-
-```mermaid
-flowchart TD
-  A[Background worker checks active directory-backed assignments] --> B{Assignment expired or linked external case ended?}
-  B -->|No| C[Continue monitoring]
-  B -->|Yes| D[Queue revocation unless an operation is already open]
-  D --> E[Remove assignment grant reasons and read back]
-  E -->|Verified| F[Record verified revocation]
-  E -->|Failure or unknown| G[Keep operation open for reconciliation or retry - AR03]
-```
-
-Assignment expiry uses an approved time-zone and grace-period policy; processing is asynchronous and must expose overdue work. For external users, ending a linked case and revoking governance assignment reasons is separate from removing onboarding-case grant reasons and disabling the Guest. The expiry service must process accepted cases when their approved engagement expiry arrives; case state alone must not suppress access removal. Define reminders, renewal, cancellation, and terminal-state semantics during product design. Connector coverage must disclose direct, inherited, or out-of-band access paths.
 
 ## 5. Controls and Limitations
 
