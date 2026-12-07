@@ -79,6 +79,12 @@ const theme = createTheme({
           dark: "#1d4ed8",
           contrastText: "#ffffff",
         },
+        secondary: {
+          light: "#f1f5f9",
+          main: "#e2e8f0",
+          dark: "#cbd5e1",
+          contrastText: "#0f172a",
+        },
         error: {
           light: "#ef4444",
           main: "#dc2626",
@@ -167,6 +173,12 @@ const theme = createTheme({
           main: "#60a5fa",
           dark: "#3b82f6",
           contrastText: "#101820",
+        },
+        secondary: {
+          light: "#475569",
+          main: "#354448",
+          dark: "#2d3e42",
+          contrastText: "#e7edef",
         },
         error: {
           light: "#fca5a5",
@@ -351,6 +363,16 @@ const theme = createTheme({
             backgroundImage: `linear-gradient(135deg, ${theme.palette.error.light}, ${theme.palette.error.main})`,
             "&:hover": {
               backgroundImage: `linear-gradient(135deg, ${theme.palette.error.main}, ${theme.palette.error.dark})`,
+            },
+          }),
+        },
+        {
+          props: { color: "secondary", variant: "contained" },
+          style: ({ theme }) => ({
+            color: theme.palette.secondary.contrastText,
+            backgroundImage: `linear-gradient(135deg, ${theme.palette.secondary.light}, ${theme.palette.secondary.main})`,
+            "&:hover": {
+              backgroundImage: `linear-gradient(135deg, ${theme.palette.secondary.main}, ${theme.palette.secondary.dark})`,
             },
           }),
         },
