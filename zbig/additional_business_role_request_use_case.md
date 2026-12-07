@@ -12,7 +12,31 @@ A business role exists only when its definition and mappings are valid in the ca
 
 **Simulation boundary:** the local identity selector is not production authentication. Identities, catalog entries, requests, decisions and directory writes are local prototype data. Approval stages remain a simulation and do not establish production authorization or relationship checks.
 
-## 2. Identities and Preconditions
+## 2. Business Context Diagram
+
+```mermaid
+flowchart LR
+  internal[Internal user]
+  external[External user]
+  owner[Independent assigned System Owner]
+  subgraph zbig[Local zbig simulation]
+    portal[Portal]
+    workflow[Governance workflow]
+    state[(Local prototype state)]
+    worker[Background worker]
+    provider[Simulated provider or directory]
+    portal -->|BUR01 request and BUR02 decision| workflow
+    workflow -->|Persist request and decision| state
+    workflow -->|Queue approved request| worker
+    worker -->|Write mapped grants and read back| provider
+    worker -->|Record outcome| state
+  end
+  internal -->|Request a role for self| portal
+  external -->|Request a role for self| portal
+  owner -->|Approve or reject| portal
+```
+
+## 3. Identities and Preconditions
 
 - **Primary identities:** Internal user or External user.
 - **Approver:** an assigned System Owner for the requested role's system who is independent from the requester.
@@ -22,7 +46,7 @@ A business role exists only when its definition and mappings are valid in the ca
 - For an external requester, the Guest is linked to an accepted, non-cancelled onboarding case.
 - The requested role belongs to one governed system with one or more active System Owners. The selected owner must be independent from the requester.
 
-## 3. Interaction Table
+## 4. Interaction Table
 
 | User | System | Description |
 | --- | --- | --- |
@@ -30,7 +54,7 @@ A business role exists only when its definition and mappings are valid in the ca
 | System Owner other than the requester | zbig governance approvals | **BUR02:** Approve or reject the request. This is the only approval decision. |
 | Background worker | zbig governance | Fulfill an owner-approved request and verify its mapped grants. |
 
-## 4. Main Success Scenario
+## 5. Main Success Scenario
 
 ### BUR01: Request Additional Business Role
 
@@ -72,7 +96,7 @@ flowchart TD
 
 An assigned System Owner independent from the requester is the only approver. Fulfillment rechecks ownership, approver independence, eligibility, mapping version, policy, existing access and separation-of-duties rules. A failed or unknown read-back is not a verified assignment.
 
-## 5. Alternate and Exception Flows
+## 6. Alternate and Exception Flows
 
 - **System Owner rejects:** record the decision and reason; no grant is created.
 - **No independent System Owner is available:** keep the request pending until system ownership is updated; do not substitute the internal user recorded in the requester's `managerIdentityId` or the IGA Administrator.
@@ -80,7 +104,7 @@ An assigned System Owner independent from the requester is the only approver. Fu
 - **Role mapping, eligibility or separation-of-duties check changes:** reject or return the request for a new submission; do not fulfill against stale approval conditions.
 - **Directory write or read-back fails or is unknown:** retain operation status for reconciliation or retry; do not mark the assignment verified.
 
-## 6. Controls and Limitations
+## 7. Controls and Limitations
 
 - A user may request roles only for their own active, eligible identity.
 - External requests require an enabled Guest bound to the active external identity and an accepted, non-cancelled onboarding case.
@@ -89,7 +113,7 @@ An assigned System Owner independent from the requester is the only approver. Fu
 - Approval is by an assigned System Owner who is independent from the requester. The internal user recorded in the requester's `managerIdentityId` and the IGA Administrator are not approvers. Direct System Owner grants to existing users are a separate process, not an approval stage for this request.
 - Local directory read-back and mutable operation records do not establish production enforcement, complete effective-access visibility or immutable evidence.
 
-## 7. References
+## 8. References
 
 - [External user process](external_user.md)
 - [Internal user process](internal_user.md)
