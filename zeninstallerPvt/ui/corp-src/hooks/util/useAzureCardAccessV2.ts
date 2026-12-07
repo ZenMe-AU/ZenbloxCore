@@ -12,18 +12,30 @@ import { ensureScopeConsent } from "../../auth/msal";
 import { scopeResource } from "../../logic/consent";
 import { MissingAccessError } from "../../logic/azureAccess";
 import { ROLE_READ_SCOPES } from "../../config/azureConfig";
-import { ensureCardResourceAccess, type CardAccessGaps, type SubscriptionAccess } from "./useAzureAccessCheck";
+import { ensureCardResourceAccess, useAccessElevation, type CardAccessGaps, type SubscriptionAccess } from "./useAzureAccessCheck";
 import { useProviderRegistration } from "./useProviderRegistration";
 import type { AzureTarget, CardResourceAccessRequest } from "../../types";
 
 function formatGraphAccessError(error: unknown): string {
   const details = error instanceof Error ? error.message : String(error);
+  console.error("[Azure Graph Access Error]", error);
   if (!/\b403\b|Authorization_RequestDenied|Insufficient privileges/i.test(details)) return details;
   return `Microsoft Graph denied service-principal access. This card needs the Application.ReadWrite.All delegated permission with admin consent and a supported Microsoft Entra role, such as Application Administrator or Cloud Application Administrator. For a single-tenant app you own, Application Developer may apply. Ask your tenant administrator to grant or activate access, then recheck. Details: ${details}`;
 }
 
+function formatMissingEntraRolesError(error: MissingAccessError): string {
+  console.error("[Missing Entra Roles Access Error]", error);
+  
+  const permissionsList = error.permissions?.length
+    ? `Required permissions:\n${error.permissions.map((p) => `• ${p}`).join("\n")}`
+    : "Required permissions are unavailable.";
+  
+  return `Your Microsoft Entra role doesn't have the required permissions to perform this action.\n\n${permissionsList}\n\nContact your tenant administrator to request or activate the necessary role, then recheck.`;
+}
+
 export function formatCardResourceAccessError(error: unknown): string {
   const details = error instanceof Error ? error.message : String(error);
+  console.error("[Card Resource Access Error]", error);
   return /servicePrincipals|Authorization_RequestDenied/i.test(details)
     ? formatGraphAccessError(error)
     : formatAzureAccessError(error);
@@ -31,6 +43,7 @@ export function formatCardResourceAccessError(error: unknown): string {
 
 // The check itself couldn't run (a failed call, sign-in, network), as opposed to finding something missing.
 function formatCheckError(error: unknown): string {
+  console.error("[Azure Access Check Failed]", error);
   return `The Azure access check couldn't run. Recheck, or sign in again if it keeps failing.\n\n${formatCardResourceAccessError(error)}`;
 }
 
@@ -51,7 +64,7 @@ function accessKey(homeAccountId: string | undefined, accountTenantId: string | 
   return ["azure-resource-access", homeAccountId, accountTenantId, tenantId, subscriptionId, requestKey] as const;
 }
 
-// pre-flight warning panel for Azure resource permissions; card-specific checks (data plane, Graph) are called by the card when it chooses
+// pre-flight warning panel for Azure resource permissions; card-specific checks (data plane, Graph) are called by the card when it chooses.
 export function useCardResourceAccessV2(target: AzureTarget, request: CardResourceAccessRequest) {
   const { azureAccount, subscriptionId, tenantId } = target;
   const homeAccountId = azureAccount?.homeAccountId;
@@ -60,14 +73,20 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
   // All four kinds run to the end so every gap shows at once; only a check that can't run throws.
   const findGaps = useCallback(async (account: NonNullable<AzureTarget["azureAccount"]>, subscription: string, tenant?: string): Promise<Gaps> => {
     const request = JSON.parse(requestKey) as CardResourceAccessRequest;
-    const found = await ensureCardResourceAccess(account, subscription, request, tenant);
-    const missingEntra = request.entraRoles.length
-      ? await ensureEntraActions(account, request.entraRoles, tenant).then(() => null, (err: unknown) => {
-        if (err instanceof MissingAccessError) return err.message;
-        throw err;
-      })
-      : null;
-    return { missingRoles: found?.missingRoles ?? null, missingEntra, unregisteredProviders: found?.unregisteredProviders ?? [], missingConsent: found?.missingConsent ?? [] };
+    // Azure and Entra are asked at once.
+    const [found, missingEntra] = await Promise.all([
+      ensureCardResourceAccess(account, subscription, request, tenant),
+      request.entraRoles.length
+        ? ensureEntraActions(account, request.entraRoles, tenant).then(() => null, (err: unknown) => {
+          if (err instanceof MissingAccessError) return formatMissingEntraRolesError(err);
+          throw err;
+        })
+        : null,
+    ]);
+    return {
+      missingRoles: found?.missingRoles ?? null, missingEntra, unregisteredProviders: found?.unregisteredProviders ?? [],
+      missingConsent: found?.missingConsent ?? [], needsElevation: found?.needsElevation ?? false,
+    };
   }, [requestKey]);
 
   const enabled = !!azureAccount && !!subscriptionId;
@@ -129,6 +148,8 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
   const missingEntra = current?.missingEntra ?? null;
   const unregisteredProviders = current?.unregisteredProviders ?? [];
   const missingConsent = current?.missingConsent ?? [];
+  const needsElevation = current?.needsElevation ?? false;
+  const { elevated, elevating, elevateAccess } = useAccessElevation(target, rerun, reportFailure);
   const { ensureRegistered } = useProviderRegistration(target);
   const [registeringProviders, setRegisteringProviders] = useState(false);
   // A click: registering is an Azure write, so it never runs on its own.
@@ -169,6 +190,10 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
     registerProviders,
     missingConsent,
     grantConsent,
+    needsElevation,
+    elevated,
+    elevating,
+    elevateAccess,
   };
 }
 

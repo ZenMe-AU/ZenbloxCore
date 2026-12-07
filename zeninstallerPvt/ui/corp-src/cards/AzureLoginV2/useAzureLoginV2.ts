@@ -3,10 +3,10 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import type { AuthenticationResult } from "@azure/msal-browser";
 import { useQuery } from "@tanstack/react-query";
-import { cleanTenantId, getMsal, getToken, LOGIN_AUTHORITY, MSA_TENANT, PINNED_TENANT_ID } from "../../auth/msal";
+import { cleanTenantId, getMsal, getToken, isSessionExpired, LOGIN_AUTHORITY, MSA_TENANT, PINNED_TENANT_ID, renewSession, reportSessionExpired, sessionExpiry } from "../../auth/msal";
 import { listTenants } from "../../api/azureGraph";
 import { ARM_SCOPES, AZURE_CLIENT_ID, LOGIN_SCOPES } from "../../config/azureConfig";
 import type { AppContext, SharedCard } from "../../appContext";
@@ -52,6 +52,10 @@ export interface UseAzureLoginV2 {
     tenantPinned: boolean;
     manualTenantId: string;
     tenantIdError: string | null;
+    expiredUsername: string | null; // Whose sign-in ran out, reported by any Azure call; null while it works.
+    renewing: boolean;
+    renewError: string | null;
+    signInAgain: () => Promise<void>;
     login: () => Promise<void>;
     logout: () => Promise<void>;
     refresh: () => void;
@@ -223,6 +227,17 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
         dispatch({ type: "tenant-confirmed", tenantId: tid, account: bestAccount });
         return;
       } catch (err) {
+        // The sign-in ran out: the expiry dialog signs in again for this tenant, which confirms it on the way back.
+        if (isSessionExpired(err)) {
+          dispatch({ type: "tenant-confirmation-failed", error: "Your Azure sign-in expired. Sign in again to confirm this tenant." });
+          reportSessionExpired({
+            account: tenantAccount,
+            scopes: ARM_SCOPES,
+            authority: `https://login.microsoftonline.com/${tid}`,
+            beforeRedirect: () => sessionStorage.setItem(SESSION_KEY, tid),
+          });
+          return;
+        }
         const message = err instanceof Error ? err.message : "";
         const needsConsent = message.includes("AADSTS65001") || message.includes("interaction_required") || message.includes("MSA_NEEDS_TENANT");
         if (!needsConsent) {
@@ -318,6 +333,22 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
     } satisfies SharedCard<typeof cardId>);
   }, [appStore, baseCardContext.title, baseCardContext.lifecycle, state.lifecycle, account, done, tenantId]);
 
+  // Signing in again leaves the page, so it waits for the user's click rather than interrupting their work.
+  const expiredSession = useSyncExternalStore(sessionExpiry.subscribe, sessionExpiry.getSnapshot);
+  const [renewing, setRenewing] = useState(false);
+  const [renewError, setRenewError] = useState<string | null>(null);
+  const signInAgain = useCallback(async () => {
+    if (!expiredSession) return;
+    setRenewing(true);
+    setRenewError(null);
+    try {
+      await renewSession(expiredSession);
+    } catch (err) {
+      setRenewError(err instanceof Error ? err.message : "Could not start the sign-in");
+      setRenewing(false);
+    }
+  }, [expiredSession]);
+
   return {
     baseCardContext,
     privateContext: {
@@ -331,6 +362,10 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       tenantPinned: !!PINNED_TENANT_ID,
       manualTenantId: PINNED_TENANT_ID ?? matchedTenant?.tenantId ?? manualTenantId,
       tenantIdError,
+      expiredUsername: expiredSession?.account.username ?? null,
+      renewing,
+      renewError,
+      signInAgain,
       login,
       logout,
       refresh,

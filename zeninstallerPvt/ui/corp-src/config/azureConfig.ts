@@ -29,6 +29,7 @@ export const ACCESS_PASS_SCOPES = [
   "https://graph.microsoft.com/User-PasswordProfile.ReadWrite.All",
   "https://graph.microsoft.com/UserAuthenticationMethod.ReadWrite.All",
   "https://graph.microsoft.com/Policy.ReadWrite.AuthenticationMethod",
+  "https://graph.microsoft.com/GroupMember.Read.All",
 ];
 
 export const AUTH_METHODS_POLICY_SCOPES = ["https://graph.microsoft.com/Policy.ReadWrite.AuthenticationMethod"]; // Which sign-in methods the tenant allows.

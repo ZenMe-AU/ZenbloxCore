@@ -17,12 +17,13 @@ declare module "../../appContext" {
 export const cardId = "access_pass_v2";
 export const PAGE_SIZE = 200;
 export type StepId = "policy" | "removeMethods" | "rotatePassword" | "tap";
-export type Lifecycle = "loading" | "blocked" | "ready" | "confirming" | StepId | "complete" | "error";
+export type Lifecycle = "loading" | "blocked" | "ready" | "confirming" | StepId | "pass-created" | "complete" | "error";
 export type StoredResults = {
   identityKey: string;
   passes: Record<string, AccessPassResult>;
   deliveryConfirmed: Record<string, boolean>;
   completed: Record<string, boolean>;
+  cardCompleted?: boolean;
 };
 
 type PrivateContext = {
@@ -34,6 +35,8 @@ type PrivateContext = {
   passes: Record<string, AccessPassResult>;
   deliveryConfirmed: Record<string, boolean>;
   completed: Record<string, boolean>;
+  cardCompleted: boolean;
+  membership: "checking" | "member" | "non-member" | "external" | "error";
   validationPending: boolean;
   currentPage: number;
   pageInput: string;
@@ -47,16 +50,17 @@ export type State = BaseCardState<Lifecycle> & {
 };
 
 export const stateGraph = {
-  loading: { label: "Loading users and checking saved passes", baseCardLifecycle: "loading", transitions: ["blocked", "ready", "complete", "error"] },
+  loading: { label: "Loading users and checking saved passes", baseCardLifecycle: "loading", transitions: ["blocked", "ready", "pass-created", "complete", "error"] },
   blocked: { label: "Waiting for Azure login 2", baseCardLifecycle: "blocked", transitions: ["loading"] },
-  ready: { label: "Select a user", baseCardLifecycle: "ready", transitions: ["confirming", "error", "loading", "blocked"] },
-  confirming: { label: "Verify photo ID", baseCardLifecycle: "action", transitions: ["confirming", "policy", "ready", "complete", "loading", "blocked", "error"] },
+  ready: { label: "Select a user", baseCardLifecycle: "ready", transitions: ["confirming", "complete", "error", "loading", "blocked"] },
+  confirming: { label: "Verify photo ID", baseCardLifecycle: "action", transitions: ["confirming", "policy", "ready", "pass-created", "complete", "loading", "blocked", "error"] },
   policy: { label: "Ensure TAP policy", baseCardLifecycle: "action", transitions: ["removeMethods", "error", "loading", "blocked"] },
   removeMethods: { label: "Remove existing login methods", baseCardLifecycle: "action", transitions: ["rotatePassword", "error", "loading", "blocked"] },
   rotatePassword: { label: "Randomize password", baseCardLifecycle: "action", transitions: ["tap", "error", "loading", "blocked"] },
-  tap: { label: "Create temporary access pass", baseCardLifecycle: "commit", transitions: ["complete", "error", "loading", "blocked"] },
-  complete: { label: "Access pass created", baseCardLifecycle: "complete", transitions: ["confirming", "ready", "loading", "blocked", "error"] },
-  error: { label: "Failed", baseCardLifecycle: "error", transitions: ["confirming", "ready", "complete", "loading", "blocked"] },
+  tap: { label: "Create temporary access pass", baseCardLifecycle: "commit", transitions: ["pass-created", "error", "loading", "blocked"] },
+  "pass-created": { label: "Access pass created", baseCardLifecycle: "ready", transitions: ["confirming", "ready", "complete", "loading", "blocked", "error"] },
+  complete: { label: "Card complete", baseCardLifecycle: "complete", transitions: ["confirming", "ready", "pass-created", "loading", "blocked", "error"] },
+  error: { label: "Failed", baseCardLifecycle: "error", transitions: ["confirming", "ready", "pass-created", "complete", "loading", "blocked"] },
 } as const satisfies BaseCardStateGraph<Lifecycle>;
 
 export function isRunning(lifecycle: Lifecycle): lifecycle is StepId {
@@ -68,7 +72,7 @@ export const initialState: State = {
   baseCardContext: { cardId, title: "Access pass 2", prerequisiteIds: ["azure_login_v2"], unmetCardPrerequisites: ["azure_login_v2"] },
   privateContext: {
     identityKey: null, selectedUserId: "", confirmationUserId: null, photoIdConfirmed: false, steps: [],
-    passes: {}, deliveryConfirmed: {}, completed: {}, validationPending: false,
+    passes: {}, deliveryConfirmed: {}, completed: {}, cardCompleted: false, membership: "checking", validationPending: false,
     currentPage: 1, pageInput: "1", error: null, consentRequired: false,
   },
 };
@@ -81,6 +85,7 @@ export function createInitialState(identityKey: string | null, saved: StoredResu
     privateContext: {
       ...initialState.privateContext, identityKey,
       passes: restore?.passes ?? {}, deliveryConfirmed: restore?.deliveryConfirmed ?? {}, completed: restore?.completed ?? {},
+      cardCompleted: restore?.cardCompleted === true,
       validationPending: !!restore && Object.keys(restore.passes).length > 0,
     },
   };
@@ -92,6 +97,7 @@ export function canTransition(state: State, next: Lifecycle): boolean {
   if (!stateGraph[state.lifecycle].transitions.some((target) => target === next)) return false;
   if (next === "loading" || next === "blocked") return true;
   if (!state.privateContext.identityKey || state.baseCardContext.unmetCardPrerequisites.length > 0) return false;
+  if ((next === "confirming" || next === "policy" || next === "complete") && state.privateContext.membership !== "member") return false;
   return next !== "policy" || state.privateContext.photoIdConfirmed;
 }
 
@@ -110,6 +116,7 @@ const newSteps = (): SetupStep[] => [
 export type Event =
   | { type: "sync-prerequisites"; identityKey: string | null; unmet: AppContextCardId[]; saved: StoredResults | null }
   | { type: "checked"; error: string | null; consentRequired: boolean }
+  | { type: "membership-checked"; membership: PrivateContext["membership"] }
   | { type: "validated"; passes: Record<string, AccessPassResult> }
   | { type: "validation-failed"; error: string; consentRequired: boolean }
   | { type: "confirm-user"; userId: string }
@@ -121,6 +128,7 @@ export type Event =
   | { type: "reset" }
   | { type: "delivery-confirmed"; userId: string; confirmed: boolean }
   | { type: "mark-complete"; userId: string }
+  | { type: "mark-card-complete" }
   | { type: "page"; page: number; totalPages: number }
   | { type: "page-input"; value: string }
   | { type: "ui-error"; error: string };
@@ -137,9 +145,18 @@ export function reducer(state: State, event: Event): State {
         privateContext: { ...next.privateContext, confirmationUserId: null, photoIdConfirmed: false },
       };
     }
+    case "membership-checked":
+      return {
+        ...state,
+        lifecycle: state.lifecycle === "complete" && event.membership !== "member"
+          ? Object.keys(context.passes).length > 0 ? "pass-created" : "ready"
+          : state.lifecycle,
+        privateContext: { ...context, membership: event.membership },
+      };
     case "checked":
       if (state.lifecycle !== "loading") return state;
-      return transition(state, event.error ? "error" : Object.keys(context.passes).length > 0 ? "complete" : "ready",
+      return transition(state, event.error ? "error" : context.cardCompleted && context.membership === "member" ? "complete"
+        : Object.keys(context.passes).length > 0 ? "pass-created" : "ready",
         { error: event.error, consentRequired: event.consentRequired });
     case "validated":
       return { ...state, privateContext: { ...context, passes: event.passes, validationPending: false } };
@@ -175,7 +192,7 @@ export function reducer(state: State, event: Event): State {
     }
     case "pass-created":
       if (event.result.targetUserId !== context.selectedUserId) throw new Error("The access pass does not match the selected user");
-      return transition(state, "complete", {
+      return transition(state, "pass-created", {
         passes: { ...context.passes, [event.result.targetUserId]: event.result },
         error: null, consentRequired: false,
         steps: context.steps.map((step) => step.id === "tap" ? { ...step, status: "done", detail: "Temporary Access Pass created" } : step),
@@ -186,19 +203,32 @@ export function reducer(state: State, event: Event): State {
         steps: context.steps.map((step) => step.id === state.lifecycle ? { ...step, status: "error", detail: event.error } : step),
       });
     case "reset":
-      return transition(state, Object.keys(context.passes).length > 0 ? "complete" : "ready",
+      return transition(state, context.cardCompleted && context.membership === "member" ? "complete"
+        : Object.keys(context.passes).length > 0 ? "pass-created" : "ready",
         { error: null, consentRequired: false, steps: [], confirmationUserId: null, photoIdConfirmed: false });
     case "delivery-confirmed":
-      if (isRunning(state.lifecycle) || !context.passes[event.userId]) throw new Error("A created pass is required before confirming delivery");
+      if (context.membership !== "member" || isRunning(state.lifecycle) || !context.passes[event.userId]) throw new Error("An internal user with PrivilegedAccounts membership and a created pass is required before confirming delivery");
       return { ...state, privateContext: {
         ...context, deliveryConfirmed: { ...context.deliveryConfirmed, [event.userId]: event.confirmed },
         completed: { ...context.completed, [event.userId]: event.confirmed && !!context.completed[event.userId] },
       } };
     case "mark-complete":
-      if (isRunning(state.lifecycle) || !context.passes[event.userId] || !context.deliveryConfirmed[event.userId]) {
+      if (context.membership !== "member" || isRunning(state.lifecycle) || !context.passes[event.userId] || !context.deliveryConfirmed[event.userId]) {
         throw new Error("Confirm that the user has set up their own sign-in method before marking complete");
       }
       return { ...state, privateContext: { ...context, completed: { ...context.completed, [event.userId]: true } } };
+    case "mark-card-complete":
+      if (isRunning(state.lifecycle)) throw new Error("Wait for access pass creation to finish before changing card completion");
+      if (context.membership !== "member") throw new Error("An internal user with PrivilegedAccounts membership is required to change card completion");
+      if (context.cardCompleted && state.lifecycle !== "complete") {
+        if (!context.identityKey || state.baseCardContext.unmetCardPrerequisites.length > 0) {
+          throw new Error("Complete Azure login 2 before changing card completion");
+        }
+        return { ...state, privateContext: { ...context, cardCompleted: false } };
+      }
+      return transition(state, context.cardCompleted
+        ? Object.keys(context.passes).length > 0 ? "pass-created" : "ready"
+        : "complete", { cardCompleted: !context.cardCompleted, confirmationUserId: null, photoIdConfirmed: false });
     case "page": {
       if (!Number.isInteger(event.page) || !Number.isInteger(event.totalPages) || event.totalPages < 1) throw new Error("Enter a valid page number");
       const currentPage = Math.max(1, Math.min(event.page, event.totalPages));
@@ -212,13 +242,16 @@ export function reducer(state: State, event: Event): State {
 }
 
 export function getBaseCardContext(state: State) {
-  const lifecycle = toBaseCardLifecycle(state.lifecycle);
-  const summary = state.lifecycle === "blocked" ? "Sign in with Azure login 2"
+  const lifecycle = state.privateContext.cardCompleted && state.privateContext.membership === "member" && state.lifecycle !== "loading"
+    && state.baseCardContext.unmetCardPrerequisites.length === 0
+    ? "complete" : state.lifecycle === "complete" ? "ready" : toBaseCardLifecycle(state.lifecycle);
+  const summary = lifecycle === "complete" ? "Card marked complete"
+    : state.lifecycle === "blocked" ? "Sign in with Azure login 2"
     : state.lifecycle === "loading" ? "Loading users and checking saved access passes..."
     : state.lifecycle === "error" ? state.privateContext.error ?? "Access pass creation failed"
     : state.lifecycle === "confirming" ? "Verify the selected user's photo ID"
     : isRunning(state.lifecycle) ? stateGraph[state.lifecycle].label
-    : state.lifecycle === "complete" ? "Access pass created" : "Select a user and create an access pass";
+    : state.lifecycle === "pass-created" ? "Access pass created" : "Select a user and create an access pass";
   return {
     ...state.baseCardContext, lifecycle, summary,
     done: lifecycle === "complete" && state.baseCardContext.unmetCardPrerequisites.length === 0,

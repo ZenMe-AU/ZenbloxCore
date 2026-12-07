@@ -31,6 +31,7 @@ Current UI behaviour, styling and accessibility guidance, verification results a
 25. Stage plan actions and plan-failure details are available only while the live prerequisites are met. Missing or whitespace-only prerequisite values keep the stage in a warning state and identify the missing inputs; users can still edit stage variables to resolve blockers.
 26. Backend and frontend build cards distinguish the latest successful artifact from a newer failed build, link to the failed workflow run, and prioritize active checks, builds, deployments, and errors over version-comparison status. The Core Infra card identifies a missing company short code, and pending pipeline stages use the actionable summary "Get updated plan".
 27. Deployment-card severity reflects the failure cause: known authentication or permission blockers are actionable warnings, inability to verify access is an error, and failed build/deploy attempts remain errors. A saved app-registration result is complete only when its variables and access checks are valid for the current target; activity takes precedence over saved completion.
+28. The UI has two base card designs: [BaseCard](corp-src/components/BaseCard.tsx) is the primary design, and [BaseGithubActions](corp-src/components/baseGithubActions/BaseGithubActions.tsx) is the specialised design for GitHub Actions deployment stages and uses BaseCard for its card presentation. Prefer the [ProtoCard](corp-src/cards/ProtoCard/ProtoCard.tsx) pattern with BaseCard for new cards; its implementation and the [card design rules](corp-src/cards/card_design_rules.md) describe the standard. Use BaseGithubActions for the specialised GitHub Actions stage workflow.
 
 ## Access Pass password-reset authorization
 
@@ -46,21 +47,26 @@ Successful Access Pass rows use a subtle green tint mixed with the active theme'
 
 `corp-src/cards/AccessPassV2` implements the [prototype contract](corp-src/cards/ProtoCard/card_prototype_design.md) and is displayed alongside the original Access Pass card. Use **Azure login 2** to confirm its account and tenant; it consumes that card's typed AppContext publication, not the original login hook.
 
-Its reducer owns photo-ID confirmation, the ordered Graph workflow, delivery/completion flags, and pagination. Its hook returns exactly `{ baseCardContext, privateContext }`, uses TanStack Query for managed users and restored-pass validation, and publishes only lifecycle metadata to AppContext. Pass values never enter AppContext or BaseCardContext. BaseCard owns blocked content, force-unlock presentation and the state diagram; force unlocking does not authorize creation.
+Its reducer owns photo-ID confirmation, the ordered Graph workflow, delivery/completion flags, and pagination. Its hook returns exactly `{ baseCardContext, privateContext }`, uses TanStack Query for managed users and restored-pass validation, and publishes only lifecycle metadata to AppContext. Pass values never enter AppContext or BaseCardContext. BaseCard owns blocked content, force-unlock presentation and the card info; force unlocking does not authorize creation.
 
 The V2 card uses its own account-and-tenant-scoped local storage key, `zeninstaller_corp_access_pass_v2`, and validates saved passes before showing them. It does not share results, confirmation flags or checkbox IDs with the original card. An account/tenant change clears the current private workflow and prevents further steps in an in-flight run; already completed Graph operations cannot be rolled back.
+
+The bottom readiness message is shown when the card content is visible unless a non-internal-user or membership-error warning is displayed. **Mark Card Complete** is a manual toggle, available after Azure login 2 whenever no access pass workflow is running and the signed-in user is a verified internal tenant member. It does not require any managed users or individual user completion. Non-internal users see a warning directly above the bottom button; pending or failed membership checks prevent marking complete, with a retry action on failure. Click **Mark Card Incomplete** to undo it; undoing completion does not require internal membership.
+
+Card completion is saved for the selected account and tenant. Its saved flag remains through user-list changes, delivery changes, pass creation and refreshes, but the card only reports complete while internal membership is verified. Changing the signed-in account or tenant resets the active completion state. The message is static guidance, not the result of an automated verification.
 
 Focused validation:
 
 ```powershell
-pnpm exec vitest run --project unit corp-src\test\accessPassV2StateMachine.test.ts corp-src\test\useAccessPassV2.test.tsx corp-src\test\useAccessPassCard.test.tsx corp-src\test\basecardlifecycle.test.ts
-pnpm exec vitest run --project web corp-src\test\accessPassV2.browser.test.tsx
+pnpm exec vitest run --project unit corp-src\cards\AccessPassV2\test\accessPassV2StateMachine.test.ts corp-src\cards\AccessPassV2\test\useAccessPassV2.test.tsx corp-src\cards\AccessPass\test\useAccessPassCard.test.tsx corp-src\test\basecardlifecycle.test.ts
+pnpm exec vitest run --project web corp-src\cards\AccessPassV2\test\accessPassV2.browser.test.tsx
 ```
 
 ## Test automation
 
 - Stable UI test hooks and the muted-title-only axe exception above remain part of the test contract; no axe rules are disabled.
 - Vitest uses the `unit` (jsdom) and `web` (Chromium) projects. The root Playwright configuration retains the existing Chromium project; setting `UX_BROWSERS=1` enables `ux-firefox` and `ux-webkit`, restricted to tagged `@ux-smoke` cases in the accessibility spec. Existing Chromium snapshot baselines are not shared across engines.
+- Card-specific Vitest tests live in each card's `test` folder; shared and cross-card tests remain in `corp-src/test`. Neither is included in the TypeScript build.
 - `BASE_URL` overrides the Playwright test URL and web-server readiness URL/port consistently. Responsive smoke screenshots are retained artifacts, not replacement snapshot baselines. Capture expanded cards after their collapse transition has completed.
 - Scheme-sensitive browser assertions wait for observable computed styles to settle rather than relying on fixed sleeps.
 - See [UI_UX.md verification](UI_UX.md#10-verification-map) for dated results, reproducible opt-in commands and known test/lint limitations. Automated checks do not replace manual platform or assistive-technology validation.

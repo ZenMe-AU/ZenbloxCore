@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import { loadEnv } from "vite";
 import { CORP_URL } from "../../testInit.ts";
+import { expandAzureLoginCardV2 } from "../util/cardHelperV2.mts";
 
 test.describe.configure({ retries: 0, timeout: 15_000 });
 
@@ -21,17 +22,18 @@ test("Environment is configured and the installer loads", async ({ page }) => {
   }
   expect(
     (!env.VITE_API_URL && !env.VITE_GITHUB_CLIENT_ID) || /^[A-Za-z0-9_]+$/.test(env.VITE_GITHUB_CLIENT_ID ?? ""),
-    "VITE_GITHUB_CLIENT_ID must be an OAuth client ID and is required when VITE_API_URL is set",
+    "VITE_GITHUB_CLIENT_ID must be an OAuth client ID and is required when VITE_API_URL is set"
   ).toBe(true);
-  expect(
-    !env.GITHUB_TOKEN || /^(ghp_|github_pat_)[A-Za-z0-9_]+$/.test(env.GITHUB_TOKEN),
-    "GITHUB_TOKEN must be empty or a GitHub PAT",
-  ).toBe(true);
+  expect(!env.GITHUB_TOKEN || /^(ghp_|github_pat_)[A-Za-z0-9_]+$/.test(env.GITHUB_TOKEN), "GITHUB_TOKEN must be empty or a GitHub PAT").toBe(true);
   if (env.VITE_APPINSIGHTS_CONNECTION_STRING) {
-    const settings = new Map(env.VITE_APPINSIGHTS_CONNECTION_STRING.split(";").filter(Boolean).map((setting) => {
-      const separator = setting.indexOf("=");
-      return [setting.slice(0, separator).toLowerCase(), setting.slice(separator + 1)];
-    }));
+    const settings = new Map(
+      env.VITE_APPINSIGHTS_CONNECTION_STRING.split(";")
+        .filter(Boolean)
+        .map((setting) => {
+          const separator = setting.indexOf("=");
+          return [setting.slice(0, separator).toLowerCase(), setting.slice(separator + 1)];
+        })
+    );
     expect(guid.test(settings.get("instrumentationkey") ?? ""), "Application Insights needs a valid InstrumentationKey").toBe(true);
     for (const [key, value] of settings) {
       if (key.endsWith("endpoint")) {
@@ -45,8 +47,7 @@ test("Environment is configured and the installer loads", async ({ page }) => {
   const response = await page.goto(CORP_URL);
   expect(response?.ok(), "The installer must respond successfully").toBe(true);
   await expect(page.getByText("Zenblox Core Environment Installer", { exact: true })).toBeVisible();
-  const azureCard = page.locator("#card-azure_login");
-  await azureCard.getByText("Azure login", { exact: true }).click();
+  const azureCard = await expandAzureLoginCardV2(page);
   await expect(azureCard.getByRole("button", { name: "Sign in with Azure", exact: true })).toBeVisible();
   expect(errors, "The installer must load without uncaught JavaScript errors").toEqual([]);
 });

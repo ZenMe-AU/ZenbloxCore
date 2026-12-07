@@ -319,6 +319,7 @@ export type Stage = {
   planSha?: string;
   deployPlanRunId?: string;
   deployStatus?: DeployStatus;
+  deployFailedStep?: string;
   deployRunId?: string;
   deployedAt?: number;
   deployLogId?: number;

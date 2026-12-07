@@ -3,20 +3,25 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import StepRow from "../cards/StepRow";
 import Caption from "./Caption";
 import ExternalLink from "./ExternalLink";
 import WarningNotice from "./WarningNotice";
-import { AZURE_PIM_ACTIVATION_URL } from "../logic/consoleUrls";
+import { AZURE_PIM_ACTIVATION_URL, getEntraOverviewUrl, getEntraUsersUrl, getEntraPimUrl } from "../logic/consoleUrls";
 import type { ResourceGroupCreationAccess } from "../hooks/util/useAzureAccessCheck";
 import type { CardResourceAccess } from "../hooks/util/useAzureCardAccess";
 
 type Access = ResourceGroupCreationAccess & Partial<Pick<CardResourceAccess,
-  "missingRoles" | "missingEntra" | "unregisteredProviders" | "registeringProviders" | "registerProviders" | "missingConsent" | "grantConsent">>;
+  "missingRoles" | "missingEntra" | "unregisteredProviders" | "registeringProviders" | "registerProviders" | "missingConsent" | "grantConsent" |
+  "needsElevation" | "elevated" | "elevating" | "elevateAccess">>;
 
 const noticeButtonSx = { alignSelf: "flex-start", minWidth: 0, px: 1 } as const;
+
+const entraProperties = (
+  <ExternalLink href={getEntraOverviewUrl()} label="Open Microsoft Entra ID overview">Microsoft Entra ID → Overview → Properties</ExternalLink>
+);
 
 // The text with the PIM activation URL turned into a link.
 // TODO: find the authorization from the sign-in data instead.
@@ -31,8 +36,33 @@ const withPimLink = (text: string) => text.split(AZURE_PIM_ACTIVATION_URL).map((
   </Fragment>
 ));
 
+// Format missing Entra roles error with links to Entra ID and PIM
+const formatMissingEntraRolesErrorWithLinks = (message: string | undefined | null): ReactNode => {
+  if (!message) return null;
+  // For now, replace the last line with links
+  const lastLineIdx = message.lastIndexOf("Contact your tenant administrator");
+  if (lastLineIdx === -1) return message;
+
+  return (
+    <Box component="span" sx={{ whiteSpace: "normal" }}>
+      {message.substring(0, lastLineIdx)}
+      Assign the roles in{" "}
+      <ExternalLink href={getEntraUsersUrl()} label="Microsoft Entra ID Users tab">
+        Microsoft Entra ID
+      </ExternalLink>{" "}
+      or{" "}
+      <ExternalLink href={getEntraPimUrl()} label="Microsoft Entra ID PIM tab">
+        activate them in PIM
+      </ExternalLink>
+    </Box>
+  );
+};
+
 export default function AzureAccessCheck({ access, resourceAccess = false, errorStyle = false }: { access: Access; resourceAccess?: boolean; errorStyle?: boolean }) {
-  const { missingRoles, missingEntra, unregisteredProviders = [], registeringProviders = false, registerProviders, missingConsent = [], grantConsent } = access;
+  const {
+    missingRoles, missingEntra, unregisteredProviders = [], registeringProviders = false, registerProviders, missingConsent = [], grantConsent,
+    needsElevation = false, elevated = false, elevating = false, elevateAccess,
+  } = access;
   switch (access.status) {
     // Nothing to show when every check passed — the enabled card action is the signal.
     case "idle":
@@ -64,13 +94,28 @@ export default function AzureAccessCheck({ access, resourceAccess = false, error
             </WarningNotice>
           )}
           {missingEntra && (
-            <WarningNotice message={<Box component="span" sx={{ whiteSpace: "pre-line" }}>{missingEntra}</Box>}>
+            <WarningNotice message={<Box component="span" sx={{ whiteSpace: "pre-line" }}>{formatMissingEntraRolesErrorWithLinks(missingEntra)}</Box>}>
               <Button size="small" variant="outlined" onClick={access.retry} sx={noticeButtonSx}>Recheck Entra roles</Button>
             </WarningNotice>
           )}
           {missingRoles && (
             <WarningNotice message={<Box component="span" sx={{ whiteSpace: "pre-line" }}>{withPimLink(missingRoles)}</Box>}>
-              <Button size="small" variant="outlined" onClick={access.retry} sx={noticeButtonSx}>Recheck resource access</Button>
+              {/* Only when the tenant root is missing, which elevating fixes. */}
+              {needsElevation && (
+                <Caption>
+                  {elevated
+                    ? <>Your access is elevated. Azure can take a few minutes to apply it, so recheck then. Turn it off again in {entraProperties} once this card is done.</>
+                    : <>A Global Administrator gets this by elevating access: Elevate access below, or Access management for Azure resources in {entraProperties}. Otherwise, ask someone with Owner or User Access Administrator on the tenant root management group to assign you a role there.</>}
+                </Caption>
+              )}
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+                {needsElevation && !elevated && elevateAccess && (
+                  <Button size="small" variant="outlined" onClick={() => void elevateAccess()} disabled={elevating} aria-busy={elevating} sx={noticeButtonSx}>
+                    {elevating ? "Elevating..." : "Elevate access"}
+                  </Button>
+                )}
+                <Button size="small" variant="outlined" onClick={access.retry} sx={noticeButtonSx}>Recheck resource access</Button>
+              </Box>
             </WarningNotice>
           )}
         </Box>

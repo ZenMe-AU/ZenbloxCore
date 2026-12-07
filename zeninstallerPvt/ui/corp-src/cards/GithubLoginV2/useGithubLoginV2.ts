@@ -39,6 +39,7 @@ type GithubTokenKey = (typeof GITHUB_TOKEN_KEYS)[number];
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 export type GithubAuthRecord = { mode: "direct"; token: string } | { mode: "backend" };
+export type GithubLoginSelection = GithubAuthRecord["mode"] | "signup";
 
 export interface PrivateContext {
   account: GithubAccount | null;
@@ -51,6 +52,10 @@ export interface PrivateContext {
   verifying: boolean;
   mode: GithubAuthRecord["mode"] | null;
   setMode: (mode: GithubAuthRecord["mode"]) => void;
+  selection: GithubLoginSelection;
+  setSelection: (selection: GithubLoginSelection) => void;
+  signupEmail: string;
+  setSignupEmail: (email: string) => void;
   backendAvailable: boolean;
   token: string | null;
   setToken: (token: string | null) => void;
@@ -144,6 +149,8 @@ export function useGithubLoginV2(appStore: AppContext) {
   const [redirecting, setRedirecting] = useState<"login" | "logout" | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [mode, setMode] = useState<GithubAuthRecord["mode"]>(BACKEND_CONFIGURED ? "backend" : "direct");
+  const [selection, setSelection] = useState<GithubLoginSelection>(BACKEND_CONFIGURED ? "backend" : "direct");
+  const [signupEmail, setSignupEmail] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const loginConfigRef = useRef<GithubAuthRecord>(BACKEND_CONFIGURED ? { mode: "backend" } : { mode: "direct", token: "" });
   const sessionGeneration = useRef(0);
@@ -152,6 +159,7 @@ export function useGithubLoginV2(appStore: AppContext) {
   const setModeState = useCallback((nextMode: GithubAuthRecord["mode"]) => {
     if (nextMode === "backend" && !BACKEND_CONFIGURED) return;
     setMode(nextMode);
+    setSelection(nextMode);
 
     if (nextMode === "backend") {
       loginConfigRef.current = { mode: nextMode };
@@ -162,6 +170,11 @@ export function useGithubLoginV2(appStore: AppContext) {
       };
     }
   }, []);
+
+  const setSelectionState = useCallback((nextSelection: GithubLoginSelection) => {
+    setSelection(nextSelection);
+    if (nextSelection !== "signup") setModeState(nextSelection);
+  }, [setModeState]);
 
   const setTokenState = useCallback((nextToken: string | null) => {
     setToken(nextToken);
@@ -352,6 +365,10 @@ export function useGithubLoginV2(appStore: AppContext) {
     verifying,
     mode,
     setMode: setModeState,
+    selection,
+    setSelection: setSelectionState,
+    signupEmail,
+    setSignupEmail,
     backendAvailable: BACKEND_CONFIGURED,
     token,
     setToken: setTokenState,

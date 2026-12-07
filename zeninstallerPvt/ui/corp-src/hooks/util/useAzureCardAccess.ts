@@ -11,7 +11,7 @@ import { ensureScopeConsent } from "../../auth/msal";
 import { scopeResource } from "../../logic/consent";
 import { MissingAccessError } from "../../logic/azureAccess";
 import { ROLE_READ_SCOPES } from "../../config/azureConfig";
-import { ensureCardResourceAccess, useSubscriptionAccess, type CardAccessGaps } from "./useAzureAccessCheck";
+import { ensureCardResourceAccess, useAccessElevation, useSubscriptionAccess, type CardAccessGaps } from "./useAzureAccessCheck";
 import { useProviderRegistration } from "./useProviderRegistration";
 import type { AzureTarget, CardResourceAccessRequest } from "../../types";
 
@@ -61,7 +61,10 @@ export function useCardResourceAccess(target: AzureTarget, request: CardResource
         throw err;
       })
       : null;
-    const result = { missingRoles: found?.missingRoles ?? null, missingEntra, unregisteredProviders: found?.unregisteredProviders ?? [], missingConsent: found?.missingConsent ?? [] };
+    const result = {
+      missingRoles: found?.missingRoles ?? null, missingEntra, unregisteredProviders: found?.unregisteredProviders ?? [],
+      missingConsent: found?.missingConsent ?? [], needsElevation: found?.needsElevation ?? false,
+    };
     setGaps({ ...result, key: `${account.homeAccountId}|${subscription}|${tenant}|${requestKey}` });
     return result;
   }, [requestKey]);
@@ -105,6 +108,8 @@ export function useCardResourceAccess(target: AzureTarget, request: CardResource
   const missingEntra = current?.missingEntra ?? null;
   const unregisteredProviders = current?.unregisteredProviders ?? [];
   const missingConsent = current?.missingConsent ?? [];
+  const needsElevation = current?.needsElevation ?? false;
+  const { elevated, elevating, elevateAccess } = useAccessElevation(target, rerun, reportFailure);
   const { ensureRegistered } = useProviderRegistration(target);
   const [registeringProviders, setRegisteringProviders] = useState(false);
   // A click: registering is an Azure write, so it never runs on its own.
@@ -147,6 +152,10 @@ export function useCardResourceAccess(target: AzureTarget, request: CardResource
     registerProviders,
     missingConsent,
     grantConsent,
+    needsElevation,
+    elevated,
+    elevating,
+    elevateAccess,
   };
 }
 

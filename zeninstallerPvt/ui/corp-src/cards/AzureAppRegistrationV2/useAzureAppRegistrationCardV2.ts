@@ -57,6 +57,7 @@ export type PrivateContext = {
   rbacStatus: RbacCheckStatus;
   rbacMissingRoles: string[];
   rbacError: string | null;
+  discoveryError: string | null;
   planClientIdMismatch: boolean; // AZURE_PLAN_CLIENT_ID has drifted from AZURE_CLIENT_ID (a run always keeps them equal).
   managementAccess: CardResourceAccessV2;
 
@@ -283,7 +284,6 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
     enabled: !!scopeKey && !!account && !!lookupName,
     staleTime: Infinity,
     retry: false,
-    refetchOnWindowFocus: "always",
     // A new name keeps showing the last lookup for this scope, so the card doesn't drop to loading (and unmount the
     // name field) while it refetches. The run only reuses a lookup made for its own name.
     placeholderData: (previous: AppRegistrationDiscovery | undefined, previousQuery) =>
@@ -312,6 +312,7 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
   // Live check: is the app in this tenant, and does its service principal hold Reader on the subscription?
   const liveRbac = useRbacCheck({ azureAccount: account, spClientId, subscriptionId, tenantId });
   const { status: rbacStatus, missingRoles: rbacMissingRoles, error: rbacError } = liveRbac;
+  if (rbacError) console.error(`[${cardId}] RBAC check error:`, rbacError);
 
   // Name the field after the app GitHub holds, once per saved client id, so a re-run finds that app.
   const nameKey = account && savedClientId ? `${tenantId ?? ""}|${savedClientId}` : null;
@@ -368,13 +369,15 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
     : variables.loading ? "Loading GitHub variables" : null;
   const differsFromGithub = !!ran && (savedClientId !== ran.clientId || savedPlanClientId !== ran.clientId);
   const verified = !!savedClientId && savedPlanClientId === savedClientId && rbacStatus === "ready" && managementAccess.status === "ready";
+  const discoveryError = discoveryQuery.error instanceof Error ? discoveryQuery.error.message : null;
+  if (discoveryError) console.error(`[${cardId}] Discovery error:`, discoveryError);
   const baseCardContext = getBaseCardContext(state, {
     unmetCardPrerequisites: unmet,
     blockedSummary,
     prerequisitesMet: !!target,
     checkingMessage: activity,
     managementAccessStatus: managementAccess.status,
-    discoveryError: discoveryQuery.error instanceof Error ? discoveryQuery.error.message : null,
+    discoveryError,
     rbacStatus,
     rbacError,
     differsFromGithub,
@@ -402,8 +405,9 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
       azureClientId: done ? savedClientId : null,
+      planClientId: done ? savedPlanClientId : null,
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, done, savedClientId]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, done, savedClientId, savedPlanClientId]);
 
   return {
     baseCardContext,
@@ -420,6 +424,7 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
       rbacStatus,
       rbacMissingRoles,
       rbacError,
+      discoveryError,
       planClientIdMismatch,
       managementAccess: {
         ...managementAccess,

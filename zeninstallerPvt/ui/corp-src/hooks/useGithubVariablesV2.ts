@@ -7,8 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "r
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import type { ApiProvider } from "../api";
-import type { AppContext } from "../appContext";
-import type { Account } from "../types";
+import { createGithubApi } from "../api/github";
+import type { AppContext, AppContextCardId, SensitiveToken, SharedCardDataById } from "../appContext";
+import type { Account, GhEnv } from "../types";
 import type { UseGithubVariables } from "./useGithubVariables";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -53,7 +54,35 @@ export function useGithubVariablesCacheSession(appStore: AppContext): void {
   }, [currentLogin, queryClient]);
 }
 
-// ─── Hook ─────────────────────────────────────────────────────────────────────
+// ─── Hooks ────────────────────────────────────────────────────────────────────
+export type CardIdSharing<Data> = { [Id in AppContextCardId]: SharedCardDataById[Id] extends Data ? Id : never }[AppContextCardId];
+export type GithubTargetCardIds = Readonly<{
+  githubLoginCardId: CardIdSharing<{ githubToken: SensitiveToken | null; githubMode: "direct" | "backend" | null }>;
+  repoCardId: CardIdSharing<{
+    githubRepository: Readonly<{
+      account: Account;
+      repository: Readonly<{ name: string }>;
+      environment: Readonly<{ id: number; name: string; settingsUrl: string }>;
+    }> | null;
+  }>;
+}>;
+
+export function useGithubTargetV2(appContext: ReturnType<AppContext["getSnapshot"]>, { githubLoginCardId, repoCardId }: GithubTargetCardIds, prerequisitesMet: boolean) {
+  const githubLogin = appContext.cards[githubLoginCardId];
+  const githubToken = githubLogin?.initialised ? githubLogin.githubToken : null;
+  const githubMode = githubLogin?.initialised ? githubLogin.githubMode : null;
+  const githubApi = useMemo(() => (githubToken ? createGithubApi(githubToken.reveal()) : null), [githubToken]);
+  const githubSession = useMemo(() => (githubToken && githubMode ? { token: githubToken, mode: githubMode } : null), [githubToken, githubMode]);
+  const fetchLog = useCallback(async (account: Account, repoName: string, logId: number) => {
+    if (!githubApi) throw new Error("Connect to GitHub before loading deployment logs");
+    return githubApi.fetchLogArtifact(account, repoName, logId);
+  }, [githubApi]);
+  const repo = appContext.cards[repoCardId];
+  const target = prerequisitesMet && repo?.initialised ? repo.githubRepository : null;
+  const environment = target?.environment;
+  const selectedEnv: GhEnv | null = environment ? { id: environment.id, name: environment.name, url: environment.settingsUrl } : null;
+  return { githubApi, githubSession, fetchLog, target, selectedEnv };
+}
 
 // useGithubVariables for the V2 cards: the card passes where to read and which GitHub session to read through.
 export function useGithubVariablesV2({ target, api }: UseGithubVariablesV2Params): UseGithubVariablesV2 {
@@ -69,7 +98,7 @@ export function useGithubVariablesV2({ target, api }: UseGithubVariablesV2Params
     enabled: !!target && !!api,
     staleTime: Infinity,
     retry: false,
-    refetchOnWindowFocus: "always",
+    refetchOnWindowFocus: false,
     queryFn: () => api!.fetchVariables(target!.account, target!.repository.name, target!.environment.name),
   });
 

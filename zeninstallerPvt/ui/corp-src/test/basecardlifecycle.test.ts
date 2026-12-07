@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
 import { expect, it } from "vitest";
 import { createAppContext, SensitiveToken, type SharedCard } from "../appContext";
-import BaseCard from "../components/BaseCard";
+import BaseCard from "../components/baseCard";
 import { checkPrerequisites, type BaseCardContext } from "../components/useBaseCard";
 import { initialState as initialGithubState, reducer as githubReducer, toBaseCardLifecycle as githubToBaseCardLifecycle } from "../cards/GithubLoginV2/stateMachine";
 import {
@@ -41,7 +41,39 @@ it("owns title expansion and the state-diagram context menu without App controls
     expect(container.querySelector("#card-content-proto_card")?.textContent).toContain("Card content");
 
     await act(async () => title?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 20 })));
-    expect(document.body.querySelector('[role="menuitemcheckbox"]')?.textContent).toContain("Show state diagram");
+    const showDiagram = document.body.querySelector<HTMLElement>('[role="menuitemcheckbox"]');
+    expect(showDiagram?.textContent).toContain("Show card info");
+    await act(async () => showDiagram?.click());
+    expect(container.textContent).toContain("Card ID: proto_card");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("collapses with Shift+C and returns focus from card content", async () => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const baseCardContext = getBaseCardContext(protoReducer(initialProtoState, { type: "check-prerequisites" }));
+
+  try {
+    await act(async () => root.render(
+      createElement(ThemeProvider, { theme },
+        createElement(BaseCard, { baseCardContext, children: createElement("button", null, "Card action") })
+      )
+    ));
+
+    const title = container.querySelector<HTMLButtonElement>("#card-title-proto_card button")!;
+    await act(async () => title.click());
+    const action = container.querySelector<HTMLButtonElement>("#card-content-proto_card button")!;
+    action.focus();
+    await act(async () => action.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "C", shiftKey: true, bubbles: true,
+    })));
+
+    expect(title.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(title);
   } finally {
     await act(async () => root.unmount());
     container.remove();

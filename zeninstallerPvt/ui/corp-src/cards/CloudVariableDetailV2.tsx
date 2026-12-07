@@ -8,7 +8,7 @@ import { Box, CircularProgress, Typography } from "@mui/material";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import type { UseGithubVariablesV2 } from "../hooks/useGithubVariablesV2";
-import VariablesCard from "../components/VariablesCard";
+import VariablesCard, { type VariableOptions } from "../components/VariablesCard";
 import ExternalLink from "../components/ExternalLink";
 import RefreshButton from "../components/RefreshButton";
 import SaveButton from "../components/SaveButton";
@@ -24,6 +24,7 @@ type Props = {
   variables: UseGithubVariablesV2;
   populate?: Record<string, string>;
   title?: string;
+  showNotConfigured?: boolean;
   disabled?: boolean;
   /** Refresh clean fields from saved values but keep local edits; remount when the account/repo/environment scope changes. */
   preserveDirtyOnSync?: boolean;
@@ -32,6 +33,7 @@ type Props = {
   saveHint?: ReactNode | ((draft: { dirty: boolean }) => ReactNode);
   tableHint?: ReactNode; // Rendered under the variable table, above the Save button (e.g. a note on the whole set).
   keyHints?: Partial<Record<string, ReactNode>>; // Note under one variable's row, e.g. where its value comes from.
+  keyOptions?: Partial<Record<string, VariableOptions>>; // Rows picked from a list rather than typed, e.g. a region's VM sizes.
   keyErrors?: Partial<Record<string, string>>; // Per-key external validation error, shown as a row-level error icon.
   populateCounter?: number; // Increment to apply populate values into the draft again, even unchanged (not saved).
   autoSaveCounter?: number; // Increment to auto-apply populate values and immediately save them to GitHub.
@@ -46,12 +48,14 @@ export default function CloudVariableDetailV2({
   variables,
   populate,
   title = "Variables",
+  showNotConfigured = true,
   disabled,
   preserveDirtyOnSync,
   onComplete,
   saveHint,
   tableHint,
   keyHints,
+  keyOptions,
   keyErrors,
   populateCounter,
   autoSaveCounter,
@@ -128,7 +132,7 @@ export default function CloudVariableDetailV2({
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
           <Typography variant="sectionLabel">{title}</Typography>
           {variables.loading && <CircularProgress aria-label="Loading variables" size={12} sx={{ color: "text.muted" }} />}
-          {!variables.loading && notConfigured > 0 && (
+          {showNotConfigured && !variables.loading && notConfigured > 0 && (
             <Box role="status" aria-live="polite" sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
               <ErrorOutlineIcon aria-hidden="true" sx={{ typography: "caption", color: "warning.light" }} />
               <Typography color="warning.light">{notConfigured} not configured</Typography>
@@ -153,6 +157,7 @@ export default function CloudVariableDetailV2({
         overwriteWarning
         keyErrors={keyErrors}
         keyHints={keyHints}
+        keyOptions={keyOptions}
         onChange={handleChange}
         onRevert={handleRevert}
       />

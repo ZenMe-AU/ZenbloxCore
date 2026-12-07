@@ -53,20 +53,23 @@ export function useRepoV2(appStore: AppContext): UseRepoV2 {
     initialEnvName: initialUrlParams.env,
   });
 
-  const isEnvReady = !!env.selectedEnv && !env.branchMatchError && !env.envLoading && !env.envRefreshFailed && (env.status === "complete" || env.status === "warning");
+  const isEnvReady = !!env.selectedEnv && !env.branchMatchError && (env.status === "complete" || env.status === "warning");
   const envName = env.selectedEnv?.name;
 
   const errorSummary = githubRepo.cloneError || githubRepo.cloneEnvWarning || githubRepo.createBranchError || githubRepo.repoError
-    || (githubRepo.repoRefreshFailed ? "Could not refresh repositories" : null)
     || (githubRepo.status === "error" ? "Could not verify repository" : null)
-    || (isRepoReady && env.envRefreshFailed ? "Could not load environments" : null);
-  const busySummary = api && !githubRepo.accountsLoaded ? "Loading GitHub accounts"
+    || (isRepoReady && env.status === "error" ? "Could not load environments" : null);
+  const refreshing = (api && !githubRepo.accountsLoaded)
+    || githubRepo.templateStatus === "ready" && githubRepo.status === "loading"
+    || (!!githubRepo.selectedRepo && !githubRepo.selectedRepo.isNew
+      && (githubRepo.templateStatus === "checking" || githubRepo.status === "loading"));
+  const working = githubRepo.cloning || githubRepo.creatingBranch;
+  const busySummary = refreshing && api && !githubRepo.accountsLoaded ? "Loading GitHub accounts"
     : githubRepo.cloning ? "Cloning repository"
     : githubRepo.creatingBranch ? "Creating environment branch"
-    : githubRepo.repoLoading ? "Refreshing repositories"
     : githubRepo.templateStatus === "ready" && githubRepo.status === "loading" ? "Loading repository branches"
     : githubRepo.selectedRepo && !githubRepo.selectedRepo.isNew && (githubRepo.templateStatus === "checking" || githubRepo.status === "loading") ? "Checking repository template"
-    : isRepoReady && env.envLoading ? "Loading environments" : null;
+    : isRepoReady && !env.envsLoaded ? "Loading environments" : null;
   let summary: string;
   if (errorSummary) {
     summary = errorSummary;
@@ -85,24 +88,24 @@ export function useRepoV2(appStore: AppContext): UseRepoV2 {
   }
 
   const done = isRepoReady && isEnvReady && !errorSummary && !busySummary;
-  const lifecycle: Lifecycle = !prerequisites ? "blocked" : errorSummary ? "error" : busySummary ? "action" : done ? "complete" : "ready";
+  const lifecycle: Lifecycle = !prerequisites ? "blocked" : errorSummary ? "error" : busySummary ? working ? "action" : "loading" : done ? "complete" : "ready";
   const unmetChanged = state.baseCardContext.unmetCardPrerequisites.length !== unmetCardPrerequisites.length
     || state.baseCardContext.unmetCardPrerequisites.some((id, index) => id !== unmetCardPrerequisites[index]);
   if (state.lifecycle !== lifecycle || unmetChanged) {
     dispatch({ type: "sync", lifecycle, unmetCardPrerequisites });
   }
   const baseCardContext = getBaseCardContext(state, lifecycle === "blocked" ? "Sign in to GitHub login 2" : summary);
+  const selectedRepoName = githubRepo.selectedRepo && !githubRepo.selectedRepo.isNew ? githubRepo.selectedRepo.name : undefined;
   useEffect(() => {
     if ((initialUrlParams.account && !githubRepo.accountsLoaded)
       || (initialUrlParams.repo && !githubRepo.reposLoaded)
       || (initialUrlParams.env && !env.envsLoaded)) return;
-    const selectedRepo = githubRepo.selectedRepo && !githubRepo.selectedRepo.isNew ? githubRepo.selectedRepo : null;
     appStore.updateUrl({
       account: githubRepo.selectedAccount?.login,
-      repo: selectedRepo?.name,
+      repo: selectedRepoName,
       env: env.selectedEnv?.name,
     });
-  }, [appStore, initialUrlParams, githubRepo.accountsLoaded, githubRepo.reposLoaded, env.envsLoaded, githubRepo.selectedAccount?.login, githubRepo.selectedRepo, env.selectedEnv?.name]);
+  }, [appStore, initialUrlParams, githubRepo.accountsLoaded, githubRepo.reposLoaded, env.envsLoaded, githubRepo.selectedAccount?.login, selectedRepoName, env.selectedEnv?.name]);
   useEffect(() => {
     const githubRepository = done && githubRepo.selectedAccount && githubRepo.selectedRepo && env.selectedEnv
       ? {

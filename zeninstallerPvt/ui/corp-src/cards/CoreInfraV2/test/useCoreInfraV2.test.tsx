@@ -1,0 +1,389 @@
+/**
+ * @license SPDX-FileCopyrightText: © 2026 Zenme Pty Ltd <info@zenme.com.au>
+ * @license SPDX-License-Identifier: MIT
+ */
+
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
+import {
+  armExists, findDnsZone, findFunctionAppGroup, findStorageAccountGroup, findWebPubSubGroup, getFunctionAppPrincipalId, resourceGroupExists, storageAccountNameAvailable,
+} from "../../../api/azureArm";
+import { getEntraDomain } from "../../../api/azureGraph";
+import { createAppContext } from "../../../appContext";
+import { DEPLOYMENT_TERMINAL_KEYS } from "../../../logic/variables";
+import { canLifecycleTransition, cardId, deriveStatus, initialState, reducer, type StatusInput } from "../stateMachine";
+import { useCoreInfraV2, type UseCoreInfraV2 } from "../useCoreInfraV2";
+
+vi.mock("../../../api/azureArm", async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  listLocations: vi.fn(async () => [{ name: "australiaeast", displayName: "Australia East" }]),
+  resourceGroupExists: vi.fn(async () => false),
+  findStorageAccountGroup: vi.fn(async () => null),
+  findWebPubSubGroup: vi.fn(async () => null),
+  findFunctionAppGroup: vi.fn(async () => null),
+  findDnsZone: vi.fn(async () => null),
+  getFunctionAppPrincipalId: vi.fn(async () => null),
+  armExists: vi.fn(async () => false),
+  // Every name is free unless a test takes one.
+  storageAccountNameAvailable: vi.fn(async () => true),
+  webPubSubNameAvailable: vi.fn(async () => true),
+  functionAppNameAvailable: vi.fn(async () => true),
+}));
+vi.mock("../../../api/azureGraph", async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  getEntraDomain: vi.fn(async () => null),
+  getExistingSP: vi.fn(async () => ({ id: "sp-id" })),
+}));
+vi.mock("../../../config/azureConfig", async (importOriginal) => ({ ...await importOriginal<object>(), AZURE_CLIENT_ID: "this-app" }));
+vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), getToken: vi.fn(async () => "token") }));
+const accessChecks = vi.hoisted(() => ({ roles: 0 }));
+vi.mock("../../../hooks/util/useAzureCardAccessV2", async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  // Idle without a subscription, as the real check is.
+  useCardResourceAccessV2: ({ subscriptionId }: { subscriptionId: string }, request: { resourceProviders: string[] }) => {
+    // The role check is the one that registers no providers.
+    if (subscriptionId && !request.resourceProviders.length) accessChecks.roles += 1;
+    return { status: subscriptionId ? "ready" : "idle", check: vi.fn(), reportFailure: vi.fn(), retry: vi.fn() };
+  },
+}));
+const githubValues = vi.hoisted(() => ({ current: {} as Record<string, string> }));
+vi.mock("../../../hooks/useGithubVariablesV2", () => ({
+  useGithubVariablesV2: () => ({ values: githubValues.current, loading: false, target: null }),
+}));
+
+const rows = (card: UseCoreInfraV2) => card.privateContext.groups.flatMap((group) => group.rows);
+
+async function render(store: ReturnType<typeof createAppContext>) {
+  let latest: UseCoreInfraV2 | undefined;
+  const lifecycles: string[] = [];
+  const states: string[] = [];
+  function Harness() {
+    latest = useCoreInfraV2(store);
+    lifecycles.push(latest.baseCardContext.lifecycle);
+    states.push(latest.baseCardContext.stateMachine!.currentState);
+    return null;
+  }
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const root = createRoot(document.createElement("div"));
+  const show = () => act(async () => root.render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>));
+  await show();
+  // Renders again, as new GitHub variables would.
+  return { card: () => latest!, lifecycles, states, queryClient, rerender: show, unmount: () => act(async () => root.unmount()) };
+}
+
+it("returns the two-key card shape and stays blocked until its prerequisites are complete", async () => {
+  const store = createAppContext();
+  const { card, unmount } = await render(store);
+  try {
+    expect(Object.keys(card())).toEqual(["baseCardContext", "privateContext"]);
+    expect(card().baseCardContext).toMatchObject({ cardId, lifecycle: "blocked" });
+    expect(card().baseCardContext.unmetCardPrerequisites).toEqual(["azure_login_v2", "repo_v2", "azure_subscription_v2", "azure_app_registration_v2"]);
+    expect(card().privateContext.runAllowed).toBe(false);
+    expect(store.getSnapshot().cards[cardId]).toMatchObject({ initialised: true, currentBaseCardStatus: "blocked" });
+  } finally {
+    await unmount();
+  }
+});
+
+// Every move the derived lifecycle makes in any test is one the state graph lists.
+let warn: MockInstance<typeof console.warn>;
+beforeEach(() => {
+  warn = vi.spyOn(console, "warn");
+});
+afterEach(() => {
+  const offGraph = warn.mock.calls.filter(([message]) => String(message).includes("is not in stateGraph"));
+  warn.mockRestore();
+  expect(offGraph).toEqual([]);
+});
+
+it("draws the main line and a few ways back; skips, error and blocked are rules", () => {
+  expect(canLifecycleTransition("blocked", "checking")).toBe(true);
+  expect(canLifecycleTransition("blocked", "configure")).toBe(false); // Back from blocked, the first checks come first.
+  expect(canLifecycleTransition("configure", "checking")).toBe(false); // Only blocked goes to checking.
+  expect(canLifecycleTransition("configure", "running")).toBe(false); // A run starts from ready, not from configuring.
+  expect(canLifecycleTransition("complete", "blocked")).toBe(true);
+  expect(canLifecycleTransition("complete", "configure")).toBe(true);
+  expect(canLifecycleTransition("checking", "configure")).toBe(true);
+  // Skipping a step that is already satisfied, along the main line only.
+  expect(canLifecycleTransition("checking", "complete")).toBe(true);
+  expect(canLifecycleTransition("checking", "configure")).toBe(true); // Nothing missing to grant.
+  expect(canLifecycleTransition("running", "configure")).toBe(false); // Only forward, and only drawn ways back.
+  // A check that couldn't run, and back to the step once it is fixed.
+  expect(canLifecycleTransition("configure", "error")).toBe(true);
+  expect(canLifecycleTransition("error", "permissions")).toBe(true);
+  expect(canLifecycleTransition("error", "checking")).toBe(false);
+});
+
+function completePrerequisites(store: ReturnType<typeof createAppContext>) {
+  const complete = { currentBaseCardStatus: "complete", currentStatus: "complete" } as const;
+  store.update("azure_login_v2", { ...complete, title: "Azure login 2", azureTenantId: "tenant", azureAccount: { homeAccountId: "home", tenantId: "tenant" } as never });
+  store.update("repo_v2", { ...complete, title: "Repo 2", githubRepository: { account: { login: "org", id: 1 }, repository: { id: 2, name: "repo" }, environment: { id: 3, name: "dev" } } as never });
+  store.update("azure_subscription_v2", { ...complete, title: "Subscription 2", azureSubscription: { id: "sub", displayName: "Sub", tenantId: "tenant" } });
+  store.update("azure_app_registration_v2", { ...complete, title: "App registration 2", azureClientId: "client-id" });
+}
+
+it("asks for the prerequisite variables before the resource names", async () => {
+  githubValues.current = { NAME: "acme" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("configure"));
+    expect(card().baseCardContext.summary).toBe(`Set ${card().privateContext.missing.join(", ")}`);
+    expect(card().privateContext.runAllowed).toBe(false);
+  } finally {
+    await unmount();
+  }
+});
+
+it("reads its target from the prerequisites and is ready to create", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("ready"));
+    await vi.waitFor(() => expect(card().privateContext.locations).toHaveLength(1)); // The region list doesn't hold the card back.
+    expect(card().baseCardContext.unmetCardPrerequisites).toEqual([]);
+    expect(card().privateContext).toMatchObject({ subscriptionId: "sub", tenantId: "tenant", corpName: "acme", dnsName: "acme.example", missing: [] });
+    expect(card().baseCardContext.summary).toBe("Ready to create");
+    expect(card().privateContext.runLabel).toBe("Create private hosting environment");
+    expect(card().baseCardContext.lifecycle).toBe("ready");
+    expect(card().privateContext.runAllowed).toBe(true);
+    expect(card().privateContext.buttonMessage).toBeNull(); // Nothing holds the run back, so the button reads as usual.
+
+    // An open name is a draft: back to configuring until it is confirmed or undone.
+    act(() => card().privateContext.setEditingName("storage"));
+    expect(card().baseCardContext.stateMachine?.currentState).toBe("configure");
+    expect(card().privateContext).toMatchObject({ runAllowed: false, buttonMessage: "Confirm or undo the open edit first", buttonBusy: false });
+    act(() => card().privateContext.setEditingName(null));
+    expect(card().baseCardContext.stateMachine?.currentState).toBe("ready");
+  } finally {
+    await unmount();
+  }
+});
+
+it("isn't complete while Azure lacks some of a saved setup's resources", async () => {
+  // GitHub holds every result and the roles check out, but Azure has no DNS zone, Web PubSub or Function App group.
+  githubValues.current = {
+    NAME: "acme", DNS: "acme.example", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
+    ...Object.fromEntries(DEPLOYMENT_TERMINAL_KEYS.map((key) => [key, "saved"])),
+  };
+  vi.mocked(resourceGroupExists).mockResolvedValue(true);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("group");
+  vi.mocked(getFunctionAppPrincipalId).mockResolvedValue("function-app-id");
+  vi.mocked(getEntraDomain).mockResolvedValue({ isVerified: true } as never);
+  accessChecks.roles = 0;
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, lifecycles, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(rows(card()).some((row) => row.checking)).toBe(false));
+    expect(card().privateContext.createDomain.done).toBe(true);
+    // Every identity is there, but the resources aren't, so there are no roles to check yet.
+    expect(accessChecks.roles).toBe(0);
+    expect(card().baseCardContext.stateMachine?.currentState).toBe("ready");
+    expect(card().baseCardContext.summary).toBe("Some of the setup is missing — re-run");
+    expect(card().privateContext.runLabel).toBe("Re-run");
+
+    // Start over looks the resources up again, but the first checks are done: the card stays out of loading.
+    lifecycles.length = 0;
+    await act(async () => card().privateContext.reset());
+    await vi.waitFor(() => expect(rows(card()).some((row) => row.checking)).toBe(false));
+    expect(lifecycles).toContain("ready");
+    expect(lifecycles).not.toContain("loading");
+
+    // Picking another subscription leaves that card unsaved until it is saved: this card is blocked, then checks again.
+    lifecycles.length = 0;
+    await act(async () => store.update("azure_subscription_v2", {
+      currentBaseCardStatus: "ready", currentStatus: "unsaved", title: "Subscription 2", azureSubscription: { id: "other", displayName: "Other", tenantId: "tenant" },
+    }));
+    expect(card().baseCardContext.stateMachine?.currentState).toBe("blocked");
+    await act(async () => store.update("azure_subscription_v2", {
+      currentBaseCardStatus: "complete", currentStatus: "complete", title: "Subscription 2", azureSubscription: { id: "other", displayName: "Other", tenantId: "tenant" },
+    }));
+    expect(lifecycles).toContain("loading");
+  } finally {
+    vi.mocked(resourceGroupExists).mockResolvedValue(false);
+    vi.mocked(findStorageAccountGroup).mockResolvedValue(null);
+    vi.mocked(getFunctionAppPrincipalId).mockResolvedValue(null);
+    vi.mocked(getEntraDomain).mockResolvedValue(null);
+    await unmount();
+  }
+});
+
+const statusInput = (overrides: Partial<StatusInput> = {}): StatusInput => ({
+  prerequisitesMet: true, blockedSummary: "Azure login 2 (azure_login_v2)", runningTask: null, waitingTask: null, failedTask: null, configured: true,
+  accessStatus: "ready", registeringProviders: false, variablesLoading: false, rolesError: false, missingSettings: [],
+  nameProblem: null, nameChecking: false, setupMissing: false, runFinished: false, verifying: false, done: false,
+  ...overrides,
+});
+
+it("remembers the first check until the card is blocked again", () => {
+  const checked = reducer(initialState, { type: "first-check-finished" });
+  expect(reducer(checked, { type: "first-check-finished" })).toBe(checked);
+  expect(reducer(checked, { type: "location-changed", location: "westeurope" })).toMatchObject({ firstCheckDone: true, location: "westeurope" });
+
+  const recheck = statusInput({ accessStatus: "checking" });
+  expect(deriveStatus(initialState, recheck)).toMatchObject({ lifecycle: "checking", summary: "Checking Azure resource access", buttonMessage: null });
+  // After the first check a recheck stays on the names and says so on the button.
+  expect(deriveStatus(checked, recheck)).toMatchObject({ lifecycle: "configure", summary: "Checking Azure resource access", buttonMessage: "Checking Azure resource access" });
+  // Being blocked forgets it: once the prerequisites are back, the card checks from the start.
+  expect(deriveStatus(reducer(checked, { type: "blocked" }), recheck)).toMatchObject({ lifecycle: "checking" });
+});
+
+it("puts the summary and the button message for each step in one place", () => {
+  const checked = reducer(initialState, { type: "first-check-finished" });
+  expect(deriveStatus(checked, statusInput({ prerequisitesMet: false }))).toMatchObject({ lifecycle: "blocked", summary: "Azure login 2 (azure_login_v2)" });
+  expect(deriveStatus(checked, statusInput({ missingSettings: ["Company code"] }))).toMatchObject({ lifecycle: "configure", summary: "Set Company code", buttonMessage: "Set the GitHub settings first" });
+  // Missing access comes first on the main line, before the settings.
+  expect(deriveStatus(checked, statusInput({ missingSettings: ["Company code"], accessStatus: "warning" }))).toMatchObject({ lifecycle: "permissions" });
+  expect(deriveStatus(checked, statusInput({}))).toMatchObject({ lifecycle: "ready", summary: "Ready to create", buttonMessage: null });
+  expect(deriveStatus(checked, statusInput({ nameChecking: true }))).toMatchObject({ lifecycle: "configure", buttonMessage: "Checking a resource name", buttonBusy: true });
+  expect(deriveStatus(checked, statusInput({ nameProblem: "Name taken" }))).toMatchObject({ lifecycle: "configure", summary: "Name taken", buttonMessage: "Fix the resource name first" });
+  expect(deriveStatus({ ...checked, location: " " }, statusInput({}))).toMatchObject({ lifecycle: "configure", buttonMessage: "Choose a region first" });
+  expect(deriveStatus(checked, statusInput({ verifying: true }))).toMatchObject({ lifecycle: "verifying", summary: "Checking the saved setup", buttonMessage: "Checking the saved setup" });
+  // A run that finished is complete straight away, before GitHub holds its results.
+  expect(deriveStatus(checked, statusInput({ runFinished: true }))).toMatchObject({ lifecycle: "complete", summary: "Complete" });
+  expect(deriveStatus(checked, statusInput({ runningTask: "Create storage" }))).toMatchObject({ lifecycle: "running", summary: "Create storage", buttonMessage: null });
+  expect(deriveStatus(checked, statusInput({ done: true }))).toMatchObject({ lifecycle: "complete", summary: "Complete" });
+});
+
+it("sends missing access, an unchecked role and an unsaved result to their own states", () => {
+  const checked = reducer(initialState, { type: "first-check-finished" });
+  expect(deriveStatus(checked, statusInput({ accessStatus: "warning" })))
+    .toMatchObject({ lifecycle: "permissions", summary: "Missing Azure permissions to continue", buttonMessage: "Grant the missing access first", buttonBusy: false });
+  expect(deriveStatus(checked, statusInput({ accessStatus: "warning", registeringProviders: true })))
+    .toMatchObject({ lifecycle: "permissions", buttonMessage: "Registering resource providers", buttonBusy: true });
+  // A role check that couldn't run is an error to recheck, not a setup to re-run.
+  expect(deriveStatus(checked, statusInput({ rolesError: true }))).toMatchObject({ lifecycle: "error", summary: "Couldn't check the roles the setup granted" });
+
+  // A run whose results GitHub couldn't take is an error; saving them by hand completes it.
+  const unsaved = reducer(checked, { type: "auto-save-failed" });
+  expect(deriveStatus(unsaved, statusInput({ runFinished: true }))).toMatchObject({ lifecycle: "error", summary: "Couldn't save the results to GitHub — save them below" });
+  expect(deriveStatus(unsaved, statusInput({ runFinished: true, done: true }))).toMatchObject({ lifecycle: "complete" });
+  expect(reducer(unsaved, { type: "run-started" }).autoSaveFailed).toBe(false);
+});
+
+it("counts a saved setup whose Function App has no identity as missing, not as a new setup", async () => {
+  githubValues.current = {
+    NAME: "acme", DNS: "acme.example", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
+    ...Object.fromEntries(DEPLOYMENT_TERMINAL_KEYS.map((key) => [key, "saved"])),
+  };
+  // Every resource is in Azure, but the Function App's managed identity isn't.
+  vi.mocked(resourceGroupExists).mockResolvedValue(true);
+  vi.mocked(armExists).mockResolvedValue(true);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("group");
+  vi.mocked(findWebPubSubGroup).mockResolvedValue("group");
+  vi.mocked(findFunctionAppGroup).mockResolvedValue("group");
+  vi.mocked(findDnsZone).mockResolvedValue({ txtValues: [] } as never);
+  vi.mocked(getEntraDomain).mockResolvedValue({ isVerified: true } as never);
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("ready"));
+    expect(rows(card()).every((row) => row.exists)).toBe(true);
+    expect(card().baseCardContext.summary).toBe("Some of the setup is missing — re-run");
+  } finally {
+    vi.mocked(resourceGroupExists).mockResolvedValue(false);
+    vi.mocked(armExists).mockResolvedValue(false);
+    vi.mocked(findStorageAccountGroup).mockResolvedValue(null);
+    vi.mocked(findWebPubSubGroup).mockResolvedValue(null);
+    vi.mocked(findFunctionAppGroup).mockResolvedValue(null);
+    vi.mocked(findDnsZone).mockResolvedValue(null);
+    vi.mocked(getEntraDomain).mockResolvedValue(null);
+    await unmount();
+  }
+});
+
+it("leaves complete for the step a changed domain or a removed company code needs", async () => {
+  const saved = {
+    NAME: "acme", DNS: "acme.example", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
+    ...Object.fromEntries(DEPLOYMENT_TERMINAL_KEYS.map((key) => [key, "saved"])),
+  };
+  githubValues.current = saved;
+  vi.mocked(resourceGroupExists).mockResolvedValue(true);
+  vi.mocked(armExists).mockResolvedValue(true);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("group");
+  vi.mocked(findWebPubSubGroup).mockResolvedValue("group");
+  vi.mocked(findFunctionAppGroup).mockResolvedValue("group");
+  vi.mocked(findDnsZone).mockResolvedValue({ txtValues: [] } as never);
+  vi.mocked(getEntraDomain).mockResolvedValue({ isVerified: true } as never);
+  vi.mocked(getFunctionAppPrincipalId).mockResolvedValue("function-app-id");
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, states, rerender, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("complete"));
+
+    // Another domain in GitHub is a saved setup to verify again; Azure still holds it all here, so complete again.
+    states.length = 0;
+    githubValues.current = { ...saved, DNS: "globex.example" };
+    await rerender();
+    await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("complete"));
+    expect(states).toContain("verifying");
+
+    // A removed company code asks for it again.
+    githubValues.current = { ...saved, NAME: "" };
+    await rerender();
+    expect(card().baseCardContext.stateMachine?.currentState).toBe("configure");
+    expect(card().baseCardContext.summary).toMatch(/^Set /);
+  } finally {
+    vi.mocked(resourceGroupExists).mockResolvedValue(false);
+    vi.mocked(armExists).mockResolvedValue(false);
+    vi.mocked(findStorageAccountGroup).mockResolvedValue(null);
+    vi.mocked(findWebPubSubGroup).mockResolvedValue(null);
+    vi.mocked(findFunctionAppGroup).mockResolvedValue(null);
+    vi.mocked(findDnsZone).mockResolvedValue(null);
+    vi.mocked(getEntraDomain).mockResolvedValue(null);
+    vi.mocked(getFunctionAppPrincipalId).mockResolvedValue(null);
+    await unmount();
+  }
+});
+
+it("checks a name built from the company code for a duplicate and holds the run until it's changed", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example" };
+  // Someone else holds the Terraform state account built from "acme".
+  vi.mocked(storageAccountNameAvailable).mockImplementation(async (_account, _subscription, name) => !name.includes("acme"));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.nameProblem).toMatch(/is taken somewhere in Azure/));
+    expect(card().baseCardContext.stateMachine?.currentState).toBe("configure");
+    expect(card().privateContext).toMatchObject({ runAllowed: false, buttonMessage: "Fix the resource name first" });
+  } finally {
+    vi.mocked(storageAccountNameAvailable).mockResolvedValue(true);
+    await unmount();
+  }
+});
+
+it("answers a company code or domain tried before from the cache", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, queryClient, rerender, unmount } = await render(store);
+  const settled = () => vi.waitFor(() => expect(rows(card()).some((row) => row.checking) || card().privateContext.createDomain.checkingStatus).toBe(false));
+  try {
+    await settled();
+    githubValues.current = { NAME: "globex", DNS: "globex.example" };
+    await rerender();
+    await settled();
+    const lookups = vi.mocked(resourceGroupExists).mock.calls.length + vi.mocked(getEntraDomain).mock.calls.length + vi.mocked(storageAccountNameAvailable).mock.calls.length;
+
+    // Back to the first values: nothing is asked again.
+    githubValues.current = { NAME: "acme", DNS: "acme.example" };
+    await rerender();
+    await settled();
+    expect(vi.mocked(resourceGroupExists).mock.calls.length + vi.mocked(getEntraDomain).mock.calls.length + vi.mocked(storageAccountNameAvailable).mock.calls.length).toBe(lookups);
+    const keyed = queryClient.getQueryCache().getAll().filter(({ queryKey }) =>
+      queryKey[0] === "resource-name-usable" || (queryKey[0] === "core_infra_v2" && ["inventory", "domain-status", "frontend-exists"].includes(String(queryKey[1]))));
+    expect(keyed.length).toBeGreaterThan(0);
+    expect(keyed.every((query) => query.options.gcTime === Infinity)).toBe(true);
+  } finally {
+    await unmount();
+  }
+});

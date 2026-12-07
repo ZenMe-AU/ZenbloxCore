@@ -8,10 +8,10 @@ import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clearGithubToken } from "../cards/GithubLogin/useGithubLoginCard";
-import { readGithubAuthRecord, useGithubLoginCard, type UseGithubLoginCard } from "../cards/GithubLogin/useGithubLoginCard";
-import * as legacyHook from "../cards/GithubLogin/useGithubLoginCard";
-import * as legacyCard from "../cards/GithubLogin/GithubLoginCard";
+import { clearGithubToken } from "../archive/cards/GithubLogin/useGithubLoginCard";
+import { readGithubAuthRecord, useGithubLoginCard, type UseGithubLoginCard } from "../archive/cards/GithubLogin/useGithubLoginCard";
+import * as legacyHook from "../archive/cards/GithubLogin/useGithubLoginCard";
+import * as legacyCard from "../archive/cards/GithubLogin/GithubLoginCard";
 import { clearGithubToken as clearGithubTokenV2, useGithubLoginV2, type UseGithubLoginV2 } from "../cards/GithubLoginV2/useGithubLoginV2";
 import GithubLoginV2, { CardContentMain } from "../cards/GithubLoginV2/GithubLoginV2";
 import { createAppContext } from "../appContext";
@@ -641,6 +641,41 @@ describe("useGithubLoginCard", () => {
       await act(async () => root.unmount());
       oldHook.mockRestore();
       oldContent.mockRestore();
+    }
+  });
+
+  it("keeps sign-up beside the V2 connection modes and limits backend copy to backend", async () => {
+    let latest: UseGithubLoginV2 | undefined;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<V2Harness onUpdate={(value) => { latest = value; }} />));
+      const button = (label: string) => [...container.querySelectorAll<HTMLButtonElement>("button")]
+        .find((candidate) => candidate.textContent === label)!;
+
+      expect(button("Backend")).toBeTruthy();
+      expect(button("Direct (PAT)")).toBeTruthy();
+      expect(button("Sign-Up")).toBeTruthy();
+      expect(container.textContent).toContain("Backend signs you in through GitHub's OAuth flow");
+      expect(container.textContent).toContain("Connect with Backend");
+
+      await act(async () => button("Direct (PAT)").click());
+      expect(container.textContent).not.toContain("Backend signs you in through GitHub's OAuth flow");
+      expect(container.textContent).toContain("Connect with PAT");
+
+      await act(async () => button("Sign-Up").click());
+      expect(latest?.privateContext.selection).toBe("signup");
+      const email = container.querySelector<HTMLInputElement>('input[name="user_email"]')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(email, "person@example.com");
+        email.dispatchEvent(new Event("input", { bubbles: true }));
+        email.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(latest?.privateContext.signupEmail).toBe("person@example.com");
+      expect(container.textContent).toContain("Continue to GitHub signup");
+      expect(container.querySelector<HTMLFormElement>('form[action="https://github.com/signup"]')).not.toBeNull();
+    } finally {
+      await act(async () => root.unmount());
     }
   });
 

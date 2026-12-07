@@ -13,6 +13,7 @@ import type {
 import type { AppContextCardId } from "../../appContext";
 
 export const cardId = "proto_card" as const;
+export const cardTitle = "ProtoCard Prototype Card" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -28,8 +29,6 @@ export type State = BaseCardState<Lifecycle> & {
 };
 
 type PrivateContext = Record<never, never>;
-
-const title = "ProtoCard prototype card";
 const defaultSummary = "Ready to proceed";
 
 function summaryFor(lifecycle: Lifecycle, unmetCardPrerequisites: readonly AppContextCardId[]): string {
@@ -50,7 +49,7 @@ export const initialState: State = {
   lifecycle: "loading",
   baseCardContext: {
     cardId,
-    title,
+    title: cardTitle,
     prerequisiteIds: ["", ""],
     unmetCardPrerequisites: [],
   },

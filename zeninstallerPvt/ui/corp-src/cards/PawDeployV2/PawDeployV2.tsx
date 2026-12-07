@@ -1,0 +1,93 @@
+/**
+ * @license SPDX-FileCopyrightText: © 2026 Zenme Pty Ltd <info@zenme.com.au>
+ * @license SPDX-License-Identifier: MIT
+ */
+
+import { Box, Typography } from "@mui/material";
+import { useState, type ReactElement } from "react";
+import type { AppContext } from "../../appContext";
+import AzureAccessCheck from "../../components/AzureAccessCheck";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
+import CollapsiblePanel from "../../components/CollapsiblePanel";
+import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
+import CloudVariableDetailV2 from "../CloudVariableDetailV2";
+import ViewLink from "../../components/ViewLink";
+import { DEPLOY_WORKFLOW, hiddenVariableKeys, savedVariableKeys } from "../../hooks/util/usePrivAvdDeployV2";
+import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
+import { PRIVAVD_PAW_DESCRIPTION, PRIVAVD_PAW_RESOURCES } from "./config";
+import { usePawDeployV2, type UsePawDeployV2 } from "./usePawDeployV2";
+
+function Intro() {
+  return <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.7 }}>{PRIVAVD_PAW_DESCRIPTION}</Typography>;
+}
+
+// The card's GitHub Actions workflow: its last deploy run, else the workflow page before anything has run.
+function Action({ privateContext }: Pick<UsePawDeployV2, "privateContext">) {
+  const target = privateContext.variables.target;
+  const runId = privateContext.deployment.report?.deployRunId;
+  if (!target) return null;
+  const repoFullName = `${target.account.login}/${target.repository.name}`;
+  return (
+    <ViewLink
+      href={runId ? getWorkflowRunUrl(repoFullName, runId) : getWorkflowUrl(repoFullName, DEPLOY_WORKFLOW)}
+      label={runId ? "Open latest deploy workflow run" : "Open deploy workflow in GitHub"}
+    />
+  );
+}
+
+function CardContentMain({ baseCardContext, privateContext }: UsePawDeployV2) {
+  void baseCardContext;
+  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken } = privateContext;
+  const target = variables.target;
+  const [resultsOpen, setResultsOpen] = useState(false);
+  return (
+    <>
+      <Intro />
+      <PrivAvdDeployContent
+        prerequisites={(access.status === "warning" || access.status === "error") && <AzureAccessCheck access={access} resourceAccess />}
+        resources={PRIVAVD_PAW_RESOURCES}
+        privAvd={deployment}
+        account={target?.account ?? null}
+        repoName={target?.repository.name ?? ""}
+        selectedEnv={selectedEnv}
+        variables={variables}
+        fetchLog={fetchLog}
+        deployBlocked={!deployAllowed}
+        tenantId={tenantId}
+        getAzureToken={getAzureToken}
+        saveVariable={async (key, value, savedValue) => {
+          const api = variables.api;
+          if (!api || !target) throw new Error("Connect to GitHub and select an environment before saving variables");
+          await (savedValue ? api.updateVariable : api.createVariable)(
+            target.account, target.repository.name, key, value, target.environment.name,
+          );
+        }}
+      />
+      {target && (
+        <CollapsiblePanel label="Results" id="paw-deploy-v2-results" open={resultsOpen} onToggle={() => setResultsOpen((open) => !open)}>
+          <CloudVariableDetailV2
+            key={JSON.stringify([target.account.id, target.repository.name, target.environment.name])}
+            keys={savedVariableKeys(PRIVAVD_PAW_RESOURCES)}
+            hiddenKeys={hiddenVariableKeys(PRIVAVD_PAW_RESOURCES)}
+            variables={variables}
+            title="Results saved to GitHub"
+          />
+        </CollapsiblePanel>
+      )}
+    </>
+  );
+}
+
+function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
+  const card = usePawDeployV2(appCtx);
+  return (
+    <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} blockedIntro={<Intro />}
+      action={<Action privateContext={card.privateContext} />}>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <CardContentMain baseCardContext={card.baseCardContext} privateContext={card.privateContext} />
+      </Box>
+    </BaseCard>
+  );
+}
+
+export default CardEntrypoint;

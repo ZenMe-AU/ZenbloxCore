@@ -12,11 +12,13 @@ import type {
 import type { SetupStep } from "../../types";
 
 export const cardId = "azure_app_registration_v2" as const;
+export const cardTitle = "GitHub Azure App Registration" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
     [cardId]: {
       azureClientId: string | null;
+      planClientId: string | null;
     };
   }
 }
@@ -28,7 +30,7 @@ export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["ca
 
 export const initialCardContext = {
   cardId,
-  title: "GitHub App Registration 2",
+  title: cardTitle,
   prerequisiteIds: [azureLoginCardId, repoCardId, subscriptionCardId],
 } satisfies Omit<BaseCardContext, "lifecycle">;
 

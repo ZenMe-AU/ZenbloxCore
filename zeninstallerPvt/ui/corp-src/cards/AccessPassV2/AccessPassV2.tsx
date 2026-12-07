@@ -8,13 +8,13 @@ import {
   Box, Button, Checkbox, FormControlLabel, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from "@mui/material";
 import type { Theme } from "@mui/material/styles";
-import type { AppContext } from "../../appContext";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CopyRow from "../../components/CopyRow";
 import ErrorText from "../../components/ErrorText";
 import ExternalLink from "../../components/ExternalLink";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
 import ViewLink from "../../components/ViewLink";
+import WarningNotice from "../../components/WarningNotice";
 import { borderTint } from "../../config/styles";
 import { getEntraUsersUrl } from "../../logic/consoleUrls";
 import StepRow from "../StepRow";
@@ -24,7 +24,8 @@ import { useAccessPassV2, type UseAccessPassV2 } from "./useAccessPassV2";
 function Intro() {
   return (
     <Typography color="text.secondary" sx={{ lineHeight: 1.7 }}>
-      Create a one-hour Temporary Access Pass for a user you manage in Microsoft Entra. ZenInstaller removes the user's existing sign-in methods and resets
+      Create a one-hour Temporary Access Pass for a privileged adm_ account two management levels below you in Microsoft Entra, in the PrivilegedAccounts group.
+      ZenInstaller removes the user's existing sign-in methods and resets
       their password to a random value before issuing the pass. They may be unable to sign in until they use it, so confirm the user's identity and arrange to
       deliver the pass securely.
     </Typography>
@@ -34,10 +35,38 @@ function Intro() {
 export function CardContentMain({ baseCardContext, privateContext }: UseAccessPassV2) {
   const {
     managerUsers, managerUsersError, currentPage, pageInput, totalPages, visiblePages, selectedUserId, confirmationUserId,
-    photoIdConfirmed, passes, deliveryConfirmed, completed, steps, running, error, consentRequired,
-    dispatch, canCreate, canConfirmUser, confirmUser, createPass, requestAccessPassConsent, refresh, goToPage,
+    photoIdConfirmed, passes, deliveryConfirmed, completed, cardCompleted, steps, running, error, consentRequired,
+    membership, membershipError, retryMembershipCheck,
+    dispatch, canCreate, canConfirmUser, canMarkCardComplete, markCardComplete, confirmUser, createPass, requestAccessPassConsent, refresh, goToPage,
   } = privateContext;
   const pagedUsers = managerUsers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  if (membership !== "member") {
+    return (
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <Intro />
+        {membership === "checking" ? (
+          <Typography role="status">Checking internal user status and PrivilegedAccounts membership...</Typography>
+        ) : (
+          <Box sx={{ "& .MuiTypography-root": { overflowWrap: "anywhere" } }}>
+            <WarningNotice message={membership === "non-member"
+              ? "The signed-in user must belong to PrivilegedAccounts to use this card."
+              : membership === "external" ? "The signed-in user must be an internal tenant member to use this card."
+              : `Could not verify user access. ${membershipError ?? ""}`}>
+              <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, pl: 3 }}>
+                <Button size="small" variant="outlined" onClick={retryMembershipCheck}>Retry membership check</Button>
+                {membershipError?.toLowerCase().includes("consent") && (
+                  <Button size="small" variant="outlined" onClick={() => void requestAccessPassConsent()}>Grant consent</Button>
+                )}
+              </Box>
+            </WarningNotice>
+          </Box>
+        )}
+        <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+          <Button variant="contained" disabled>Mark Card Complete</Button>
+        </Box>
+      </Box>
+    );
+  }
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
       <Intro />
@@ -53,10 +82,10 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
         backgroundColor: "background.default", border: "1px solid", borderColor: "divider", borderRadius: 1,
         px: 2, py: 1.5, display: "flex", flexDirection: "column", gap: 1.25,
       }}>
-        <Typography variant="sectionLabel">Select Entra user</Typography>
+        <Typography variant="sectionLabel">Select privileged Entra account</Typography>
         {managerUsers.length === 0 && !managerUsersError && (
           <Typography color="text.secondary" role="status">
-            No users managed by your signed-in account were found. Check that you signed in to the correct Entra tenant and have permission to view these users.
+            No privileged accounts were found two management levels below your signed-in account in PrivilegedAccounts. Check the tenant, management relationships, and group membership.
           </Typography>
         )}
         {managerUsers.length > 0 && (
@@ -72,11 +101,11 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
               <TableBody>
                 {pagedUsers.map((user) => {
                   const pass = privateContext.validationPending ? undefined : passes[user.id];
-                  const isCompleted = !!completed[user.id] && !!pass;
+                  const isCompleted = !!completed[user.id];
                   const confirming = confirmationUserId === user.id;
                   const userSteps = selectedUserId === user.id ? steps : [];
                   const showDetails = confirming || userSteps.length > 0 || !!pass;
-                  const rowSx = pass ? (theme: Theme) => ({
+                  const rowSx = pass || isCompleted ? (theme: Theme) => ({
                     backgroundColor: theme.vars.palette.background.paper,
                     "@supports (color: color-mix(in srgb, red, white))": {
                       backgroundColor: borderTint(isCompleted ? theme.vars.palette.info.main : theme.vars.palette.success.main, theme.vars.palette.background.paper, 8),
@@ -85,7 +114,9 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
                   return (
                     <Fragment key={user.id}>
                       <TableRow sx={rowSx}>
-                        <TableCell sx={{ color: "text.primary", ...(showDetails ? { borderBottom: "none" } : {}) }}>{user.displayName}</TableCell>
+                        <TableCell sx={{ color: "text.primary", ...(showDetails ? { borderBottom: "none" } : {}) }}>
+                          {user.displayName}{isCompleted && !pass && <Typography color="text.secondary">Completed</Typography>}
+                        </TableCell>
                         <TableCell data-sensitive="true" sx={{ color: "text.secondary", ...(showDetails ? { borderBottom: "none" } : {}) }}>
                           {user.userPrincipalName || "-"}
                         </TableCell>
@@ -183,12 +214,22 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
           </Box>
         )}
       </Box>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 1.5 }}>
+          <Typography role="status" color="text.primary">
+            Access to backup administrators have been verified, we are ready to lock down the environment.
+          </Typography>
+          <Button variant="contained" disabled={!canMarkCardComplete} onClick={() => void markCardComplete()}>
+            {cardCompleted ? "Mark Card Incomplete" : "Mark Card Complete"}
+          </Button>
+        </Box>
+      </Box>
     </Box>
   );
 }
 
-const CardEntrypoint = ({ appCtxStore }: { appCtxStore: AppContext }) => {
-  const card = useAccessPassV2(appCtxStore);
+const CardEntrypoint = ({ appCtx }: CardEntrypointProps) => {
+  const card = useAccessPassV2(appCtx);
   return (
     <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} blockedIntro={<Intro />}
       action={<ViewLink href={getEntraUsersUrl()} label="Open Entra users list" />}>

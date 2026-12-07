@@ -5,12 +5,12 @@
 
 import { Box, Button, CircularProgress, MenuItem, Select, TextField, Typography } from "@mui/material";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import type { AppContext } from "../../appContext";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import ViewLink from "../../components/ViewLink";
 import { getEntraOverviewUrl } from "../../logic/consoleUrls";
 import ConfigErrorNotice from "../../components/ConfigErrorNotice";
 import ErrorText from "../../components/ErrorText";
+import WarningNotice from "../../components/WarningNotice";
 import ExternalLink from "../../components/ExternalLink";
 import FieldLabel from "../../components/FieldLabel";
 import StatusText from "../../components/StatusText";
@@ -22,9 +22,6 @@ import { tenantDisplayName } from "../../logic/tenant";
 const CREATE_ACCOUNT_URL = `${import.meta.env.VITE_DOCS_URL ?? ""}/Creating_AZURE_account`;
 const TENANT_ID_URL = "https://portal.azure.com/#view/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/~/Overview";
 
-type Props = {
-  appCtxStore: AppContext;
-};
 
 function Intro() {
   return (
@@ -47,6 +44,10 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
     tenants,
     manualTenantId,
     tenantIdError,
+    expiredUsername,
+    renewing,
+    renewError,
+    signInAgain,
     tenantsLoaded,
     tenantPinned,
     login,
@@ -61,6 +62,17 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
       <Intro />
+
+      {expiredUsername && (
+        <WarningNotice
+          message={<>Your Azure sign-in for <Box component="span" data-sensitive="true">{expiredUsername}</Box> has run out. Sign in again to keep working; you'll come back to this page.</>}
+        >
+          <Button variant="contained" size="small" onClick={() => void signInAgain()} disabled={renewing} aria-busy={renewing} sx={{ alignSelf: "flex-start" }}>
+            Sign in again
+          </Button>
+          {renewError && <ErrorText>{renewError}</ErrorText>}
+        </WarningNotice>
+      )}
 
       {!signedInUsername ? (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
@@ -191,8 +203,8 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
   );
 }
 
-function CardEntrypoint({ appCtxStore }: Props) {
-  const cardHook = useAzureLoginV2(appCtxStore);
+function CardEntrypoint({ appCtx }: CardEntrypointProps) {
+  const cardHook = useAzureLoginV2(appCtx);
   const { baseCardContext, privateContext } = cardHook;
   const unconfigured = baseCardContext.stateMachine?.currentState === "unconfigured";
   return (

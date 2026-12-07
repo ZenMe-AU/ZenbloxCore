@@ -8,17 +8,14 @@ import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { Box, TextField, ThemeProvider } from "@mui/material";
-import { getContrastRatio } from "@mui/material/styles";
-import AccessPassCard from "../cards/AccessPass/AccessPassCard";
-import type { UseAccessPassCard } from "../cards/AccessPass/useAccessPassCard";
-import PrivateZeninstallerCard from "../cards/PrivateZeninstaller/PrivateZeninstallerCard";
-import AzureAppRegistrationCard from "../cards/AzureAppRegistration/AzureAppRegistrationCard";
-import type { UseAzureAppRegistrationCard } from "../cards/AzureAppRegistration/useAzureAppRegistrationCard";
-import type { UseBackendPart } from "../cards/CoreInfra/useBackendPart";
-import { hostingEnvironmentFace } from "../cards/CoreInfra/useCoreInfraCard";
+import PrivateZeninstallerCard from "../archive/cards/PrivateZeninstaller/PrivateZeninstallerCard";
+import AzureAppRegistrationCard from "../archive/cards/AzureAppRegistration/AzureAppRegistrationCard";
+import type { UseAzureAppRegistrationCard } from "../archive/cards/AzureAppRegistration/useAzureAppRegistrationCard";
+import type { UseBackendPart } from "../archive/cards/CoreInfra/useBackendPart";
+import { hostingEnvironmentFace } from "../archive/cards/CoreInfra/useCoreInfraCard";
 import type { AzureAccount, CardStatus, SetupStep } from "../types";
-import RepoCard from "../cards/Repo/RepoCard";
-import type { UseRepoCard } from "../cards/Repo/useRepoCard";
+import RepoCard from "../archive/cards/Repo/RepoCard";
+import type { UseRepoCard } from "../archive/cards/Repo/useRepoCard";
 import { getDeployCardPresentation } from "../logic/buildStatus";
 import type { CardResourceAccess } from "../hooks/util/useAzureCardAccess";
 import Caption from "../components/Caption";
@@ -34,81 +31,12 @@ import SecretsCard from "../components/SecretsCard";
 import StatusText from "../components/StatusText";
 import VariablesCard from "../components/VariablesCard";
 import StepRow from "../cards/StepRow";
-import { FailureLog } from "../cards/Stage/StageCard";
-import StagePlanDetail from "../cards/Stage/StagePlanDetail";
+import FailureLog from "../components/baseGithubActions/FailureLog";
+import GaPlanDetail from "../components/baseGithubActions/GaPlanDetail";
 import { getVariableDisplayName } from "../logic/variables";
 import theme from "../theme";
 
 describe("shared UI building blocks", () => {
-  for (const mode of ["light", "dark"] as const) {
-    it(`keeps Access Pass success and completed rows subtle and readable in ${mode}`, async () => {
-      const container = document.createElement("div");
-      document.body.appendChild(container);
-      const root = createRoot(container);
-      const storageKey = `access-pass-colours-${mode}`;
-      const completedKey = "zeninstaller_corp_access_pass_completed_users";
-      const deliveryKey = "zeninstaller_corp_access_pass_delivery_confirmed_users";
-      localStorage.removeItem(storageKey);
-      localStorage.removeItem(completedKey);
-      localStorage.setItem(deliveryKey, JSON.stringify({ "user-1": true }));
-      const accessPass: UseAccessPassCard = {
-        cardId: "access_pass", status: "complete", done: true, summary: "Access pass created", cardRequirements: [], cardDependencyLabel: "Sign in",
-        managerUsers: [{ id: "user-1", displayName: "Test User", userPrincipalName: "test@example.com" }],
-        selectedManagerUserId: "user-1", setSelectedManagerUserId: vi.fn(), managerUsersLoading: false, managerUsersError: null,
-        consentRequired: false, requestAccessPassConsent: async () => {}, running: false, reset: vi.fn(), runForUser: async () => null,
-        result: { accessPassValue: "test-pass", tenantId: "tenant", targetUserId: "user-1", tapMethodId: "tap-1" },
-        steps: [{ id: "tap", label: "Create Temporary Access Pass", status: "done", detail: "Temporary Access Pass created" }],
-      };
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = 1;
-      const context = canvas.getContext("2d")!;
-      const rgb = (colour: string) => {
-        context.clearRect(0, 0, 1, 1);
-        context.fillStyle = colour;
-        context.fillRect(0, 0, 1, 1);
-        const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
-        return `rgb(${r}, ${g}, ${b})`;
-      };
-      try {
-        flushSync(() => root.render(
-          <ThemeProvider theme={theme} defaultMode={mode} modeStorageKey={storageKey}>
-            <AccessPassCard
-              card={{ cardId: "access_pass", status: "complete", summary: "Access pass created", locked: false, requirements: [],
-                unavailable: false, expanded: true, onToggle: vi.fn(), onRequirementClick: vi.fn() }}
-              accessPass={accessPass}
-            />
-          </ThemeProvider>
-        ));
-        await expect.poll(() => document.documentElement.getAttribute("data-mui-color-scheme")).toBe(mode);
-        await expect.poll(() => container.textContent).toContain("New Temporary Access Pass:");
-        const table = container.querySelector("table")!;
-        const rows = () => Array.from(table.querySelectorAll("tbody tr"));
-        const checkContrast = () => {
-          const background = rgb(getComputedStyle(rows()[0]).backgroundColor);
-          const surface = rgb(getComputedStyle(table.parentElement!).backgroundColor);
-          expect(getContrastRatio(background, surface)).toBeLessThan(1.3);
-          for (const row of rows()) {
-            expect(rgb(getComputedStyle(row).backgroundColor)).toBe(background);
-          }
-          for (const element of table.querySelectorAll("tbody td, tbody .MuiTypography-root, tbody a")) {
-            expect(getContrastRatio(rgb(getComputedStyle(element).color), background), element.textContent ?? "").toBeGreaterThanOrEqual(4.5);
-          }
-          return background;
-        };
-        const successBackground = checkContrast();
-        await userEvent.click(page.getByRole("button", { name: "Mark Complete" }));
-        await expect.poll(() => table.textContent).toContain("Completed");
-        expect(checkContrast()).not.toBe(successBackground);
-      } finally {
-        flushSync(() => root.unmount());
-        container.remove();
-        localStorage.removeItem(completedKey);
-        localStorage.removeItem(deliveryKey);
-        localStorage.removeItem(storageKey);
-      }
-    });
-  }
-
   for (const mode of ["light", "dark"] as const) {
     for (const width of [1280, 390]) {
       it(`reflects registration and backend activity in ${mode} at ${width}px`, async () => {
@@ -118,7 +46,7 @@ describe("shared UI building blocks", () => {
         const root = createRoot(container);
         const storageKey = `setup-activity-${mode}-${width}`;
         localStorage.removeItem(storageKey);
-        const access: CardResourceAccess = { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn() };
+        const access: CardResourceAccess = { status: "ready", error: null, failureKind: null, retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(), missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn(), needsElevation: false, elevated: false, elevating: false, elevateAccess: async () => {}, };
         const common = { status: "warning" as CardStatus, summary: "", done: false, steps: [] as SetupStep[], plannedSteps: [] as SetupStep[], running: false, run: async () => {}, reset: vi.fn(), runNonce: 0, cardRequirements: [], cardDependencyLabel: "Set up" };
         const appReg: UseAzureAppRegistrationCard = {
           ...common, cardId: "azure_app_registration", summary: "Create app registration", managementAccess: access,
@@ -127,15 +55,15 @@ describe("shared UI building blocks", () => {
           spClientId: "client", tenantId: "tenant", rbacStatus: "ready", rbacMissingRoles: [], planClientIdMismatch: false,
           variablesComplete: true, onVariablesComplete: vi.fn(),
         };
-        const resourceName = (name: string) => ({ name, apply: vi.fn(), check: async () => true, checking: false, error: null });
+        const resourceName = (name: string) => ({ name, apply: vi.fn(), check: async () => true, checking: false, error: null, taken: false });
         const infra: UseBackendPart = {
           ...common, done: true,
-          creationAccess: { ...access, status: "checking" },
           webPubSub: resourceName("test-pubsub"), functionApp: resourceName("test-function"), storage: resourceName("teststorage"),
-          appInsightsName: "test-insights", pipelineAppName: "test-pipeline", result: null, resultMatches: false,
+          appInsightsName: "test-insights", pipelineAppName: "test-pipeline", planName: "test-function-plan", result: null, resultMatches: false,
           provisioning: { id: "remote_terminal_infra", label: "Backend infrastructure", tasks: [] }, runProblem: null,
         };
-        const hostingFace = () => hostingEnvironmentFace({ parts: [infra], names: [infra.storage], configured: true, corpName: "corp" });
+        let cardAccess: CardResourceAccess = { ...access, status: "checking" };
+        const hostingFace = () => hostingEnvironmentFace({ parts: [infra], access: cardAccess, grants: { status: "ready" }, names: [infra.storage], configured: true, corpName: "corp" });
         const variables = { values: { AZURE_CLIENT_ID: "client", AZURE_PLAN_CLIENT_ID: "client" }, loading: false, refreshing: false, error: false, onRefresh: async () => {}, onConfirmed: vi.fn() };
         const chrome = { locked: false, requirements: [], unavailable: false, expanded: true, onToggle: vi.fn(), onRequirementClick: vi.fn() };
         const render = () => flushSync(() => root.render(<ThemeProvider theme={theme} defaultMode={mode} modeStorageKey={storageKey}>
@@ -168,7 +96,7 @@ describe("shared UI building blocks", () => {
           appReg.summary = "Check Microsoft Graph service-principal access";
           appReg.running = true;
           appReg.steps = [{ id: "graph-access", label: appReg.summary, status: "running" }];
-          infra.creationAccess = access;
+          cardAccess = access;
           infra.storage = { ...infra.storage, checking: true };
           render();
           await expectColors();
@@ -297,7 +225,7 @@ describe("shared UI building blocks", () => {
         localStorage.removeItem(storageKey);
         const access: CardResourceAccess = {
           status: "error", failureKind: "permission", error: "Activate the required Azure role", retry: vi.fn(), check: vi.fn(), reportFailure: vi.fn(),
-          missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn(),
+          missingRoles: null, missingEntra: null, unregisteredProviders: [], registeringProviders: false, registerProviders: async () => {}, missingConsent: [], grantConsent: vi.fn(), needsElevation: false, elevated: false, elevating: false, elevateAccess: async () => {},
         };
         const latest = { version: "2", sha: "123456789", runId: "12", artifactId: 4, builtAt: 20 };
         const variables = { values: { VITE_GITHUB_CLIENT_ID: "client" }, loading: false, refreshing: false, error: false, onRefresh: async () => {}, onConfirmed: vi.fn() };
@@ -370,7 +298,7 @@ describe("shared UI building blocks", () => {
         <VariablesCard requiredKeys={["CONTACT_EMAILS", "EDITED"]} descriptions={{ CONTACT_EMAILS: "Separate email addresses with commas" }}
           savedValues={{ CONTACT_EMAILS: "saved", EDITED: "old" }} localValues={{ CONTACT_EMAILS: "saved", EDITED: "new" }}
           deployedValues={{ CONTACT_EMAILS: "planned" }} overwriteWarning upsertStatuses={[]} onChange={() => {}} onRevert={() => {}} />
-        <StagePlanDetail items={[]} summary={{ create: 0, update: 0, delete: 0, replace: 0 }} loading={false} error={null} behind planSha="123456789" latestSha="987654321" />
+        <GaPlanDetail items={[]} summary={{ create: 0, update: 0, delete: 0, replace: 0 }} loading={false} error={null} behind planSha="123456789" latestSha="987654321" />
       </ThemeProvider>));
       const input = container.querySelector<HTMLInputElement>("#variable-CONTACT_EMAILS")!;
       expect(document.getElementById(input.getAttribute("aria-describedby")!)?.textContent).toBe("Separate email addresses with commas");

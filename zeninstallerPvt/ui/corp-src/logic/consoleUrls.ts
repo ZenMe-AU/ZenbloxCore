@@ -53,6 +53,10 @@ export function getEntraGroupsUrl(): string {
   return `${ENTRA}/#view/Microsoft_AAD_IAM/GroupsManagementMenuBlade/~/AllGroups`;
 }
 
+export function getEntraPimUrl(): string {
+  return `${AZURE_PORTAL}/#view/Microsoft_Azure_PIMCommon/ActivationMenuBlade/~/azureroles`;
+}
+
 // ── AWS ───────────────────────────────────────────────────────────────────────
 
 export function getAwsConsoleUrl(): string {
