@@ -6,11 +6,11 @@
 
 This target scenario covers a programmer's identity and access onboarding, including an optional initial period as an external Guest before employment as an internal user. Recruitment, employment contracts, payroll and equipment provisioning are outside its scope. The people, systems, roles and mappings below are illustrative test data, not existing catalog entries or deployed integrations.
 
-The Programmer is joining the organization. The internal user recorded in the Programmer's `managerIdentityId` requests an enabled Member account and initial access. The request includes the existing **Developer collaboration** business role for the example Source Control system, mapped to a directory group, and separate system access roles: **Repository contributor** for Source Control and **Development environment user** for Development Platform. Each system has an independent System Owner. No existing Guest is selected in this scenario.
+The Programmer is joining the organization. An authenticated internal user submits a request for an enabled Member account and initial access; the Programmer does not need to exist or have a `managerIdentityId` before submission. The request includes the existing **Developer collaboration** business role for the example Source Control system, mapped to a directory group, and separate system access roles: **Repository contributor** for Source Control and **Development environment user** for Development Platform. Each system has an independent System Owner. No existing Guest is selected in this scenario.
 
-In the Guest-first scenario, the Programmer initially joins as an external user. The internal user recorded in the Programmer's `managerIdentityId` creates an external-user invitation and case with a business purpose, approves the selected business role and requests separate system access roles. The Programmer accepts the invitation and receives a Guest account and approved external access linked to the Programmer's human identity. Later, after the Programmer accepts employment, the same managing internal user starts a separate internal-user request and selects that Guest to prefill the available person details. After the new Member is created and verified, zbig links both accounts to the same human identity, disables the Guest, removes all of its permissions and verifies zero effective Guest access. This is a link between two separate directory accounts, not a directory-object conversion.
+In the Guest-first scenario, the Programmer initially joins as an external user. An authenticated internal user submits an external-user invitation and case with a business purpose, approves the selected business role and requests separate system access roles. The Programmer accepts the invitation and receives a Guest account and approved external access linked to the Programmer's human identity. Later, after the Programmer accepts employment, an authenticated internal user submits a separate internal-user request and selects that Guest to prefill the available person details. After the new Member is created and verified, zbig links both accounts to the same human identity, disables the Guest, removes all of its permissions and verifies zero effective Guest access. This is a link between two separate directory accounts, not a directory-object conversion.
 
-Before submission, the authenticated internal user must match the subject's `managerIdentityId`, the identity details and requested roles must be valid, the business role must exist in the catalog, and each system must have an independent owner. The configured baseline groups are separate from the business-role catalog. Directory, application and evidence integrations are target capabilities subject to deployment design; this document does not assert that they are implemented.
+Before submission, the authenticated internal submitter must differ from the subject; the identity details and requested roles must be valid, the business role must exist in the catalog, and each system must have an independent owner. The subject's manager relationship is not an onboarding prerequisite. The configured baseline groups are separate from the business-role catalog. Directory, application and evidence integrations are target capabilities subject to deployment design; this document does not assert that they are implemented.
 
 ## 2. Business Context Diagram
 
@@ -53,11 +53,11 @@ Each action has a matching process flow in section 4. The owner decision flow is
 
 | User | System | Description |
 | --- | --- | --- |
-| Internal user whose identity matches the Programmer's managerIdentityId | zbig external-user onboarding | **P05:** Create the Programmer's external-user case and invitation, select roles and approve the business role at submission. |
+| Authenticated internal user | zbig external-user onboarding | **P05:** Create the Programmer's external-user case and invitation, select roles and approve the business role at submission. |
 | Programmer | Microsoft Entra invitation | **P06:** Accept the Guest invitation and provide required profile details. |
-| System Owner other than the managing internal user and subject | zbig external-user approvals | **P07:** Independently approve or reject the requested Guest system access roles for the approver's system. |
-| Internal user whose identity matches the Programmer's managerIdentityId | zbig internal-user onboarding | **P01:** Enter the Programmer's identity details or select an existing Guest, then submit requested roles and approve the business role. |
-| System Owner other than the managing internal user and subject | zbig internal-user approvals | **P02:** Independently approve or reject the requested system access roles for the approver's system. |
+| System Owner other than the submitting internal user and subject | zbig external-user approvals | **P07:** Independently approve or reject the requested Guest system access roles for the approver's system. |
+| Authenticated internal user | zbig internal-user onboarding | **P01:** Enter the Programmer's identity details or select an existing Guest, then submit requested roles and approve the business role. |
+| System Owner other than the submitting internal user and subject | zbig internal-user approvals | **P02:** Independently approve or reject the requested system access roles for the approver's system. |
 | Programmer | zbig portal | **P04:** View their own identity, requests, assignments and operation status. |
 
 ### Table 2: System-to-System Interactions
@@ -75,9 +75,9 @@ Each action has a matching process flow in section 4. The owner decision flow is
 
 ### Guest-First Success Scenario
 
-1. The internal user recorded in the Programmer's `managerIdentityId` submits an external-user case and invitation, with a business purpose, the Developer collaboration business role and the two separate system access roles (P05).
-2. The Source Control and Development Platform owners independently approve their respective Guest system access roles (P07). The Programmer accepts the invitation (P06); these decisions may occur before or after acceptance. After acceptance, zbig creates and links the Guest, applies the managing user's approved business role and fulfills each approved system role. Provider read-back confirms the example grants.
-3. The Programmer works as an external user with the verified Guest access. Later, the Programmer accepts employment; the internal user recorded in the Programmer's `managerIdentityId` starts a new internal-user request, explicitly selects the Programmer's Guest and selects the required initial Member roles (P01). The prior external approvals do not approve the new internal request.
+1. An authenticated internal user submits an external-user case and invitation with a business purpose, the Developer collaboration business role and the two separate system access roles (P05).
+2. The Source Control and Development Platform owners independently approve their respective Guest system access roles (P07). The Programmer accepts the invitation (P06); these decisions may occur before or after acceptance. After acceptance, zbig creates and links the Guest, applies the submitter-approved business role and fulfills each approved system role. Provider read-back confirms the example grants.
+3. The Programmer works as an external user with the verified Guest access. Later, the Programmer accepts employment; an authenticated internal user submits a new internal-user request, explicitly selects the Programmer's Guest and selects the required initial Member roles (P01). The prior external approvals do not approve the new internal request.
 4. The owners independently approve the two internal system access roles (P02). Once all internal decisions are resolved, zbig creates and verifies the enabled Member, links it to the same human identity as the selected Guest, and applies and verifies the approved Member grants.
 5. After Member verification, zbig disables the selected Guest, revokes sessions and tokens where supported, removes its case and every direct, inherited, group-based and application-role permission, then verifies that the Guest is disabled with zero effective permissions (P02). The Programmer signs in as the internal user and views their identity and verified access status (P04).
 
@@ -97,7 +97,7 @@ flowchart TD
   G --> I[Send invitation for the Programmer to accept in P06]
 ```
 
-The external case records the managing user's identity and has an approved business purpose. That user's approval covers the business role only. Invitation delivery and provider integrations are deployment-design decisions.
+The external case records the submitting user's identity and has an approved business purpose. That user's approval covers the business role only. Invitation delivery and provider integrations are deployment-design decisions.
 
 ### P06: Accept the Guest Invitation
 
@@ -108,7 +108,7 @@ flowchart TD
   C -->|No| D[Reject acceptance]
   C -->|Yes| E[Accept invitation and create Guest]
   E --> F[Link Guest account to the Programmer's human identity]
-  F --> G[Apply managing user's approved business role and verify outcome]
+  F --> G[Apply submitter-approved business role and verify outcome]
   F --> H{Decision for each requested system role?}
   H -->|Approved| I[Apply that system's roles and verify outcome]
   H -->|Pending| J[Keep that system's roles pending]
@@ -132,7 +132,7 @@ flowchart TD
   H --> I
 ```
 
-The owner-side approver must differ from the managing internal user and Programmer. If that user is also the affected System Owner, another assigned System Owner must decide; without an independent owner, that system's roles remain pending. A rejection affects only that system. Decisions for different systems do not block one another or the managing user's business-role approval.
+The owner-side approver must differ from the submitting internal user and Programmer. If that user is also the affected System Owner, another assigned System Owner must decide; without an independent owner, that system's roles remain pending. A rejection affects only that system. Decisions for different systems do not block one another or the submitter's business-role approval.
 
 ### P01: Submit Programmer Onboarding Request
 
@@ -150,7 +150,7 @@ flowchart TD
   G --> H[Record request and route each system's roles for P02]
 ```
 
-The authenticated internal user must match the Programmer's `managerIdentityId` and differ from the Programmer. That person selects an existing Guest explicitly; entering details manually does not automatically match or retire a Guest by email. Their approval covers the selected business role only; it does not approve the separate system access roles. There is no invitation or acceptance step for this internal-user request.
+The authenticated internal submitter must differ from the Programmer. That person selects an existing Guest explicitly; entering details manually does not automatically match or retire a Guest by email. Their approval covers the selected business role only; it does not approve the separate system access roles. There is no invitation or acceptance step for this internal-user request.
 
 ### P02: Decide System Access and Provision the Member
 
@@ -182,7 +182,7 @@ flowchart TD
   T -->|No or unknown| V[Keep Guest cleanup open for reconciliation or retry]
 ```
 
-Each System Owner decides only the roles for their own system. The approver must differ from the managing internal user and Programmer. If that person is also an affected System Owner, another assigned owner decides; without an independent owner, those roles remain pending. A rejection affects only that system's roles. Member creation waits for all system-role decisions, then includes the managing user's approved business role, configured baseline groups and approved system roles. Grant outcomes are verified separately; failed or unknown provider outcomes are not marked verified.
+Each System Owner decides only the roles for their own system. The approver must differ from the submitting internal user and Programmer. If the submitter is also an affected System Owner, another assigned owner decides; without an independent owner, those roles remain pending. A rejection affects only that system's roles. Member creation waits for all system-role decisions, then includes the submitter-approved business role, configured baseline groups and approved system roles. Grant outcomes are verified separately; failed or unknown provider outcomes are not marked verified.
 
 After verification, zbig links the Member account to the same human identity as the explicitly selected Guest, using the tenant-scoped directory account returned by provisioning. The account-to-identity link must be unique and must not overwrite a conflicting link. If it cannot be confirmed, keep it unresolved for reconciliation; do not grant self-service access or create another Member merely because association failed. Production authentication and the trusted account-to-human mapping remain deployment-design decisions.
 

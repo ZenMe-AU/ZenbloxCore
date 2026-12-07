@@ -70,8 +70,8 @@ Configure the supported Lifecycle Workflows triggers and scopes for hire dates, 
 
 | Stage | Required behavior | Ownership and safeguards |
 | --- | --- | --- |
-| Joiner | Validate record, manager and start date; perform approved identity verification; send welcome email; create a short-lived, preferably one-use TAP and deliver to the manager through the supported task. | Identity verification tasks may be preview/beta and require separate enablement and risk approval. TAP requires an enabled policy, eligible user, populated manager and manager mail; its start follows hire date. Verify recipient and use an approved secure delivery process. Never log the TAP. Welcome email requires user mail. |
-| Mover | Recalculate approved birthright and requested grants, notify manager, apply new grants and remove obsolete assignments after approved overlap. | Compare effective access and assignment provenance, recheck SoD, and verify removal; a changed title alone is not authorization. |
+| Joiner | Validate record and start date; perform approved identity verification; send welcome email; create a short-lived, preferably one-use TAP and deliver it to the verified user through the supported task. | Identity verification tasks may be preview/beta and require separate enablement and risk approval. TAP requires an enabled policy and eligible user; its start follows hire date. Verify recipient and use an approved secure delivery process. Never log the TAP. Welcome email requires user mail. |
+| Mover | Recalculate approved birthright and requested grants, apply new grants and remove obsolete assignments after approved overlap. | Compare effective access and assignment provenance, recheck SoD, and verify removal; a changed title alone is not authorization. |
 | Leaver | Disable sign-in at the authoritative directory, revoke refresh tokens, cancel requests, remove package assignments, supported group memberships and app grants, then delete after the approved retention/hold period. | For synchronized users configure and verify the supported on-premises task or disable AD at source; cloud-only changes may be overwritten. Native group tasks exclude dynamic, mail-enabled and role-assignable groups. Enumerate app grants and unsupported groups with authorized connectors; escalate residual access. Revocation does not guarantee immediate termination of all access tokens or third-party sessions. Legal holds, privileged account restrictions, and rehire checks gate deletion. |
 
 Configure `continueOnError` per task: blocking dependencies must not silently proceed, while independently required containment actions should still run and report failures. Track desired versus observed state and reconcile provider outcomes. Lifecycle package-assignment tasks may bypass configured approval unless the tenant enables enforcement for admin direct assignments; validate the setting before use. Source: [Lifecycle task catalog](https://learn.microsoft.com/en-us/entra/id-governance/lifecycle-workflow-tasks).
@@ -87,9 +87,9 @@ Configure `continueOnError` per task: blocking dependencies must not silently pr
 
 ### Input contract and matching
 
-Implement backend adapters for authenticated APIs, encrypted flat-file/CSV drops and read-only parameterized SQL extracts. For each source record normalize `tenantId`, source, immutable employee ID, source event ID/version, effective timestamp, names, manager ID, employment status, department, title, hire/leave dates and source freshness. Define schema versions, column encoding, SQL watermarks and delete/tombstone semantics. Reject untrusted sources, malformed records, duplicate IDs and stale or out-of-order versions to a restricted exception queue; encrypt and restrict staging files and database credentials.
+Implement backend adapters for authenticated APIs, encrypted flat-file/CSV drops and read-only parameterized SQL extracts. For each source record normalize `tenantId`, source, immutable employee ID, source event ID/version, effective timestamp, names, optional manager ID for access-review attestation, employment status, department, title, hire/leave dates and source freshness. Define schema versions, column encoding, SQL watermarks and delete/tombstone semantics. Reject untrusted sources, malformed records, duplicate IDs and stale or out-of-order versions to a restricted exception queue; encrypt and restrict staging files and database credentials.
 
-Map a stable, tenant/source-scoped ID to SCIM `externalId` and Enterprise User `employeeNumber`, then map the configured matching source to Entra `employeeId` for cloud identities or an approved AD attribute for hybrid identities. Preflight uniqueness in source and target; stop ambiguous matches and never match by mutable email alone. Configure priority and target mapping explicitly in the provisioning app and test create, update, rehire, duplicate and manager resolution. `manager.value` is the manager's source `externalId`, not a manager UPN.
+Map a stable, tenant/source-scoped ID to SCIM `externalId` and Enterprise User `employeeNumber`, then map the configured matching source to Entra `employeeId` for cloud identities or an approved AD attribute for hybrid identities. Preflight uniqueness in source and target; stop ambiguous matches and never match by mutable email alone. Configure priority and target mapping explicitly in the provisioning app and test create, update, rehire, duplicate and the optional manager relationship used for access-review attestation. `manager.value` is the manager's source `externalId`, not a manager UPN.
 
 | Mapping | Example | Requirement |
 | --- | --- | --- |
@@ -159,7 +159,7 @@ Sources: [inbound concepts and limits](https://learn.microsoft.com/en-us/entra/i
 
 ### Packages, policies and SoD
 
-Define catalogs and access packages with owner-approved Entra security/Microsoft 365 groups, enterprise application roles, and supported SharePoint Online site roles. Represent each governed Entra enterprise application by its tenant-local service-principal object ID in a separate system registry; keep it distinct from the app-registration application ID, package, business role, group, and entitlement. Assign one or more System Owners per system, and scope owner worklists and actions to those assignments. Register each resource in its catalog, validate target ownership and supported resource role, and assign named owners. Maintain risk, assignment provenance and resource IDs. Default requestable packages to independent approvals from the internal user recorded in the subject's `managerIdentityId` and the resource owner. If an approver is the requester or also holds the conflicting owner role, another assigned System Owner must decide; if none is available, fail closed.
+Define catalogs and access packages with owner-approved Entra security/Microsoft 365 groups, enterprise application roles, and supported SharePoint Online site roles. Represent each governed Entra enterprise application by its tenant-local service-principal object ID in a separate system registry; keep it distinct from the app-registration application ID, package, business role, group, and entitlement. Assign one or more System Owners per system, and scope owner worklists and actions to those assignments. Register each resource in its catalog, validate target ownership and supported resource role, and assign named owners. Maintain risk, assignment provenance and resource IDs. Configure request approval stages explicitly by package/resource policy; do not infer approval authority from `managerIdentityId`. If an approver is the requester or also holds the conflicting owner role, another assigned System Owner must decide; if none is available, fail closed.
 
 For approved low-risk birthright packages only, configure an automatic assignment policy using the Entra dynamic membership rule below. Enforce eligibility and SoD before enabling, simulate population changes, and use automatic removal with an approved delay for out-of-scope users. Automatic policies do not inherit zbig's request approval gate; do not use them when a synchronous mandatory SoD check cannot be guaranteed. Model conflicts and route those packages through zbig-controlled requests instead. Default to one automatic policy per package; multiple policies must not overlap or transition between scopes. Entra creates a managed dynamic security group for evaluation; do not repurpose it. `memberOf` auto-assignment rules are quarantined from 3 November 2026. Evaluation is asynchronous, and documented scope limits must be tested.
 
@@ -233,46 +233,41 @@ Sources: [automatic assignment](https://learn.microsoft.com/en-us/entra/id-gover
 
 ### Collection and data model
 
-Implement scheduled, managed-identity PowerShell or Python collectors as a separate read-only integration from the authorization workers. Use Graph `GET /v1.0/identityGovernance/entitlementManagement/assignments`, `GET /v1.0/users` with explicit `$select`, and `GET /v1.0/users/{id}/manager` where authorized. There is no top-level `/managers` collection; retrieve manager relationships per user or an available supported alternative. Expand/select assignment targets and package metadata only where supported by the endpoint, and join in the collector if necessary. Grant documented least-privilege read permissions for each endpoint, including directory permissions for manager relationships and additional sign-in activity permissions when used; consent and test the exact selected fields. Honor `@odata.nextLink`, `Retry-After`, API limits, source-specific delta support, and deletes. Do not assume every endpoint has delta support.
+Implement scheduled, managed-identity PowerShell or Python collectors as a separate read-only integration from the authorization workers. Use Graph `GET /v1.0/identityGovernance/entitlementManagement/assignments`, `GET /v1.0/users` with explicit `$select`, and `GET /v1.0/users/{id}/manager` where authorized. There is no top-level `/managers` collection; retrieve manager relationships per user or an available supported alternative. Collect manager relationships only for required access-review attestation; do not use them to route other approvals or authorize reporting access. Expand/select assignment targets and package metadata only where supported by the endpoint, and join in the collector if necessary. Grant documented least-privilege read permissions for each endpoint, including directory permissions for manager relationships and additional sign-in activity permissions when used; consent and test the exact selected fields. Honor `@odata.nextLink`, `Retry-After`, API limits, source-specific delta support, and deletes. Do not assume every endpoint has delta support.
 
 At each completed ingestion run write normalized, tenant-partitioned snapshots to ADX with `SnapshotId`, `ObservedAt`, `Source`, `TenantId`, and stable object IDs. Use tables:
 
 | Table | Columns beyond common fields | Meaning |
 | --- | --- | --- |
 | `Users` | `UserId:string`, `DisplayName:string`, `Department:string`, `AccountEnabled:bool` | Directory user snapshot. |
-| `ManagerLinks` | `UserId:string`, `ManagerId:string` | Direct manager relationship, independently collected. |
+| `ManagerLinks` | `UserId:string`, `ManagerId:string` | Direct manager relationship, independently collected only for required access-review attestation. |
 | `PackageAssignments` | `AssignmentId:string`, `UserId:string`, `PackageId:string`, `PackageName:string`, `AssignmentState:string` | Provider assignment, not all effective access. |
 | `SnapshotRuns` | `CompletedAt:datetime`, `Status:string` | A `complete` row only after all three tables are collected and validated for that tenant and snapshot. |
 
-Set an approved collection cadence and ADX retention, classify PII, encrypt transit/storage, scope identities and apply database/table RBAC and tested row-level security or per-tenant databases. A dashboard parameter alone is not an authorization boundary: authenticate the user, derive tenant and manager identity from trusted claims, enforce manager-to-report access server-side or in a properly secured data access layer, and deny direct unrestricted ADX query access. Never let a user choose another manager ID to bypass enforcement. Monitor collection failures, completeness, duplicates, snapshot age, ingestion lag and source-to-ADX reconciliation; alert and mark reports stale. Use full snapshots/tombstones as appropriate so deleted assignments do not remain visible as current. Use immutable governance evidence as the audit source, not a dashboard cache.
+Set an approved collection cadence and ADX retention, classify PII, encrypt transit/storage, scope identities and apply database/table RBAC and tested row-level security or per-tenant databases. A dashboard parameter alone is not an authorization boundary: authenticate the user, derive tenant and permitted data scope from trusted claims, enforce access server-side or in a properly secured data access layer, and deny direct unrestricted ADX query access. Monitor collection failures, completeness, duplicates, snapshot age, ingestion lag and source-to-ADX reconciliation; alert and mark reports stale. Use full snapshots/tombstones as appropriate so deleted assignments do not remain visible as current. Use immutable governance evidence as the audit source, not a dashboard cache.
 
-The following KQL assumes a trusted backend has authorized and substituted parameters; all three tables belong to the same successfully completed snapshot. The `active` state must be normalized by the collector from the provider's actual state and schedule, and means active package assignment, not guaranteed effective access.
+The following KQL assumes a trusted backend has authorized and substituted parameters; the `Users` and `PackageAssignments` tables belong to the same successfully completed snapshot. The `active` state must be normalized by the collector from the provider's actual state and schedule, and means active package assignment, not guaranteed effective access.
 
 ```kusto
-declare query_parameters(tenantId:string, managerId:string);
+declare query_parameters(tenantId:string);
 let snapshot = toscalar(
     SnapshotRuns
     | where TenantId == tenantId and Status == "complete"
     | top 1 by CompletedAt desc
     | project SnapshotId
 );
-let reports =
-    ManagerLinks
-    | where TenantId == tenantId and SnapshotId == snapshot and ManagerId == managerId
-    | project UserId;
 let reportUsers =
     Users
     | where TenantId == tenantId and SnapshotId == snapshot
     | project UserId, DisplayName, Department;
 PackageAssignments
 | where TenantId == tenantId and SnapshotId == snapshot and AssignmentState == "active"
-| join kind=inner reports on UserId
 | join kind=inner reportUsers on UserId
 | project DisplayName, Department, UserId, PackageName, PackageId, AssignmentId, ObservedAt
 | order by DisplayName asc, PackageName asc
 ```
 
-If no complete snapshot exists, the application must show unavailable, not an empty attestation. Build an ADX dashboard with direct-report package list and collection freshness; expose indirect or non-package access only when separately collected and labeled. Validate row-level security with cross-tenant and cross-manager negative tests, and show counts separately from revocation verification.
+If no complete snapshot exists, the application must show unavailable, not an empty result. Access to tenant-wide reports must be restricted to authorized governance identities; users must not receive manager-to-report access through this analytics pipeline. Manager attestations are handled only by the access-review workflow against the current identity relationship. Expose indirect or non-package access only when separately collected and labeled. Validate row-level security with cross-tenant negative tests, and show counts separately from revocation verification.
 
 ## 5. Audit and SIEM retention
 
@@ -285,4 +280,4 @@ Test that events arrive end-to-end, measure latency and missing-event alerts, ve
 1. Cloud and hybrid test users provision to the correct target exactly once logically; duplicate IDs, out-of-order records, failed agents, 429s and unknown upload outcomes do not create unintended identities. Provisioning and Cloud Sync read-back are independently verified.
 2. Joiner, mover, urgent leaver and rehire test scenarios enforce approved ownership, approvals, SoD, removal and legal-hold rules; unauthorized or unsupported grant paths are blocked or explicitly monitored.
 3. Valid, duplicate, denied, timed-out and unavailable training callbacks never silently grant access; approvers see only approved context and every result is correlated to provider state.
-4. Authorized managers see only current direct-report data in a complete snapshot; stale/partial ingestion, cross-tenant and cross-manager access, telemetry routing, retention and recovery tests behave as specified.
+4. Required access-review manager attestations use the subject's current manager relationship; absent, stale or invalid links remain pending, and stale/partial data cannot produce a completed review. Cross-tenant access, telemetry routing, retention and recovery tests behave as specified.

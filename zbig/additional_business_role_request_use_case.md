@@ -4,7 +4,7 @@
 
 ## 1. Purpose and Scope
 
-This use case describes how an internal or external user requests an existing additional business role for themselves after identity creation. A System Owner assigned to the requested role's system and independent from the requester approves the request. The requester's managing internal user and IGA Administrator are not approvers in this request path.
+This use case describes how an internal or external user requests an existing additional business role for themselves after identity creation. A System Owner assigned to the requested role's system and independent from the requester approves the request. The IGA Administrator is not an approver in this request path.
 
 Initial business roles are selected during identity creation: with the invitation for an external user, or during internal Member creation. The System Owner may also grant additional business roles directly for systems they own through the separate [Business Role Grant Process](additional_business_role_grants.md#br01-grant-additional-business-role-to-an-existing-user). That owner-initiated path is distinct from this user-requested path.
 
@@ -76,7 +76,7 @@ flowchart TD
 
 For external users, the Guest must remain linked to an accepted, non-cancelled onboarding case. The API resolves the assigned System Owners from the requested role's system and rechecks ownership, approver independence, eligibility, mapping version, existing access and conflicts when the decision is made and when fulfillment is processed.
 
-The request is routed to a System Owner assigned to the requested role's system for BUR02. The requester cannot approve their own request. Do not route it to the internal user recorded in the requester's `managerIdentityId` or to the IGA Administrator. If no independent owner is available, keep the request pending until ownership is updated. A System Owner may also initiate a separate direct-grant process.
+The request is routed to a System Owner assigned to the requested role's system for BUR02. The requester cannot approve their own request. Do not route it to the IGA Administrator. If no independent owner is available, keep the request pending until ownership is updated. A System Owner may also initiate a separate direct-grant process.
 
 ### BUR02: Approve or Reject the Request
 
@@ -99,7 +99,7 @@ An assigned System Owner independent from the requester is the only approver. Fu
 ## 6. Alternate and Exception Flows
 
 - **System Owner rejects:** record the decision and reason; no grant is created.
-- **No independent System Owner is available:** keep the request pending until system ownership is updated; do not substitute the internal user recorded in the requester's `managerIdentityId` or the IGA Administrator.
+- **No independent System Owner is available:** keep the request pending until system ownership is updated; do not substitute the IGA Administrator.
 - **External case is cancelled or no longer accepted:** reject or cancel the request and do not fulfill it.
 - **Role mapping, eligibility or separation-of-duties check changes:** reject or return the request for a new submission; do not fulfill against stale approval conditions.
 - **Directory write or read-back fails or is unknown:** retain operation status for reconciliation or retry; do not mark the assignment verified.
@@ -110,7 +110,7 @@ An assigned System Owner independent from the requester is the only approver. Fu
 - External requests require an enabled Guest bound to the active external identity and an accepted, non-cancelled onboarding case.
 - Internal requests require an enabled Member.
 - Fixture requests may omit justification. Server-side validation still enforces role eligibility, duplicate access and separation-of-duties policy.
-- Approval is by an assigned System Owner who is independent from the requester. The internal user recorded in the requester's `managerIdentityId` and the IGA Administrator are not approvers. Direct System Owner grants to existing users are a separate process, not an approval stage for this request.
+- Approval is by an assigned System Owner who is independent from the requester. The IGA Administrator is not an approver. Direct System Owner grants to existing users are a separate process, not an approval stage for this request.
 - Local directory read-back and mutable operation records do not establish production enforcement, complete effective-access visibility or immutable evidence.
 
 ## 8. References

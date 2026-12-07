@@ -42,7 +42,7 @@ flowchart LR
   directory --> store
 ```
 
-System ownership is configured in the system registry. A business role exists only after its definition and mappings pass validation. The internal user whose identity matches the subject's `managerIdentityId` approves initial business roles at submission; each affected System Owner independently approves system access roles for their system. User-submitted additional-role requests are approved by an assigned System Owner independent from the requester; direct owner grants remain separate.
+System ownership is configured in the system registry. A business role exists only after its definition and mappings pass validation. The authenticated internal user submitting onboarding approves initial business roles at submission; each affected System Owner independently approves system access roles for their system. User-submitted additional-role requests are approved by an assigned System Owner independent from the requester; direct owner grants remain separate.
 
 ## 3. Interaction Tables
 
@@ -185,8 +185,8 @@ Retries are bounded. Unknown outcomes are reconciled before missing grant reason
 ## 5. Controls and Limitations
 
 - The backend must enforce tenant and authenticated-identity scope, approval independence, ownership, eligibility and current policy. Identity assurance and authentication requirements are defined with the identity-provider design.
-- The internal user whose identity matches the subject's `managerIdentityId` approves initial business roles at submission; the managing user must be independent of the subject. Each affected System Owner independently approves system access roles. If the managing user is an assigned System Owner, another assigned System Owner independent from both must decide. Internal Member creation waits until all affected system-role decisions resolve.
-- User-submitted additional-role requests receive one approval from an assigned System Owner independent from the requester; the requester cannot approve their own request. System Owners may separately grant roles directly for systems assigned to them. No separate manager or IGA Administrator approval stage applies to additional-role requests.
+- The authenticated internal submitter approves initial business roles at submission and must differ from the subject. Each affected System Owner independently approves system access roles. If the submitter is an assigned System Owner, another assigned System Owner independent from both must decide. Internal Member creation waits until all affected system-role decisions resolve.
+- User-submitted additional-role requests receive one approval from an assigned System Owner independent from the requester; the requester cannot approve their own request. System Owners may separately grant roles directly for systems assigned to them. No additional approval stage applies to these requests.
 - System, ownership, catalog, approval policy and governance transactions are stored separately; changes across them are not one atomic transaction.
 - Catalog role removal checks specified governance records and does not prove that every onboarding or external access path is removed.
 - Provider read-back must be authoritative for the connector's declared scope. The product must distinguish incomplete effective-access visibility from verified outcomes and retain immutable evidence under an approved retention policy.

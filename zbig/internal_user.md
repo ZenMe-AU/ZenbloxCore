@@ -4,9 +4,9 @@
 
 ## 1. Purpose and Scope
 
-This document defines target internal-user processes, including requests submitted by an internal user recorded in the subject identity's `managerIdentityId`, role approvals, Member creation and the retirement of a selected existing Guest. It also covers internal users' additional-role requests and separate System Owner grants.
+This document defines target internal-user processes, including requests submitted by an authenticated internal user, role approvals, Member creation and the retirement of a selected existing Guest. It also covers internal users' additional-role requests and separate System Owner grants.
 
-An internal user has a Member account linked to a zbig identity that represents the real human. That identity may also link to an External User Guest account. A business role is a catalog entry belonging to a governed system and mapped to directory groups and optionally that system's application roles; it is not a governance persona or system ownership. The internal user whose identity matches the subject's `managerIdentityId` starts the request, selects business and system access roles, and approves the business roles at submission. This manager relationship is identity data, not a role. Each affected System Owner independently approves or rejects the system access roles for their system. No invitation is sent; Member creation waits until all system-owner decisions are resolved. If the person already has an External User account, the managing internal user selects it to prefill the person's details and link the new Member to the same human identity. After Member creation is verified, zbig disables the selected Guest, removes every permission from it, and verifies that it has no effective access. After creation, the internal user may request an additional role for themselves, which is approved by an assigned System Owner independent from the requester; a System Owner may also grant a role for a system assigned to them through a separate process.
+An internal user has a Member account linked to a zbig identity that represents the real human. That identity may also link to an External User Guest account. A business role is a catalog entry belonging to a governed system and mapped to directory groups and optionally that system's application roles; it is not a governance persona or system ownership. An authenticated internal user submits the request, selects business and system access roles, and approves the initial business roles at submission. The subject does not need to exist or have a `managerIdentityId` before the request. Each affected System Owner independently approves or rejects the system access roles for their system. No invitation is sent; Member creation waits until all system-owner decisions are resolved. If the person already has an External User account, the submitter selects it to prefill the person's details and link the new Member to the same human identity. After Member creation is verified, zbig disables the selected Guest, removes every permission from it, and verifies that it has no effective access. After creation, the internal user may request an additional role for themselves, which is approved by an assigned System Owner independent from the requester; a System Owner may also grant a role for a system assigned to them through a separate process.
 
 The authoritative employee source, authentication provider, directory connector, and lifecycle-event contract are deployment-design decisions. This is an explicit request and retirement flow, not a directory-object conversion: the Guest and Member are separate accounts linked to the same real-human identity. Ordinary external-user onboarding does not create or retire an Internal User or Guest through this flow.
 
@@ -46,7 +46,7 @@ flowchart LR
   person[Real human] --> identity[Human identity]
   identity --> member[Member account]
   member -->|Receives configured baseline| baseline[baseline groups]
-  internalUser[Internal user] -->|Approves| role[Valid business role]
+  internalUser[Internal user] -->|Approves at submission| role[Valid business role]
   owner[System owner] -->|Approves| access[System access roles]
    role -->|Belongs to| system[Governed system]
   system -->|Has one or more| owner[System owners]
@@ -56,7 +56,7 @@ flowchart LR
   member -->|Receives approved grant reasons| appRoles
 ```
 
-The internal user recorded in the subject identity's `managerIdentityId` selects and approves existing business roles in the internal-user request. Each affected System Owner independently approves or rejects system access roles for their system before Member creation. After creation, users may request additional business roles for approval by an assigned System Owner independent from the requester, or a System Owner may separately grant an existing business role for a system assigned to them. Assigning a business role does not grant a governance persona.
+The submitting internal user selects and approves existing business roles in the internal-user request. Each affected System Owner independently approves or rejects system access roles for their system before Member creation. After creation, users may request additional business roles for approval by an assigned System Owner independent from the requester, or a System Owner may separately grant an existing business role for a system assigned to them. Assigning a business role does not grant a governance persona.
 
 ## 3. Interaction Tables
 
@@ -66,8 +66,8 @@ Each action ID has a matching process flow in section 4.
 
 | User | System | Description |
 | --- | --- | --- |
-| Internal user whose identity matches the subject's managerIdentityId | zbig internal-user onboarding | **I02:** Submit an internal-user request, select identity details and roles, and approve business roles at submission. |
-| System Owner other than the managing internal user and subject | zbig internal-user approvals | **I02:** Independently approve or reject system access roles for owned systems. |
+| Authenticated internal user | zbig internal-user onboarding | **I02:** Submit an internal-user request, select identity details and roles, and approve business roles at submission. |
+| System Owner other than the submitting user and subject | zbig internal-user approvals | **I02:** Independently approve or reject system access roles for owned systems. |
 | Internal user | zbig governance | **I04:** Request an additional business role for themselves (shared flow BUR01). |
 | System Owner other than the requester | zbig governance approvals | **I05:** Approve or reject the request for an owned system (shared flow BUR02); this is the only approval stage. |
 | System owner | zbig governance | **I07:** Attest or revoke an internal-user assignment for an owned system (shared flow AR01). |
@@ -127,7 +127,7 @@ flowchart TD
   X -->|No| Z[Keep request open for association reconciliation]
 ```
 
-If an External User is selected, all available person details are copied into the request and its existing human identity is resolved; otherwise the managing internal user enters name, surname, telephone number and external email and creates or resolves the human identity through the approved process. The subject identity's `managerIdentityId` must match the authenticated managing internal user's identity, and they must differ from the subject. That user approves business roles only. Each affected System Owner decides only system access roles for their system; a rejection affects only that system's roles. The owner-side approver must be independent of both the managing internal user and subject. If the managing internal user is also an affected System Owner, another assigned System Owner must decide; without one, that system's roles remain pending. Member creation waits until every system-role decision is resolved; no invitation or acceptance is part of I02. The selected account status can be disabled. Creation verifies baseline groups and approved role grants. The selected Guest remains unchanged if Member creation or read-back fails. After successful Member verification, link the Member to the same human identity as the selected Guest. Disable the Guest, revoke supported sessions and tokens, remove its case and every direct, inherited, group-based and application-role permission, then verify the account is disabled with zero effective permissions. Do not preserve a permission because another grant reason supports it. Unsupported or unknown access paths keep cleanup incomplete and visible for reconciliation or retry. Manual entry does not automatically match or retire a Guest by email.
+If an External User is selected, all available person details are copied into the request and its existing human identity is resolved; otherwise the submitting internal user enters name, surname, telephone number and external email and creates or resolves the human identity through the approved process. The request records the authenticated submitter; it does not require the subject identity's `managerIdentityId`. The submitter must differ from the subject and approves business roles only. Each affected System Owner decides only system access roles for their system; a rejection affects only that system's roles. The owner-side approver must be independent of both the submitting user and subject. If the submitting user is also an affected System Owner, another assigned System Owner must decide; without one, that system's roles remain pending. Member creation waits until every system-role decision is resolved; no invitation or acceptance is part of I02. The selected account status can be disabled. Creation verifies baseline groups and approved role grants. The selected Guest remains unchanged if Member creation or read-back fails. After successful Member verification, link the Member to the same human identity as the selected Guest. Disable the Guest, revoke supported sessions and tokens, remove its case and every direct, inherited, group-based and application-role permission, then verify the account is disabled with zero effective permissions. Do not preserve a permission because another grant reason supports it. Unsupported or unknown access paths keep cleanup incomplete and visible for reconciliation or retry. Manual entry does not automatically match or retire a Guest by email.
 
 After Member creation and read-back are verified, zbig links the Member account to the request subject's human identity using the tenant-scoped directory account returned by provisioning. If an existing Guest was selected, both accounts must reference that same identity. The link must be unique; never overwrite a conflicting identity association. If it cannot be confirmed, keep it unresolved for reconciliation, deny identity-scoped self-service until resolved, and do not create another Member merely because association failed. Authentication and the trusted account-to-human mapping remain deployment-design decisions.
 
@@ -137,7 +137,7 @@ Shared flow: [BUR01: Request Additional Business Role](additional_business_role_
 
 ### I05: System Owner Decision
 
-Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request). The requester cannot approve their own request; no separate manager-relationship or IGA Administrator approval follows.
+Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request). The requester cannot approve their own request; no additional approval stage follows.
 
 ### I07: Attest or Revoke an Assignment
 
@@ -179,7 +179,7 @@ If no matching user exists, the leaver event must be routed according to an appr
 
 ## 5. Controls and Limitations
 
-- The backend must check tenant and authenticated-identity scope, the subject's `managerIdentityId`, owner scope, approver independence, eligibility and current approval policy. Governance commands must use idempotency keys and snapshot versions; stale writes are rejected.
+- The backend must check tenant and authenticated-identity scope, onboarding authorization, owner scope, approver independence, eligibility and current approval policy. Governance commands must use idempotency keys and snapshot versions; stale writes are rejected.
 - Initial business roles are assigned during Member creation. After creation, internal users may request additional roles for approval by a System Owner independent from the requester; a System Owner may separately initiate a grant for an owned system.
 - An independent System Owner is the only approver for a user-submitted business-role request, and the requester cannot approve their own request. If no independent owner is assigned, the request remains pending until system ownership is updated. The separate System Owner grant process is owner-initiated and applies to systems they own.
 - The HR source and baseline-access policy must be authoritative, approved, versioned and auditable before automatic assignment is enabled.
