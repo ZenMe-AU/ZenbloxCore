@@ -2,6 +2,8 @@
 
 Status: proposed architecture | updated 20 November 2026
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 This document defines the target architecture and implementation plan for the planned zbig application. Integrations, controls, and guarantees below are requirements or design proposals, not deployed capabilities. Product and security owners must approve deployment-specific choices during solution design.
 
 ## 1. Executive Summary & Business Context

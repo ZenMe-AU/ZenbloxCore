@@ -1,5 +1,7 @@
 # IGA Administrator Process Document
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This document defines the planned IGA Administrator's responsibilities, including the removal of IGA approval from user-submitted additional business-role requests. Scope includes actor and directory administration, catalog curation, approval-policy configuration, and operation monitoring.
@@ -40,7 +42,7 @@ flowchart LR
   directory --> store
 ```
 
-System ownership and delegates are configured in the system registry. Catalog entries map to one system and are separately validated. The inviter/Manager approves initial business roles at submission; each affected System Owner independently approves system access roles for their system. User-submitted additional-role requests are approved by the requested role's System Owner or an explicitly assigned Delegate; direct owner grants remain separate.
+System ownership and delegates are configured in the system registry. A business role exists only after its definition and mappings pass validation. The inviter/Manager approves initial business roles at submission; each affected System Owner independently approves system access roles for their system. User-submitted additional-role requests are approved by the requested role's System Owner or an explicitly assigned Delegate; direct owner grants remain separate.
 
 ## 3. Interaction Tables
 
@@ -52,10 +54,10 @@ Each action ID has a matching process flow in section 4.
 | --- | --- | --- |
 | IGA Administrator | zbig administration | **IA02:** Manage permitted actor records and status. |
 | IGA Administrator | zbig system registry | **IA03:** Configure governed systems, accountable System Owners and explicit delegates. |
-| IGA Administrator | zbig business-role catalog | **IA04:** Configure draft business-role mappings, requester eligibility and duration policy. |
+| IGA Administrator | zbig business-role catalog | **IA04:** Configure a candidate role definition, requester eligibility and duration policy. |
 | IGA Administrator | zbig approval policy | **IA05:** Configure the Manager route for external onboarding. |
-| IGA Administrator | zbig business-role catalog | **IA06:** Validate a draft catalog entry for request paths. |
-| IGA Administrator | zbig business-role catalog | **IA07:** Retire an eligible catalog entry. |
+| IGA Administrator | zbig business-role catalog | **IA06:** Validate a candidate definition and create a business role. |
+| IGA Administrator | zbig business-role catalog | **IA07:** Remove an eligible business role from the catalog. |
 | IGA Administrator | zbig directory | **IA09:** Inspect users and displayed system-role assignments. |
 | IGA Administrator | zbig operations | **IA10:** Monitor operation outcomes and retry eligible failures. |
 
@@ -65,7 +67,7 @@ Each action ID has a matching process flow in section 4.
 | --- | --- | --- |
 | zbig portal | zbig administration and governance APIs | Sends authenticated snapshot, configuration and command requests; backend authorization determines tenant and actor scope. |
 | Administration API | System registry and approval policy | Persists systems, ownership, delegates, actors and onboarding routing. |
-| Governance configuration API | Business-role catalog and Entra connector | Persists draft mappings and validates mapped group and application-role definitions. |
+| Governance configuration API | Business-role catalog and Entra connector | Persists candidate definitions and checks mapped group and application-role definitions before creating a role. |
 | Governance workflow | Entra connector | Writes or removes request-specific grant reasons and verifies provider outcomes after approvals. |
 | zbig API | Durable workers | Queues asynchronous onboarding, governance allocation, lifecycle and retry work. |
 | Durable workers | Azure Table Storage and immutable evidence store | Persist workflow state, operation outcomes, reconciliation data and attributable evidence. |
@@ -108,22 +110,22 @@ flowchart TD
 
 Delegates may be configured in the system registry. For onboarding system access, only a Delegate explicitly assigned to the affected system may provide independent owner-side approval, and only when the inviter/Manager is also that system's owner; the Delegate must differ from the inviter/Manager and External User. For user-submitted additional-role requests, an explicitly assigned Delegate may approve for that system and must be active and independent from the requester. If no eligible owner or Delegate is available, the request remains pending or is rejected under fail-closed policy. These authorities do not extend to direct owner grants.
 
-### IA04: Configure Draft Business Role
+### IA04: Configure Candidate Role Definition
 
 ```mermaid
 flowchart TD
-  A[IGA Administrator opens catalog configuration] --> B[Create or edit a draft entry]
+  A[IGA Administrator opens catalog configuration] --> B[Create or edit a candidate definition]
   B --> C[Select active system and configure mapped groups and optional app roles]
   C --> D[Set requester eligibility and default and maximum duration]
   D --> E[Resolve owner from system registry and validate input]
   E --> F{Input, system and concurrency valid?}
-  F -->|No| G[Reject; correct or reload]
+  F -->|No| G[Reject candidate; correct or reload]
   F -->|Yes| H[Ensure mapped group and application-role definitions]
-  H --> I[Persist draft mapping and policy versions]
-  I --> J[Submit draft for validation - IA06]
+  H --> I[Save candidate mapping and policy versions]
+  I --> J[Submit candidate for validation - IA06]
 ```
 
-The catalog design must specify whether role-only mappings are permitted, how mapping validation is performed, and how catalog status and system ownership are versioned and coordinated.
+Candidate definitions are not business roles and cannot be selected or assigned. The catalog design must specify whether role-only mappings are permitted, how mapping validation is performed, and how system ownership is versioned and coordinated.
 
 ### IA05: Configure External-Onboarding Manager Route
 
@@ -138,36 +140,34 @@ flowchart TD
 
 This setting identifies the responsible Manager for external onboarding. The Manager is the inviter and approves initial business roles at submission; it is not a separate approval stage. It does not route user-submitted additional-role requests, which resolve the requested role's System Owner and explicitly assigned Delegates. Direct System Owner grants do not use this route.
 
-### IA06: Validate Draft Catalog Entry
+### IA06: Validate Candidate and Create Business Role
 
 ```mermaid
 flowchart TD
-  A[IGA Administrator selects draft entry] --> B[Check active system and accountable owner]
+  A[IGA Administrator selects candidate definition] --> B[Check active system and accountable owner]
   B --> C[Check owner status and mapped groups]
   C --> D[Check configured app roles belong to selected system]
   D --> E[Check eligibility and duration settings]
   E --> F{All checks pass?}
-  F -->|No| G[Reject validation and resolve prerequisites]
-  F -->|Yes| H[Set entry status to validated]
-  H --> I[Entry may be used in eligible request paths]
+  F -->|No| G[Reject candidate; no business role is created]
+  F -->|Yes| H[Create business role in the catalog]
+  H --> I[Role may be used in eligible request paths]
 ```
 
-Validation makes a catalog entry requestable subject to current authorization and policy checks; it does not grant access.
+Only a valid candidate becomes a business role; it is requestable subject to current authorization and policy checks and validation does not grant access.
 
-### IA07: Retire Catalog Entry
+### IA07: Remove Business Role from Catalog
 
 ```mermaid
 flowchart TD
-  A[IGA Administrator selects catalog entry] --> B{Entry already retired?}
-  B -->|Yes| C[Reject command]
-  B -->|No| D[Check active governance assignments and pending governance requests]
-  D --> E{Blocking governance records exist?}
-  E -->|Yes| F[Reject retirement and resolve blockers]
-  E -->|No| G[Set catalog status to retired]
-  G --> H[Entry is no longer available for new validated-role requests]
+  A[IGA Administrator selects existing business role] --> B[Check active governance assignments and pending governance requests]
+  B --> C{Blocking governance records exist?}
+  C -->|Yes| D[Reject removal and resolve blockers]
+  C -->|No| E[Remove role from current catalog]
+  E --> F[Role is unavailable for new requests; retain historical assignment references]
 ```
 
-The guard is scoped to governance records; it is not a complete inventory of onboarding grants or external access. Retirement does not delete role definitions or itself revoke grants.
+The guard is scoped to governance records; it is not a complete inventory of onboarding grants or external access. Removing a role does not revoke existing grants; historical assignment references remain for audit.
 
 ### IA09: Inspect Directory Users and System Roles
 
@@ -205,7 +205,7 @@ Retries are bounded. Unknown outcomes are reconciled before missing grant reason
 - The Manager approves initial business roles at submission for external onboarding and internal-user requests; for internal requests, the Manager must be authorized and independent of the subject. Each affected System Owner independently approves system access roles. Internal Member creation waits until all affected system-role decisions resolve.
 - User-submitted additional-role requests receive one approval from the requested role's System Owner or an explicitly assigned Delegate; the requester cannot approve their own request. System Owners may separately grant roles directly for owned systems. No Manager or IGA Administrator approval stage applies to either additional-role path.
 - System, ownership, catalog, approval policy and governance transactions are stored separately; changes across them are not one atomic transaction.
-- Catalog retirement checks specified governance records and does not prove that every onboarding or external access path is removed.
+- Catalog role removal checks specified governance records and does not prove that every onboarding or external access path is removed.
 - Provider read-back must be authoritative for the connector's declared scope. The product must distinguish incomplete effective-access visibility from verified outcomes and retain immutable evidence under an approved retention policy.
 
 ## 6. References

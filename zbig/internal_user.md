@@ -1,5 +1,7 @@
 # Internal User Process Document
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This document defines target internal-user processes, including Manager-submitted internal-user requests, role approvals, Member creation and the retirement of a selected existing Guest. It also covers internal users' additional-role requests and separate System Owner grants.
@@ -59,7 +61,7 @@ flowchart LR
   member -->|Receives approved grant reasons| appRoles
 ```
 
-The Manager selects and approves business roles in the internal-user request. Each affected System Owner independently approves or rejects system access roles for their system before Member creation. After creation, users may request additional business roles for approval by the requested role's System Owner or an explicitly assigned Delegate, or a System Owner may separately grant a validated role for a system they own. Assigning a business role does not grant a governance persona.
+The Manager selects and approves existing business roles in the internal-user request. Each affected System Owner independently approves or rejects system access roles for their system before Member creation. After creation, users may request additional business roles for approval by the requested role's System Owner or an explicitly assigned Delegate, or a System Owner may separately grant an existing business role for a system they own. Assigning a business role does not grant a governance persona.
 
 ## 3. Interaction Tables
 
@@ -71,7 +73,7 @@ Each action ID has a matching process flow in section 4. Automatic assignment ex
 | --- | --- | --- |
 | Manager | zbig internal-user onboarding | **I02:** Submit an internal-user request, select identity details and roles, and approve business roles at submission. |
 | System Owner or explicitly assigned Delegate for same-person conflict | zbig internal-user approvals | **I02:** Independently approve or reject system access roles for owned systems. |
-| Internal user | zbig governance | **I04:** Request an additional validated business role for themselves (shared flow BUR01). |
+| Internal user | zbig governance | **I04:** Request an additional business role for themselves (shared flow BUR01). |
 | System Owner or explicitly assigned Delegate | zbig governance approvals | **I05:** Approve or reject the request for an owned system (shared flow BUR02); this is the only approval stage. |
 | System owner | zbig governance | **I07:** Attest or revoke an internal-user assignment for an owned system (shared flow AR01). |
 | IGA Administrator | zbig administration and governance | **I08:** Monitor or retry eligible failed operations (shared flow AR03). |

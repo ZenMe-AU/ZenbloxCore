@@ -1,10 +1,12 @@
 # Business Roles Process Document
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This document defines target business-role catalog configuration, assignment during identity creation, and additional role grants by System Owners. It includes actions by the people who configure, assign, review and support those processes.
 
-A **business role** is an assignable catalog entry for one governed system. It maps to directory groups and optionally application roles on that system's service principal. It is not a zbig governance persona, system ownership or an individual system application role. Manual internal-user baseline groups are separate from the business-role catalog.
+A **business role** exists only when its catalog definition and mappings are valid for one governed system. An invalid or incomplete draft is not a business role and cannot be selected. A business role maps to directory groups and optionally application roles on that system's service principal. It is not a zbig governance persona, system ownership or an individual system application role. Manual internal-user baseline groups are separate from the business-role catalog.
 
 ## 2. Business Context Diagram
 
@@ -25,7 +27,7 @@ flowchart LR
     directory[Entra directory]
     store[(Azure Table Storage and immutable evidence store)]
   end
-  igaAdmin -->|Configure systems, validate and retire roles, and retry operations| portal
+  igaAdmin -->|Configure systems, create and remove roles, and retry operations| portal
   internal -->|View assigned access and status| portal
   external -->|Accept invitation and view assigned access| portal
   owner -->|Create Members, grant business roles and approve system roles| portal
@@ -66,17 +68,16 @@ flowchart TD
   assignment -->|May grant| appRole
 ```
 
-An entry has an ID, name, system, mappings, eligibility, default and maximum duration, mapping version and status. Catalog policy must decide whether mappings require a group, permit application roles alone, or support both. Onboarding owner approval is resolved from the selected system's active owner assignment; per-role owner or delegate routing is not part of this target process. Grant reasons are tracked per onboarding case or governance assignment, so removing one reason must not remove another valid reason for the same grant.
+An existing role has an ID, name, system, mappings, eligibility, duration policy and mapping version. Invalid or incomplete definitions do not appear in the catalog as roles. Catalog policy must decide whether mappings require a group, permit application roles alone, or support both. Onboarding owner approval is resolved from the selected system's active owner assignment; per-role owner or delegate routing is not part of this target process. Grant reasons are tracked per onboarding case or governance assignment, so removing one reason must not remove another valid reason for the same grant.
 
 ### Seeded Examples
 
 | Business role | Governed system | groups | Initial state |
 | --- | --- | --- | --- |
-| Finance analyst | Finance Suite | `grp-finance-read`, `grp-finance-reporting` | Validated |
-| Payroll administrator | Payroll System | `grp-payroll-admin` | Validated |
-| Vendor collaboration workspace | Vendor Workspace | `grp-vendor-workspace` | Draft |
+| Finance analyst | Finance Suite | `grp-finance-read`, `grp-finance-reporting` | Exists |
+| Payroll administrator | Payroll System | `grp-payroll-admin` | Exists |
 
-These are illustrative examples. Finance analyst and Payroll administrator are modeled as mutually incompatible for the planned SoD policy. The examples include group mappings; application-role mappings may be added when approved by the catalog design.
+These are illustrative examples of roles that exist and are valid. Finance analyst and Payroll administrator are modeled as mutually incompatible for the planned SoD policy. The examples include group mappings; application-role mappings may be added when approved by the catalog design.
 
 ## 3. Interaction Tables
 
@@ -86,11 +87,11 @@ Each action ID has a matching process flow in section 4. Automatic assignment ex
 
 | User | System | Description |
 | --- | --- | --- |
-| IGA Administrator | zbig administration and governance | **B01-B05, B16:** Configure systems, actors, roles and onboarding Manager eligibility; validate or retire catalog entries; monitor and retry eligible operations (shared flow AR03). |
+| IGA Administrator | zbig administration and governance | **B01-B05, B16:** Configure systems, actors, role definitions and onboarding Manager eligibility; create or remove catalog roles; monitor and retry eligible operations (shared flow AR03). |
 | Manager, including a System Owner acting as inviter | zbig onboarding | **B06:** Start an external-user case, select business roles and approve them at submission. |
 | External user | zbig onboarding | **B07:** Accept the invitation required for onboarding role fulfillment. |
-| System Owner | zbig governance | **B11:** Grant an additional validated business role for an owned system to an existing internal or external user (shared flow BR01). |
-| Internal user or External user | zbig governance | **B12:** Request an additional validated business role for themselves (shared flow BUR01). |
+| System Owner | zbig governance | **B11:** Grant an additional business role for an owned system to an existing internal or external user (shared flow BR01). |
+| Internal user or External user | zbig governance | **B12:** Request an additional business role for themselves (shared flow BUR01). |
 | System Owner or explicitly assigned Delegate | zbig governance approvals | **B13:** Approve or reject the additional business-role request for an owned system; this is the only approval stage. |
 | System owner | zbig governance | **B14:** Attest or revoke a business-role assignment for an owned system (shared flow AR01). |
 | Assessor | zbig governance | **B15:** Plan and assess a campaign, then investigate flagged assignments (shared flow AS01). |
@@ -125,21 +126,21 @@ flowchart TD
 
 System ownership does not follow from a business-role name or assignment. Onboarding approval uses the active owner assigned to the catalog entry's system; no separate role-level approver is configured.
 
-### B02: Configure Draft Business Role
+### B02: Configure a Candidate Role Definition
 
 ```mermaid
 flowchart TD
-  A[IGA Administrator opens governance configuration] --> B[Create entry or select existing draft]
+  A[IGA Administrator opens governance configuration] --> B[Create or select a candidate definition]
   B --> C[Choose system, groups, optional app roles, eligibility and durations]
   C --> D[Resolve System owner from the system registry]
   D --> E{Input, system and concurrency valid?}
-  E -->|No| F[Reject and correct or reload]
-  E -->|Yes| G[Persist draft mapping and catalog policy]
+  E -->|No| F[Reject candidate; correct or reload]
+  E -->|Yes| G[Save candidate definition for validation]
   G --> H[Update mapping version when group or app-role mappings change]
-  H --> I[Make draft available for IGA Administrator validation - B04]
+  H --> I[Submit candidate for validation - B04]
 ```
 
-Only drafts can be edited. The catalog design must define supported group and application-role mappings and how definitions are validated against provider resources. System ownership, catalog state, and the tenant-level Manager route require coordinated versioning. The SoD policy model and its administration workflow remain design decisions.
+Candidate definitions are not business roles and cannot be selected or assigned. The catalog design must define supported group and application-role mappings and how definitions are checked against provider resources. System ownership, catalog state, and the tenant-level Manager route require coordinated versioning. The SoD policy model and its administration workflow remain design decisions.
 
 ### B03: Configure Onboarding Manager Route
 
@@ -154,42 +155,40 @@ flowchart TD
 
 This setting identifies the responsible Manager for external onboarding. The Manager is the inviter and approves selected initial business roles at submission; it does not create a separate Manager task. A later user request resolves the requested role's System Owner and any explicitly assigned Delegate for approval. The separate System Owner grant is initiated by the owner.
 
-### B04: Validate Draft Role
+### B04: Validate Candidate and Create Business Role
 
 ```mermaid
 flowchart TD
-  A[IGA Administrator selects draft entry] --> B[Check active system and System owner]
+  A[IGA Administrator selects candidate definition] --> B[Check active system and System owner]
   B --> C[Check active system owner, group and app-role mappings]
   C --> D[Check requester eligibility and duration settings]
   D --> E{All checks pass?}
-  E -->|No| F[Reject validation; resolve prerequisites]
-  E -->|Yes| G[Set catalog status to validated]
+  E -->|No| F[Reject candidate; no business role is created]
+  E -->|Yes| G[Create business role in the catalog]
   G --> H[Role is available to eligible request paths]
 ```
 
 Availability is still subject to current actor, policy, system and other workflow checks. The Manager selects and approves initial business roles during external onboarding and Manager-submitted internal-user requests. For an internal-user request, the Manager must be authorized and independent of the subject; self-approval is rejected. Affected System Owners independently decide system access roles for their systems; Member creation waits until all such decisions resolve. A System Owner can grant additional business roles only for systems they own.
 
-### B05: Retire Role
+### B05: Remove Business Role from Catalog
 
 ```mermaid
 flowchart TD
-  A[IGA Administrator selects catalog entry] --> B{Already retired?}
-  B -->|Yes| C[Reject command]
-  B -->|No| D[Check active governance assignments and pending governance requests]
-  D --> E{Any blocking access or requests?}
-  E -->|Yes| F[Reject retirement; resolve them first]
-  E -->|No| G[Set catalog status to retired]
-  G --> H[Entry is no longer available for new validated-role requests]
+  A[IGA Administrator selects existing business role] --> B[Check active governance assignments and pending governance requests]
+  B --> C{Any blocking access or requests?}
+  C -->|Yes| D[Reject removal; resolve them first]
+  C -->|No| E[Remove role from current catalog]
+  E --> F[Role is unavailable for new requests; retain historical assignment references]
 ```
 
-Retirement must check active assignments and pending requests within its declared scope. It must not be presented as removing existing entitlements or as a complete inventory unless all relevant providers and grant paths are covered.
+Removal must check active assignments and pending requests within its declared scope. It does not remove existing entitlements or provide a complete inventory unless all relevant providers and grant paths are covered.
 
 ### B06: Submit Manager-Approved Business Roles During External Onboarding
 
 ```mermaid
 flowchart TD
   A[Manager starts manager-linked external case] --> B[Enter identity, purpose and expiry]
-  B --> C[Select validated business roles and separately select system access roles]
+  B --> C[Select existing business roles and separately select system access roles]
   C --> D{Case, roles and Manager eligibility valid?}
   D -->|No| E[Reject input or resolve prerequisites]
   D -->|Yes| F[Manager approves business roles at submission]

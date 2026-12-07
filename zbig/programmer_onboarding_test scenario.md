@@ -1,14 +1,16 @@
 # Programmer Onboarding Test Scenario
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This target scenario covers a programmer's identity and access onboarding, including an optional initial period as an external Guest before employment as an internal user. Recruitment, employment contracts, payroll and equipment provisioning are outside its scope. The people, systems, roles and mappings below are illustrative test data, not existing catalog entries or deployed integrations.
 
-The Programmer is joining the organization. Their Manager requests an enabled internal Member account and initial access. The request includes the validated **Developer collaboration** business role for the example Source Control system, mapped to a directory group, and separate system access roles: **Repository contributor** for Source Control and **Development environment user** for Development Platform. Each system has a different accountable System Owner, independent of the Manager and Programmer. No existing Guest is selected in this scenario.
+The Programmer is joining the organization. Their Manager requests an enabled internal Member account and initial access. The request includes the existing **Developer collaboration** business role for the example Source Control system, mapped to a directory group, and separate system access roles: **Repository contributor** for Source Control and **Development environment user** for Development Platform. Each system has a different accountable System Owner, independent of the Manager and Programmer. No existing Guest is selected in this scenario.
 
 In the Guest-first scenario, the Programmer initially joins as an external user. The Manager creates an external-user invitation and case with a business purpose and expiry, approves the selected business role and requests separate system access roles. The Programmer accepts the invitation and receives a Guest account and approved external access. Later, after the Programmer accepts employment, the Manager starts a separate internal-user request and selects that Guest to prefill the available person details. After the new Member is created and verified, zbig removes the selected Guest's case and governance grants and disables the Guest. This is not a conversion or an identity-object link between the Guest and Member.
 
-Before submission, the Manager must be authorized, the identity details and requested roles must be valid, the business role and its mappings must be validated, and each system must have an eligible owner. The configured baseline groups are separate from the business-role catalog. Directory, application and evidence integrations are target capabilities subject to deployment design; this document does not assert that they are implemented.
+Before submission, the Manager must be authorized, the identity details and requested roles must be valid, the business role must exist in the catalog, and each system must have an eligible owner. The configured baseline groups are separate from the business-role catalog. Directory, application and evidence integrations are target capabilities subject to deployment design; this document does not assert that they are implemented.
 
 ## 2. Business Context Diagram
 
@@ -87,7 +89,7 @@ The outcome is successful only when the Member, actor association, intended gran
 ```mermaid
 flowchart TD
   A[Manager starts external-user invitation and case] --> B[Enter the Programmer's external email, purpose, location and expiry]
-  B --> C[Select validated business role and separate system access roles]
+  B --> C[Select existing business role and separate system access roles]
   C --> D{Manager, case, roles and approvers valid?}
   D -->|No| E[Reject input or resolve prerequisites]
   D -->|Yes| F[Manager approves business role at submission]
@@ -142,7 +144,7 @@ flowchart TD
   B -->|Yes| C1[Select Guest and prefill available person details]
   C0 --> C[Select location and enabled account status]
   C1 --> C
-  C --> D[Select validated business role and separate system access roles]
+  C --> D[Select existing business role and separate system access roles]
   D --> E{Manager, identity, roles and uniqueness valid?}
   E -->|No| F[Reject or correct request]
   E -->|Yes| G[Manager approves business role at submission]

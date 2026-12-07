@@ -1,5 +1,7 @@
 # Assessor Process Document
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This document defines the target Assessor campaign and finding processes: planning a campaign, certifying or flagging assigned items, and investigating findings by resolving them or requesting assignment revocation.

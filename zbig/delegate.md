@@ -1,5 +1,7 @@
 # Delegate Process Document
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This document defines the target process for a Delegate in zbig. A Delegate is an explicitly assigned person for a governed system who may decide that system's external-onboarding or internal-request system-access role stage in the narrowly defined same-person conflict fallback, or approve a user-submitted additional business-role request for that system.

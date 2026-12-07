@@ -1,5 +1,7 @@
 # 4. Business Context & Architectural Diagrams
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## Business context
 
 An **employee** is a human identity with a direct employment relationship to the tenant organization and an authoritative HR record. Full-time, part-time, and fixed-term classifications are separate HR-source attributes, not identity types or automatic access grants. Contractors and vendor personnel are non-employees and require an accountable Manager, purpose, and engagement dates. **External Users** authenticate with their home identity provider and require an accountable Manager and expiry. The Manager is both the assigned business Manager and sponsor for External User access. Non-human identities are machine principals, not employees.

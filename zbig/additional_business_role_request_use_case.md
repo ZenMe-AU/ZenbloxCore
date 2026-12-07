@@ -1,12 +1,14 @@
 # Additional Business Role Request Use Case
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
-This use case describes how an internal or external user requests a validated additional business role for themselves after identity creation. The accountable System Owner for the requested role's system, or an explicitly assigned independent Delegate, approves the request. The Manager and IGA Administrator are not approvers in this request path.
+This use case describes how an internal or external user requests an existing additional business role for themselves after identity creation. The accountable System Owner for the requested role's system, or an explicitly assigned independent Delegate, approves the request. The Manager and IGA Administrator are not approvers in this request path.
 
 Initial business roles are selected during identity creation: with the invitation for an external user, or during internal Member creation. The System Owner may also grant additional business roles directly for systems they own through the separate [Business Role Grant Process](additional_business_role_grants.md#br01-grant-additional-business-role-to-an-existing-user). That owner-initiated path is distinct from this user-requested path.
 
-A business role is a catalog entry for one governed system, mapped to groups and optionally application roles. It is not a zbig governance persona, system ownership or an individual system role.
+A business role exists only when its definition and mappings are valid in the catalog. It maps to groups and optionally application roles for one governed system. It is not a zbig governance persona, system ownership or an individual system role.
 
 **Simulation boundary:** the local actor selector is not production authentication. Identities, catalog entries, requests, decisions and directory writes are local prototype data. The current prototype's business-role request flow requires System Owner and IGA Administrator decisions; it does not yet implement the single System Owner or explicitly assigned Delegate approval described here.
 
@@ -16,7 +18,7 @@ A business role is a catalog entry for one governed system, mapped to groups and
 - **Approver:** the accountable System Owner for the requested role's system, or an explicitly assigned Delegate who is independent from the requester.
 - **Fulfillment:** zbig governance workflow and background worker.
 - The requester is active and bound to an enabled Member or Guest.
-- The requested business role is validated, available to the requester and not already granted.
+- The requested business role exists, is available to the requester and is not already granted.
 - For an external requester, the Guest is linked to an accepted, current onboarding case, which supplies the engagement end date.
 - The requested role belongs to one governed system with an active accountable System Owner. Any Delegate approver is explicitly assigned to that system and independent from the requester.
 
@@ -24,7 +26,7 @@ A business role is a catalog entry for one governed system, mapped to groups and
 
 | User | System | Description |
 | --- | --- | --- |
-| Internal user or External user | zbig governance | **BUR01:** Request a validated business role for their own identity, with justification and duration. |
+| Internal user or External user | zbig governance | **BUR01:** Request an existing business role for their own identity. |
 | System Owner or explicitly assigned Delegate | zbig governance approvals | **BUR02:** Approve or reject the request. This is the only approval decision. |
 | Background worker | zbig governance | Fulfill an owner-approved request and verify its mapped grants. |
 
@@ -34,7 +36,7 @@ A business role is a catalog entry for one governed system, mapped to groups and
 
 ```mermaid
 flowchart TD
-  A[Internal or external user selects a validated business role] --> B[Enter justification and requested duration]
+  A[Internal or external user selects an existing business role] --> B[Submit request; fixture may omit justification and requested duration]
   B --> C[Resolve owner and assigned delegates for the role's system]
   C --> D{Requester, role and approver eligible?}
   D -->|No| E[Reject request with reason]
@@ -48,7 +50,7 @@ flowchart TD
   J --> K[Route to the System Owner or an eligible assigned Delegate]
 ```
 
-For external users, the Guest must remain linked to an accepted, current onboarding case, and the requested expiry cannot exceed the case expiry or engagement end. Expiry is bounded by the requested duration and applicable policy dates. The API resolves the accountable System Owner from the requested role's system and rechecks ownership, explicit Delegate assignment, approver independence, eligibility, mapping version, existing access and conflicts when the decision is made and when fulfillment is processed.
+For external users, the Guest must remain linked to an accepted, current onboarding case, and any assignment expiry cannot exceed the case expiry or engagement end. Effective expiry follows applicable policy; fixture requests may omit a requested duration. The API resolves the accountable System Owner from the requested role's system and rechecks ownership, explicit Delegate assignment, approver independence, eligibility, mapping version, existing access and conflicts when the decision is made and when fulfillment is processed.
 
 The request is routed to the requested role's System Owner or an explicitly assigned Delegate for BUR02. The requester cannot approve their own request. Do not route it to the requester's Manager or IGA Administrator. A System Owner may also initiate a separate direct-grant process.
 
@@ -75,7 +77,7 @@ The System Owner or explicitly assigned Delegate is the only approver. Fulfillme
 - **System Owner or Delegate rejects:** record the decision and reason; no grant is created.
 - **No eligible System Owner or Delegate:** keep the request pending or reject it according to tenant policy; do not substitute the Manager or IGA Administrator.
 - **External case is ended, expired or no longer accepted:** reject or cancel the request and do not fulfill it.
-- **Role mapping, eligibility, duration or separation-of-duties check changes:** reject or return the request for a new submission; do not fulfill against stale approval conditions.
+- **Role mapping, eligibility, applicable expiry or separation-of-duties check changes:** reject or return the request for a new submission; do not fulfill against stale approval conditions.
 - **Directory write or read-back fails or is unknown:** retain operation status for reconciliation or retry; do not mark the assignment verified.
 
 ## 6. Controls and Limitations
@@ -83,7 +85,7 @@ The System Owner or explicitly assigned Delegate is the only approver. Fulfillme
 - A user may request roles only for their own active, eligible identity.
 - External requests require an enabled Guest bound to the active external actor and an accepted, non-cancelled, unexpired onboarding case. The requested expiry must remain within the case and engagement limits.
 - Internal requests require an enabled Member.
-- The requester supplies justification and duration; server-side validation enforces role eligibility, duration, expiry, duplicate access and separation-of-duties policy.
+- Fixture requests may omit justification and requested duration. Server-side validation still enforces role eligibility, applicable expiry, duplicate access and separation-of-duties policy.
 - Approval is by the requested role's accountable System Owner or an explicitly assigned Delegate who is independent from the requester. The Manager and IGA Administrator are not approvers. Direct System Owner grants to existing users are a separate process, not an approval stage for this request.
 - Local directory read-back and mutable operation records do not establish production enforcement, complete effective-access visibility or immutable evidence.
 

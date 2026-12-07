@@ -1,5 +1,7 @@
 # System Owner Process Document
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This document defines the System Owner's target responsibilities, including independent per-system approval of external and internal onboarding system access roles, approval of user-submitted additional business-role requests, and direct grants to existing users. The scope includes internal Member requests, scoped reviews, and lifecycle operations.
@@ -79,7 +81,7 @@ Source authentication, provider permissions, connector coverage, and evidence re
 ```mermaid
 flowchart TD
   A[Manager starts a manager-linked case] --> B[Enter external identity, purpose and expiry]
-  B --> C[Select validated business roles and separately select system access roles]
+  B --> C[Select existing business roles and separately select system access roles]
   C --> D{Case, roles and Manager eligibility valid?}
   D -->|No| E[Reject or correct input]
   D -->|Yes| F[Manager approves business roles at submission]
@@ -153,7 +155,7 @@ flowchart TD
   H -->|Yes| J[Return decisions to I02 for Member creation]
 ```
 
-The Manager approves business roles at submission; each System Owner decides only system access roles for their system. A rejection affects only that system's roles. The owner-side approver must differ from the initiating Manager and the internal-user subject. If the Manager is also the affected System Owner, only an explicitly assigned Delegate may decide, and that Delegate must differ from the Manager and subject. SO04 records decisions; I02 creates the Member only after all affected system decisions resolve. I02 creates and verifies the Member before it removes grants from and disables a selected Guest. If Member creation fails, the selected Guest remains unchanged. Ordinary external onboarding remains a separate invitation flow. After creation, internal users may request additional roles through the System Owner or an explicitly assigned Delegate under SO07, or a System Owner may grant validated roles for systems they own through SO11.
+The Manager approves business roles at submission; each System Owner decides only system access roles for their system. A rejection affects only that system's roles. The owner-side approver must differ from the initiating Manager and the internal-user subject. If the Manager is also the affected System Owner, only an explicitly assigned Delegate may decide, and that Delegate must differ from the Manager and subject. SO04 records decisions; I02 creates the Member only after all affected system decisions resolve. I02 creates and verifies the Member before it removes grants from and disables a selected Guest. If Member creation fails, the selected Guest remains unchanged. Ordinary external onboarding remains a separate invitation flow. After creation, internal users may request additional roles through the System Owner or an explicitly assigned Delegate under SO07, or a System Owner may grant existing business roles for systems they own through SO11.
 
 ### SO06: Submit and Process Lifecycle Events
 
@@ -185,7 +187,7 @@ Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_req
 
 ```mermaid
 flowchart TD
-  A[User submits a request for a validated role] --> B[Resolve the role's system owner and explicitly assigned delegates]
+  A[User submits a request for an existing role] --> B[Resolve the role's system owner and explicitly assigned delegates]
   B --> C[Route to one eligible approver]
   C --> D{Approver active, in scope, independent and request current?}
   D -->|No| E[Keep pending or reject; do not grant]
@@ -249,7 +251,7 @@ The owner governance audit view contains the actor's own command receipts, not a
 
 ### SO11: Grant an Additional Business Role
 
-Shared flow: [BR01: Grant Additional Business Role to an Existing User](additional_business_role_grants.md#br01-grant-additional-business-role-to-an-existing-user). The System Owner selects an existing active Member or accepted Guest and a validated business role for a system they own. This is a separate owner-initiated grant path; user-submitted requests require a separate `SO07` approval decision. External Guests must remain associated with an accepted, current onboarding case.
+Shared flow: [BR01: Grant Additional Business Role to an Existing User](additional_business_role_grants.md#br01-grant-additional-business-role-to-an-existing-user). The System Owner selects an existing active Member or accepted Guest and an existing business role for a system they own. This is a separate owner-initiated grant path; user-submitted requests require a separate `SO07` approval decision. External Guests must remain associated with an accepted, current onboarding case.
 
 ## 5. Controls and Limitations
 

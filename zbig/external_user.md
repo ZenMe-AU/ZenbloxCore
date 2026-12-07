@@ -1,5 +1,7 @@
 # External User Process Document
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This document describes the intended external-user processes: manager-linked onboarding, invitation acceptance, initial business-role approval, system access approval, owner-granted role additions, reviews and expiry. It includes the people who initiate, approve, administer or support those processes, not only actions performed by the external user.
@@ -54,7 +56,7 @@ flowchart LR
   guest -->|Receives approved grant reasons| appRoles
 ```
 
-The Manager who invites the external user selects and approves initial business roles in the same submission. System access roles are selected separately and require an independent decision from each affected system's owner. If the inviter/Manager is also an affected System Owner, only an authorized Delegate explicitly assigned to that system may provide the independent owner-side approval; the Delegate must differ from the inviter/Manager and the External User. If no eligible Delegate is available, only that system's roles remain pending. After the Guest is created, the external user may request additional business roles through the [request process](additional_business_role_request.md#additional-business-role-request-process); the requested role's System Owner or explicitly assigned Delegate decides the request. A System Owner can also grant a validated role for a system they own through [BR01: Grant Additional Business Role to an Existing User](additional_business_role_grants.md#br01-grant-additional-business-role-to-an-existing-user). User status follows [US01: View Personal Status](user_self_service.md#us01-view-personal-status).
+The Manager who invites the external user selects and approves initial business roles in the same submission. System access roles are selected separately and require an independent decision from each affected system's owner. If the inviter/Manager is also an affected System Owner, only an authorized Delegate explicitly assigned to that system may provide the independent owner-side approval; the Delegate must differ from the inviter/Manager and the External User. If no eligible Delegate is available, only that system's roles remain pending. After the Guest is created, the external user may request additional business roles through the [request process](additional_business_role_request.md#additional-business-role-request-process); the requested role's System Owner or explicitly assigned Delegate decides the request. A System Owner can also grant an existing business role for a system they own through [BR01: Grant Additional Business Role to an Existing User](additional_business_role_grants.md#br01-grant-additional-business-role-to-an-existing-user). User status follows [US01: View Personal Status](user_self_service.md#us01-view-personal-status).
 
 ## 3. Interaction Tables
 
@@ -67,7 +69,7 @@ Each action ID has a matching process flow in section 4. Automated expiry is des
 | Manager, including a System Owner acting as inviter | zbig onboarding | **E01:** Create an external-user case, select initial business roles and system access roles, and approve the business roles at submission. |
 | External user | zbig onboarding | **E02:** Accept the invitation and provide profile details. |
 | System owner | zbig onboarding approvals | **E04:** Independently approve or reject system access roles for an owned system. |
-| External user | zbig governance | **E06:** Request an additional validated business role for themselves (shared flow BUR01); approval follows the System Owner or assigned Delegate flow BUR02. |
+| External user | zbig governance | **E06:** Request an additional business role for themselves (shared flow BUR01); approval follows the System Owner or assigned Delegate flow BUR02. |
 | System owner | zbig governance | **E09:** Attest or revoke an external-user assignment for an owned system (shared flow AR01). |
 | IGA Administrator | zbig administration and governance | **E11:** Monitor or retry eligible failed operations (shared flow AR03). |
 
@@ -90,7 +92,7 @@ Provider coverage, invitation delivery, read-back guarantees, and evidence reten
 ```mermaid
 flowchart TD
   A[Manager starts invitation and onboarding case] --> B[Enter external identity, purpose, location and expiry]
-  B --> C[Select validated business roles and separate system access roles]
+  B --> C[Select existing business roles and separate system access roles]
   C --> D{Case, roles and approvers valid?}
   D -->|No| E[Reject input or resolve prerequisites]
   D -->|Yes| F[Manager approves selected business roles in this submission]

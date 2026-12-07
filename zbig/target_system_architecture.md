@@ -1,5 +1,7 @@
 # zbig Target System Architecture and Process Document
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This document describes the proposed architecture and target business processes for the planned zbig application. It covers external and internal users, governance personas, business roles, systems and system roles, and the interactions between them. Technology choices and integrations remain subject to the decisions and approvals in the [blueprint](initial_blueprint.md) and [business context](initial_businesscontext.md).
@@ -157,14 +159,14 @@ Each action ID has a corresponding process flow in section 5. A row can include 
 
 | User | System | Description |
 | --- | --- | --- |
-| IGA Administrator | zbig portal, administration and governance | **P02-P04, P14:** Configure systems, actors, business roles and approval routing; validate or retire catalog entries; monitor and retry eligible operations (shared flow AR03). |
+| IGA Administrator | zbig portal, administration and governance | **P02-P04, P14:** Configure systems, actors, business roles and approval routing; create roles from valid definitions or remove roles from the catalog; monitor and retry eligible operations (shared flow AR03). |
 | Manager, including a System Owner acting as inviter | zbig onboarding | **P05:** Start a manager-linked external-user case, choose and approve business roles, and select system access roles. |
 | External user | zbig onboarding | **P06:** Accept an invitation and provide the requested profile details. |
 | System owner | zbig onboarding approvals | **P07:** Independently approve or reject system access roles for an owned system. |
 | Manager | zbig internal-user onboarding | **P08:** Start an internal-user request, supply or select identity details, and approve business roles at submission. |
 | System Owner or explicitly assigned Delegate for same-person conflict | zbig internal-user approvals | **P08:** Independently approve or reject system access roles for owned systems. |
 | System owner | zbig governance | **P09:** Grant an additional business role for an owned system to an existing internal or external user (shared flow BR01). |
-| Internal user; External user | zbig governance | **P10:** Request an additional validated business role for themselves (shared flow BUR01). |
+| Internal user; External user | zbig governance | **P10:** Request an additional existing business role for themselves (shared flow BUR01). |
 | System Owner or explicitly assigned Delegate | zbig governance approvals | **P11:** Approve or reject a user-submitted additional-role request for an owned system (shared flow BUR02); this is the only approval stage. |
 | System owner | zbig governance | **P12:** Attest or revoke an assignment for an owned system (shared flow AR01). |
 | Assessor | zbig portal and governance API | **P13:** Plan a review campaign, certify or flag assignments, and investigate findings (shared flow AS01). |
@@ -235,7 +237,7 @@ flowchart TD
 ```mermaid
 flowchart TD
   A[Manager starts case and acts as inviter] --> B[Enter external identity, purpose and expiry]
-  B --> C[Select validated business roles and separate system access roles]
+  B --> C[Select existing business roles and separate system access roles]
   C --> D{Server validates case, scope and roles?}
   D -->|No| E[Reject or correct case]
   D -->|Yes| F[Manager approves business roles at submission]
@@ -339,7 +341,7 @@ Shared flow: [BR01: Grant Additional Business Role to an Existing User](addition
 
 ### P10: Request Additional Business Role
 
-Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). An internal or external user can request a validated business role for themselves. External requests require an accepted, current onboarding case, and the requested expiry must remain within the case and engagement limits.
+Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). An internal or external user can request an existing business role for themselves. External requests require an accepted, current onboarding case, and any assignment expiry must remain within the case and engagement limits.
 
 ### P11: System Owner or Delegate Decision for Additional Business Role
 

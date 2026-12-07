@@ -1,10 +1,12 @@
 # Business Role Grant Process Document
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This document defines the direct System Owner path for granting an additional business role to an existing internal or external user for a system they own. It is separate from the user's option to request a role for themselves through the owner/delegate approval flow in [additional_business_role_request.md](additional_business_role_request.md). Initial business roles are selected during identity creation: with the invitation for an external user, or during internal Member creation.
 
-A business role is a catalog entry for one governed system. It is distinct from a system role, which is an application role defined on that system's service principal, and from a zbig governance persona. The System Owner can grant only validated business roles for systems they own. System access roles selected during external onboarding follow the per-system approval flow in the System Owner process.
+A business role exists only when its definition and mappings are valid in the catalog. It is distinct from a system role, which is an application role defined on that system's service principal, and from a zbig governance persona. The System Owner can grant only existing business roles for systems they own. System access roles selected during external onboarding follow the per-system approval flow in the System Owner process.
 
 ## 2. Business Context
 
@@ -21,7 +23,7 @@ flowchart LR
     directory[Microsoft Entra connector]
     state[(Azure Table Storage and immutable evidence store)]
   end
-  owner -->|Grant a validated role to an existing user| portal
+  owner -->|Grant an existing business role to a user| portal
   portal --> api
   api --> catalog
   api -->|Record grant and queue fulfillment| worker
@@ -35,7 +37,7 @@ flowchart LR
 
 | User | System | Description |
 | --- | --- | --- |
-| System Owner | zbig governance | **BR01:** Grant a validated business role for a system they own to an existing internal or external user. |
+| System Owner | zbig governance | **BR01:** Grant an existing business role for a system they own to an existing internal or external user. |
 | Background worker | zbig governance | Fulfill the owner-authorized grant and verify its mapped assignments. |
 
 ## 4. Process Flow
@@ -44,8 +46,8 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  A[System Owner selects an existing internal or external identity] --> B[Select a validated business role for an owned system]
-  B --> C[Provide business justification and any required duration]
+  A[System Owner selects an existing internal or external identity] --> B[Select an existing business role for an owned system]
+  B --> C[Optional fixture inputs: justification and requested duration]
   C --> D{Owner scope, identity, eligibility and policy valid?}
   D -->|No| E[Reject grant and resolve prerequisites]
   D -->|Yes| F[Check duplicate access, conflicts, mapping and expiry]
@@ -63,7 +65,7 @@ The System Owner must own the role's system. The identity must be active and eli
 ## 5. Controls and Limitations
 
 - Initial business roles are assigned during invitation or Member creation. After creation, a user may request an additional role for themselves through the self-service request process, or a System Owner may use this direct grant path for an owned system.
-- The System Owner is restricted to validated roles for owned systems; the target identity must be active and eligible.
+- The System Owner is restricted to existing business roles for owned systems; the target identity must be active and eligible.
 - External targets must be linked to an accepted, non-cancelled, unexpired manager-linked case. Grant expiry remains bounded by applicable engagement and case dates.
 - This process grants business roles only; it does not approve separately requested system roles.
 - Provider read-back must be authoritative for the connector's declared scope; incomplete effective-access visibility must be disclosed, and operation evidence must be immutable and attributable.

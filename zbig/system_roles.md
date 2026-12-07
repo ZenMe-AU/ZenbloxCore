@@ -1,5 +1,7 @@
 # Systems and System Roles Process Document
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This document defines governed systems and system roles, including independent System Owner decisions during external onboarding and Manager-requested internal-user creation, plus owner grants of additional business roles.
@@ -10,7 +12,7 @@ Here, a **system role** means an application role defined on a system's service 
 
 - Decide whether application-role definitions are managed independently or through business-role catalog entries.
 - Decide whether a catalog mapping may contain only application roles, only groups, or a combination, and define validation against the selected provider.
-- Treat catalog retirement separately from deleting provider role definitions or revoking existing grants; define each lifecycle and approval path.
+- Treat removing a business role from the catalog separately from deleting provider role definitions or removing existing grants; retain historical assignment references.
 - Treat example systems and role values such as `Reader` as illustrative until resource owners approve the production catalog.
 
 ## 2. Business Context Diagram
@@ -79,9 +81,9 @@ Each action ID has a matching process flow in section 4. Automatic expiry and ma
 
 | User | System | Description |
 | --- | --- | --- |
-| IGA Administrator | zbig administration, catalog and governance | **S01-S04, S14:** Configure systems and role mappings; validate or retire catalog entries; monitor and retry eligible operations (shared flow AR03). |
+| IGA Administrator | zbig administration, catalog and governance | **S01-S04, S14:** Configure systems and role definitions; create roles from valid mappings or remove roles from the catalog; monitor and retry eligible operations (shared flow AR03). |
 | System owner | zbig governance | **S06:** Grant an additional business role for an owned system to an existing internal or external user (shared flow BR01). |
-| Internal user or External user | zbig governance | **S07:** Request an additional validated business role for themselves (shared flow BUR01). |
+| Internal user or External user | zbig governance | **S07:** Request an additional business role for themselves (shared flow BUR01). |
 | System Owner or explicitly assigned Delegate | zbig governance approvals | **S08:** Approve or reject the request for an owned system (shared flow BUR02); this is the only approval stage. |
 | Manager, including a System Owner acting as inviter | zbig onboarding | **S09:** Select and approve business roles and select separate system access roles for an external-user case. |
 | Manager | zbig internal-user onboarding | **S16:** Submit an internal-user request and approve business roles at submission. |
@@ -98,7 +100,7 @@ Each action ID has a matching process flow in section 4. Automatic expiry and ma
 | --- | --- | --- |
 | zbig portal | zbig API | Sends authenticated system, catalog, directory, snapshot and command requests. |
 | zbig governance configuration | system registry | Resolves the selected active system and its service-principal ID. |
-| zbig governance configuration | Microsoft Entra and provider connectors | Validates group and application-role definitions for draft catalog mappings. |
+| zbig governance configuration | Microsoft Entra and provider connectors | Checks group and application-role definitions before a candidate becomes a business role. |
 | zbig onboarding workflow | Microsoft Entra connector | Creates the Guest on acceptance and writes approved system-role grant reasons independently per system, then verifies them. |
 | zbig internal-user workflow | Microsoft Entra and provider connectors | Waits for all system-role decisions before Member creation; after verification, removes grants from and disables a selected Guest. |
 | zbig governance workflow | Provider connectors | Writes or removes assignment-specific grant reasons and verifies provider outcomes. |
@@ -125,48 +127,46 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  A[IGA Administrator creates or edits draft business role] --> B[Select active system and provide at least one group]
+  A[IGA Administrator creates or edits a candidate definition] --> B[Select active system and provide at least one group]
   B --> C[Optionally enter application-role values for that system]
   C --> D[Set eligibility and durations; owner comes from system registry]
   D --> E{Input, system and concurrency valid?}
   E -->|No| F[Reject and correct or reload]
   E -->|Yes| G[Ensure groups and app-role definitions for service principal]
-  G --> H[Persist draft mapping and catalog policy]
+  G --> H[Save candidate mapping and catalog policy]
   H --> I[Increment mapping version when mapped groups or app roles change]
-  I --> J[Make draft available for validation - S03]
+  I --> J[Make candidate available for validation - S03]
 ```
 
-Only drafts can be edited. The display name of a seeded application role is its configured value. Catalog mappings, system ownership, and the onboarding Manager route are stored separately and are not one atomic cross-table transaction.
+Candidate definitions are not business roles and cannot be selected. The display name of a seeded application role is its configured value. Catalog mappings, system ownership, and the onboarding Manager route are stored separately and are not one atomic cross-table transaction.
 
-### S03: Validate Mapping
+### S03: Validate Candidate and Create Business Role
 
 ```mermaid
 flowchart TD
-  A[IGA Administrator selects draft entry] --> B[Check active system and owner]
+  A[IGA Administrator selects candidate definition] --> B[Check active system and owner]
   B --> C[Check active system owner and mapped groups]
   C --> D[Check each app role exists on selected service principal]
   D --> E[Check eligibility and duration settings]
   E --> F{All checks pass?}
-  F -->|No| G[Reject validation; resolve prerequisites]
-  F -->|Yes| H[Set business-role entry to validated]
+  F -->|No| G[Reject candidate; no business role is created]
+  F -->|Yes| H[Create business role in the catalog]
 ```
 
-Validation makes the catalog entry eligible for request paths; it does not assign an application role to a user.
+Only a valid candidate becomes a business role eligible for request paths; creation does not assign an application role to a user.
 
-### S04: Retire Business-Role Mapping
+### S04: Remove Business Role from Catalog
 
 ```mermaid
 flowchart TD
-  A[IGA Administrator selects catalog entry] --> B{Already retired?}
-  B -->|Yes| C[Reject command]
-  B -->|No| D[Check active governance assignments and pending governance requests]
-  D --> E{Any blocking access or requests?}
-  E -->|Yes| F[Reject retirement; resolve them first]
-  E -->|No| G[Set business-role entry to retired]
-  G --> H[Entry no longer available for new validated-role requests]
+  A[IGA Administrator selects existing business role] --> B[Check active governance assignments and pending governance requests]
+  B --> C{Any blocking access or requests?}
+  C -->|Yes| D[Reject removal; resolve them first]
+  C -->|No| E[Remove role from current catalog]
+  E --> F[Role is unavailable for new requests; retain historical assignment references]
 ```
 
-The guard checks governance records, not a complete inventory of onboarding grants or external access. Retirement does not delete the underlying app-role definition or independently revoke grants.
+The guard checks governance records, not a complete inventory of onboarding grants or external access. Removing a business role does not delete the underlying app-role definition or independently revoke grants.
 
 Internal actors are automatically associated with their verified Members during [internal-user onboarding](internal_user.md#i02-request-and-create-internal-user). Association does not itself grant an application role. External actors link to their Guest on invitation acceptance. Users may request additional business roles for themselves through S07; a System Owner may separately grant roles through S06.
 
@@ -176,7 +176,7 @@ Shared flow: [BR01: Grant Additional Business Role to an Existing User](addition
 
 ### S07: Request Additional Business Role
 
-Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). An internal or external user can request a validated business role for themselves; the requested role's System Owner or an explicitly assigned Delegate approves through BUR02.
+Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). An internal or external user can request an existing business role for themselves; the requested role's System Owner or an explicitly assigned Delegate approves through BUR02.
 
 ### S08: System Owner Decision
 
@@ -186,7 +186,7 @@ Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_req
 
 ```mermaid
 flowchart TD
-  A[Manager starts manager-linked external case] --> B[Select validated business roles and separate system access roles]
+  A[Manager starts manager-linked external case] --> B[Select existing business roles and separate system access roles]
   B --> C{Case, mappings, Manager and system owners valid?}
   C -->|No| D[Reject input or resolve prerequisites]
   C -->|Yes| E[Manager approves business roles at submission]
@@ -300,8 +300,8 @@ Case expiry and assignment expiry must be distinct, durable workflows. Define ti
 - A system role is scoped by tenant and service principal; a business role maps to a system and may bundle groups and application roles. Neither grants the System owner persona.
 - The backend must check authenticated actors, tenant scope, ownership, approval independence, eligibility and current policies. Governance commands use idempotency keys and snapshot versions; stale writes are rejected.
 - For external onboarding and internal-user requests, the Manager approves business roles at submission. Each affected System Owner independently approves or rejects only system access roles for their system; the Manager cannot approve that system access. Internal Member creation waits until all affected system-role decisions resolve.
-- External onboarding creates and links the Guest on invitation acceptance. A separate internal-user request sends no invitation, creates the Member after all decisions resolve, and retires a selected Guest only after Member creation and verification.
-- Policy, system ownership and governance state require coordinated version checks so concurrent changes cannot silently invalidate commands. Role retirement is distinct from deleting an application role or revoking existing grants.
+- External onboarding creates and links the Guest on invitation acceptance. A separate internal-user request sends no invitation, creates the Member after all decisions resolve, and removes a selected Guest only after Member creation and verification.
+- Policy, system ownership and governance state require coordinated version checks so concurrent changes cannot silently invalidate commands. Removing a business role from the catalog is distinct from deleting an application role or revoking existing grants.
 - Provider reads, writes and evidence must reflect the declared connector scope. Unsupported access paths remain unresolved and must not be reported as removed; decision and operation evidence must be immutable and attributable.
 
 ## 7. References

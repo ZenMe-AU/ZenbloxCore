@@ -1,5 +1,7 @@
 # User Self-Service Process Document
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This document defines how internal and external users will view their own scoped identity, request, assignment and operation status in the planned application. The flow is shared; identity-specific onboarding details are shown only when applicable.

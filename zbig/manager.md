@@ -1,5 +1,7 @@
 # Manager Process Document
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This document defines the Manager's target responsibilities in zbig: sponsoring External Users, initiating internal-user requests, and approving initial business roles at submission. System Owners or their explicitly assigned Delegates approve user-submitted additional business-role requests and decide system access roles for their systems.
@@ -59,7 +61,7 @@ flowchart LR
 ```mermaid
 flowchart TD
   A[Manager starts an External User case] --> B[Enter identity, purpose, location and engagement expiry]
-  B --> C[Select validated initial business roles]
+  B --> C[Select existing initial business roles]
   C --> D[Separately select system access roles]
   D --> E{External identity, Manager authority, role eligibility and expiry valid?}
   E -->|No| F[Reject or correct input]

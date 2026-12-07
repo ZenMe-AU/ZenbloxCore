@@ -2,6 +2,8 @@
 
 Status: proposed | 24 November 2026 | Audience: identity architects, security engineers, and implementers
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 This specification extends [the zbig blueprint](initial_blueprint.md). It describes a target design, not deployed functionality. The numbered citations in the request did not include source URLs; links below identify the actual Microsoft documentation used. Validate tenant, national cloud, SKU, API availability, service limits, and preview status before deployment. Examples use the global cloud and Microsoft Graph v1.0 unless noted.
 
 ## 1. Entra ID Architecture Overview & Topology

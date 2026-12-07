@@ -1,5 +1,7 @@
 # Internal and External User Access Review Process Document
 
+> **Current mode: fixture.** Fixture simulations may relax checks and omit justifications or requested assignment durations; include expiry timestamps when testing expiry. This is not a production security change: do not relax authentication, tenant/actor authorization, ownership, approver independence, SoD, or provider verification in production.
+
 ## 1. Purpose and Scope
 
 This document defines the shared target access-review process for internal and external users. System Owners review active governance assignments for systems they own and record an attestation or initiate revocation. Failed operations and assignment expiry follow shared governance handling. User status viewing is documented in [user_self_service.md](user_self_service.md).
