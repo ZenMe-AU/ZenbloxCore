@@ -143,7 +143,7 @@ Candidate definitions are not business roles and cannot be selected or assigned.
 
 ### B03: Manager Attestation for Access Review
 
-Manager relationships are used only for manager attestations when required by an access review. See the [Manager Relationship Process](manager.md) and [Access Review Process](access_review.md#ar02-manager-attests-a-managed-persons-assignment).
+Manager relationships are used only for manager attestations when required by an access review. See the [Manager Relationship and Activities Process](manager.md) and [Access Review Process](access_review.md#ar02-manager-attests-a-managed-persons-assignment).
 
 ### B04: Validate Candidate and Create Business Role
 

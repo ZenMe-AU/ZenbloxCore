@@ -1,38 +1,38 @@
-# Manager Process Document
+# Manager Relationship and Activities Process
 
-> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
+> **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Automated role and assignment expiry is out of scope. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
-This document defines the Manager's target responsibilities in zbig: sponsoring External Users, initiating internal-user requests, and approving initial business roles at submission. System Owners or their explicitly assigned Delegates approve user-submitted additional business-role requests and decide system access roles for their systems.
+This document defines how a manager relationship is established during onboarding and how managers act after that relationship exists. A person onboarding request is submitted by an authenticated internal user; before the subject identity is created, that submitter is not the subject's manager. The request records `submittedByIdentityId`. When onboarding creates a new subject identity, it sets that identity's `managerIdentityId` to the submitter's identity ID. Once that relationship is persisted, the submitter is the subject's manager and can perform manager activities for that identity.
 
-A Manager is an authoritative identity association resolved from HR or the accepted external-user onboarding case. It is a governance persona and is distinct from a business role, system role, and System Owner. Manager authority must be checked at the time a command is submitted or fulfilled.
+Manager is a relationship between people, not a governance persona or assignable role. A manager is an internal user whose identity is referenced by another identity's `managerIdentityId`. This relationship is distinct from business roles, system roles, and System Owner authority. For an identity that already exists, onboarding does not silently replace its manager relationship; changes are handled through the relationship-maintenance process below.
 
 ## 2. Business Context Diagram
 
 ```mermaid
 flowchart LR
-  manager[Manager]
-  internal[Internal user]
+  internalUser[Authenticated internal user]
   external[External user]
   owner[System Owner]
-  delegate[Authorized system delegate]
   subgraph zbig[Planned zbig application]
     portal[Portal]
     api[API and workflow services]
     worker[Background worker]
     state[(Azure Table Storage and immutable evidence store)]
   end
-  internal -->|Request additional business role| portal
-  external -->|Request additional business role| portal
-  manager -->|Start external invitations or internal-user requests; approve business roles| portal
-  owner -->|Approve user role requests, decide system access and grant or attest owned-system roles| portal
-  delegate -->|Resolve same-person onboarding owner conflict| portal
+  internalUser -->|Submit onboarding; approve initial business roles| portal
+  internalUser -->|After identity creation and manager-linking, perform manager activities| portal
+  external -->|Accept invitation and use assigned access| portal
+  owner -->|Decide system access and review owned-system assignments| portal
   portal -->|Authenticated snapshots and commands| api
+  api -->|Create identity and set managerIdentityId from submitter| state
   api -->|Persist cases, requests, decisions and operations| state
   api -->|Queue provisioning and verification| worker
   worker --> state
 ```
+
+The two internal-user arrows represent the same person at different stages. Manager activities are available only after the subject identity has been created and linked to that person's identity.
 
 ## 3. Interaction Tables
 
@@ -40,105 +40,115 @@ flowchart LR
 
 | User | System | Description |
 | --- | --- | --- |
-| Manager | zbig onboarding | **M01:** Start a manager-linked external-user case and approve selected initial business roles at submission. |
-| Manager | zbig internal-user onboarding | **M02:** Submit an internal-user request, supply or select identity details, and approve business roles at submission. |
-| Manager | zbig external-user governance | **M03:** Maintain the Manager association for an External User case. |
-| Manager | zbig lifecycle | **M04:** Respond to lifecycle changes and review moves or leavers affecting their direct reports. |
+| Authenticated internal user | zbig external-user onboarding | **M01:** Submit an external-user case and approve initial business roles; when a new identity is created on acceptance, link its manager property to the submitter. |
+| Authenticated internal user | zbig internal-user onboarding | **M02:** Submit an internal-user request and approve initial business roles; when a new identity is created, link its manager property to the submitter. |
+| Manager of an existing identity | zbig identity governance | **M03:** Maintain or update the manager relationship through an authoritative source or approved identity-change process. |
+| Manager of an existing identity | zbig lifecycle | **M04:** Respond to validated lifecycle changes affecting identities linked to them. |
+| Manager of an existing identity | zbig access review | **M05:** Provide manager attestation when an access review requires it. |
 
 ### Table 2: System-to-System Interactions
 
 | System | System | Description |
 | --- | --- | --- |
-| zbig portal | zbig API | Sends authenticated Manager commands; the API rechecks tenant, identity association and command authority. |
-| zbig API | Authoritative HR or onboarding case | Resolves the current Manager for an internal user or a fixed accepted Manager for an external user. |
-| zbig API | Azure Table Storage and evidence store | Persists sponsorship, requests, decisions, effective dates and attributable evidence. |
+| zbig portal | zbig API | Sends authenticated onboarding and manager-activity commands; the API checks tenant, submitter identity and any current manager relationship required by the activity. |
+| zbig API | Onboarding case and authoritative identity source | Uses the authenticated submitter for onboarding; sets the new identity's manager reference at creation and resolves later relationship changes from the authoritative source. |
+| zbig API | Azure Table Storage and evidence store | Persists submitter identity, manager links and versions, requests, decisions, lifecycle events and attributable evidence. |
 | zbig onboarding and governance workflows | Provider connectors | Applies approved grants and reports verified or failed fulfillment outcomes. |
 
 ## 4. Process Flows
 
-### M01: Start External User Onboarding and Approve Initial Business Roles
+### M01: Submit External User Onboarding and Approve Initial Business Roles
 
 ```mermaid
 flowchart TD
-  A[Manager starts an External User case] --> B[Enter identity, purpose and location]
+  A[Authenticated internal user starts an External User case] --> B[Enter identity, purpose and location]
   B --> C[Select existing initial business roles]
   C --> D[Separately select system access roles]
-  D --> E{External identity, Manager authority and role eligibility valid?}
+  D --> E{Submitter authorized; identity and role data valid?}
   E -->|No| F[Reject or correct input]
-  E -->|Yes| G[Manager approves business roles at submission]
+  E -->|Yes| G[Submitter approves business roles and case records submittedByIdentityId]
   G --> H[Issue invitation]
   H --> I[Route system access roles to each affected System Owner]
-  I --> J{System Owner and Manager resolve to the same person?}
-  J -->|Yes| K[Route to explicitly assigned Delegate for that system]
-  J -->|No| L[Use accountable System Owner]
-  K --> M[External user accepts invitation - E02]
-  L --> M
-  M --> N[Apply Manager-approved business roles]
+  I --> J[System Owners decide independently]
+  H --> K[External user accepts invitation - E02]
+  J --> K
+  K --> L[Create Guest and new human identity]
+  L --> M[Set identity.managerIdentityId to submittedByIdentityId]
+  M --> N[Apply submitter-approved business roles]
   M --> O[Apply independently approved system roles]
 ```
 
-The Manager is the sponsor and the inviting approver for the initial business roles. The approval occurs at submission; it does not create a separate Manager task. A Manager cannot independently approve a system's system-access roles merely because the Manager started the case. Those roles require the accountable System Owner or, only when that owner is also the inviter/Manager, an explicitly assigned, authorized Delegate for the affected system. The Delegate must differ from the inviter/Manager and the External User. If no eligible Delegate is available, that system's roles remain pending. Business-role grants do not wait for system-owner decisions.
+At submission, the authenticated internal user approves initial business roles as the submitter, not as the subject's Manager. The case records that submitter independently from the subject identity, which does not exist yet. On invitation acceptance, when the new identity is created, set `managerIdentityId` to the recorded submitter identity; only then does the submitter become the subject's Manager. Affected System Owners independently decide system access roles. If the submitter is also an affected System Owner, another assigned System Owner must decide; without one, only that system's roles remain pending. Business-role grants do not wait for system-owner decisions.
 
-The external invitation and onboarding case retain the Manager association. Cancellation and Manager association changes affect access according to fixture workflow rules.
+If acceptance resolves to an identity that already exists, do not overwrite its current manager relationship as a side effect of onboarding. Any authorized relationship change follows M03/M04. Manager-link creation or updates do not themselves grant access or remove existing grants.
 
 ### M02: Submit Internal-User Request and Approve Business Roles
 
 ```mermaid
 flowchart TD
-  A[Manager starts an internal-user request] --> B{Existing External User for this person?}
+  A[Authenticated internal user starts an internal-user request] --> B{Existing External User for this person?}
   B -->|Yes| C[Select Guest from search and copy all available person details]
   B -->|No| D[Enter name, surname, telephone number and external email]
   C --> E[Select location, account status, business roles and system access roles]
   D --> E
-  E --> F{Manager authorized and independent of subject; identity, roles and uniqueness valid?}
+  E --> F{Submitter authorized and differs from subject; identity, roles and uniqueness valid?}
   F -->|No| G[Reject or correct request]
-  F -->|Yes| H[Manager approves business roles at submission]
+  F -->|Yes| H[Submitter approves business roles and request records submittedByIdentityId]
   H --> I[Route system access roles to each System Owner]
-  I --> J[System Owners decide independently; use assigned Delegate only for same-person conflict]
+  I --> J[System Owners decide independently]
   J --> K{All system-role decisions resolved?}
   K -->|No| L[Keep request pending; do not create Member]
   L --> J
-  K -->|Yes| M[Continue to Member creation and Guest retirement under I02]
+  K -->|Yes| M{New human identity or existing Guest identity?}
+  M -->|New| N[Create identity and set managerIdentityId to submittedByIdentityId]
+  M -->|Existing Guest| O[Keep current manager relationship; update only through M03/M04]
+  N --> P[Continue to Member creation and Guest retirement under I02]
+  O --> P
 ```
 
-The Manager must be authorized and differ from the internal-user subject; self-approval is rejected. The Manager approves business roles only. Each affected System Owner decides only system access roles for that system; a rejection affects only that system. The owner-side approver must differ from the Manager and internal-user subject. If the Manager is also the affected System Owner, only an explicitly assigned Delegate may decide, and that Delegate must differ from the Manager and subject. No invitation or acceptance step applies. Member creation waits until all system-role decisions resolve; provisioning and selected-Guest retirement follow I02. Manual entry does not automatically match or retire a Guest by email.
+At submission, the authenticated internal user approves initial business roles as the submitter, not as an already-existing Manager of the subject. The request records `submittedByIdentityId`; the subject may have no identity or `managerIdentityId` yet. If onboarding creates a new identity, set its `managerIdentityId` to the submitter's identity ID. If an existing Guest identity is selected, preserve its manager relationship unless an authorized update is processed through M03/M04. Each affected System Owner decides only system access roles for that system; a rejection affects only that system. The owner-side approver must differ from the submitter and subject. If the submitter is also an affected System Owner, another assigned System Owner must decide. No invitation or acceptance step applies. Member creation waits until all system-role decisions resolve; provisioning and selected-Guest retirement follow I02. Manual entry does not automatically match or retire a Guest by email. Manager activities for the new subject begin only after its identity-to-manager link is created.
 
-### M03: Maintain External User Case Association
+### M03: Maintain Manager Identity Association
 
 ```mermaid
 flowchart TD
-  A[External onboarding case becomes active] --> B[Record Manager sponsor]
-  B --> C{Manager or case association changed?}
-  C -->|No| D[Keep current association]
-  C -->|Yes| E[Revalidate sponsorship and policy]
-  E -->|Missing or invalid| F[Reject or quarantine new grants]
-  E -->|Valid| G[Update association and preserve attributable evidence]
+  A[Receive authoritative manager change or approved identity update] --> B[Resolve subject identity and proposed internal Manager identity]
+  B --> C{Source, tenant and identities valid?}
+  C -->|No| D[Reject or hold for reconciliation]
+  C -->|Yes| E[Update subject.managerIdentityId and relationship version]
+  E --> F[Record attributable evidence]
+  F --> G[Re-evaluate pending manager activities against current link]
 ```
 
-The Manager is accountable for the External User's purpose. A changed or removed Manager association does not automatically remove grants; an authorized user must initiate the applicable cancellation or revocation workflow.
+This process maintains the identity relationship, not the onboarding submitter or approval record. The subject's current `managerIdentityId` must refer to an active internal identity in the same tenant. A relationship change does not retroactively rewrite completed approvals or attestations and does not automatically remove grants; access changes use their own authorized workflows.
 
 ### M04: Respond to Manager-Related Lifecycle Changes
 
 ```mermaid
 flowchart TD
-  A[HR or onboarding lifecycle event changes a Manager association] --> B[Validate event and resolve old and new Manager]
+  A[HR or approved identity lifecycle event changes a Manager association] --> B[Validate event and resolve old and new Manager identities]
   B --> C{Change accepted?}
   C -->|No| D[Hold ambiguous or invalid change]
-  C -->|Yes| E[Update current Manager association]
-  E --> F[Recompute pending requests and future eligibility]
-  F --> G[Escalate requests that cannot be reassigned]
+  C -->|Yes| E[Update managerIdentityId and relationship version through M03]
+  E --> F[Re-route pending manager activities to the current Manager]
+  F --> G[Keep completed decisions and access grants unchanged]
 ```
 
-Manager changes do not retroactively rewrite existing approvals. Pending user-submitted role requests recheck their current state and applicable onboarding-case eligibility; Manager changes do not create Manager approval authority for those requests.
+The authenticated internal submitter remains the approver recorded on an onboarding request even after becoming the subject's Manager. A later manager change does not transfer or rewrite that submitter approval. Pending access-review manager attestations must use the current relationship; other pending onboarding or business-role requests are not routed to a Manager solely because of this relationship.
+
+### M05: Attest in a Required Access Review
+
+Shared process: [AR02: Manager Attests a Managed Person's Assignment](access_review.md#ar02-manager-attests-a-managed-persons-assignment). The acting internal user must match the subject's current `managerIdentityId`. This activity is available only after that relationship exists, is required only when specified by the review, and is additional to the System Owner's decision.
 
 ## 5. Controls and Limitations
 
-- zbig must resolve Manager authority from authoritative HR or the accepted external-user case, not a client-supplied display name.
-- Manager associations are resolved from the current authoritative employee record or accepted external-user case for sponsorship and onboarding purposes. They do not determine approver authority for additional business-role requests.
-- Manager approval covers business roles only for external onboarding and internal-user requests. In internal-user requests, the Manager must be authorized and independent from the subject. System access roles require an independent decision from each affected System Owner, or an explicitly assigned Delegate for that system only when the owner is also the initiating Manager. Internal Member creation waits until all affected system-role decisions resolve.
-- Manager commands must recheck Manager identity, tenant scope, case/request version and policy before recording an onboarding or sponsorship change.
-- Missing Manager associations, ended external cases and stale requests must fail closed or remain pending according to policy.
-- Manager approval of initial external business roles is not evidence of verified provisioning. Provider write and read-back outcomes remain separate operational states.
+- A new onboarding submitter is not the subject's Manager before the subject identity exists. Do not require `managerIdentityId` to authorize onboarding; record `submittedByIdentityId` separately.
+- When onboarding creates a new subject identity, set `managerIdentityId` to the authenticated submitter's identity ID as part of identity creation. The submitter becomes Manager only after that link is persisted.
+- For an existing identity selected through a Guest account, do not replace its current Manager implicitly. Process any manager change through the authoritative relationship-update flow.
+- Manager activities require a current, same-tenant relationship to an active internal identity. Recheck that relationship when authorizing manager-specific commands, including required access-review attestation.
+- Changes to the manager relationship do not retroactively alter onboarding approvals, completed attestations, or existing access grants. Pending manager activities use the current relationship; access removal requires its own authorized workflow.
+- Initial business-role approval is recorded against the authenticated onboarding submitter. System access roles require an independent decision from each affected System Owner; if the submitter is also an owner, another assigned System Owner decides.
+- Approval and identity-link evidence are distinct from provisioning outcomes. Provider write and read-back results remain separately visible.
 
 ## 6. References
 
@@ -147,5 +157,5 @@ Manager changes do not retroactively rewrite existing approvals. Pending user-su
 - [Additional Business Role Request Process](additional_business_role_request.md)
 - [Additional Business Role Request Use Case](additional_business_role_request_use_case.md)
 - [System Owner process](system_owner.md)
-- [Delegate process](delegate.md)
+- [Access review process](access_review.md)
 - [Target blueprint](initial_blueprint.md)
