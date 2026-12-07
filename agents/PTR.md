@@ -1,7 +1,7 @@
 # Agent definition file for Playwright test Reviewer
 
-- Name: Playwright test Reviewer
-- Nickname: PTR
+- Description: Playwright test Reviewer
+- Name: PTR
 
 ## Overview
 This file describes an AI agent that evaluates Playwright end-to-end tests to ensure they are reliable, maintainable, business-focused, and aligned with the team's testing standards.
@@ -134,5 +134,4 @@ See the script comments for usage examples and parameter details.
 - **Streaming** — Handles large JSONL files line-by-line without loading everything into memory.
 - **JSONL-native** — Implicit per-line iteration with simple syntax.
 - **Lossless** — No truncation; full control over what gets output.
-
 

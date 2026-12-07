@@ -1,26 +1,30 @@
+<#
+.SYNOPSIS
+Copies agent definitions into GitHub agent files.
+.DESCRIPTION
+Each root-level Markdown definition must have non-empty "- Name:" and
+"- Description:" fields. They become the generated YAML front matter.
+.PARAMETER DestinationDirectory
+Directory for generated files. Defaults to .github/agents in the repository.
+#>
+param(
+    [string]$DestinationDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) '.github/agents')
+)
+
 $ErrorActionPreference = 'Stop'
 
-$destinationDirectory = Join-Path (Split-Path -Parent $PSScriptRoot) '.github/agents'
-[System.IO.Directory]::CreateDirectory($destinationDirectory) | Out-Null
+[System.IO.Directory]::CreateDirectory($DestinationDirectory) | Out-Null
 
 Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.md' | ForEach-Object {
     $source = $_
     $content = [System.IO.File]::ReadAllText($source.FullName)
-    $nameMatch = [regex]::Match($content, '(?m)^-\s*Name:\s*(.+?)\s*$')
-    $name = if ($nameMatch.Success) {
-        $nameMatch.Groups[1].Value.Trim()
-    } else {
-        $source.BaseName
+    $nameMatch = [regex]::Match($content, '(?m)^-[ \t]*Name:[ \t]*(\S[^\r\n]*?)[ \t]*\r?$')
+    $descriptionMatch = [regex]::Match($content, '(?m)^-[ \t]*Description:[ \t]*(\S[^\r\n]*?)[ \t]*\r?$')
+    if (-not $nameMatch.Success -or -not $descriptionMatch.Success) {
+        throw "Agent definition '$($source.FullName)' must have non-empty Name and Description fields."
     }
-
-    $overviewMatch = [regex]::Match($content, '(?ms)^## Overview\s*\r?\n(.*?)(?=^\s*##\s|\z)')
-    $description = $name
-    if ($overviewMatch.Success) {
-        $paragraphMatch = [regex]::Match($overviewMatch.Groups[1].Value.Trim(), '(?s)^(.*?)(?:\r?\n\s*\r?\n|\z)')
-        if ($paragraphMatch.Success -and $paragraphMatch.Groups[1].Value.Trim()) {
-            $description = ($paragraphMatch.Groups[1].Value -replace '\s+', ' ').Trim()
-        }
-    }
+    $name = $nameMatch.Groups[1].Value.Trim()
+    $description = $descriptionMatch.Groups[1].Value.Trim()
 
     $frontMatter = @(
         '---'
@@ -28,7 +32,7 @@ Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.md' | ForEach-Object {
         "description: $($description | ConvertTo-Json -Compress)"
         '---'
     ) -join "`n"
-    $destination = Join-Path $destinationDirectory "$($source.BaseName).agent.md"
+    $destination = Join-Path $DestinationDirectory "$($source.BaseName).agent.md"
     [System.IO.File]::WriteAllText(
         $destination,
         "$frontMatter`n$content",
