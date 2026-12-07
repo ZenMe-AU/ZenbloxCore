@@ -7,6 +7,7 @@ import type { AppContextCardId } from "../../appContext";
 import type { Lifecycle as BaseCardLifecycle, BaseCardContext, BaseCardStateGraph } from "../../components/basecardlifecycle";
 
 export const cardId = "dns_verify_v2" as const;
+export const cardTitle = "Verify DNS domain" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -24,7 +25,7 @@ export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["ca
 
 export const initialCardContext = {
   cardId,
-  title: "Verify DNS domain 2",
+  title: cardTitle,
   prerequisiteIds: [azureLoginCardId, repoCardId, subscriptionCardId, coreInfraCardId],
 } satisfies Omit<BaseCardContext, "lifecycle">;
 

@@ -12,6 +12,7 @@ import type {
 } from "../../components/basecardlifecycle";
 
 export const cardId = "core_infra_v2" as const;
+export const cardTitle = "Private Zeninstaller environment" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -31,7 +32,7 @@ export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["ca
 
 export const initialCardContext = {
   cardId,
-  title: "Private hosting environment 2",
+  title: cardTitle,
   prerequisiteIds: [azureLoginCardId, repoCardId, subscriptionCardId, appRegistrationCardId],
 } satisfies Omit<BaseCardContext, "lifecycle">;
 

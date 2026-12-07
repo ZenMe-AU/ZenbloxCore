@@ -16,6 +16,7 @@ import type { SensitiveToken } from "../../appContext";
 export type GithubAccount = { login: string };
 
 export const cardId = "github_login_v2" as const;
+export const cardTitle = "GitHub Login" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -29,7 +30,7 @@ declare module "../../appContext" {
 
 export const initialCardContext = {
   cardId,
-  title: "GitHub Login 2",
+  title: cardTitle,
   prerequisiteIds: [],
 } satisfies Omit<BaseCardContext, "lifecycle">;
 

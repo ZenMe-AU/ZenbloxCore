@@ -15,6 +15,7 @@ import type { AzureAccount, AzureTenant } from "../../types";
 type AzureLoginIdentity = Pick<AzureAccount, "homeAccountId" | "environment" | "tenantId" | "localAccountId" | "username">;
 
 export const cardId = "azure_login_v2" as const;
+export const cardTitle = "Azure Login" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -27,7 +28,7 @@ declare module "../../appContext" {
 
 export const initialCardContext = {
   cardId,
-  title: "Azure login 2",
+  title: cardTitle,
   prerequisiteIds: [],
 } satisfies Omit<BaseCardContext, "lifecycle">;
 

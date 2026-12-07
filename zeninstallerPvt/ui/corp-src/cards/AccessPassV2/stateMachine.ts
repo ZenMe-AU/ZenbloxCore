@@ -15,6 +15,7 @@ declare module "../../appContext" {
 }
 
 export const cardId = "access_pass_v2";
+export const cardTitle = "Access Pass" as const;
 export const PAGE_SIZE = 200;
 export type StepId = "policy" | "removeMethods" | "rotatePassword" | "tap";
 export type Lifecycle = "loading" | "blocked" | "ready" | "confirming" | StepId | "pass-created" | "complete" | "error";

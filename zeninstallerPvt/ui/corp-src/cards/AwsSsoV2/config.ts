@@ -6,7 +6,7 @@
 import { awsConsoleRoleName, awsSamlProviderName } from "../../config/awsConfig";
 import { APP_SCOPES, CLAIMS_POLICY_SCOPES, GROUPS_SCOPES } from "../../config/azureConfig";
 
-export const AWS_SSO_V2_TITLE = "AWS App Registration 2";
+export const AWS_SSO_V2_TITLE = "AWS App Registration" as const;
 export const AWS_SSO_ADMIN_GROUPS = ["PrivilegedAccounts", "PrivilegedAccountApproved"];
 export const AWS_SSO_SCOPES = [...APP_SCOPES, ...GROUPS_SCOPES, ...CLAIMS_POLICY_SCOPES];
 

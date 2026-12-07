@@ -53,7 +53,7 @@ export const PRIVAVD_GALLERY_RESOURCES = [
   },
 ] as const satisfies readonly PrivAvdResource[];
 
-export const AVD_GALLERY_V2_TITLE = "PAW image gallery 2";
+export const AVD_GALLERY_V2_TITLE = "PAW Image Gallery" as const;
 
 // Terraform's azurerm backend, without use_azuread_auth, reads the state storage account's key.
 const tfStateKeyAccess = (resourceGroup: string, storageAccount: string): ArmRole => ({

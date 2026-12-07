@@ -10,6 +10,7 @@ import { ADMIN_GROUPS } from "./config";
 import { waitingReducer, type CreatedAdmin, type WaitingAdmin } from "./logic";
 
 export const cardId = "create_admin_users_v2" as const;
+export const cardTitle = "Create admin users" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -25,7 +26,7 @@ export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["ca
 
 export const initialCardContext = {
   cardId,
-  title: "Create admin users 2",
+  title: cardTitle,
   prerequisiteIds: [azureLoginCardId, subscriptionCardId],
 } satisfies Omit<BaseCardContext, "lifecycle">;
 

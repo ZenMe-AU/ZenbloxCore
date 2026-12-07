@@ -9,7 +9,7 @@ import type { ArmRole, CardResourceAccessRequest } from "../../types";
 
 export const PRIVAVD_PAW_DIR = "deployPaw";
 export const HOST_POOL_DEFAULT = "paw-hostpool";
-export const PRIVAVD_PAW_TITLE = "PAW Azure Virtual Desktop";
+export const PRIVAVD_PAW_TITLE = "PAW Azure Virtual Desktop" as const;
 export const PRIVAVD_PAW_DESCRIPTION =
   "Deploys the Azure Virtual Desktop host pool and session host from the newest image version replicated to the region.";
 

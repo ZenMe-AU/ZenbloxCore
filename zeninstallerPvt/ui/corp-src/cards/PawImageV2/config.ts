@@ -9,7 +9,7 @@ import { sha256, toHex } from "../../logic/crypto";
 import type { CardResourceAccessRequest } from "../../types";
 
 export const PRIVAVD_IMAGE_DIR = "buildImage";
-export const PRIVAVD_IMAGE_TITLE = "PAW golden image";
+export const PRIVAVD_IMAGE_TITLE = "PAW Golden Image" as const;
 export const PRIVAVD_IMAGE_DESCRIPTION =
   "Builds the Windows 11 privileged access workstation image with Packer and publishes a new version to the gallery. A build takes about an hour.";
 
