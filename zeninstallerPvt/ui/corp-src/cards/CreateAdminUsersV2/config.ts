@@ -45,7 +45,7 @@ export type AdminGroup = {
   roles: GroupRole[];
 };
 
-export const PRIVILEGED_GROUP: "PrivilegedAccounts" = "PrivilegedAccounts";
+export const PRIVILEGED_GROUP = "PrivilegedAccounts" as const;
 
 type AdminGroupsArray = readonly AdminGroup[];
 

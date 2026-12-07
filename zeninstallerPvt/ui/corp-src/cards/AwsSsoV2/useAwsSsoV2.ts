@@ -96,11 +96,11 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
     staleTime: Infinity,
     retry: false,
     queryFn: async (): Promise<{ precheck: Precheck; done: boolean; missingGroups: string[] }> => {
-      if (!(await hasScopeConsent(account!, AWS_SSO_SCOPES, tenantId!))) {
+      if (!(await hasScopeConsent(account!, [...AWS_SSO_SCOPES], tenantId!))) {
         return { precheck: "needs-consent", done: false, missingGroups: [] };
       }
-      const groups = await Promise.all(AWS_SSO_ADMIN_GROUPS.map((name) => getGroupByName(account!, name, tenantId!)));
-      const missingGroups = AWS_SSO_ADMIN_GROUPS.filter((_, index) => !groups[index]);
+      const groups = await Promise.all([...AWS_SSO_ADMIN_GROUPS].map((name) => getGroupByName(account!, name, tenantId!)));
+      const missingGroups = [...AWS_SSO_ADMIN_GROUPS].filter((_, index) => !groups[index]);
       const app = await findAwsSsoApp(account!, AWS_SSO_APP_NAME, tenantId!);
       const done = !!app && missingGroups.length === 0
         && !!(await getAwsSsoSigningCertificate(account!, app.spId, tenantId!))
@@ -150,7 +150,7 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
   }, [precheckQuery]);
   const grant = useCallback(async () => {
     if (!account || !tenantId) return;
-    if (!(await ensureScopeConsent(account, AWS_SSO_SCOPES, tenantId))) {
+    if (!(await ensureScopeConsent(account, [...AWS_SSO_SCOPES], tenantId))) {
       await precheckQuery.refetch();
     }
   }, [account, tenantId, precheckQuery]);
