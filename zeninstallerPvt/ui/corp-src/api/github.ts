@@ -30,6 +30,20 @@ export async function fetchGithubUser(token: string): Promise<{ login: string; i
   return res.json();
 }
 
+// The job page anchored at the first failed step, which GitHub opens with that step's log expanded.
+export async function fetchFailedStepUrl(token: string, account: Account, repo: string, runId: string): Promise<string | null> {
+  const res = await fetch(`${GH}/repos/${account.login}/${repo}/actions/runs/${runId}/jobs`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+  });
+  if (!res.ok) throw await githubResponseError(res, "Could not read the run's jobs");
+  const data = (await res.json()) as { jobs?: { html_url: string; steps?: { number: number; conclusion: string | null }[] }[] };
+  for (const job of data.jobs ?? []) {
+    const step = job.steps?.find((candidate) => candidate.conclusion === "failure");
+    if (step) return `${job.html_url}#step:${step.number}:1`;
+  }
+  return null;
+}
+
 // ─── Provider factory — token injected once, all calls use it via closure ─────
 
 export type RemoteLoginDispatch = {

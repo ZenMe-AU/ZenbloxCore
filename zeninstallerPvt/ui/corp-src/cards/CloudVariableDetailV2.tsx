@@ -8,7 +8,7 @@ import { Box, CircularProgress, Typography } from "@mui/material";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import type { UseGithubVariablesV2 } from "../hooks/useGithubVariablesV2";
-import VariablesCard from "../components/VariablesCard";
+import VariablesCard, { type VariableOptions } from "../components/VariablesCard";
 import ExternalLink from "../components/ExternalLink";
 import RefreshButton from "../components/RefreshButton";
 import SaveButton from "../components/SaveButton";
@@ -33,6 +33,7 @@ type Props = {
   saveHint?: ReactNode | ((draft: { dirty: boolean }) => ReactNode);
   tableHint?: ReactNode; // Rendered under the variable table, above the Save button (e.g. a note on the whole set).
   keyHints?: Partial<Record<string, ReactNode>>; // Note under one variable's row, e.g. where its value comes from.
+  keyOptions?: Partial<Record<string, VariableOptions>>; // Rows picked from a list rather than typed, e.g. a region's VM sizes.
   keyErrors?: Partial<Record<string, string>>; // Per-key external validation error, shown as a row-level error icon.
   populateCounter?: number; // Increment to apply populate values into the draft again, even unchanged (not saved).
   autoSaveCounter?: number; // Increment to auto-apply populate values and immediately save them to GitHub.
@@ -54,6 +55,7 @@ export default function CloudVariableDetailV2({
   saveHint,
   tableHint,
   keyHints,
+  keyOptions,
   keyErrors,
   populateCounter,
   autoSaveCounter,
@@ -155,6 +157,7 @@ export default function CloudVariableDetailV2({
         overwriteWarning
         keyErrors={keyErrors}
         keyHints={keyHints}
+        keyOptions={keyOptions}
         onChange={handleChange}
         onRevert={handleRevert}
       />

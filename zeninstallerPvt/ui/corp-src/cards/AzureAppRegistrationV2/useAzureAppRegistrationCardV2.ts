@@ -312,6 +312,7 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
   // Live check: is the app in this tenant, and does its service principal hold Reader on the subscription?
   const liveRbac = useRbacCheck({ azureAccount: account, spClientId, subscriptionId, tenantId });
   const { status: rbacStatus, missingRoles: rbacMissingRoles, error: rbacError } = liveRbac;
+  if (rbacError) console.error(`[${cardId}] RBAC check error:`, rbacError);
 
   // Name the field after the app GitHub holds, once per saved client id, so a re-run finds that app.
   const nameKey = account && savedClientId ? `${tenantId ?? ""}|${savedClientId}` : null;
@@ -369,6 +370,7 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
   const differsFromGithub = !!ran && (savedClientId !== ran.clientId || savedPlanClientId !== ran.clientId);
   const verified = !!savedClientId && savedPlanClientId === savedClientId && rbacStatus === "ready" && managementAccess.status === "ready";
   const discoveryError = discoveryQuery.error instanceof Error ? discoveryQuery.error.message : null;
+  if (discoveryError) console.error(`[${cardId}] Discovery error:`, discoveryError);
   const baseCardContext = getBaseCardContext(state, {
     unmetCardPrerequisites: unmet,
     blockedSummary,
@@ -403,8 +405,9 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
       azureClientId: done ? savedClientId : null,
+      planClientId: done ? savedPlanClientId : null,
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, done, savedClientId]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, done, savedClientId, savedPlanClientId]);
 
   return {
     baseCardContext,

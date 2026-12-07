@@ -8,9 +8,8 @@ import { Box, Button, ButtonBase, Checkbox, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import type { AppContext } from "../../appContext";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
@@ -25,13 +24,11 @@ import SecurityGroupRow from "./SecurityGroupRow";
 import { box, circle, header } from "./styles";
 import { useCreateAdminUsersV2, type UseCreateAdminUsersV2 } from "./useCreateAdminUsersV2";
 
-type Props = {
-  appCtxStore: AppContext;
-};
 
 const INTRO_POINTS = [
   "Creates the security groups and their roles.",
   "Each admin gets a cloud-only user account and a privileged adm_ account.",
+  "The manager of each user account is added to the PrivilegedAccounts group.",
   "Needs Global Administrator in Entra, and Owner or User Access Administrator on the subscription and the tenant root management group.",
 ];
 
@@ -192,8 +189,8 @@ function CardContentMain({ privateContext }: UseCreateAdminUsersV2) {
   );
 }
 
-function CardEntrypoint({ appCtxStore }: Props) {
-  const { baseCardContext, privateContext } = useCreateAdminUsersV2(appCtxStore);
+function CardEntrypoint({ appCtx }: CardEntrypointProps) {
+  const { baseCardContext, privateContext } = useCreateAdminUsersV2(appCtx);
   return (
     <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} blockedIntro={<Intro />}>
       <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />

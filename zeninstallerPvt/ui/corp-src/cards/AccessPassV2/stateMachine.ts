@@ -36,7 +36,7 @@ type PrivateContext = {
   deliveryConfirmed: Record<string, boolean>;
   completed: Record<string, boolean>;
   cardCompleted: boolean;
-  membership: "checking" | "internal" | "external" | "error";
+  membership: "checking" | "member" | "non-member" | "external" | "error";
   validationPending: boolean;
   currentPage: number;
   pageInput: string;
@@ -97,7 +97,7 @@ export function canTransition(state: State, next: Lifecycle): boolean {
   if (!stateGraph[state.lifecycle].transitions.some((target) => target === next)) return false;
   if (next === "loading" || next === "blocked") return true;
   if (!state.privateContext.identityKey || state.baseCardContext.unmetCardPrerequisites.length > 0) return false;
-  if (next === "complete") return state.privateContext.membership === "internal";
+  if ((next === "confirming" || next === "policy" || next === "complete") && state.privateContext.membership !== "member") return false;
   return next !== "policy" || state.privateContext.photoIdConfirmed;
 }
 
@@ -148,14 +148,14 @@ export function reducer(state: State, event: Event): State {
     case "membership-checked":
       return {
         ...state,
-        lifecycle: state.lifecycle === "complete" && event.membership !== "internal"
+        lifecycle: state.lifecycle === "complete" && event.membership !== "member"
           ? Object.keys(context.passes).length > 0 ? "pass-created" : "ready"
           : state.lifecycle,
         privateContext: { ...context, membership: event.membership },
       };
     case "checked":
       if (state.lifecycle !== "loading") return state;
-      return transition(state, event.error ? "error" : context.cardCompleted && context.membership === "internal" ? "complete"
+      return transition(state, event.error ? "error" : context.cardCompleted && context.membership === "member" ? "complete"
         : Object.keys(context.passes).length > 0 ? "pass-created" : "ready",
         { error: event.error, consentRequired: event.consentRequired });
     case "validated":
@@ -203,22 +203,23 @@ export function reducer(state: State, event: Event): State {
         steps: context.steps.map((step) => step.id === state.lifecycle ? { ...step, status: "error", detail: event.error } : step),
       });
     case "reset":
-      return transition(state, context.cardCompleted && context.membership === "internal" ? "complete"
+      return transition(state, context.cardCompleted && context.membership === "member" ? "complete"
         : Object.keys(context.passes).length > 0 ? "pass-created" : "ready",
         { error: null, consentRequired: false, steps: [], confirmationUserId: null, photoIdConfirmed: false });
     case "delivery-confirmed":
-      if (isRunning(state.lifecycle) || !context.passes[event.userId]) throw new Error("A created pass is required before confirming delivery");
+      if (context.membership !== "member" || isRunning(state.lifecycle) || !context.passes[event.userId]) throw new Error("An internal user with PrivilegedAccounts membership and a created pass is required before confirming delivery");
       return { ...state, privateContext: {
         ...context, deliveryConfirmed: { ...context.deliveryConfirmed, [event.userId]: event.confirmed },
         completed: { ...context.completed, [event.userId]: event.confirmed && !!context.completed[event.userId] },
       } };
     case "mark-complete":
-      if (isRunning(state.lifecycle) || !context.passes[event.userId] || !context.deliveryConfirmed[event.userId]) {
+      if (context.membership !== "member" || isRunning(state.lifecycle) || !context.passes[event.userId] || !context.deliveryConfirmed[event.userId]) {
         throw new Error("Confirm that the user has set up their own sign-in method before marking complete");
       }
       return { ...state, privateContext: { ...context, completed: { ...context.completed, [event.userId]: true } } };
     case "mark-card-complete":
       if (isRunning(state.lifecycle)) throw new Error("Wait for access pass creation to finish before changing card completion");
+      if (context.membership !== "member") throw new Error("An internal user with PrivilegedAccounts membership is required to change card completion");
       if (context.cardCompleted && state.lifecycle !== "complete") {
         if (!context.identityKey || state.baseCardContext.unmetCardPrerequisites.length > 0) {
           throw new Error("Complete Azure login 2 before changing card completion");
@@ -241,7 +242,7 @@ export function reducer(state: State, event: Event): State {
 }
 
 export function getBaseCardContext(state: State) {
-  const lifecycle = state.privateContext.cardCompleted && state.privateContext.membership === "internal" && state.lifecycle !== "loading"
+  const lifecycle = state.privateContext.cardCompleted && state.privateContext.membership === "member" && state.lifecycle !== "loading"
     && state.baseCardContext.unmetCardPrerequisites.length === 0
     ? "complete" : state.lifecycle === "complete" ? "ready" : toBaseCardLifecycle(state.lifecycle);
   const summary = lifecycle === "complete" ? "Card marked complete"

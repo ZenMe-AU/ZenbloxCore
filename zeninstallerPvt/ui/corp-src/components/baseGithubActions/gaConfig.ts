@@ -3,20 +3,12 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { ActionType, ArmRole, CardResourceAccessRequest } from "./types";
-import { readWrite } from "../../config/azureConfig";
+import type { ActionType, CardResourceAccessRequest } from "./types";
 // import { PRIVATE_RESOURCE_GROUP } from "../../logic/naming"; // Deprecated: the terminal backend now only needs a sign-in to its tenant; kept for reference.
 
 // // The remote terminal's storage account (session table) and Web PubSub, from the Remote terminal card.
 // export type TerminalNames = { storageAccount: string; webPubSub: string }; // Deprecated: the terminal backend now only needs a sign-in to its tenant; kept for reference.
 
-const STAGE_RESOURCE_PROVIDERS: Readonly<Record<string, readonly string[]>> = {
-  SubscriptionBudget: ["Microsoft.Consumption"],
-  CloudFront: ["Microsoft.Network"],
-};
-// What must be registered before a stage can plan; the Stage card offers to register what is missing.
-export const stageProviders = (dir: string): readonly string[] => STAGE_RESOURCE_PROVIDERS[dir] ?? [];
-const APP_CONSENT: readonly string[] = [];
 // // Every deploy runs in the remote terminal, whose backend requires these of the caller.
 // const terminalArmRoles = (n: TerminalNames): readonly ArmRole[] => [ // Deprecated: the terminal backend now only needs a sign-in to its tenant; kept for reference.
 //   {
@@ -35,23 +27,6 @@ const APP_CONSENT: readonly string[] = [];
 //     dataActions: ["Microsoft.SignalRService/WebPubSub/*"],
 //   },
 // ];
-const STAGE_ARM_ROLES: Readonly<Record<string, readonly ArmRole[]>> = {
-  SubscriptionBudget: [
-    {
-      scope: "subscription",
-      actions: [...readWrite("Microsoft.Consumption/budgets"), "Microsoft.Consumption/budgets/delete"],
-    },
-  ],
-};
-const STAGE_ENTRA_ROLES: Readonly<Record<string, readonly string[]>> = {};
-
-export const stageAccess = (dir: string): CardResourceAccessRequest => ({
-  resourceProviders: stageProviders(dir),
-  appConsent: APP_CONSENT,
-  // armRoles: [...(STAGE_ARM_ROLES[dir] ?? []), ...terminalArmRoles(terminal)], // Deprecated: the terminal backend now only needs a sign-in to its tenant; kept for reference.
-  armRoles: STAGE_ARM_ROLES[dir] ?? [],
-  entraRoles: STAGE_ENTRA_ROLES[dir] ?? [],
-});
 
 // Terraform state, from the Core infra card.
 export type TfStateNames = { resourceGroup: string; storageAccount: string };

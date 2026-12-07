@@ -3,12 +3,12 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { ComponentProps } from "react";
-import BaseGithubActions from "../../components/baseGithubActions/BaseGithubActions";
+import type { ReactElement } from "react";
+import BaseGithubActions, { type CardEntrypointProps } from "../../components/baseGithubActions/BaseGithubActions";
 import { GA_CLOUDFRONT_STAGE } from "./config";
 
-type Props = Omit<ComponentProps<typeof BaseGithubActions>, "stageDef">;
-
-export default function GaCloudFront(props: Props) {
-  return <BaseGithubActions {...props} stageDef={GA_CLOUDFRONT_STAGE} />;
+function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
+  return <BaseGithubActions appCtx={appCtx} stageDef={GA_CLOUDFRONT_STAGE} />;
 }
+
+export default CardEntrypoint;

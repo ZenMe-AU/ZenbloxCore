@@ -152,10 +152,35 @@ it("checks Entra, creates the missing group and an admin, then is complete", asy
     expect(card().privateContext.steps.filter((step) => step.status === "error")).toEqual([]);
     expect(mocks.createGroup).toHaveBeenCalledTimes(1);
     expect(mocks.createUser.mock.calls.map((call) => call[1].userPrincipalName)).toEqual(["Ann.Lee@corp.onmicrosoft.com", "adm_Ann.Lee@corp.onmicrosoft.com"]);
+    expect(mocks.addGroupMember).toHaveBeenCalledWith(expect.anything(), "id-PrivilegedAccounts", "me", "tenant-1");
+    expect(card().privateContext.steps.find((step) => step.label === "Create Ann.Lee@corp.onmicrosoft.com")?.detail)
+      .toContain("added Max Ng to PrivilegedAccounts");
+    expect(card().privateContext.steps.find((step) => step.label === "Create adm_Ann.Lee@corp.onmicrosoft.com")?.detail)
+      .not.toContain("added Max Ng to PrivilegedAccounts");
     await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "complete", summary: "Admin groups are in Entra" }));
     expect(card().privateContext.admins).toEqual([]);
     expect(card().privateContext.waitingAdmins.map((admin) => admin.status)).toEqual(["preparing"]);
     expect(store.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "complete" });
+  } finally {
+    await unmount();
+  }
+});
+
+it("reports when the selected manager is already in PrivilegedAccounts", async () => {
+  mocks.isGroupMember.mockImplementation(async (_account, groupId: string, memberId: string) => groupId === "id-PrivilegedAccounts" && memberId === "manager");
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext.lifecycle).toBe("ready"));
+    act(() => card().privateContext.updateAdmin(card().privateContext.admins[0].key, {
+      ...ann, manager: { kind: "entra", id: "manager", displayName: "Other Manager", userPrincipalName: "manager@corp.com" },
+    }));
+    await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
+    await act(async () => card().privateContext.run());
+    expect(card().privateContext.steps.find((step) => step.label === "Create Ann.Lee@corp.onmicrosoft.com")?.detail)
+      .toContain("Other Manager already a member of PrivilegedAccounts");
+    expect(mocks.addGroupMember).not.toHaveBeenCalledWith(expect.anything(), "id-PrivilegedAccounts", "manager", "tenant-1");
   } finally {
     await unmount();
   }

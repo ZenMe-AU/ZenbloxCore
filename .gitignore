@@ -17,8 +17,9 @@ dist-ssr
 *.local
 
 # VitePress
-docs/.vitepress/dist
-docs/.vitepress/cache
+zeninstallerPvt/ui/docs/.vitepress/dist
+zeninstallerPvt/ui/docs/.vitepress/cache
+zeninstallerPvt/ui/docs/.vitepress/.temp
 
 # Editor directories and files
 .idea
@@ -62,3 +63,4 @@ corpSetup/CloudFront/source/loginApp/config.js
 /zeninstallerPvt/ui/Feedback.md
 # Playwright's last-run selection is local runner state, not a test artifact to commit.
 zeninstallerPvt/ui/test-results/.last-run.json
+

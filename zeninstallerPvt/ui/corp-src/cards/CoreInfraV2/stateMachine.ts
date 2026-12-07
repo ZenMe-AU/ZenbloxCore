@@ -15,7 +15,11 @@ export const cardId = "core_infra_v2" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
-    [cardId]: Record<never, never>;
+    [cardId]: {
+      corpName: string | null;
+      dnsName: string | null;
+      location: string | null;
+    };
   }
 }
 

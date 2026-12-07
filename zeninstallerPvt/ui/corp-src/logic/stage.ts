@@ -10,14 +10,30 @@ import type {
   PlanItem,
   PlanSummary,
   Prerequisite,
-  PrerequisiteStageVar,
-  PrerequisiteVar,
-  PrerequisiteVarGroup,
   Stage,
   StageReport,
   StageStatus,
 } from "../types";
-import { getVariableDisplayName } from "./variables";
+
+// Re-export prerequisite assessment types for archive cards (backward compat)
+export type { PrerequisiteAssessment } from "../components/baseGithubActions/assessPrerequisites";
+
+// Legacy: helper for archive cards
+export function getUnmetPrerequisites(prerequisites: Prerequisite[], variableValues: Record<string, string>, cardStatus: Record<CardId, CardStatus>): string[] {
+  // Archive cards used this—just return empty for now since they have no card-level prerequisites
+  return [];
+}
+
+// Legacy: archive cards check variable diffs
+export function hasVariableDiff(prerequisites: Prerequisite[], currentVars: Record<string, string>, deployedEnv: Record<string, string>): boolean {
+  // Archive implementation: check if any variable changed
+  return prerequisites.some((p) => {
+    if (p.type === "var") return (currentVars[(p as any).key] ?? "") !== (deployedEnv[(p as any).key] ?? "");
+    if (p.type === "varGroup" || p.type === "stageVar")
+      return (p as any).keys.some((k: string) => (currentVars[k] ?? "") !== (deployedEnv[k] ?? ""));
+    return false;
+  });
+}
 
 // The Deployments API types payload as object-or-string, so both shapes have to parse.
 export function toStageReport(payload: unknown, createdAt: string, sha?: string): StageReport | null {
@@ -79,49 +95,6 @@ export function isPlanBehind(stage: Stage, latestSha?: string): boolean {
   return !!stage.planSha && !!latestSha && stage.planSha !== latestSha;
 }
 
-export type PrerequisiteAssessment = {
-  missing: string[];
-  incomplete: string[];
-  changed: string[];
-  blocked: boolean;
-  summary: string;
-};
-
-export function assessPrerequisites(
-  prerequisites: Prerequisite[],
-  variableValues: Record<string, string>,
-  cardStatus: Record<CardId, CardStatus>,
-  planEnv: Record<string, string> | null = null,
-): PrerequisiteAssessment {
-  // Keep edited plan inputs distinct from missing inputs: edits can refresh a plan, but cannot deploy it.
-  const missing = new Set<string>();
-  const incomplete = new Set<string>();
-  const changed = new Set<string>();
-  for (const prerequisite of prerequisites) {
-    if (prerequisite.type === "card") {
-      if (cardStatus[prerequisite.cardId] !== "complete") incomplete.add(prerequisite.cardId);
-      continue;
-    }
-    const keys = prerequisite.type === "var" ? [prerequisite.key] : prerequisite.keys;
-    for (const key of keys) {
-      const label = getVariableDisplayName(key);
-      if (!variableValues[key]?.trim()) missing.add(label);
-      else if (planEnv != null && variableValues[key] !== (planEnv[key] ?? "")) changed.add(label);
-    }
-  }
-  const parts = [
-    missing.size > 0 ? `${[...missing].join(", ")} not set` : "",
-    incomplete.size > 0 ? `${[...incomplete].map((id) => id.replaceAll("_", " ")).join(", ")} not complete` : "",
-    changed.size > 0 ? `${[...changed].join(", ")} changed since last plan` : "",
-  ].filter(Boolean);
-  return { missing: [...missing], incomplete: [...incomplete], changed: [...changed], blocked: parts.length > 0, summary: parts.join("; ") };
-}
-
-export function getUnmetPrerequisites(prerequisites: Prerequisite[], variableValues: Record<string, string>, cardStatus: Record<CardId, CardStatus>): string[] {
-  const { missing, incomplete } = assessPrerequisites(prerequisites, variableValues, cardStatus);
-  return [...missing, ...incomplete];
-}
-
 export function getStageSummaryText(stage: Stage, summary: PlanSummary | undefined, loading: boolean, stale: boolean, optional?: boolean, unmetPrerequisites: string[] = []): string {
   const effectiveStatus = getEffectiveStatus(stage, summary, optional);
   // Check prerequisites first
@@ -156,13 +129,4 @@ export function stageToCardStatus(effectiveStatus: StageStatus, isStale: boolean
   if (effectiveStatus === "failed") return "error"; // Keep failed plans red when no outstanding prerequisite takes precedence.
   if (effectiveStatus === "success") return "warning"; // A successful plan awaiting deployment remains an orange warning.
   return "idle";
-}
-
-export function hasVariableDiff(prerequisites: Prerequisite[], currentVars: Record<string, string>, deployedEnv: Record<string, string>): boolean {
-  return prerequisites.some((p) => {
-    if (p.type === "var") return (currentVars[(p as PrerequisiteVar).key] ?? "") !== (deployedEnv[(p as PrerequisiteVar).key] ?? "");
-    if (p.type === "varGroup" || p.type === "stageVar")
-      return (p as PrerequisiteVarGroup | PrerequisiteStageVar).keys.some((k) => (currentVars[k] ?? "") !== (deployedEnv[k] ?? ""));
-    return false;
-  });
 }

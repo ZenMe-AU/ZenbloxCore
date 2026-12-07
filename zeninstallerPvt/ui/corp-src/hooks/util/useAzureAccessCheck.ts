@@ -159,7 +159,7 @@ export async function ensureCardResourceAccess(
     missingRoles: gaps.map((gap) => gap.error.message).join("\n\n") || null,
     unregisteredProviders: providers.unregistered,
     missingConsent: request.appConsent.filter((_, index) => !consented[index]),
-    needsElevation: gaps.some((gap) => !gap.objectId && gap.error.scopes.includes(root)),
+    needsElevation: gaps.some((gap) => !gap.objectId && gap.error.permissions.includes(root)),
   };
 }
 

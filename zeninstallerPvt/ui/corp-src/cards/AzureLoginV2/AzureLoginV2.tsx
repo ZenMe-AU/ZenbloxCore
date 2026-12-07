@@ -5,8 +5,7 @@
 
 import { Box, Button, CircularProgress, MenuItem, Select, TextField, Typography } from "@mui/material";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import type { AppContext } from "../../appContext";
-import BaseCard from "../../components/BaseCard";
+import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import ViewLink from "../../components/ViewLink";
 import { getEntraOverviewUrl } from "../../logic/consoleUrls";
 import ConfigErrorNotice from "../../components/ConfigErrorNotice";
@@ -23,9 +22,6 @@ import { tenantDisplayName } from "../../logic/tenant";
 const CREATE_ACCOUNT_URL = `${import.meta.env.VITE_DOCS_URL ?? ""}/Creating_AZURE_account`;
 const TENANT_ID_URL = "https://portal.azure.com/#view/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/~/Overview";
 
-type Props = {
-  appCtxStore: AppContext;
-};
 
 function Intro() {
   return (
@@ -207,8 +203,8 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
   );
 }
 
-function CardEntrypoint({ appCtxStore }: Props) {
-  const cardHook = useAzureLoginV2(appCtxStore);
+function CardEntrypoint({ appCtx }: CardEntrypointProps) {
+  const cardHook = useAzureLoginV2(appCtx);
   const { baseCardContext, privateContext } = cardHook;
   const unconfigured = baseCardContext.stateMachine?.currentState === "unconfigured";
   return (

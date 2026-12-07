@@ -7,8 +7,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchStageReport as fetchGaResult, getPlanEnv, triggerWorkflow } from "./api";
 import type { GithubSession } from "./api";
-import type { Account, Branch, GaResult, GhEnv, PlanSummary, Stage } from "./types";
-import type { GaDefinition, GaKey } from "./gaDefinitions";
+import type { Account, Branch, GaResult, GhEnv, PlanSummary, Stage, StageDefinition } from "./types";
+
+// Workflow reports and dispatches use the stage directory; card IDs are UI-only identities.
+type GaKey = StageDefinition["dir"];
 
 interface PollContext {
   attempt: number;
@@ -52,7 +54,7 @@ async function readGaResults(
   account: Account,
   repoName: string,
   envName: string,
-  stageDefinitions: readonly GaDefinition[],
+  stageDefinitions: readonly StageDefinition[],
   githubSession?: GithubSession | null,
 ): Promise<GaResults> {
   const readResult = (stageKey: GaKey, kind: "plan" | "deploy") =>
@@ -67,7 +69,7 @@ async function readGaResults(
   return new Map(entries);
 }
 
-function mergeGaResults(stageDefinitions: readonly GaDefinition[], results: GaResults): Stage[] {
+function mergeGaResults(stageDefinitions: readonly StageDefinition[], results: GaResults): Stage[] {
   return stageDefinitions.map(({ dir }) => {
     const { plan, deploy } = results.get(dir) ?? { plan: null, deploy: null };
     if (!plan && !deploy) return { stage: dir, status: "pending" as const };
@@ -90,7 +92,7 @@ function gaResultKey(stage: Stage): string {
 export function useDeploymentPlan(opts: {
   account: Account | null;
   repoName: string | null;
-  stageDefinitions: readonly GaDefinition[];
+  stageDefinitions: readonly StageDefinition[];
   selectedEnv: GhEnv | null;
   branches: Branch[];
   branchMatchError: string | null;
