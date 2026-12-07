@@ -62,7 +62,7 @@ Every UI component will have exactly one Integration test which can be found wit
 For example, for a Card UI component located at zeninstallerPvt/ui/pwtests/{PageName}/cards/login.ts the test will be located in zeninstallerPvt/ui/pwtests/{PageName}/integration-tests/cards-login.spec.ts
 
 1. Use the existing test repositories defined in `zeninstallerPvt/ui/pwtests/testInit.ts` (e.g. `safePathSegment(\`${TEST_REPO_MAIN}-${viewportName}\`)`) instead of creating or mocking repositories. Select them with the shared helpers (`checkRepoExists`, `chooseExistingRepo`) and fail with a clear message if the expected repository is missing.
-2. Before the happy path, complete and verify each prerequisite card, expand the target card, and confirm its required settings and access checks are ready. Use the real UI and obtain approval before any persistent external changes; do not force-unlock the card.
+2. Before the happy path, snapshot the target card while it is locked, then complete and verify each prerequisite card through the real UI, expand the target card, and confirm its required settings and access checks are ready. Obtain approval before any persistent external changes; do not force-unlock the card.
 
 ### Mock test
 Every UI component will have exactly one Mock test which can be found within the zeninstallerPvt/ui/pwtests/integration-tests folder structured the same as the UI component path relative to the workspace root. e.g. UI component zeninstallerPvt/ui/pwtests/{PageName}/cards/login.ts should be mapped to zeninstallerPvt/ui/pwtests/{PageName}/mock-tests/cards-login.spec.ts
