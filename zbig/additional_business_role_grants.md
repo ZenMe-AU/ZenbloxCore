@@ -1,10 +1,10 @@
 # Business Role Grant Process Document
 
-> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
+> **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
-This document defines the direct System Owner path for granting an additional business role to an existing internal or external user for a system they own. It is separate from the user's option to request a role for themselves through the owner/delegate approval flow in [additional_business_role_request.md](additional_business_role_request.md). Initial business roles are selected during identity creation: with the invitation for an external user, or during internal Member creation.
+This document defines the direct System Owner path for granting an additional business role to an existing internal or external user for a system they own. It is separate from the user's option to request a role for themselves through the independent System Owner approval flow in [additional_business_role_request_use_case.md](additional_business_role_request_use_case.md). Initial business roles are selected during external onboarding or internal Member creation.
 
 A business role exists only when its definition and mappings are valid in the catalog. It is distinct from a system role, which is an application role defined on that system's service principal, and from a zbig governance persona. The System Owner can grant only existing business roles for systems they own. System access roles selected during external onboarding follow the per-system approval flow in the System Owner process.
 
@@ -60,13 +60,13 @@ flowchart TD
   J -->|No or unknown| L[Keep operation visible for reconciliation or retry]
 ```
 
-The System Owner must own the role's system. The identity must be active and eligible; an external Guest must be linked to its accepted, non-cancelled onboarding case. The application must recheck owner scope, role mapping, eligibility, policy, existing access and separation-of-duties rules before fulfillment. This direct owner-initiated grant has no separate approval stage; user-initiated requests are approved through the separate System Owner or explicitly assigned Delegate process.
+The System Owner must be assigned to the role's system. The identity must be active and eligible; an external Guest must be linked to its accepted, non-cancelled onboarding case. The application must recheck owner scope, role mapping, eligibility, policy, existing access and separation-of-duties rules before fulfillment. This direct owner-initiated grant has no separate approval stage; user-initiated requests are approved by a System Owner independent from the requester.
 
 ## 5. Controls and Limitations
 
 - Initial business roles are assigned during invitation or Member creation. After creation, a user may request an additional role for themselves through the self-service request process, or a System Owner may use this direct grant path for an owned system.
 - The System Owner is restricted to existing business roles for owned systems; the target identity must be active and eligible.
-- External targets must be linked to an accepted, non-cancelled manager-linked case.
+- External targets must be linked to an accepted, non-cancelled case whose manager relationship is valid.
 - This process grants business roles only; it does not approve separately requested system roles.
 - Provider read-back must be authoritative for the connector's declared scope; incomplete effective-access visibility must be disclosed, and operation evidence must be immutable and attributable.
 - The catalog design must define whether business roles may bundle groups and application roles, and how mapping versions are approved and audited.

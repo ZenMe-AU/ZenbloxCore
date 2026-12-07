@@ -1,3 +1,4 @@
+> **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
 ## Design decisions
 

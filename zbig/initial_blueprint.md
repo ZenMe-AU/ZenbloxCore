@@ -2,7 +2,7 @@
 
 Status: proposed architecture | updated 20 November 2026
 
-> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
+> **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
 This document defines the target architecture and implementation plan for the planned zbig application. Integrations, controls, and guarantees below are requirements or design proposals, not deployed capabilities. Product and security owners must approve deployment-specific choices during solution design.
 
@@ -15,16 +15,16 @@ Business outcomes:
 - Reduce orphaned accounts and overprivileged access through authoritative lifecycle events, reconciliation, and timely deprovisioning.
 - Progress from validated detective separation of duties (SoD) monitoring to preventive enforcement, with documented, time-limited exceptions and explicit risk ownership.
 - Improve audit readiness for SOC 2, ISO 27001, HIPAA, and FISMA by collecting attributable decisions and evidence. Adoption alone does not establish compliance or certification.
-- Govern employees, contractors, vendors, and External Users, including Manager association and periodic review.
-- Govern non-human identities (NHIs), including service accounts, API keys, cloud service principals, and AI agents, with accountable technical ownership and certification.
+- Govern employees, contractors, vendors, and External Users, including the identity-level manager relationship and periodic review.
+- Govern non-human identities (NHIs), including service accounts, API keys, cloud service principals, and AI agents, with accountable technical ownership.
 - Reduce fulfillment time through role-based baseline access, self-service requests, and accountable approvals.
 
 ### Identity security ecosystem
 
 | Layer | Primary question and ownership | zbig relationship |
 | --- | --- | --- |
-| IAM | Who are you? Authentication, federation, SSO, MFA, and session policy. | Delegates authentication and consumes verified identity and assurance claims from an identity provider (IdP). |
-| IGA | Should this identity have this access? Lifecycle, entitlement policy, approvals, and certification. | Core zbig responsibility. |
+| IAM | Who are you? Authentication, federation, SSO, MFA, and session policy. | Uses an identity provider (IdP) for authentication and consumes its verified identity and assurance claims. |
+| IGA | Should this identity have this access? Lifecycle, entitlement policy, and approvals. | Core zbig responsibility. |
 | PAM | How are privileged credentials and sessions protected? Vaulting, rotation, and session isolation. | Integrates with an external PAM provider; zbig does not implement a vault. |
 | ITDR | Is identity activity suspicious? Threat signals and response. | Exchanges authorized signals and audit events with external detection and response systems. |
 
@@ -41,14 +41,14 @@ The React SPA is an untrusted presentation client. An authenticated backend API 
 - Joiners receive policy-selected baseline packages effective on the approved start date. Movers recompute desired access, request required approvals, and remove no-longer-authorized grants with configurable overlap and exception controls. Leavers disable or revoke access according to policy, including sessions and privileged access where provider APIs permit.
 - Automatic birthright assignment is permitted only for an explicitly pre-approved, versioned low-risk policy with resource-owner approval, current eligibility/SoD evaluation, effective dates, and audit evidence. All other grants require the applicable request approvals below. HR authority establishes lifecycle facts, not permission to bypass access policy.
 - Track desired and observed state separately. Reconcile missed events, drift, failed operations, and orphaned accounts; provide retry, dead-letter, ownership, and escalation paths.
-- Require an accountable Manager and purpose for External User/vendor access. The Manager is the sponsor for this access. Access is removed by an explicit cancellation or Manager association termination.
+- Require a `managerIdentityId` linking each External User/vendor identity to an internal user, plus a purpose. The manager relationship is a property of the human identity, not a role. Access is removed by explicit cancellation; changing the manager relationship alone does not revoke access.
 
 ### Non-human identities and machine governance
 
-- Extend discovery, lifecycle, entitlement, SoD, and certification services to service accounts, cloud service principals, AI agents, and their API keys or other credentials. Model a workload identity separately from its credentials; an API key must be linked to an accountable workload or modeled as a governed NHI when no parent is available. Store credential metadata and vault references only, never credential values.
+- Extend discovery, lifecycle, entitlement, and SoD services to service accounts, cloud service principals, AI agents, and their API keys or other credentials. Model a workload identity separately from its credentials; an API key must be linked to an accountable workload or modeled as a governed NHI when no parent is available. Store credential metadata and vault references only, never credential values.
 - Require a named, active technical owner for every managed NHI, plus purpose, environment, application, risk, and review policy. Discovered ownerless NHIs enter an exception queue; block new grants until ownership is accepted. Reassign ownership when the owner leaves or changes responsibilities; escalate unresolved ownership without blindly disabling critical workloads.
 - Govern creation, access changes, credential rotation, dormancy investigation, and retirement through connector/PAM integrations. Prefer managed workload identities or short-lived federation over static keys; inventory credential expiry and rotation outcomes. Human MFA is not a machine authentication mechanism: authorize the human operator separately and validate workload credentials and scope at execution.
-- Run dedicated NHI certifications with technical owners and independent resource owners reviewing privileged machine access, ownership, business purpose, last use, credential age/expiry, and rotation evidence. Detect dormant service credentials using documented observation windows and telemetry coverage; missing telemetry means unknown, not unused. Investigate dependencies before removal and verify credential or entitlement revocation at the provider.
+- Have technical owners and independent resource owners review privileged machine access, ownership, business purpose, last use, credential age/expiry, and rotation evidence. Detect dormant service credentials using documented observation windows and telemetry coverage; missing telemetry means unknown, not unused. Investigate dependencies before removal and verify credential or entitlement revocation at the provider.
 
 ### Identity discovery, reconciliation, and role mining baseline
 
@@ -58,25 +58,15 @@ Role mining uses reconciled, observed entitlement assignments and actual usage p
 
 ### Entitlement and access package management
 
-- Model each governed system as a tenant-local catalog record for an Entra enterprise application, identified by its tenant-local service-principal object ID. Keep systems distinct from app registrations, access packages, business roles, groups, and individual entitlements. Assign exactly one accountable System owner and optional explicit delegates per system; a person may own multiple systems. Scope owner worklists and actions to those assignments, and never infer ownership from a role bundle or its display name.
+- Model each governed system as a tenant-local catalog record for an Entra enterprise application, identified by its tenant-local service-principal object ID. Keep systems distinct from app registrations, access packages, business roles, groups, and individual entitlements. Assign one or more System Owners per system; a person may own multiple systems. Scope owner worklists and actions to those assignments, and never infer ownership from a role bundle or its display name.
 - Maintain a versioned catalog of applications, owners, roles, groups, site permissions, target mappings, risk classifications, and access packages. Entitlements must be discoverable only by authorized users.
 - Require owner-approved business names and descriptions for technical permissions: for example, map `db_owner_v2` to "Administer the finance database, including schema changes and permission management." Retain the raw permission ID and mapping version for traceability. Unmapped permissions are visibly flagged and routed for catalog curation, not presented as understood business access.
 - Self-service requests identify a subject, package, and context. Evaluate RBAC and ABAC rules, eligibility, conflicts, risk, and existing grants on the server.
-- For general access-package requests, default approval is two sequential independent stages: the subject's manager (the technical owner for an NHI) and the application/package owner. Resolve approvers from authoritative data, prevent self-approval, support delegated approvers and escalation, and record decisions and policy versions. If these roles resolve to one person, route the second stage to an authorized independent delegate. Missing approvers, denial, or unavailable policy fail closed. Break-glass exceptions require separate authorization, justification, and audit. The defined user-submitted additional business-role request is a specific one-stage workflow: the requested role's System Owner or an explicitly assigned independent Delegate decides; the Manager and IGA Administrator are not approvers. External-user onboarding and internal-user creation use their separately defined approval flows.
-- External-user invitations use a distinct process-specific approval flow: the inviting Manager automatically provides manager approval and approves selected business roles at submission. Each affected System Owner independently decides only system-access roles for their system; the Manager cannot provide both approvals. If the inviter/Manager is also an affected System Owner, only an explicitly assigned, authorized Delegate for that system may provide the independent owner-side approval. The Delegate must differ from the inviter/Manager and External User. If no eligible Delegate is available, only that system's roles remain pending. System roles are granted only for systems whose owner-side approver approves them, and only after invitation acceptance.
+- For general access-package requests, default approval is two sequential independent stages: the internal user in the subject identity's `managerIdentityId` (or technical owner for an NHI) and the application/package owner. Resolve approvers from authoritative data, prevent self-approval, and record decisions and policy versions. If both stages resolve to one person, use another designated package/system owner; if none is available, fail closed. The defined user-submitted additional business-role request is a one-stage workflow: a System Owner for the requested role's system who is independent from the requester decides. The subject's manager and IGA Administrator are not approvers. External-user onboarding and internal-user creation use their separately defined approval flows.
+- External-user invitations use a distinct process-specific approval flow: the internal user recorded in the person's `managerIdentityId` submits the invitation and approves selected business roles. Each affected system's owners independently decide its system-access roles; the managing internal user cannot provide both approvals. If that user is also one of the affected system's owners, another designated System Owner must decide. If no independent owner is available, that system's roles remain pending until an owner is assigned. System roles are granted only after an owner approves and the invitation is accepted.
 - Evaluate SoD at discovery/reconciliation, request, approval, and immediately before fulfillment against current grants, pending approved requests, and policy. Each versioned rule declares detective or preventive mode: detective matches create findings and alerts without themselves blocking an otherwise authorized request; preventive matches block unless a valid scoped exception applies. Serialize conflicting decisions per subject or use an equivalent reservation/control so concurrent requests cannot bypass preventive SoD. Unavailable or stale mandatory policy evaluation blocks provisioning regardless of rule mode.
 - Provision through connector adapters, initially SCIM 2.0 where supported; support SaaS, on-premises AD, and database targets through separately secured connector implementations. Model partial fulfillment explicitly; reconcile or compensate rather than claiming success prematurely.
-- Maintain grant provenance: distinguish each assignment reason (birthright, package, approved request, role, or external/manual assignment) from the effective target entitlement. Removing one reason must not remove access still legitimately authorized by another. A certification decision must state whether it revokes an assignment or the effective entitlement; the latter requires authorized remediation of every contributing path. Connector capability declarations cover supported read/write operations, SCIM PATCH/filter/pagination behavior, throttling, effective-access evidence, and revocation limits; SCIM alone does not guarantee visibility of inherited permissions or active sessions.
-
-### Access reviews and compliance
-
-- Schedule recurring certification campaigns by tenant, application, package, risk, and identity population. Snapshot the campaign population and policy version; assign manager or resource-owner reviewers, delegates, deadlines, reminders, and escalations.
-- Present business-readable entitlements, effective/inherited access paths, risk, last-use evidence, observation window, source/freshness/coverage, and explainable peer-outlier signals directly in reviewer cards. Show "User has not accessed this resource in 180 days" only when telemetry covers that interval; otherwise show unknown or partial coverage. Recommendations are advisory, subject to quality monitoring and human review; no automatic revocation follows an anomaly alone.
-- Target a maximum of 50 decisions per reviewer per campaign, enforced during assignment planning across all batches. Split scope among authorized reviewers or schedule smaller campaigns rather than bypassing the target with multiple batches; any deviation requires documented Certification Manager approval. Track aggregate concurrent workload across campaigns to avoid fatigue. Support event-driven micro-certifications for movers, high-risk changes, ownership loss, and new outlier findings.
-- Record keep/revoke decisions, reasons, timestamps, reviewer identity, and fulfillment outcomes. Every revoke durably creates an idempotent SCIM/connector deprovisioning operation. A successful write response or accepted job is not sufficient: read back effective access or obtain authoritative provider evidence after propagation. Persist a verified deprovisioning confirmation linked to the decision, grant, operation, and immutable audit evidence. If access persists through another group, role, or inheritance path, remediate that path or escalate without claiming success.
-- Separate decision status from fulfillment status: `revoke-decided -> removal-pending -> verification-pending -> verified-revoked`. Failures remain open with retry, reconciliation, deadlines, and escalation; unsupported automation creates an accountable manual remediation operation with independent evidence verification. An accepted risk/exception is labeled unresolved or excepted, never verified-revoked. Enforce a configurable default for overdue reviews.
-- Target at least 95% on-time decision completion: decisions validly recorded by the original deadline divided by the locked campaign population due, with controlled exclusions and scope changes audited. Track verification completion, revocation latency/backlog, overdue workload, and NHI coverage separately so fast decisions do not conceal failed removal. Preserve original deadlines when extensions are granted.
-- Log and alert on possible rubber-stamping, including 100% approvals in under 2 minutes for a configured minimum meaningful population (initial default: 10 decisions). Measure server-observed elapsed decision time and approval ratio per reviewer/campaign, exclude documented test activity, and retain rule versions. Route alerts to Certification Managers for investigation, sampling, or independent re-review; a velocity alert is not proof of misconduct and does not silently invalidate decisions.
+- Maintain grant provenance: distinguish each assignment reason (birthright, package, approved request, role, or external/manual assignment) from the effective target entitlement. Removing one reason must not remove access still legitimately authorized by another. A revocation decision must state whether it revokes an assignment or the effective entitlement; the latter requires authorized remediation of every contributing path. Connector capability declarations cover supported read/write operations, SCIM PATCH/filter/pagination behavior, throttling, effective-access evidence, and revocation limits; SCIM alone does not guarantee visibility of inherited permissions or active sessions.
 - Export authorized evidence with provenance and retention metadata. Immutable audit evidence and operational Table records have different roles and must be reconciled.
 
 ### Cross-cutting requirements
@@ -106,25 +96,25 @@ backend/                     backend API, workers, policy and connector adapters
 
 `App.tsx` instantiates hooks in a stable order, supplies shared tenant and workflow context, registers cards, resolves prerequisite and jump metadata, and composes the dashboard. Extract pure registry/dependency functions from the root as complexity grows; do not dynamically call React hooks from configuration loops. Backend modules own policy and durable workflow state.
 
-Feature modules include `Discovery`, `NhiOwnership`, `NhiCertification`, `AccessReview`, `CampaignHealth`, `RoleMining`, and `SodException`. Reviewer cards show business descriptions and contextual usage beside decisions, workload counts, and pending verification separately from decision completion. NHI cards expose accountable owners, credential metadata, and dependency-aware remediation without revealing secrets. Exception cards require justification, compensating controls, independent approval, and expiry. Configuration supplies rollout-specific dependencies: role-model activation depends on accepted discovery, and preventive-rule activation depends on approved validation; browser settings cannot change backend control modes.
+Feature modules include `Discovery`, `NhiOwnership`, `AccessReview`, `RoleMining`, and `SodException`. Assignment review cards show business descriptions and contextual usage beside decisions and pending verification. NHI cards expose accountable owners, credential metadata, and dependency-aware remediation without revealing secrets. Exception cards require justification, compensating controls, independent approval, and expiry. Configuration supplies rollout-specific dependencies: role-model activation depends on accepted discovery, and preventive-rule activation depends on approved validation; browser settings cannot change backend control modes.
 
-Backend modules comprise inventory/correlation, NHI governance, usage normalization, candidate-role mining, campaign assignment/health, deprovisioning verification, and versioned policy/exception services. They share typed APIs and durable jobs within the modular backend, not an assumed microservice fleet. Telemetry and mining run asynchronously and expose coverage and provenance, while enforcement and exception expiry use authoritative server state rather than stale analytical projections.
+Backend modules comprise inventory/correlation, NHI governance, usage normalization, candidate-role mining, assignment review, deprovisioning verification, and versioned policy/exception services. They share typed APIs and durable jobs within the modular backend, not an assumed microservice fleet. Telemetry and mining run asynchronously and expose coverage and provenance, while enforcement and exception expiry use authoritative server state rather than stale analytical projections.
 
 ### Operational dashboard and ZenInstaller fidelity
 
 Preserve the reference's shared card shell, feature-owned hooks, central prerequisite locks, independent expansion, focus-moving prerequisite links, plan inspection, and typed theme. Do not copy its browser-side provider administration or token persistence: zbig routes governed operations through its backend. The reference document is an architectural description, not verified source-code parity or an existing reusable component library.
 
-Adapt setup tasks to a continuously operating product: provide role-scoped dashboard views for employees, reviewers, resource owners, and operators without introducing a route-per-feature or compulsory wizard. Use a bounded set of task cards with searchable, server-paginated worklists and detail panels inside expanded regions; never render one dashboard card per enterprise identity or review item. Include filtering, sorting, empty/error/loading states, action history, pending-work counts, and recoverable operation feedback. Keep tenant/context selection and visible workload navigation consistent across views.
+Adapt setup tasks to a continuously operating product: provide role-scoped dashboard views for employees, resource owners, and operators without introducing a route-per-feature or compulsory wizard. Use a bounded set of task cards with searchable, server-paginated worklists and detail panels inside expanded regions; never render one dashboard card per enterprise identity or work item. Include filtering, sorting, empty/error/loading states, action history, pending-work counts, and recoverable operation feedback. Keep tenant/context selection and visible workload navigation consistent across views.
 
-System-owner views list only enterprise applications assigned to the authenticated owner, with explicitly assigned delegates shown separately. Requests, access reviews, and remediation worklists are scoped through catalog mappings to those systems; unmapped grants remain unresolved and are not actionable by inference. The backend rechecks ownership on every command.
+System-owner views list only enterprise applications assigned to the authenticated owner. Requests, assignment decisions, and remediation worklists are scoped through catalog mappings to those systems; unmapped grants remain unresolved and are not actionable by inference. The backend rechecks ownership on every command.
 
-Bind each card's operational state to a tenant, subject/campaign/operation, and workflow version. `cardId` identifies the feature, not a forever-completed business task. A new campaign, changed context, expired result, or invalidated plan triggers authoritative reload and recomputation. Show setup/workflow progress only for a finite selected scope; use pending/overdue/verified counts for recurring work, not a misleading platform-wide completion percentage. Closing a card, refreshing, or signing out never cancels a durable job; tenant changes abort stale browser requests and prevent old results appearing in the new context. Lazy-load expensive content and fetch details on expansion, while retaining lightweight prerequisite summaries.
+Bind each card's operational state to a tenant, subject/operation, and workflow version. `cardId` identifies the feature, not a forever-completed business task. A changed context, expired result, or invalidated plan triggers authoritative reload and recomputation. Show setup/workflow progress only for a finite selected scope; use pending/overdue/verified counts for recurring work, not a misleading platform-wide completion percentage. Closing a card, refreshing, or signing out never cancels a durable job; tenant changes abort stale browser requests and prevent old results appearing in the new context. Lazy-load expensive content and fetch details on expansion, while retaining lightweight prerequisite summaries.
 
 ### Backend runtime and API execution contract
 
 The initial implementation target is TypeScript on a currently supported Node.js runtime in Azure Functions, with Durable Functions orchestrations for long-lived approvals/timers and asynchronous connector execution. Select hosting and runtime versions supported by the chosen Azure region at implementation time. Use activity functions for network/storage side effects; keep orchestrators deterministic, persist correlation IDs, version in-flight orchestrations, and make activities idempotent. Runtime/task-hub persistence is infrastructure state, not a substitute for the authoritative governance entities in Table Storage. Never put secrets or unnecessary PII into orchestration history.
 
-Governance state machines define transitions, preconditions, authorized actors, cancellation semantics, retry/timeout behavior, and terminal/unknown outcomes. The API validates versioned request schemas and returns an operation ID and status location for accepted asynchronous commands; expose tenant-authorized status, bounded polling, pagination/continuation tokens, and structured errors. Use a tenant/actor/action-scoped idempotency key plus request-body hash, rejecting reuse with different input. Approval links authenticate the current approver and recheck delegation, version, expiry, and independence; a URL alone never approves access. Notifications and escalation jobs are durable and deduplicated.
+Governance state machines define transitions, preconditions, authorized identities, cancellation semantics, retry/timeout behavior, and terminal/unknown outcomes. The API validates versioned request schemas and returns an operation ID and status location for accepted asynchronous commands; expose tenant-authorized status, bounded polling, pagination/continuation tokens, and structured errors. Use a tenant/identity/action-scoped idempotency key plus request-body hash, rejecting reuse with different input. Approval links authenticate the current approver and recheck the manager relationship, owner assignment, version and independence; a URL alone never approves access. Notifications and escalation jobs are durable and deduplicated.
 
 Use Table outbox dispatch to start/resume orchestration after authoritative intent is committed, and reconcile missing or duplicate dispatch. Runtime retries do not grant exactly-once execution. For on-premises AD/database access, use a narrowly scoped outbound-connected worker/agent with authenticated transport and monitored health rather than exposing directory/database endpoints publicly. Before production, approve deployment/network topology, queue/task-hub failure recovery, concrete service objectives, and capacity-tested partition/coordination designs.
 
@@ -157,7 +147,7 @@ Define workflow stages as typed data with stable ID, label, applicability, prere
 1. Resolve prerequisites and check effective server-side permissions.
 2. Dispatch an idempotent plan operation; poll or subscribe to its durable status.
 3. Inspect the proposed changes, affected resources, risks, and policy/SoD results.
-4. Bind approval and deployment to the plan ID, input hash, policy version, actor, tenant, and expiration. Reject stale or changed plans and require a new plan and approvals.
+4. Bind approval and deployment to the plan ID, input hash, policy version, identity, tenant, and expiration. Reject stale or changed plans and require a new plan and approvals.
 5. Dispatch deployment, display per-target outcomes and retry/compensation state, and reconcile actual state.
 6. Where a backend-controlled remote terminal is genuinely needed, provide scoped, short-lived, read-only feedback by default with redaction, audit, access controls, and disconnect/reconnect handling. Never expose a general-purpose shell or secrets to the browser.
 
@@ -182,7 +172,7 @@ flowchart LR
   internalUser[Internal User account<br/>HR-confirmed employee]
   externalUser[External User or vendor]
   auditor[Auditor]
-  zbig[zbig IGA<br/>Lifecycle, requests, approvals, and certifications]
+  zbig[zbig IGA<br/>Lifecycle, requests, and approvals]
 
   hr[HR sources<br/>Workday and SCIM]
   machine[Machine and usage sources]
@@ -214,7 +204,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  user[User<br/>Internal User account, External User, reviewer, or administrator]
+  user[User<br/>Internal User account, External User, or administrator]
 
   subgraph zbig[zbig application]
     spa[Task card dashboard<br/>React and MUI]
@@ -277,7 +267,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   autonumber
-  actor User
+  participant User as Human identity
   participant Card as Request card hook
   participant API as IGA API and workflow
   participant Policy as Policy and SoD engine
@@ -294,8 +284,8 @@ sequenceDiagram
     API-->>Card: Show reason or remediation
   else Authorized with no blocking conflict
     Policy-->>API: Allow with policy version
-    API->>Approval: Request manager approval
-    Approval-->>API: Manager approves
+    API->>Approval: Request managing internal user's decision
+    Approval-->>API: Managing internal user approves
     API->>Approval: Request independent owner approval
     Approval-->>API: Owner approves
     API->>Policy: Recheck current grants and reserve conflict scope
@@ -317,55 +307,6 @@ Denials, timeouts, missing approvers, and escalation at either approval stage te
 
 The policy engine records detective findings without treating them as preventive denials. Preventive exceptions must still be valid at fulfillment; neither an approval nor a stale exception snapshot overrides current enforcement.
 
-### Component interaction: access recertification campaign
-
-```mermaid
-sequenceDiagram
-  autonumber
-  participant Scheduler as Campaign scheduler
-  participant Campaign as Review workflow
-  participant Signals as Usage and outlier signal service
-  actor Reviewer
-  participant Connector as Deprovisioning connector
-  participant Target as Target application
-  participant Table as Azure Table Storage
-  participant Audit as Immutable audit service
-  Scheduler->>Campaign: Trigger campaign with policy version
-  Campaign->>Table: Snapshot human and NHI grants and assign bounded workload
-  Campaign->>Signals: Fetch usage coverage and peer-outlier signals
-  Signals-->>Campaign: Advisory signals with provenance and freshness
-  Campaign->>Reviewer: Present business descriptions and contextual evidence
-  Reviewer->>Campaign: Keep or revoke with rationale
-  Campaign->>Table: Persist decision using ETag
-  Campaign->>Audit: Append reviewer decision
-  Campaign->>Campaign: Update health metrics and evaluate velocity alerts
-  alt Revoke
-    Campaign->>Connector: Request idempotent deprovisioning
-    Connector->>Target: Remove access
-    alt Removal accepted
-      Target-->>Connector: Acknowledge removal operation
-      Connector->>Target: Read back effective access after propagation
-      Target-->>Connector: Return authoritative observed access
-      alt Access absent
-        Connector-->>Campaign: Return verification evidence
-        Campaign->>Table: Persist verified confirmation and observed grant state
-        Campaign->>Audit: Append verified deprovisioning confirmation
-      else Access persists or verification unknown
-        Connector-->>Campaign: Return incomplete verification
-        Campaign->>Table: Keep open and schedule remediation or verification
-        Campaign->>Audit: Append unresolved verification outcome
-      end
-    else Failure or timeout
-      Connector-->>Campaign: Failed or unknown outcome
-      Campaign->>Table: Track retry and reconciliation
-      Campaign->>Audit: Append failure outcome
-    end
-  else Keep
-    Campaign->>Table: Mark review complete
-    Campaign->>Audit: Append retention outcome
-  end
-```
-
 ## 6. Azure Table Storage Data Architecture
 
 ### Service selection and key conventions
@@ -377,10 +318,10 @@ All externally supplied IDs are mapped to stable, opaque internal IDs. In the pa
 | Table | PartitionKey | RowKey | Selected properties and access path |
 | --- | --- | --- | --- |
 | `Identities` | `TenantId` | `UserId` | Source IDs, lifecycle state, manager reference, timestamps, schema version. Point-read identity; tenant scan for controlled reconciliation. Large tenants may require a versioned sharding strategy. |
-| `Systems` | `TenantId` | `SystemId` | Tenant-local enterprise-application service-principal ID, display name, status, one accountable owner ID, explicit delegate IDs, source and mapping version. Query a tenant's systems or a dedicated owner-to-system index; enforce owner assignments server-side. |
+| `Systems` | `TenantId` | `SystemId` | Tenant-local enterprise-application service-principal ID, display name, status, one or more System Owner identity IDs, source and mapping version. Query a tenant's systems or a System-Owner-to-system index; enforce owner assignments server-side. |
 | `AccessPackages` | `AppId` or `CatalogId` | `PackageId` | TenantId, owner, version, status, risk, entitlement references, policy reference. Query a known application or catalog partition. |
 | `EntitlementGrants` | `UserId` | `GrantId_AppId` | TenantId, package/version, desired and observed state, target reference, and effective time. Point-read or list grants for a known user. |
-| `AuditLogs` | `YYYYMM_TenantId` | `Ticks_LogId` | TenantId, event type, actor and subject references, outcome, correlation ID, immutable evidence URI/hash. Fixed-width UTC ticks plus unique log ID support monthly time ranges. This is a query projection, not the immutable audit authority. |
+| `AuditLogs` | `YYYYMM_TenantId` | `Ticks_LogId` | TenantId, event type, identity and subject references, outcome, correlation ID, immutable evidence URI/hash. Fixed-width UTC ticks plus unique log ID support monthly time ranges. This is a query projection, not the immutable audit authority. |
 
 ### Governance entity extensions and access paths
 
@@ -393,31 +334,28 @@ Preserve the core key patterns above. `UserId` is the legacy key name for a gove
 | `EntitlementCatalog` | `TenantId_AppId` | `EntitlementId_Version` | Raw permission reference, business name/description, risk, curator, approved mapping version. Point-read exact mapping used in a decision. |
 | `UsageSummaries` | `TenantId_SubjectId` | `ResourceId_WindowId` | Last use, observation interval, source, freshness, coverage, peer signal/model version, and provenance. Query a subject's bounded summaries; derived evidence, not enforcement state. |
 | `RoleCandidates` | `TenantId_MiningRunId` | `CandidateId` | Snapshot references, cohort, observed assignment/usage evidence, confidence, SoD simulation, owner decision, and activated role version. Store large memberships in bounded child rows or protected artifact references. |
-| `Campaigns` | `TenantId` | `CampaignId` | Locked population reference/count, original deadlines, scope changes, assignment policy, exclusions, decision/verification metrics and projection watermark. |
-| `ReviewItems` | `TenantId_CampaignId_ShardId` | `ReviewItemId` | Stable authoritative item key, subject/grant reference, current reviewer and assignment version, mapping/evidence versions, decision/reason/server time, original due date, and separate fulfillment state. Deterministic immutable shard assignment bounds campaign partitions; reviewer inbox is a projection. |
-| `DeprovisioningConfirmations` | `TenantId_OperationId` | `VerificationTicks_ConfirmationId` | Review decision/grant, target, connector, attempt, verification method, observed effective access, verification time, and evidence URI/hash. Only successful absence verification produces a verified confirmation. |
-| `CampaignHealth` | `TenantId_CampaignId` | `MetricOrAlertId` | Versioned completion/velocity rules, reviewer references, numerator/denominator, server times, alert disposition, and event watermark. Rebuildable projection, not the decision authority. |
+| `DeprovisioningConfirmations` | `TenantId_OperationId` | `VerificationTicks_ConfirmationId` | Revocation operation, target, connector, attempt, verification method, observed effective access, verification time, and evidence URI/hash. Only successful absence verification produces a verified confirmation. |
 | `SodRules` | `TenantId_RuleId` | `Version` | Toxic combinations, scope, detective/preventive mode, test evidence, approval, effective time, and current-version reference under conditional update. |
 | `SodExceptions` | `TenantId_SubjectId` | `ExceptionId` | Rule/version, entitlement scope, justification, compensating controls and evidence, independent approvers, status, effective/expiry dates, review schedule, and predecessor ID for re-approval. |
 
-`EntitlementGrants` represents assignment reasons with provenance and policy/request references; maintain a separate effective-access projection per subject/target entitlement with contributing grant IDs and observed target state. That projection supports reviews but cannot independently authorize grants or removals. Reviewer reassignment updates the stable review item conditionally, invalidates the previous assignment version, and refreshes inbox projections; stale reviewer decisions are rejected. Workload allocation changes across partitions use a durable reservation/recovery workflow, not an assumed cross-partition transaction.
+`EntitlementGrants` represents assignment reasons with provenance and policy/request references; maintain a separate effective-access projection per subject/target entitlement with contributing grant IDs and observed target state. That projection supports assignment decisions but cannot independently authorize grants or removals.
 
 ### Durable command and fulfillment records
 
 | Table | PartitionKey | RowKey | Purpose and query path |
 | --- | --- | --- | --- |
-| `GovernanceOperations` | `TenantId_SubjectId` | `operation_OperationId`, `approval_OperationId_StageId`, `reservation_ReservationId`, or `outbox_EventId` | Co-locate operation state, independent approval decisions, subject-level conflict reservations, and dispatch/audit intents where atomic updates are required. Store request hash, policy epoch, actor, deadlines, target state, and correlation IDs. Query one subject's bounded operation range. |
+| `GovernanceOperations` | `TenantId_SubjectId` | `operation_OperationId`, `approval_OperationId_StageId`, `reservation_ReservationId`, or `outbox_EventId` | Co-locate operation state, independent approval decisions, subject-level conflict reservations, and dispatch/audit intents where atomic updates are required. Store request hash, policy epoch, identity, deadlines, target state, and correlation IDs. Query one subject's bounded operation range. |
 | `SourceAccounts` | `TenantId_ConnectorId` | `SourceAccountId` | Source-native immutable account reference, correlated subject, discovery checkpoint/version, attributes/provenance, and observed account status. Store source key mappings without assuming one account per subject or source. |
 
-`GovernanceOperations` owns a command's transition and durable intent; `EntitlementGrants`, campaign inboxes, health metrics, and audit query rows may be independently updated projections. Make each authority explicit per state machine. A same-partition operation/outbox transaction does not atomically update a grant in another table. Hold an authoritative subject-level reservation through fulfillment and reconciliation of unknown connector outcomes; use fencing/version checks and reject stale workers before dispatch. Targets that cannot honor fencing still require serialized dispatch and outcome reconciliation before conflicting work proceeds. Administrative policy/exception changes must enter this coordination protocol. Test and fault-test this control before enabling concurrent preventive fulfillment; if it cannot meet throughput/correctness goals, approve a stronger coordination implementation before rollout.
+`GovernanceOperations` owns a command's transition and durable intent; `EntitlementGrants` and audit query rows may be independently updated projections. Make each authority explicit per state machine. A same-partition operation/outbox transaction does not atomically update a grant in another table. Hold an authoritative subject-level reservation through fulfillment and reconciliation of unknown connector outcomes; use fencing/version checks and reject stale workers before dispatch. Targets that cannot honor fencing still require serialized dispatch and outcome reconciliation before conflicting work proceeds. Administrative policy/exception changes must enter this coordination protocol. Test and fault-test this control before enabling concurrent preventive fulfillment; if it cannot meet throughput/correctness goals, approve a stronger coordination implementation before rollout.
 
-Create tenant-scoped owner-to-system, owner-to-NHI, reviewer-inbox, discovery-finding-owner, current-catalog-version, campaign-population, and exception-expiry indexes for their bounded query paths; they are eventually consistent projections with reconciliation. Large evidence/telemetry/mining payloads belong in protected object storage referenced by the operational entities. Use ETags for decisions, ownership transfers, rule promotion, and exception approval. Enforce the 50-decision assignment target through an authoritative reviewer/campaign allocation record with conditional updates or same-partition transactions, not the health projection. Record approved deviations there.
+Create tenant-scoped owner-to-system, owner-to-NHI, discovery-finding-owner, current-catalog-version, and exception-expiry indexes for their bounded query paths; they are eventually consistent projections with reconciliation. Large evidence/telemetry/mining payloads belong in protected object storage referenced by the operational entities. Use ETags for decisions, ownership transfers, rule promotion, and exception approval.
 
 Exception expiry is checked against trusted server time on every relevant decision; an expiry-index worker additionally triggers remediation and re-review. Preventive checks use current authoritative rule/exception state and the existing subject-level concurrency boundary, not a lagging index. Cross-table version checks alone are not atomic: coordinate rule/exception changes with in-flight fulfillment through the same authoritative policy gate or a strongly coordinated service and define which changes invalidate queued operations. Health aggregates deduplicate decision events, preserve original scope/deadline history, and are reconcilable to review items. Confirmation writes and grant/review projections use durable events and reconciliation; do not assume cross-table atomicity.
 
 Use UTC ticks in a documented epoch and fixed width consistently; `LogId` is unique even for same-tick events. Table query intervals use inclusive lower and exclusive upper RowKey bounds and fan out over each relevant monthly partition. Do not rely on clock time alone for causal ordering. Delimiter-based range bounds must use the exact encoding rules and be tested for boundary cases.
 
-Table Storage indexes only `PartitionKey` and `RowKey`. Efficient application-to-grants, campaign-to-items, approval inbox, external source-to-identity, and audit correlation queries need dedicated, tenant-scoped materialized lookup tables with their own partition/row keys, or a separately approved query service. Define their ownership, update/replay process, consistency lag, reconciliation, and deletion rules. Avoid unbounded scans on request paths. Source-to-identity mappings must detect conflicts and be rebuilt from authoritative state.
+Table Storage indexes only `PartitionKey` and `RowKey`. Efficient application-to-grants, approval inbox, external source-to-identity, and audit correlation queries need dedicated, tenant-scoped materialized lookup tables with their own partition/row keys, or a separately approved query service. Define their ownership, update/replay process, consistency lag, reconciliation, and deletion rules. Avoid unbounded scans on request paths. Source-to-identity mappings must detect conflicts and be rebuilt from authoritative state.
 
 Plan for partition hotspots, service-specific throttling and limits, payload/entity size limits, pagination, and retry with jitter. Avoid sensitive data in keys and minimize properties. Version entities and maintain backward-compatible readers and migration/rollback plans. Service limits and key constraints must be verified against current Azure documentation for the chosen service.
 
@@ -427,7 +365,7 @@ Plan for partition hotspots, service-specific throttling and limits, payload/ent
 - On read-modify-write, retain the returned `ETag` and send a conditional update/delete with `If-Match`. On HTTP 412, reload, reauthorize, re-evaluate invariants, and retry only if safe; do not use wildcard ETags for governed state transitions. Use create-if-absent and stable idempotency keys to deduplicate commands.
 - Entity group transactions are limited to operations within one table and one partition, subject to service limits. SoD reservation and conflicting pending requests must be co-located in a suitable subject partition or enforced by an equivalent strongly coordinated service. ETags on individual grants alone cannot prevent write skew across multiple rows.
 - Persist a durable operation and outbox record atomically with the authoritative change when they share the same transaction boundary; otherwise design explicit recovery and reconciliation. Workers deliver at least once with idempotent event IDs, leases, bounded retries, and dead-letter escalation. Secondary projections and external connectors are eventually consistent; track intent, observed outcome, and compensating actions. There is no distributed transaction across Table Storage, external targets, and immutable audit storage.
-- Audit evidence is an independent append-only pipeline to Azure Blob Storage with immutable WORM retention and restricted writers/readers; configure and lock a tested time-based retention policy or legal hold as required. Store canonical structured JSON, schema version, correlation/operation IDs, event ID, event time and ingestion time, actor, tenant, action, resource, decision, policy version, and outcome. Hash-chain batches or sign manifests and protect signing keys in a managed key service; periodically verify hashes and reconcile outbox/event counts with evidence and Table projections. Alert on missing or delayed evidence. Tamper evidence does not make an unprotected Table immutable.
+- Audit evidence is an independent append-only pipeline to Azure Blob Storage with immutable WORM retention and restricted writers/readers; configure and lock a tested time-based retention policy or legal hold as required. Store canonical structured JSON, schema version, correlation/operation IDs, event ID, event time and ingestion time, identity, tenant, action, resource, decision, policy version, and outcome. Hash-chain batches or sign manifests and protect signing keys in a managed key service; periodically verify hashes and reconcile outbox/event counts with evidence and Table projections. Alert on missing or delayed evidence. Tamper evidence does not make an unprotected Table immutable.
 - Gate privileged fulfillment on a durably recorded audit intent; if the immutable sink is temporarily unavailable, a bounded, protected durable outbox may buffer delivery under an approved policy. If durable intent cannot be recorded, fail closed. Monitor backlog and establish a maximum permitted delay and incident procedure.
 
 ## 7. Security, Privacy & Governance Standards
@@ -436,13 +374,12 @@ Plan for partition hotspots, service-specific throttling and limits, payload/ent
 
 | Role | Accountable workflow and decision rights |
 | --- | --- |
-| Identity Governance Committee | Approves source authority, discovery readiness, rollout sequence, control risk appetite, detective-to-preventive promotion, and exception policy. Reviews campaign health, unresolved risk, ownership gaps, and material exception escalations. |
-| Access Certification Managers | Plan scope/deadlines, enforce reviewer workload targets, assign independent reviewers/delegates, run micro-certifications, investigate velocity alerts, and escalate late decisions and unverified revocations. Cannot mark removal verified without evidence. |
+| Identity Governance Committee | Approves source authority, discovery readiness, rollout sequence, control risk appetite, detective-to-preventive promotion, and exception policy. Reviews unresolved risk, ownership gaps, and material exception escalations. |
 | SoD Analysts | Curate toxic combinations, triage detective findings, validate false positives and role-mining candidates, simulate preventive impact, and assess exception justification and compensating controls. Rule authors do not independently approve their own promotion or exceptions. |
-| Resource Owners | Approve business-readable catalog mappings, candidate roles, application access and recertification decisions; validate target-side removal and participate in scoped exception approval. |
+| Resource Owners | Approve business-readable catalog mappings, candidate roles, application access and assignment decisions; validate target-side removal and participate in scoped exception approval. |
 | NHI Technical Owners | Accept ownership, document machine purpose/dependencies, review privileged access and credential dormancy, coordinate rotation/retirement, and transfer ownership. Independent resource-owner review remains required where policy demands it. |
 
-Assign named people and authorized deputies to these roles per tenant, with documented escalation times and organizational separation of duties. Certification Managers route alerts and remediation to owners; unresolved material risks go to the committee. Committee approval does not grant blanket access or replace subject-level authorization.
+Assign named people and authorized deputies to these roles per tenant, with documented escalation times and organizational separation of duties. Unresolved material risks go to the committee. Committee approval does not grant blanket access or replace subject-level authorization.
 
 ### SoD progression and exception lifecycle
 
@@ -454,16 +391,16 @@ Send reminders and reassess controls before expiry. Re-approval requires a fresh
 
 ### Authentication and authorization
 
-- Use OAuth 2.0 authorization code with PKCE and OIDC for the SPA; validate issuer, audience, signature, expiry, tenant, and scopes/roles at the backend. Delegate SAML 2.0 federation to the IdP where required; do not treat SAML as an API authorization protocol. Define token lifetime, logout, session revocation, secure browser storage, and CSRF controls for any cookie-based session. No client secrets in the SPA.
+- Use OAuth 2.0 authorization code with PKCE and OIDC for the SPA; validate issuer, audience, signature, expiry, tenant, and scopes/roles at the backend. Use the IdP for SAML 2.0 federation where required; do not treat SAML as an API authorization protocol. Define token lifetime, logout, session revocation, secure browser storage, and CSRF controls for any cookie-based session. No client secrets in the SPA.
 - API authorization accepts an access token issued for the zbig API, never an ID token or browser-reported MFA flag. Step-up uses the IdP's supported authentication-context/claims challenge and server-verifiable assurance/freshness evidence; document provider-specific claim semantics and test replay and downgrade attempts. Requesting a role or completing an interactive login is not by itself proof of fresh MFA.
-- Apply Zero Trust: explicitly authenticate and authorize every request and resource, use least privilege, and evaluate tenant, actor, subject, resource, action, device/risk, and time where relevant. Enforce RBAC and ABAC server-side, including deny-by-default and mode-aware SoD as defined above. Record policy versions and decision rationale; protect policy administration with independent approvals.
+- Apply Zero Trust: explicitly authenticate and authorize every request and resource, use least privilege, and evaluate tenant, identity, subject, resource, action, device/risk, and time where relevant. Enforce RBAC and ABAC server-side, including deny-by-default and mode-aware SoD as defined above. Record policy versions and decision rationale; protect policy administration with independent approvals.
 - Use managed identities for supported Azure service-to-service authentication; minimize privileges, use separate identities for API, worker, connector, and audit writer, and isolate administrative roles. Store unavoidable third-party connector secrets in Azure Key Vault with rotation and access monitoring. PAM and on-premises agents require narrowly scoped credentials and network paths.
 
 ### Encryption, privacy, and audit
 
 - Enable Azure Storage Service Encryption at rest; evaluate customer-managed keys, key rotation, backup encryption, and regional requirements with the data owner. Require TLS 1.3 for client-facing and service-to-service connections where the chosen Azure services and clients support it. Verify and enforce the negotiated protocol at every hop; where a managed endpoint cannot enforce TLS 1.3, document the exception, approved compensating controls, and remediation before production. Do not assume a Storage account TLS minimum setting guarantees TLS 1.3.
 - Minimize identity attributes, restrict sensitive HR and health-related data, define lawful purpose and retention, apply tenant isolation, and redact logs/telemetry. Establish deletion, legal hold, export, and data-subject workflows; immutable retention and deletion obligations need explicit legal review.
-- Treat usage and reviewer-velocity telemetry as sensitive behavioral data: restrict access to authorized governance roles, document purpose and retention, expose provenance and limitations, and provide human investigation before adverse conclusions. NHI inventories and secret references are sensitive too; credential values never enter cards, analytics, Table entities, or audit logs.
+- Treat usage telemetry as sensitive behavioral data: restrict access to authorized governance roles, document purpose and retention, and expose provenance and limitations. NHI inventories and secret references are sensitive too; credential values never enter cards, analytics, Table entities, or audit logs.
 - The immutable structured JSON pipeline in section 6 is the audit source of truth. Restrict access and retention changes, separate duties between administrators and auditors, alert on sink failures and tampering, and test evidence restoration and export.
 - Protect the SPA and APIs with appropriate CSP, security headers, input validation, rate limits, secure dependency and secret scanning, connector egress restrictions, and vulnerability management. Define threat models and incident response for compromised identities and connectors.
 
@@ -481,36 +418,21 @@ Each phase includes threat modeling, automated unit/integration tests, accessibl
 
 Run the read-only discovery baseline from section 2 before role modeling, automatic access changes, or enforcement promotion. Reconcile HRMS, AD, SaaS, and NHI inventories; assign finding owners and validate source authority, technical ownership, title mismatches, and missing managers. The committee signs off coverage and residual risk. Repeat discovery/reconciliation during every wave. This readiness gate is not a fifth engineering phase and does not delay urgent external PAM/MFA incident containment.
 
-### Three engineering phases
+### Two engineering phases
 
-Engineering phases group technical dependencies, not an immutable order of business rollout. Deliver the minimum safe review and verified-revocation capability from phase 3 early when a selected rollout requires reviews first; similarly pull self-service or SoD slices forward only with their storage, authorization, approval, evidence, and connector prerequisites. Feature flags never relax foundational controls.
+Engineering phases group technical dependencies, not an immutable order of business rollout. Deliver the minimum safe review and verified-revocation capability from phase 2 early when a selected rollout requires reviews first; similarly pull self-service or SoD slices forward only with their storage, authorization, approval, evidence, and connector prerequisites. Feature flags never relax foundational controls.
 
 | Phase | Deliverables | Exit criteria |
 | --- | --- | --- |
 | **1. Task Card UI Foundation & Azure Storage** | Scaffold React/MUI shell, `CardHook`, dependency/progress logic, accessibility, scoped persistence, and URL restore. Build authenticated APIs, tenant authorization, Table schemas/ETags, operations/audit foundation, and read-only HRMS/AD/SCIM/cloud inventories. Add discovery findings, NHI owner assignment, catalog-description schema, and usage-coverage contracts; establish governance roles and CI/CD. | Card/accessibility, tenant isolation, and concurrency tests pass; discovery coverage and source authority are accepted; ownerless NHIs are flagged; immutable evidence is verified; infrastructure and threat model are approved. |
 | **2. JML Lifecycle Automation & Entitlement Catalog** | Add Workday/event ingestion, human/NHI lifecycle cards, ownership transfer, business-readable catalog, observed-access role candidates, self-service and independent approvals. Add mode-aware detective SoD findings, basic exception lifecycle, connector operations, and effective-access verification. | Duplicate/out-of-order events and connector failures recover; owner changes and dormant-credential investigations are tested; role candidates have owner/SoD validation; approvals, detective alerts, and verified removal work end to end; existing preventive rules remain enforced. |
-| **3. Access Certification, Outlier Detection & ITDR Telemetry** | Complete recurring human/NHI certifications, bounded assignments and micro-certifications, usage/outlier cards, campaign health and velocity alerts, verified-revocation tracking, audit exports, and ITDR exchange. Minimum review slices may be delivered earlier per rollout strategy. | At least 95% on-time decisions targeted and measured on locked scope; 50-decision reviewer target or approved deviations verified; velocity alerts produce investigation tasks; all revoke decisions have tracked operations and successful cases have authoritative confirmations; failures stay open; telemetry limitations, retention, and recovery are tested. |
-
-### Adaptive business rollout sequences
-
-Select and document one sequence per tenant or business wave using organizational triggers and committee approval. These sequences prioritize capability adoption, not permission to bypass engineering prerequisites. "SoD" in a business sequence means its broader rule rollout: baseline authorization, any existing preventive controls, independent approvals, and audit remain mandatory throughout. New rules always pass through detective validation before preventive promotion.
-
-| Strategy and organizational trigger | Tailored sequence | Execution safeguards |
-| --- | --- | --- |
-| **Default Sequence**: balanced modernization | Access Reviews -> Lifecycle Automation -> Granular Entitlements -> Self-Service -> SoD | Start with discovered inventory and minimally curated business descriptions plus verified removals; deepen catalog granularity and mining later. Validate SoD in detective mode before hard blocking. |
-| **Risk-Containment-First**: post-incident | PAM/MFA Containment -> Access Reviews -> Self-Service | Use existing external IAM/PAM controls for immediate containment while discovery proceeds; emergency containment does not depend on a new platform build. |
-| **Compliance-Deadline-First**: fixed audit date | Access Reviews + SoD Rules (Detective Mode) -> Lifecycle Automation | Prioritize attributable evidence, campaign health, known-gap disclosure, and verified revocations. Detective findings demonstrate monitoring, not preventive enforcement or a compliance guarantee. |
-| **Operational-Relief-First**: IT fulfillment bottleneck | Lifecycle Automation + Self-Service Catalog -> Granular Governance | Automate only reconciled, low-risk packages with independent approvals and baseline policy; expand granularity and preventive rules after measured validation. |
-| **Business-Momentum-First**: stakeholder alignment | Visible Access Reviews + Self-Service Request Portal -> Deep SoD Policy Controls | Deliver understandable cards, usage evidence, and accountable fulfillment early; use detective feedback to build consensus before promoting deeper preventive policy. |
-
-For every wave, assign committee sponsor, Certification Manager, SoD Analyst, resource owners, and NHI technical owners; record scope, rule modes, exception inventory, metrics, and rollback criteria. Track decision completion and verified removal separately, investigate velocity alerts, and remediate unresolved discovery findings before expanding automation.
 
 ### First production-shaped vertical slice and verification gates
 
-Before expanding the feature catalog, deliver one real test-tenant flow: discover a SaaS account and its mapped entitlement, assign an independent reviewer, render usage-aware evidence in an expandable card, record revoke, execute the connector operation, verify effective access removal, and retrieve immutable evidence. Refresh mid-operation and reopen the dashboard to prove work resumes from server state. This first delivery validates the ZenInstaller interaction model applied to IGA end to end; it is not a visual-only dashboard milestone.
+Before expanding the feature catalog, deliver one real test-tenant flow: create an External User Guest, then create the same person's Internal User Member, link both accounts to one human identity, remove all permissions from the Guest, disable it, and verify zero remaining Guest permissions. Refresh mid-operation and reopen the dashboard to prove work resumes from server state. This first delivery validates the ZenInstaller interaction model applied to IGA end to end; it is not a visual-only dashboard milestone.
 
 Use Vitest for prerequisite/progress, policy, transition, and persistence functions; React Testing Library for shared card contracts; Playwright with axe for role-scoped browser flows and accessibility. Run repository/connector integration tests against Azurite where supported and an actual isolated Azure environment for managed identity, ETags/transactions, service-specific behavior, and immutable retention. Test the chosen SCIM provider's real capabilities; emulators cannot establish production equivalence.
 
-Required regression scenarios include cross-tenant/object access denial, reviewer reassignment races, refresh/context changes, repeated commands/events, out-of-order HR events, overlapping grant reasons, parallel toxic requests, policy/exception expiry during fulfillment, connector timeout after a successful target write, worker restart/lease loss, audit outage, and failed read-back. Add capacity tests for realistic inventory, campaign size, pagination, partition hotspots, and polling load. Record measured results and owners for unresolved risks; a keyword checklist or syntactically valid diagram is not evidence that these behaviors work.
+Required regression scenarios include cross-tenant/object access denial, refresh/context changes, repeated commands/events, out-of-order HR events, overlapping grant reasons, parallel toxic requests, policy/exception expiry during fulfillment, connector timeout after a successful target write, worker restart/lease loss, audit outage, and failed read-back. Add capacity tests for realistic inventory, pagination, partition hotspots, and polling load. Record measured results and owners for unresolved risks; a keyword checklist or syntactically valid diagram is not evidence that these behaviors work.
 
-**Release gates:** exercise disaster recovery and immutable evidence restoration; verify accessibility and tenant isolation; measure provisioning and deprovisioning latency, failure backlog, review completion, and audit delivery lag against approved targets. Complete security/privacy plans, connector ownership, support runbooks, change control, and formal go-live approval. Use feature flags and reversible configuration; do not roll back by silently restoring revoked privileges.
+**Release gates:** exercise disaster recovery and immutable evidence restoration; verify accessibility and tenant isolation; measure provisioning and deprovisioning latency, failure backlog, and audit delivery lag against approved targets. Complete security/privacy plans, connector ownership, support runbooks, change control, and formal go-live approval. Use feature flags and reversible configuration; do not roll back by silently restoring revoked privileges.

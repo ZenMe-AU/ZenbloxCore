@@ -1,121 +1,136 @@
 # zbig Test Fixtures
 
-> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
+> **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
 Minimum example test data for each scenario documented in zbig. Each fixture includes essential data needed to exercise the scenario, with realistic but simplified values.
-Fixture examples intentionally omit request justifications and assignment durations. Assignments remain active until explicitly revoked or cancelled.
+Fixture examples do not require request justifications or timeouts. Assignments remain active until explicitly revoked or cancelled.
 
-## 1. Actors and Identity Fixtures
+## 1. Human Identity and Account Fixtures
 
-### Internal User Actor
+Each identity represents one real human. A human identity may link to one or more internal Member or external Guest accounts; governance personas belong to the human identity.
+
+### Internal User Identity
 ```json
 {
-  "actorId": "internal-user-1",
-  "actorType": "InternalUser",
+  "identityId": "identity-internal-1",
   "tenantId": "tenant-1",
-  "identity": {
-    "memberId": "member-123",
+  "managerIdentityId": "identity-manager-1",
+  "person": {
     "email": "alice.smith@organization.com",
     "firstName": "Alice",
     "lastName": "Smith",
     "phoneNumber": "+61-2-9999-0001"
   },
-  "status": "active"
+  "linkedAccounts": [
+    {"accountId": "member-123", "accountType": "InternalUser", "status": "enabled"}
+  ],
+  "governancePersonas": []
 }
 ```
 
-### External User Actor
+### External User Identity
 ```json
 {
-  "actorId": "external-user-1",
-  "actorType": "ExternalUser",
+  "identityId": "identity-external-1",
   "tenantId": "tenant-1",
-  "identity": {
-    "guestId": "guest-456",
+  "managerIdentityId": "identity-manager-1",
+  "person": {
     "email": "bob.contractor@external.com",
     "firstName": "Bob",
     "lastName": "Contractor",
-    "phoneNumber": "+61-2-9999-0002",
-    "linkedCaseId": "case-external-1"
+    "phoneNumber": "+61-2-9999-0002"
   },
-  "status": "active"
+  "linkedAccounts": [
+    {
+      "accountId": "guest-456",
+      "accountType": "ExternalUser",
+      "status": "enabled",
+      "linkedCaseId": "case-external-1",
+      "permissions": ["grp-payroll-admin", "app-role-payroll-admin"]
+    }
+  ],
+  "governancePersonas": []
 }
 ```
 
-### System Owner Actor
+### System Owner Identity
 ```json
 {
-  "actorId": "system-owner-1",
-  "actorType": "SystemOwner",
+  "identityId": "identity-owner-1",
   "tenantId": "tenant-1",
-  "identity": {
-    "memberId": "member-owner-001",
-    "email": "owner.alice@organization.com",
-    "firstName": "Owner",
-    "lastName": "Alice"
+  "managerIdentityId": "identity-manager-1",
+  "person": {"email": "owner.alice@organization.com", "firstName": "Owner", "lastName": "Alice"},
+  "linkedAccounts": [
+    {"accountId": "member-owner-001", "accountType": "InternalUser", "status": "enabled"}
+  ],
+  "governancePersonas": [{"type": "SystemOwner", "systems": ["system-finance", "system-hr"]}]
+}
+```
+
+### Managing Internal User Identity
+```json
+{
+  "identityId": "identity-manager-1",
+  "tenantId": "tenant-1",
+  "person": {"email": "taylor.morgan@organization.com", "firstName": "Taylor", "lastName": "Morgan"},
+  "linkedAccounts": [
+    {"accountId": "member-mgr-001", "accountType": "InternalUser", "status": "enabled"}
+  ],
+  "governancePersonas": [{"type": "SystemOwner", "systems": ["system-finance"]}]
+}
+```
+
+### IGA Administrator Identity
+```json
+{
+  "identityId": "identity-iga-admin-1",
+  "tenantId": "tenant-1",
+  "person": {"email": "admin.diana@organization.com", "firstName": "Admin", "lastName": "Diana"},
+  "linkedAccounts": [
+    {"accountId": "member-admin-001", "accountType": "InternalUser", "status": "enabled"}
+  ],
+  "governancePersonas": [{"type": "IGAAdministrator"}]
+}
+```
+
+### Guest-to-Member Identity Transition
+```json
+{
+  "identityId": "identity-programmer-1",
+  "tenantId": "tenant-1",
+  "managerIdentityId": "identity-manager-1",
+  "person": {"email": "programmer@example.com", "firstName": "Programmer", "lastName": "Example"},
+  "beforeInternalUserCreation": {
+    "linkedAccounts": [
+      {
+        "accountId": "guest-programmer-1",
+        "accountType": "ExternalUser",
+        "status": "enabled",
+        "linkedCaseId": "case-programmer-1",
+        "permissions": [
+          {"permissionId": "group-source-control-contributor", "source": "direct-group"},
+          {"permissionId": "group-development-inherited", "source": "inherited-group"},
+          {"permissionId": "app-role-development-user", "source": "application-role"}
+        ]
+      }
+    ]
   },
-  "scope": ["system-finance", "system-hr"]
-}
-```
-
-### Manager Actor
-```json
-{
-  "actorId": "manager-1",
-  "actorType": "Manager",
-  "tenantId": "tenant-1",
-  "identity": {
-    "memberId": "member-mgr-001",
-    "email": "manager.bob@organization.com",
-    "firstName": "Manager",
-    "lastName": "Bob"
+  "expectedAfterInternalUserCreation": {
+    "linkedAccounts": [
+      {"accountId": "guest-programmer-1", "accountType": "ExternalUser", "status": "disabled", "permissions": []},
+      {
+        "accountId": "member-programmer-1",
+        "accountType": "InternalUser",
+        "status": "enabled",
+        "permissions": ["grp-all-staff", "group-source-control-contributor", "app-role-development-user"]
+      }
+    ],
+    "assertions": [
+      "both accounts link to identity-programmer-1",
+      "Guest is disabled",
+      "Guest has zero effective permissions"
+    ]
   }
-}
-```
-
-### Assessor Actor
-```json
-{
-  "actorId": "assessor-1",
-  "actorType": "Assessor",
-  "tenantId": "tenant-1",
-  "identity": {
-    "memberId": "member-assessor-001",
-    "email": "assessor.charlie@organization.com",
-    "firstName": "Assessor",
-    "lastName": "Charlie"
-  }
-}
-```
-
-### IGA Administrator Actor
-```json
-{
-  "actorId": "iga-admin-1",
-  "actorType": "IGAAdministrator",
-  "tenantId": "tenant-1",
-  "identity": {
-    "memberId": "member-admin-001",
-    "email": "admin.diana@organization.com",
-    "firstName": "Admin",
-    "lastName": "Diana"
-  }
-}
-```
-
-### System Delegate Actor
-```json
-{
-  "actorId": "delegate-1",
-  "actorType": "SystemDelegate",
-  "tenantId": "tenant-1",
-  "identity": {
-    "memberId": "member-delegate-001",
-    "email": "delegate.emma@organization.com",
-    "firstName": "Delegate",
-    "lastName": "Emma"
-  },
-  "delegatedSystems": ["system-finance"]
 }
 ```
 
@@ -127,8 +142,7 @@ Fixture examples intentionally omit request justifications and assignment durati
   "systemId": "system-finance",
   "name": "Finance Suite",
   "servicePrincipal": "sp-finance-001",
-  "accountableOwner": "system-owner-1",
-  "explicitDelegates": [],
+  "systemOwners": ["identity-owner-1", "identity-manager-1"],
   "status": "active"
 }
 ```
@@ -139,8 +153,7 @@ Fixture examples intentionally omit request justifications and assignment durati
   "systemId": "system-payroll",
   "name": "Payroll System",
   "servicePrincipal": "sp-payroll-001",
-  "accountableOwner": "system-owner-1",
-  "explicitDelegates": ["delegate-1"],
+  "systemOwners": ["identity-owner-1"],
   "status": "active"
 }
 ```
@@ -151,8 +164,7 @@ Fixture examples intentionally omit request justifications and assignment durati
   "systemId": "system-hr",
   "name": "Human Resources",
   "servicePrincipal": "sp-hr-001",
-  "accountableOwner": "system-owner-1",
-  "explicitDelegates": [],
+  "systemOwners": ["identity-owner-1"],
   "status": "active"
 }
 ```
@@ -206,7 +218,7 @@ Fixture examples intentionally omit request justifications and assignment durati
 
 ## 4. External User Onboarding Fixtures
 
-### External Onboarding Case (Manager-Initiated)
+### External Onboarding Case (Managing-User-Initiated)
 ```json
 {
   "caseId": "case-external-1",
@@ -218,7 +230,7 @@ Fixture examples intentionally omit request justifications and assignment durati
     "lastName": "Contractor",
     "phoneNumber": "+61-2-9999-0002"
   },
-  "initiatingManager": "manager-1",
+  "managerIdentityId": "identity-manager-1",
   "purpose": "Financial audit engagement",
   "status": "pending-acceptance",
   "selectedBusinessRoles": ["role-finance-analyst"],
@@ -228,7 +240,7 @@ Fixture examples intentionally omit request justifications and assignment durati
       "roles": ["Finance Read-Only"]
     }
   ],
-  "managerApprovalTime": "2026-12-07T10:00:00Z",
+  "managingUserApprovalTime": "2026-12-07T10:00:00Z",
   "invitationToken": "token-ext-001",
   "invitationDeliveryMethod": "email"
 }
@@ -240,7 +252,7 @@ Fixture examples intentionally omit request justifications and assignment durati
   "caseId": "case-external-1",
   "status": "accepted",
   "guestId": "guest-456",
-  "linkedActor": "external-user-1",
+  "linkedIdentityId": "identity-external-1",
   "acceptanceTime": "2026-12-07T14:30:00Z",
   "profileDetailsProvided": {
     "phoneNumber": "+61-2-9999-0002",
@@ -249,24 +261,38 @@ Fixture examples intentionally omit request justifications and assignment durati
 }
 ```
 
+### Programmer Guest Case
+```json
+{
+  "caseId": "case-programmer-1",
+  "tenantId": "tenant-1",
+  "identityId": "identity-programmer-1",
+  "guestAccountId": "guest-programmer-1",
+  "status": "accepted",
+  "grantReasons": [
+    {"reason": "external-onboarding-case", "caseOrRequestId": "case-programmer-1"}
+  ]
+}
+```
+
 ## 5. Internal User Creation Fixtures
 
-### Internal User Request (Manager-Initiated)
+### Internal User Request (Managing-User-Initiated)
 ```json
 {
   "requestId": "req-internal-1",
   "requestType": "internal-user-creation",
   "tenantId": "tenant-1",
-  "identity": {
+  "person": {
     "firstName": "Alice",
     "lastName": "Smith",
     "phoneNumber": "+61-2-9999-0001",
     "externalEmail": "alice.smith@organization.com",
-    "accountStatus": "active",
+    "accountStatus": "enabled",
     "location": "Sydney"
   },
-  "initiatingManager": "manager-1",
-  "selectedGuestForRetirement": null,
+  "managerIdentityId": "identity-manager-1",
+  "selectedGuestAccountId": null,
   "selectedBusinessRoles": ["role-finance-analyst"],
   "selectedSystemAccessRoles": [
     {
@@ -274,8 +300,26 @@ Fixture examples intentionally omit request justifications and assignment durati
       "roles": ["Finance Read-Only"]
     }
   ],
-  "managerApprovalTime": "2026-12-07T10:00:00Z",
+  "managingUserApprovalTime": "2026-12-07T10:00:00Z",
   "status": "pending-system-decisions"
+}
+```
+
+### Existing Guest Internal User Request
+```json
+{
+  "requestId": "req-programmer-internal-1",
+  "requestType": "internal-user-creation",
+  "tenantId": "tenant-1",
+  "identityId": "identity-programmer-1",
+  "initiatingManagingUserIdentityId": "identity-manager-1",
+  "selectedGuestAccountId": "guest-programmer-1",
+  "selectedBusinessRoles": ["role-developer-collaboration"],
+  "selectedSystemAccessRoles": [
+    {"system": "system-source-control", "roles": ["repository-contributor"]},
+    {"system": "system-development-platform", "roles": ["development-environment-user"]}
+  ],
+  "status": "approved-for-provisioning"
 }
 ```
 
@@ -289,7 +333,7 @@ Fixture examples intentionally omit request justifications and assignment durati
   "firstName": "Alice",
   "lastName": "Smith",
   "phoneNumber": "+61-2-9999-0001",
-  "accountStatus": "active",
+  "accountStatus": "enabled",
   "location": "Sydney",
   "baselineGroups": ["grp-all-staff"],
   "approvedGrants": [
@@ -301,7 +345,7 @@ Fixture examples intentionally omit request justifications and assignment durati
   ],
   "creationTime": "2026-12-07T16:00:00Z",
   "readbackVerified": true,
-  "linkedActor": "internal-user-1"
+  "identityId": "identity-internal-1"
 }
 ```
 
@@ -313,8 +357,8 @@ Fixture examples intentionally omit request justifications and assignment durati
   "assignmentId": "assign-001",
   "assignmentType": "business-role-assignment",
   "tenantId": "tenant-1",
-  "actor": "internal-user-1",
-  "identity": "member-123",
+  "identityId": "identity-internal-1",
+  "userAccountId": "member-123",
   "businessRole": "role-finance-analyst",
   "governedSystem": "system-finance",
   "grantReasons": [
@@ -338,8 +382,8 @@ Fixture examples intentionally omit request justifications and assignment durati
   "assignmentId": "assign-002",
   "assignmentType": "business-role-assignment",
   "tenantId": "tenant-1",
-  "actor": "external-user-1",
-  "identity": "guest-456",
+  "identityId": "identity-external-1",
+  "userAccountId": "guest-456",
   "businessRole": "role-payroll-admin",
   "governedSystem": "system-payroll",
   "grantReasons": [
@@ -365,13 +409,12 @@ Fixture examples intentionally omit request justifications and assignment durati
   "requestId": "req-role-add-1",
   "requestType": "additional-business-role-request",
   "tenantId": "tenant-1",
-  "requester": "internal-user-1",
+  "requesterIdentityId": "identity-internal-1",
   "requestedRole": "role-payroll-admin",
   "requestedSystem": "system-payroll",
   "submittedAt": "2026-12-07T10:00:00Z",
   "status": "pending-approval",
-  "resolvedOwner": "system-owner-1",
-  "resolvedDelegate": null
+  "resolvedOwnerIdentityId": "identity-owner-1"
 }
 ```
 
@@ -380,7 +423,7 @@ Fixture examples intentionally omit request justifications and assignment durati
 {
   "requestId": "req-role-add-1",
   "status": "approved",
-  "approver": "system-owner-1",
+  "approverIdentityId": "identity-owner-1",
   "approverType": "SystemOwner",
   "decisionTime": "2026-12-07T11:30:00Z",
   "recordedApprovalVersion": {
@@ -412,8 +455,9 @@ Fixture examples intentionally omit request justifications and assignment durati
   "grantId": "grant-001",
   "grantType": "direct-system-owner-grant",
   "tenantId": "tenant-1",
-  "grantingOwner": "system-owner-1",
-  "targetIdentity": "member-123",
+  "grantingOwnerIdentityId": "identity-owner-1",
+  "targetIdentityId": "identity-internal-1",
+  "targetAccountId": "member-123",
   "targetRole": "role-finance-analyst",
   "targetSystem": "system-finance",
   "grantTime": "2026-12-07T10:00:00Z",
@@ -430,7 +474,8 @@ Fixture examples intentionally omit request justifications and assignment durati
 {
   "assignmentId": "assign-001",
   "assignmentType": "business-role-assignment",
-  "actor": "internal-user-1",
+  "identityId": "identity-internal-1",
+  "userAccountId": "member-123",
   "governedSystem": "system-finance",
   "businessRole": "role-finance-analyst",
   "reviewStatus": "pending-owner-review",
@@ -445,7 +490,7 @@ Fixture examples intentionally omit request justifications and assignment durati
   "assignmentId": "assign-001",
   "reviewId": "review-001",
   "decisionType": "attestation",
-  "decidingOwner": "system-owner-1",
+  "decidingOwnerIdentityId": "identity-owner-1",
   "decisionTime": "2026-12-07T10:00:00Z",
   "status": "attested"
 }
@@ -457,7 +502,7 @@ Fixture examples intentionally omit request justifications and assignment durati
   "assignmentId": "assign-002",
   "reviewId": "review-002",
   "decisionType": "revocation",
-  "decidingOwner": "system-owner-1",
+  "decidingOwnerIdentityId": "identity-owner-1",
   "decisionTime": "2026-12-07T11:00:00Z",
   "operationId": "op-revoke-001",
   "status": "revocation-initiated"
@@ -481,71 +526,7 @@ Fixture examples intentionally omit request justifications and assignment durati
 }
 ```
 
-## 10. Campaign and Assessment Fixtures
-
-### Access Review Campaign
-```json
-{
-  "campaignId": "campaign-001",
-  "campaignName": "2026 Q4 Finance System Review",
-  "tenantId": "tenant-1",
-  "scope": {
-    "systems": ["system-finance"],
-    "identityTypes": ["internal", "external"]
-  },
-  "plannedBy": "assessor-1",
-  "planTime": "2026-11-01T10:00:00Z",
-  "status": "active",
-  "assignments": [
-    "assign-001",
-    "assign-002"
-  ],
-  "reviewerAssignments": {
-    "assessor-1": ["assign-001"]
-  },
-  "maxPerReviewer": 50
-}
-```
-
-### Assessment Decision (Certified)
-```json
-{
-  "assessmentId": "assess-001",
-  "campaignId": "campaign-001",
-  "assignmentId": "assign-001",
-  "assignedReviewer": "assessor-1",
-  "decision": "certified",
-  "reviewTime": "2026-12-07T10:00:00Z"
-}
-```
-
-### Finding (Flagged Assessment)
-```json
-{
-  "findingId": "finding-001",
-  "campaignId": "campaign-001",
-  "assignmentId": "assign-002",
-  "assignedReviewer": "assessor-1",
-  "decision": "flagged",
-  "createdTime": "2026-12-07T11:00:00Z",
-  "status": "open"
-}
-```
-
-### Finding Investigation (Revoke)
-```json
-{
-  "findingId": "finding-001",
-  "investigationId": "inv-001",
-  "investigator": "assessor-1",
-  "outcome": "revoke",
-  "investigationTime": "2026-12-07T14:00:00Z",
-  "operationId": "op-revoke-002",
-  "status": "revocation-requested"
-}
-```
-
-## 11. Lifecycle Event Fixtures
+## 10. Lifecycle Event Fixtures
 
 ### Internal User Hire Event
 ```json
@@ -562,7 +543,7 @@ Fixture examples intentionally omit request justifications and assignment durati
     "locationCode": "SYD",
     "employmentStatus": "active"
   },
-  "submittedBy": "system-owner-1",
+  "submittedByIdentityId": "identity-owner-1",
   "submittedAt": "2026-12-01T09:00:00Z",
   "processedAt": "2026-12-01T09:30:00Z",
   "status": "completed"
@@ -581,16 +562,16 @@ Fixture examples intentionally omit request justifications and assignment durati
     "sourceEmployeeId": "EMP-001",
     "email": "alice.smith@organization.com"
   },
-  "submittedBy": "system-owner-1",
+  "submittedByIdentityId": "identity-owner-1",
   "submittedAt": "2026-12-07T10:00:00Z",
   "processedAt": "2026-12-07T10:15:00Z",
-  "disabledIdentities": ["member-123"],
+  "disabledAccounts": ["member-123"],
   "removedMemberships": ["grp-all-staff", "grp-finance-read"],
   "status": "completed"
 }
 ```
 
-## 12. Operation Fixtures
+## 11. Operation Fixtures
 
 ### Pending Operation (Retry Scenario)
 ```json
@@ -599,7 +580,7 @@ Fixture examples intentionally omit request justifications and assignment durati
   "operationType": "role-fulfillment",
   "relatedRequest": "req-role-add-2",
   "targetSystem": "system-payroll",
-  "targetIdentity": "member-456",
+  "targetAccountId": "member-456",
   "attemptCount": 1,
   "maxRetries": 3,
   "createdAt": "2026-12-07T10:00:00Z",
@@ -625,7 +606,7 @@ Fixture examples intentionally omit request justifications and assignment durati
   "operationId": "op-grant-003",
   "operationType": "role-fulfillment",
   "targetSystem": "system-hr",
-  "targetIdentity": "guest-789",
+  "targetAccountId": "guest-789",
   "attemptCount": 3,
   "maxRetries": 3,
   "failureReason": "Guest not found in directory - may have been disabled",
@@ -635,7 +616,7 @@ Fixture examples intentionally omit request justifications and assignment durati
 }
 ```
 
-## 13. Policy and Configuration Fixtures
+## 12. Policy and Configuration Fixtures
 
 ### Approval Policy
 ```json
@@ -643,8 +624,8 @@ Fixture examples intentionally omit request justifications and assignment durati
   "policyId": "policy-approval-001",
   "tenantId": "tenant-1",
   "policyType": "approval-routing",
-  "externalOnboardingManager": "manager-1",
-  "managerRoute": "configured",
+  "managerProperty": "managerIdentityId",
+  "managerRoleRequired": false,
   "effectiveDate": "2026-11-01",
   "version": "1.0",
   "status": "active"
@@ -670,7 +651,7 @@ Fixture examples intentionally omit request justifications and assignment durati
 }
 ```
 
-## 14. Evidence and Audit Fixtures
+## 13. Evidence and Audit Fixtures
 
 ### Attestation Evidence Record
 ```json
@@ -678,7 +659,7 @@ Fixture examples intentionally omit request justifications and assignment durati
   "evidenceId": "evidence-attest-001",
   "eventType": "assignment-attestation",
   "assignmentId": "assign-001",
-  "decidingActor": "system-owner-1",
+  "decidingIdentityId": "identity-owner-1",
   "timestamp": "2026-12-07T10:00:00Z",
   "decision": "attested",
 
@@ -712,38 +693,49 @@ Fixture examples intentionally omit request justifications and assignment durati
 }
 ```
 
-## 15. Minimal Happy Path Scenarios
+## 14. Minimal Happy Path Scenarios
 
 ### Scenario 1: External User End-to-End (E01-E02-E04)
-1. Manager initiates case-external-1 with business role and system role
-2. Manager approves business roles at submission
-3. External user accepts invitation → guest-456 created, external-user-1 linked
+1. The internal user recorded in the subject's managerIdentityId initiates case-external-1 with business and system roles
+2. That user approves business roles at submission
+3. External user accepts invitation → guest-456 created, identity-external-1 linked
 4. System owner approves system access
 5. Grants applied and verified
 6. Assignment remains active until explicitly revoked or cancelled
 
 **Key Fixtures:**
 - `case-external-1`
-- `external-user-1`, `guest-456`
+- `identity-external-1`, `guest-456`
 - `role-finance-analyst`
 - `assign-002`
 
 ### Scenario 2: Internal User Creation End-to-End (I02)
-1. Manager submits internal-user creation request with business and system roles
-2. Manager approves business roles
+1. The internal user recorded in the subject's managerIdentityId submits the internal-user request with business and system roles
+2. That user approves business roles
 3. System owner approves system access roles
 4. Member created → member-123
-5. Actor automatically linked → internal-user-1
+5. Member account linked → identity-internal-1
 6. Grants applied and verified
 7. Assignment remains active until explicitly revoked or cancelled
 
 **Key Fixtures:**
 - `req-internal-1`
-- `internal-user-1`, `member-123`
+- `identity-internal-1`, `member-123`
 - `role-finance-analyst`
 - `assign-001`
 
-### Scenario 3: User-Submitted Additional Role Request (BUR01-BUR02)
+### Scenario 3: Existing Guest to Internal Member Identity Transition (I02)
+1. The internal user recorded in the subject's managerIdentityId selects the existing Guest and requests an internal Member account
+2. The Member account is created and linked to identity-programmer-1
+3. The Guest account is disabled and all direct, inherited, group and application-role permissions are removed
+4. Verify the Guest is disabled and has zero effective permissions; any unknown or unsupported cleanup remains incomplete
+
+**Key Fixtures:**
+- `req-programmer-internal-1`
+- `identity-programmer-1`, `guest-programmer-1`, `member-programmer-1`
+- `case-programmer-1`
+
+### Scenario 4: User-Submitted Additional Role Request (BUR01-BUR02)
 1. Internal user requests role-payroll-admin
 2. System owner receives request
 3. System owner approves
@@ -751,25 +743,25 @@ Fixture examples intentionally omit request justifications and assignment durati
 5. Assignment active
 
 **Key Fixtures:**
-- `internal-user-1`
+- `identity-internal-1`
 - `req-role-add-1`
 - `role-payroll-admin`
 - `assign-003`
 
-### Scenario 4: Direct Grant by System Owner (BR01)
+### Scenario 5: Direct Grant by System Owner (BR01)
 1. System owner initiates grant to member-123
 2. Selects role-finance-analyst
-3. Fixture grant omits justification and requested duration
+3. Fixture grant requires no justification or timeout
 4. Grant fulfilled and verified
 5. Assignment created
 
 **Key Fixtures:**
 - `grant-001`
-- `internal-user-1`, `member-123`
+- `identity-internal-1`, `member-123`
 - `role-finance-analyst`
 - `assign-004`
 
-### Scenario 5: Assignment Review and Attestation (AR01)
+### Scenario 6: Assignment Review and Attestation (AR01)
 1. System owner reviews assign-001
 2. Owner attests it is still required
 3. Attestation recorded
@@ -778,7 +770,7 @@ Fixture examples intentionally omit request justifications and assignment durati
 - `assign-001`
 - `review-001`
 
-### Scenario 6: Assignment Review and Revocation (AR01)
+### Scenario 7: Assignment Review and Revocation (AR01)
 1. System owner reviews assign-002
 2. Owner decides to revoke
 3. Operation created → op-revoke-001
@@ -790,17 +782,6 @@ Fixture examples intentionally omit request justifications and assignment durati
 - `assign-002`
 - `review-002`
 - `op-revoke-001`
-
-### Scenario 7: Campaign and Assessment (AS01)
-1. Assessor plans campaign-001 for system-finance
-2. Assessor assesses assign-001 → certified
-3. Assessor assesses assign-002 → flagged (finding-001)
-4. Assessor investigates finding → decide to revoke
-5. Revocation operation created
-
-**Key Fixtures:**
-- `campaign-001`
-- `assess-001`, `finding-001`
 
 ### Scenario 8: Failed Operation Retry (AR03)
 1. Operation op-grant-002 fails with transient error
@@ -820,13 +801,13 @@ Fixture examples intentionally omit request justifications and assignment durati
 **Key Fixtures:**
 - `lifecycle-hire-001` or `lifecycle-leave-001`
 
-### Scenario 10: Delegation Same-Person Conflict (D02)
-1. Manager is the accountable System Owner for one affected system
-2. Delegate assigned to that system
-3. Delegate provides independent approval
-4. System roles granted for that system only
+### Scenario 10: Independent Owner Decision (Multiple System Owners)
+1. The internal user recorded in the subject's managerIdentityId starts onboarding and approves business roles
+2. That managing internal user is also one of the affected system's owners
+3. Another assigned System Owner provides the independent system-role decision
+4. If no independent owner is assigned, keep the system's roles pending
 
 **Key Fixtures:**
-- `case-external-1` (Manager is owner of system-payroll)
-- `delegate-1`
-- Delegate decision routing
+- `case-external-1`
+- `identity-manager-1`, `identity-owner-1`
+- `system-finance` with both System Owners

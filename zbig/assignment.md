@@ -1,12 +1,12 @@
 # Assignment Process Document
 
-> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
+> **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
 This document defines the shared fixture-mode assignment-review processes for internal and external users: System Owner attestation or revocation, and retrying eligible operations. Internal users are represented by Members; external users are represented by Guests associated with onboarding cases. These identity and lifecycle differences do not change the System Owner's attestation or revocation process. User status viewing is documented in [user_self_service.md](user_self_service.md).
 
-Assignment review is separate from request approval, onboarding approval, and Assessor campaign certification. A business-role assignment can map to groups and application roles; revoking it removes only that assignment's grant reasons, preserving other valid reasons for the same membership.
+A business-role assignment can map to groups and application roles; revoking it removes only that assignment's grant reasons, preserving other valid reasons for the same membership.
 
 ## 2. Business Context
 
@@ -26,14 +26,14 @@ flowchart LR
   owner -->|Review, attest or revoke owned-system assignments| portal
   admin -->|Monitor and retry eligible operations| portal
   portal -->|Sessions, snapshots and commands| api
-  api -->|Persist campaigns, decisions and operations| store
+  api -->|Persist decisions and operations| store
   api -->|Queue revocation work| worker
   worker -->|Remove assignment grant reasons and read back| directory
   worker -->|Persist operation outcomes| store
   directory --> store
 ```
 
-Internal and external users follow the same assignment-review workflow. User status is scoped to the active actor and does not provide a complete effective-access inventory. Attestations and revocations do not participate in onboarding approval, self-service request approval, or Assessor campaign decisions.
+Internal and external users follow the same assignment-review workflow. User status is scoped to the authenticated identity and does not provide a complete effective-access inventory. Attestations and revocations do not participate in onboarding approval or self-service request approval.
 
 ## 3. Interaction Tables
 
@@ -50,7 +50,7 @@ Each action ID has a matching process flow in section 4.
 
 | System | System | Description |
 | --- | --- | --- |
-| System owner client | zbig governance API | Sends authenticated assignment-review commands; the API resolves the tenant and validates the actor. |
+| System owner client | zbig governance API | Sends authenticated assignment-review commands; the API resolves the tenant and validates the identity. |
 | zbig governance API | Azure Table Storage and immutable evidence store | Persists assignments, attestations, operations and attributable evidence. |
 | zbig governance API | zbig background worker | Queues assignment revocations and eligible retries. |
 | zbig background worker | Provider connectors | Removes assignment-specific grant reasons and verifies provider outcomes. |
@@ -75,7 +75,7 @@ flowchart TD
   G -->|No| K[Record outcome as unverified]
 ```
 
-The System Owner must own the assignment's governed system. Only this assignment's grant reasons are removed; other valid reasons for the same group or application role are preserved. Provider-backed revocation is verified before completion. Assignments without a provider-supported identity mapping remain unverified. This owner attestation is distinct from an Assessor certifying an assignment in a campaign.
+The System Owner must own the assignment's governed system. Only this assignment's grant reasons are removed; other valid reasons for the same group or application role are preserved. Provider-backed revocation is verified before completion. Assignments without a provider-supported identity mapping remain unverified.
 
 ### AR03: Monitor and Retry Failed Operation
 
@@ -96,7 +96,7 @@ Only an IGA Administrator can perform the retry command. Retry eligibility and a
 
 ## 5. Controls and Limitations
 
-- The API checks tenant and actor scope; assignment attestation and revocation also check that the assignment is active and belongs to a system owned by the acting System owner.
+- The API checks tenant and identity scope; assignment attestation and revocation also check that the assignment is active and belongs to a system owned by the acting System Owner.
 - Governance commands use idempotency keys and snapshot versions; stale writes are rejected. Policy, system ownership and governance state are stored separately, so concurrent external changes are not atomically serialized with governance commands.
 - Provider-backed removal must be verified before being marked complete. An unsupported-provider outcome remains unverified.
 - Assignment status is not a complete view of direct, inherited or out-of-band access unless connector coverage establishes it. Decisions and operations require attributable immutable evidence and approved retention.

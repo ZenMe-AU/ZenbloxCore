@@ -2,7 +2,7 @@
 
 Status: proposed | 24 November 2026 | Audience: identity architects, security engineers, and implementers
 
-> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
+> **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
 This specification extends [the zbig blueprint](initial_blueprint.md). It describes a target design, not deployed functionality. The numbered citations in the request did not include source URLs; links below identify the actual Microsoft documentation used. Validate tenant, national cloud, SKU, API availability, service limits, and preview status before deployment. Examples use the global cloud and Microsoft Graph v1.0 unless noted.
 
@@ -14,14 +14,14 @@ This specification extends [the zbig blueprint](initial_blueprint.md). It descri
 C4Context
     title zbig and Microsoft Entra ID Governance
     Person(user, "Internal User or External User", "Requests and uses access")
-    Person(reviewer, "System Owner, Manager or resource owner", "Reviews and approves access")
+    Person(approver, "Managing internal user, System Owner or resource owner", "Approves access")
     Person(operator, "IGA operator", "Configures and monitors governance")
     System_Boundary(zbig, "zbig IGA") {
         System(portal, "React portal", "Untrusted presentation client")
         System(api, "API and durable workers", "Authorization, policy, orchestration, reconciliation")
         SystemDb(state, "Azure Table Storage and immutable evidence store", "Operational state and immutable evidence")
     }
-    System_Ext(entra, "Microsoft Entra ID Governance", "Inbound provisioning, lifecycle, entitlement and reviews")
+    System_Ext(entra, "Microsoft Entra ID Governance", "Inbound provisioning, lifecycle and entitlement management")
     System_Ext(ad, "On-premises Active Directory", "Provisioning agent and designated OUs")
     System_Ext(resources, "Applications, groups and SharePoint", "Governed resources")
     System_Ext(logic, "Azure Logic Apps", "Authenticated custom extension")
@@ -29,7 +29,7 @@ C4Context
     System_Ext(analytics, "Azure Data Explorer", "Governance reporting")
     System_Ext(monitor, "Azure Monitor and Sentinel", "Security telemetry and retention")
     Rel(user, portal, "Requests access")
-    Rel(reviewer, portal, "Approves and reviews")
+    Rel(approver, portal, "Approves access")
     Rel(operator, portal, "Monitors operations")
     Rel(portal, api, "Authenticated tenant-scoped commands")
     Rel(api, entra, "Authorized identity data")
@@ -45,9 +45,9 @@ C4Context
     Rel(entra, monitor, "Diagnostic logs")
 ```
 
-The TypeScript Azure Functions API and durable workers enforce tenant-scoped RBAC/ABAC, coordinate policy and approvals, issue Graph/ARM requests through capability-specific managed identities, and store intent, operation state and immutable evidence. Entra remains authoritative for directory objects, native assignments and reviews. Analytics is a delayed read model.
+The TypeScript Azure Functions API and durable workers enforce tenant-scoped RBAC/ABAC, coordinate policy and approvals, issue Graph/ARM requests through capability-specific managed identities, and store intent, operation state and immutable evidence. Entra remains authoritative for directory objects and native assignments. Analytics is a delayed read model.
 
-Use separate managed identities for inbound upload, entitlement orchestration, review collection, analytics, and the Logic App. Grant least-privilege app permissions with administrator consent or supported catalog-scoped roles, not broad tenant roles by default. Restrict resource access, encrypt data, use private connectivity where supported, and record actor, tenant, policy version, operation, provider correlation ID and outcome without storing tokens or TAPs. Administer through privileged roles, approval, change control, and audited break-glass accounts.
+Use separate managed identities for inbound upload, entitlement orchestration, analytics, and the Logic App. Grant least-privilege app permissions with administrator consent or supported catalog-scoped roles, not broad tenant roles by default. Restrict resource access, encrypt data, use private connectivity where supported, and record identity, tenant, policy version, operation, provider correlation ID and outcome without storing tokens or TAPs. Administer through privileged roles, approval, change control, and audited break-glass accounts.
 
 ### Lifecycle flow and boundaries
 
@@ -80,8 +80,8 @@ Configure `continueOnError` per task: blocking dependencies must not silently pr
 
 - Confirm eligible per-user licensing: inbound provisioning requires Entra ID P1/P2 or Governance; Lifecycle Workflows, automatic assignment and request custom extensions require Entra ID Governance or Entra Suite; access-review capabilities have their own licensing rules. Validate Microsoft licensing terms for affected users, guests, and administrators.
 - Register enterprise provisioning apps and connector identities per tenant/source; approve directory attribute authority, retention, privacy, and cloud/region support. Obtain admin consent and limit AD service-account rights to approved OUs and attributes.
-- Deploy in order: read-only discovery and correlation; pilot cloud provisioning; hybrid test OU; lifecycle and access packages in a nonproduction tenant; reviews and SoD simulation; staged production rollout. Hold production automation until owners approve mapping, policy, evidence, recovery and negative-path tests.
-- Establish SLOs for upload-to-provision, leaver disable, entitlement reconciliation, review completion and log delivery. Alert on stale feeds, provisioning quarantine, sync/agent outages, failed extensions, failed revocation, expired reviews, and ingestion lag. Exercise rollback, recovery, and break-glass procedures.
+- Deploy in order: read-only discovery and correlation; pilot cloud provisioning; hybrid test OU; lifecycle and access packages in a nonproduction tenant; SoD simulation; staged production rollout. Hold production automation until owners approve mapping, policy, evidence, recovery and negative-path tests.
+- Establish SLOs for upload-to-provision, leaver disable, entitlement reconciliation and log delivery. Alert on stale feeds, provisioning quarantine, sync/agent outages, failed extensions, failed revocation and ingestion lag. Exercise rollback, recovery and break-glass procedures.
 
 ## 2. API-Driven Inbound Provisioning & Payload Specifications
 
@@ -159,7 +159,7 @@ Sources: [inbound concepts and limits](https://learn.microsoft.com/en-us/entra/i
 
 ### Packages, policies and SoD
 
-Define catalogs and access packages with owner-approved Entra security/Microsoft 365 groups, enterprise application roles, and supported SharePoint Online site roles. Represent each governed Entra enterprise application by its tenant-local service-principal object ID in a separate system registry; keep it distinct from the app-registration application ID, package, business role, group, and entitlement. Assign one accountable System owner and optional explicit delegates per system, and scope owner worklists and actions to those assignments. Register each resource in its catalog, validate target ownership and supported resource role, and assign named owners. Maintain risk, assignment provenance and resource IDs. Default requestable packages to independent manager and resource-owner approvals and approved delegation. Missing or self-approvers route to independent delegates; unavailable mandatory policy fails closed.
+Define catalogs and access packages with owner-approved Entra security/Microsoft 365 groups, enterprise application roles, and supported SharePoint Online site roles. Represent each governed Entra enterprise application by its tenant-local service-principal object ID in a separate system registry; keep it distinct from the app-registration application ID, package, business role, group, and entitlement. Assign one or more System Owners per system, and scope owner worklists and actions to those assignments. Register each resource in its catalog, validate target ownership and supported resource role, and assign named owners. Maintain risk, assignment provenance and resource IDs. Default requestable packages to independent approvals from the internal user recorded in the subject's `managerIdentityId` and the resource owner. If an approver is the requester or also holds the conflicting owner role, another assigned System Owner must decide; if none is available, fail closed.
 
 For approved low-risk birthright packages only, configure an automatic assignment policy using the Entra dynamic membership rule below. Enforce eligibility and SoD before enabling, simulate population changes, and use automatic removal with an approved delay for out-of-scope users. Automatic policies do not inherit zbig's request approval gate; do not use them when a synchronous mandatory SoD check cannot be guaranteed. Model conflicts and route those packages through zbig-controlled requests instead. Default to one automatic policy per package; multiple policies must not overlap or transition between scopes. Entra creates a managed dynamic security group for evaluation; do not repurpose it. `memberOf` auto-assignment rules are quarantined from 3 November 2026. Evaluation is asynchronous, and documented scope limits must be tested.
 
@@ -174,7 +174,7 @@ Configure native incompatible access packages/groups where supported, but do not
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Requester
+    participant Requester as Human identity
     participant Z as zbig API and policy
     participant E as Entra entitlement management
     participant L as Logic App
@@ -229,33 +229,7 @@ Replace the example instance ID with the actual callout value. Resume applies on
 
 Sources: [automatic assignment](https://learn.microsoft.com/en-us/entra/id-governance/entitlement-management-access-package-auto-assignment-policy), [Logic Apps extensions](https://learn.microsoft.com/en-us/entra/id-governance/entitlement-management-logic-apps-integration), [resume API and permissions](https://learn.microsoft.com/en-us/graph/api/accesspackageassignmentrequest-resume?view=graph-rest-1.0).
 
-## 4. Access Review & ML Decision Helper Configuration
-
-### Campaigns and fulfillment
-
-| Scope | Native review surface | Proposed configuration |
-| --- | --- | --- |
-| Microsoft 365 groups and Teams | Group/Teams access review | Quarterly owner review; verify Teams membership is represented by its group and account for nested, dynamic and indirect access. |
-| Enterprise applications and app roles | Application assignment review | Quarterly or risk-based review of supported direct and group assignment paths; inspect effective role separately. |
-| Directory and Azure resource roles | Entra access review | Review supported role assignments; verify reviewer and multi-stage support rather than assuming group review settings apply. |
-| Access packages | Entitlement management review | Review package assignments; revoke only the applicable provenance, then verify resource access. |
-| Guests | Guest-only group review | Manager or owner review with explicitly approved tenant-wide block/delete action where appropriate. |
-
-Configure recurrence, scope, reviewers, fallback, deadlines, justification, reminders, auto-apply and no-response behavior per risk policy. Multi-stage reviews can be used only for eligible resource types and settings; verify tenant support for each matrix row and implement independent zbig stages where unsupported. Snapshot campaign membership, reviewer assignments, original deadline and policy version. Enforce a maximum of 50 decisions per reviewer per campaign across all batches; route documented exceptions to a Certification Manager. Monitor aggregate concurrent workload across campaigns separately. Preserve decisions separately from provider fulfillment: `revoke-decided -> removal-pending -> verification-pending -> verified-revoked`. Read back effective access after propagation; another package, group or direct assignment can retain access. Log and escalate incomplete or unsupported remediation. Approval and no-response defaults require explicit owner approval; do not equate missing telemetry with inactivity.
-
-### Recommendations and affiliation
-
-Enable native decision helpers where supported and licensed. Microsoft documents a native inactivity recommendation based on 30 days, evaluated at review start: tenant sign-in for group reviews and application activity for application assignment reviews. It is a point-in-time recommendation, not continuously refreshed or a general resource-use measure. For configurable 30-360 day windows, implement a separate zbig advisory calculation from approved telemetry with source, last successful event, retention/coverage interval, freshness and known gaps. Show `unknown` when the entire chosen window is not covered; never label a missing event inactive.
-
-Native user-to-group affiliation uses organizational reporting distance, requires manager hierarchy, applies to group reviews and excludes groups over 600 users; it requires Governance licensing. Treat Microsoft recommendation and rationale as provider output when exposed by supported APIs, and display unavailable when not. Microsoft does not promise to expose raw distances or a particular Z-score. An optional **zbig** model may compute average graph distance `d` from each user to other group members, then `z = (d - mean(d)) / standardDeviation(d)` for a documented peer cohort; it is not Microsoft's algorithm. Suppress scores for missing/cyclic/disconnected hierarchies, small cohorts, zero variance or stale data; version the model and threshold, measure quality and bias, and explain outliers. Human decisions remain authoritative; never auto-revoke based only on an ML signal. Protect organizational and sign-in data with least-privilege reviewer access.
-
-### Stale guest remediation
-
-After inventorying external and direct application/SharePoint/Azure access, create a guest-only group review for a population explicitly approved for tenant-wide removal. Enable automatic application of decisions and select **Block users from signing in for 30 days, then remove user from the tenant**. This action blocks/deletes the guest regardless of other access; it is not merely a group-removal action. Blocking does not immediately remove existing resource assignments. The review remains in applying state during the 30 days and its settings/results are not available in the normal review experience; collect evidence before application and monitor directory state independently. Record Manager notifications, approved exceptions, legal holds and recovery runbooks, then verify both block and eventual deletion. Do not run a competing zbig deletion timer. Select a different action when only one resource should be revoked.
-
-Sources: [review overview and licensing](https://learn.microsoft.com/en-us/entra/id-governance/access-reviews-overview), [decision helpers](https://learn.microsoft.com/en-us/entra/id-governance/review-recommendations-access-reviews), [guest review and deletion](https://learn.microsoft.com/en-us/entra/id-governance/access-reviews-external-users).
-
-## 5. Azure Data Explorer KQL Analytics & Reporting Pipeline
+## 4. Azure Data Explorer KQL Analytics & Reporting Pipeline
 
 ### Collection and data model
 
@@ -300,16 +274,15 @@ PackageAssignments
 
 If no complete snapshot exists, the application must show unavailable, not an empty attestation. Build an ADX dashboard with direct-report package list and collection freshness; expose indirect or non-package access only when separately collected and labeled. Validate row-level security with cross-tenant and cross-manager negative tests, and show counts separately from revocation verification.
 
-### Audit and SIEM retention
+## 5. Audit and SIEM retention
 
 Create Entra diagnostic settings for supported sign-in, directory audit and provisioning categories to a Log Analytics workspace used by Microsoft Sentinel, and separately to an Azure Storage account for archive. Diagnostic export requires appropriate tenant permissions, Azure resources and licensing; validate available categories and routing in each cloud. Configure workspace interactive/archive retention and Storage lifecycle/immutability according to approved legal, security and residency policy, not an assumed universal 30-day default. Sentinel and Log Analytics are separate services: enable Sentinel on the destination workspace and configure analytics rules, incidents, access controls and costs. Preserve zbig approval and fulfillment evidence in its separate immutable evidence store.
 
 Test that events arrive end-to-end, measure latency and missing-event alerts, verify storage immutability and retention, exercise restore/export, and restrict SAS/shared-key use. Provisioning logs can contain personal data; redact sensitive fields and never export TAPs, tokens, credentials or secrets. Diagnostic settings do not backfill all historical records; enable and verify before the retention window closes. Sources: [Entra diagnostic settings](https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-integrate-activity-logs-with-azure-monitor-logs), [Graph assignment list](https://learn.microsoft.com/en-us/graph/api/entitlementmanagement-list-assignments?view=graph-rest-1.0), [ADX documentation](https://learn.microsoft.com/en-us/azure/data-explorer/), [Microsoft Sentinel](https://learn.microsoft.com/en-us/azure/sentinel/overview).
 
-### Acceptance gates
+## 6. Acceptance gates
 
 1. Cloud and hybrid test users provision to the correct target exactly once logically; duplicate IDs, out-of-order records, failed agents, 429s and unknown upload outcomes do not create unintended identities. Provisioning and Cloud Sync read-back are independently verified.
 2. Joiner, mover, urgent leaver and rehire test scenarios enforce approved ownership, approvals, SoD, removal and legal-hold rules; unauthorized or unsupported grant paths are blocked or explicitly monitored.
 3. Valid, duplicate, denied, timed-out and unavailable training callbacks never silently grant access; approvers see only approved context and every result is correlated to provider state.
-4. Review campaigns show coverage and advisory signal provenance; decisions, auto-application, guest block/delete and effective-access verification are auditable and failures remain open.
-5. Authorized managers see only current direct-report data in a complete snapshot; stale/partial ingestion, cross-tenant and cross-manager access, telemetry routing, retention and recovery tests behave as specified.
+4. Authorized managers see only current direct-report data in a complete snapshot; stale/partial ingestion, cross-tenant and cross-manager access, telemetry routing, retention and recovery tests behave as specified.

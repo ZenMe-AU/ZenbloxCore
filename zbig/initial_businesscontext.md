@@ -1,10 +1,10 @@
 # 4. Business Context & Architectural Diagrams
 
-> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
+> **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
 ## Business context
 
-An **employee** is a human identity with a direct employment relationship to the tenant organization and an authoritative HR record. Full-time, part-time, and fixed-term classifications are separate HR-source attributes, not identity types or automatic access grants. Contractors and vendor personnel are non-employees and require an accountable Manager, purpose, and engagement dates. **External Users** authenticate with their home identity provider and require an accountable Manager. The Manager is both the assigned business Manager and sponsor for External User access. Non-human identities are machine principals, not employees.
+An **employee** is a human identity with a direct employment relationship to the tenant organization and an authoritative HR record. Full-time, part-time, and fixed-term classifications are separate HR-source attributes, not identity types or automatic access grants. Contractors and vendor personnel are non-employees and require an internal user recorded in their `managerIdentityId`, a purpose, and engagement dates. **External Users** authenticate with their home identity provider and also link to an internal manager through that property. Manager is a relationship, not a governance persona; any internal user can manage another person when recorded as that person's manager. Non-human identities are machine principals, not employees.
 
 ```mermaid
 flowchart LR
@@ -12,8 +12,6 @@ flowchart LR
     internalUser[Internal User account]
     externalUser[External User]
     systemOwner[System owner]
-    cisoDelegate[CISO delegate]
-    assessor[Assessor]
     operator[IGA operator]
   end
 
@@ -46,9 +44,6 @@ flowchart LR
   internalUser -->|Request access and view own work| portal
   externalUser -->|Request access and view External User work| portal
   systemOwner -->|Manage assigned systems; approve and review scoped access| portal
-  cisoDelegate -->|Approve access and curate catalog| portal
-  assessor -->|Assess campaigns, investigate findings, manage exceptions| portal
-  assessor -->|Request authorized evidence exports| portal
   operator -->|Monitor operations and resolve exceptions| portal
   entraP2 -->|Read-only identity-risk signals| itdrIngest
   entraSuite -->|Read-only identity-risk signals| itdrIngest
@@ -61,14 +56,13 @@ flowchart LR
   portal -->|Authenticated commands and worklists| governanceEngine
   portal <-->|OIDC sign-in and authentication| entra
   catalog -->|Governed access definitions and policy context| governanceEngine
-  systemRegistry -->|Accountable system owners and explicit delegates| governanceEngine
+  systemRegistry -->|One or more system owners| governanceEngine
   governanceEngine -->|Authorized assignment mutations and read-back| graphApi
   graphApi -->|Change and read identity/assignment records| entra
   itdrIngest -->|Validate, normalize, deduplicate, and route findings| governanceEngine
   entra <-->|Federated SAML/OIDC sign-in; no user-account replication| aws
   governanceEngine <-->|Policy decisions and durable workflow state| operational
   governanceEngine -->|Append attributable decisions and outcomes| evidence
-  assessor <-->|Authorized evidence retrieval| evidence
   itdrIngest -->|Redacted signal-ingestion telemetry| telemetry
 ```
 
@@ -77,12 +71,10 @@ flowchart LR
 | Source | Target | Interaction description |
 | --- | --- | --- |
 | Internal User account | zbig app | Submits access requests and views personal task status. |
-| External User (contractor, vendor, or other external person) | zbig app | Submits External User access requests and views assigned work; the assigned Manager remains accountable. |
-| System owner | zbig app | Sees the enterprise applications assigned to them and provides first-stage decisions and access reviews only within those systems; explicitly assigned delegates are shown separately. |
-| CISO delegate | zbig app | Provides independent access approval only in separately authorized workflows, and curates or validates catalog definitions; does not replace an affected System Owner in external onboarding. |
-| Assessor | zbig app | Plans and assesses campaigns, investigates findings, and requests authorized evidence exports. |
+| External User (contractor, vendor, or other external person) | zbig app | Submits External User access requests and views assigned work; the internal user in `managerIdentityId` is accountable for onboarding. |
+| Internal user recorded as manager | zbig app | Starts onboarding and approves initial business roles only for people whose identity records link to that internal user's identity. |
+| System owner | zbig app | Sees systems assigned to them and provides independent decisions and assignment reviews for those systems. |
 | IGA operator | zbig app | Monitors operation status and resolves assigned failures or exceptions. |
-| Assessor | Azure Blob Storage | Retrieves authorized audit evidence exports. |
 
 ### System-to-system interactions
 
@@ -91,7 +83,7 @@ flowchart LR
 | zbig app | zbig API | Sends authenticated, tenant-scoped commands and retrieves worklists/status. |
 | MS Entra ID | zbig app | Provides OIDC sign-in and authentication claims; assignment changes use a separate Graph API path. |
 | Internal application and entitlement catalog | zbig API | Supplies governed access definitions and policy context; cataloged applications are records, not direct connector targets. |
-| System registry | zbig API | Maps tenant-local Entra enterprise-application service principals to one accountable System owner and optional explicit delegates; it is separate from requestable roles and packages. |
+| System registry | zbig API | Maps tenant-local Entra enterprise-application service principals to one or more System Owners; it is separate from requestable roles and packages. |
 | zbig API | MS Graph API | Sends authorized identity/assignment mutations and read-back requests. |
 | MS Graph API | MS Entra ID | Changes and reads authoritative identity and assignment records. |
 | MS Entra ID | AWS IAM Identity Center | Provides federated SAML/OIDC SSO; zbig does not provision or replicate AWS user accounts. |

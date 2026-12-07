@@ -1,6 +1,6 @@
 # User Self-Service Process Document
 
-> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
+> **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
@@ -23,7 +23,7 @@ flowchart LR
   internal -->|View own requests and assignments| portal
   external -->|View own onboarding, requests and assignments| portal
   portal -->|Authenticated requests| api
-  api -->|Load actor-scoped snapshots| state
+  api -->|Load identity-scoped snapshots| state
   api -->|Read directory-backed status| directory
 ```
 
@@ -39,18 +39,18 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  A[Internal or external actor opens portal] --> B[API resolves tenant and active actor]
+  A[Internal or external identity opens portal] --> B[API resolves tenant and active identity]
   B --> C[Load identity-scoped snapshots]
   C --> D[Show applicable identity, onboarding, requests, assignments and status]
   D --> E[Refresh after actions or background processing]
   E --> B
 ```
 
-The API scopes the snapshot to the active actor and its bound identity. External users can see invitation and onboarding status alongside governance requests and assignments; internal users see their identity and governance status. The portal does not promise a separate notification when an approval or background operation completes.
+The API scopes the snapshot to the active identity and its bound identity. External users can see invitation and onboarding status alongside governance requests and assignments; internal users see their identity and governance status. The portal does not promise a separate notification when an approval or background operation completes.
 
 ## 5. Controls and Limitations
 
-- The API must authorize the authenticated tenant and actor before loading status; client-side filtering is not an authorization boundary.
+- The API must authorize the authenticated tenant and identity before loading status; client-side filtering is not an authorization boundary.
 - Status is limited to records associated with the bound identity and does not establish direct, inherited or out-of-band access.
 - Status must distinguish decision state from provider fulfillment and verification. Evidence must be attributable, immutable, and retained under approved policy.
 

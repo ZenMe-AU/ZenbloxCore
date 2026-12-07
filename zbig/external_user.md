@@ -1,16 +1,16 @@
 # External User Process Document
 
-> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
+> **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
-This document describes the fixture-mode external-user processes: manager-linked onboarding, invitation acceptance, initial business-role approval, system access approval, owner-granted role additions and reviews. It includes the people who initiate, approve, administer or support those processes, not only actions performed by the external user.
+This document describes the fixture-mode external-user processes: onboarding initiated by the internal user recorded in the subject identity's `managerIdentityId`, invitation acceptance, initial business-role approval, system access approval, owner-granted role additions and reviews. It includes the people who initiate, approve, administer or support those processes, not only actions performed by the external user.
 
-An external user is represented by a Guest and an onboarding case associated with a Manager and business purpose. A business role is a catalog entry for a governed system, mapped to directory groups and optionally that system's application roles. A system role is an application role defined on that system and is selected separately from a business role in the intended flow. Neither is a zbig governance persona or system ownership.
+An external user has a human identity linked to a Guest account and an onboarding case recording the managing internal user's identity and a business purpose. A business role is a catalog entry for a governed system, mapped to directory groups and optionally that system's application roles. A system role is an application role defined on that system and is selected separately from a business role in the intended flow. Neither is a zbig governance persona or system ownership.
 
-The identity provider, invitation delivery mechanism, provisioning permissions, and authoritative verification source are deployment-design decisions. No Internal User identity is required or automatically created, linked, or converted from the Guest.
+The identity provider, invitation delivery mechanism, provisioning permissions, and authoritative verification source are deployment-design decisions. No Internal User account is required or automatically created during external-user onboarding; this flow does not convert the Guest or create a Member. A separate request from the internal user recorded in the subject's `managerIdentityId` can link a new Member to the same human identity as a selected Guest, then disable the Guest, remove all its permissions and verify zero effective access.
 
-A separate Manager-initiated internal-user request may select an existing Guest to prefill person details. That request does not send an invitation; after all role decisions resolve and the Member is created and verified, it removes access from and disables the selected Guest. This transition is not part of E01/E02 and does not change ordinary external-user onboarding.
+A separate internal-user request may select an existing Guest to prefill person details. That request does not send an invitation; after all role decisions resolve and the Member is created and verified, both accounts are linked to the same human identity and the selected Guest is disabled and stripped of all permissions. This transition is not part of E01/E02 and does not change ordinary external-user onboarding.
 
 ## 2. Business Context Diagram
 
@@ -18,7 +18,7 @@ A separate Manager-initiated internal-user request may select an existing Guest 
 flowchart LR
   external[External user]
   owner[System owner]
-  manager[Manager]
+  manager[Internal user recorded in managerIdentityId]
   igaAdmin[IGA Administrator]
   subgraph zbig[Planned zbig application]
     portal[Portal]
@@ -29,7 +29,7 @@ flowchart LR
   end
   external -->|Accept invitation and view assigned access| portal
   owner -->|Decide system access for owned systems| portal
-  manager -->|Start invitation and approve business roles| portal
+  manager -->|Start onboarding for managed people and approve business roles| portal
   igaAdmin -->|Retry eligible operations| portal
   portal -->|Session, snapshots and commands| api
   api -->|Queue and process work| worker
@@ -45,18 +45,17 @@ flowchart LR
 ```mermaid
 flowchart LR
   person[External user] --> guest[Guest]
-  person --> actor[External User actor]
-  actor -->|Receives| role[Validated business role]
+  person --> identity[External User identity]
+  identity -->|Receives| role[Valid business role]
   role -->|Belongs to| system[Governed system]
-  system -->|Has one accountable| owner[System owner]
-  system -->|May have explicit| delegates[System delegates]
+  system -->|Has one or more| owner[System owners]
   role -->|Maps to| groups[groups]
   role -->|May map to| appRoles[system application roles]
   guest -->|Receives approved grant reasons| groups
   guest -->|Receives approved grant reasons| appRoles
 ```
 
-The Manager who invites the external user selects and approves initial business roles in the same submission. System access roles are selected separately and require an independent decision from each affected system's owner. If the inviter/Manager is also an affected System Owner, only an authorized Delegate explicitly assigned to that system may provide the independent owner-side approval; the Delegate must differ from the inviter/Manager and the External User. If no eligible Delegate is available, only that system's roles remain pending. After the Guest is created, the external user may request additional business roles through the [request process](additional_business_role_request.md#additional-business-role-request-process); the requested role's System Owner or explicitly assigned Delegate decides the request. A System Owner can also grant an existing business role for a system they own through [BR01: Grant Additional Business Role to an Existing User](additional_business_role_grants.md#br01-grant-additional-business-role-to-an-existing-user). User status follows [US01: View Personal Status](user_self_service.md#us01-view-personal-status).
+The internal user whose identity is recorded in the external person's managerIdentityId starts the case and approves initial business roles in the same submission. System access roles are selected separately and require an independent decision from an assigned owner of each affected system. If the managing internal user is also one of the affected system's owners, another assigned System Owner must decide; without one, only that system's roles remain pending. After the Guest is created, the external user may request additional business roles through the [request process](additional_business_role_request_use_case.md#bur01-request-additional-business-role); an assigned System Owner independent from the requester decides. A System Owner can also grant an existing business role for a system they own through [BR01: Grant Additional Business Role to an Existing User](additional_business_role_grants.md#br01-grant-additional-business-role-to-an-existing-user). User status follows [US01: View Personal Status](user_self_service.md#us01-view-personal-status).
 
 ## 3. Interaction Tables
 
@@ -66,10 +65,10 @@ Each action ID has a matching process flow in section 4.
 
 | User | System | Description |
 | --- | --- | --- |
-| Manager, including a System Owner acting as inviter | zbig onboarding | **E01:** Create an external-user case, select initial business roles and system access roles, and approve the business roles at submission. |
+| Internal user whose identity matches the subject's managerIdentityId | zbig onboarding | **E01:** Create an external-user case, select initial business roles and system access roles, and approve the business roles at submission. |
 | External user | zbig onboarding | **E02:** Accept the invitation and provide profile details. |
 | System owner | zbig onboarding approvals | **E04:** Independently approve or reject system access roles for an owned system. |
-| External user | zbig governance | **E06:** Request an additional business role for themselves (shared flow BUR01); approval follows the System Owner or assigned Delegate flow BUR02. |
+| External user | zbig governance | **E06:** Request an additional business role for themselves (shared flow BUR01); an independent System Owner decides through BUR02. |
 | System owner | zbig governance | **E09:** Attest or revoke an external-user assignment for an owned system (shared flow AR01). |
 | IGA Administrator | zbig administration and governance | **E11:** Monitor or retry eligible failed operations (shared flow AR03). |
 
@@ -77,9 +76,9 @@ Each action ID has a matching process flow in section 4.
 
 | System | System | Description |
 | --- | --- | --- |
-| zbig portal | zbig API | Sends authenticated snapshot and command requests; the API checks tenant and actor scope. |
-| zbig API | Azure Table Storage and immutable evidence store | Persists cases, actors, approvals, catalog entries, requests, assignments, operations and attributable evidence. |
-| zbig onboarding workflow | Microsoft Entra connector | Issues invitations; acceptance creates the Guest, links the external actor and enables approved business-role and system-role grants. |
+| zbig portal | zbig API | Sends authenticated snapshot and command requests; the API checks tenant and identity scope. |
+| zbig API | Azure Table Storage and immutable evidence store | Persists cases, identities, approvals, catalog entries, requests, assignments, operations and attributable evidence. |
+| zbig onboarding workflow | Microsoft Entra connector | Issues invitations; acceptance creates the Guest, links the external identity and enables approved business-role and system-role grants. |
 | zbig governance workflow | Provider connectors | Writes or removes mapped group and application-role grant reasons and verifies provider outcomes. |
 | zbig background worker | Workflow services and Azure Table Storage | Processes queued onboarding and governance operations, retries and resulting state. |
 
@@ -91,17 +90,17 @@ Provider coverage, invitation delivery, read-back guarantees, and evidence reten
 
 ```mermaid
 flowchart TD
-  A[Manager starts invitation and onboarding case] --> B[Enter external identity, purpose and location]
+  A[Internal user whose identity matches managerIdentityId starts case] --> B[Enter external identity, purpose and location]
   B --> C[Select existing business roles and separate system access roles]
   C --> D{Case, roles and approvers valid?}
   D -->|No| E[Reject input or resolve prerequisites]
-  D -->|Yes| F[Manager approves selected business roles in this submission]
+  D -->|Yes| F[Managing internal user approves selected business roles in this submission]
   F --> G[Queue invitation and per-system owner decisions]
-  G --> H[Route each system's roles to its owner or explicitly assigned Delegate for same-person conflict - E04]
+  G --> H[Route each system's roles to an independent assigned System Owner - E04]
   G --> I[External user accepts invitation - E02]
   H --> J[Each owner decides only their system's roles independently]
-  I --> K[Acceptance creates Guest and links external actor]
-  K --> L[Apply Manager-approved business roles]
+  I --> K[Acceptance creates Guest and links external identity]
+  K --> L[Apply managing user's approved business roles]
   K --> M{System Owner decision available for each system?}
   J --> M
   M -->|Approved| N[Apply that system's roles]
@@ -115,20 +114,20 @@ flowchart TD
   R --> Q
 ```
 
-The inviter is the responsible Manager and explicitly approves the selected business roles when submitting the invitation; there is no separate Manager approval task. If the inviter also owns a system with requested access, route that system's owner stage to an authorized Delegate explicitly assigned to that system. The Delegate must be a different person from the inviter/Manager and the External User. If no eligible Delegate is available, keep only that system's roles pending. Each System Owner's decision applies only to their own system: rejection does not block approved roles for another system. Business-role grants do not wait for system-owner decisions, and system-role grants do not wait for decisions about other systems; both wait until the invitation is accepted.
+The internal user whose identity matches the external identity's `managerIdentityId` approves selected business roles when submitting the invitation; there is no separate manager-relationship approval task. The managing internal user must differ from the External User. If that user also owns an affected system, another assigned System Owner decides the system access roles. If no independent owner is available, keep only that system's roles pending. Each System Owner's decision applies only to their own system: rejection does not block approved roles for another system. Business-role grants do not wait for system-owner decisions, and system-role grants do not wait for decisions about other systems; both wait until the invitation is accepted.
 
-A business-role-only invitation needs only the Manager approval. When system access roles are selected, the distinct System Owner approval for each affected system is also required; a System Owner decision is not added solely to approve business roles.
+A business-role-only invitation needs only approval by the internal user recorded in managerIdentityId. When system access roles are selected, the independent System Owner decision for each affected system is also required; a System Owner decision is not added solely to approve business roles.
 
 ### E02: Accept Invitation
 
 ```mermaid
 flowchart TD
-  A[External actor opens invitation] --> B[Enter first name, surname and telephone number]
-  B --> C{Invitation and manager-linked case valid?}
+  A[External identity opens invitation] --> B[Enter first name, surname and telephone number]
+  B --> C{Invitation and identity manager relationship valid?}
   C -->|No| D[Reject acceptance]
   C -->|Yes| E[Accept invitation and create Guest]
-  E --> F[Link External User actor to the Guest]
-  F --> G[Apply Manager-approved business roles]
+  E --> F[Link External User identity to the Guest]
+  F --> G[Apply managing user's approved business roles]
   F --> H{System Owner decision available for each system?}
   H -->|Approved| I[Apply and verify that system's roles]
   H -->|Pending| J[Keep that system's roles pending]
@@ -140,13 +139,13 @@ flowchart TD
   K --> L
 ```
 
-Manager approval for the selected business roles is recorded at E01 submission. There is no separate Manager onboarding task.
+The managing internal user's approval for selected business roles is recorded at E01 submission. There is no separate approval task.
 
 ### E04: System-Owner Onboarding Decision
 
 ```mermaid
 flowchart TD
-  A[System Owner or explicitly assigned Delegate for same-person conflict opens the system task] --> B[Check system assignment, approver independence, policy and request state]
+  A[Independent System Owner opens the system task] --> B[Check system assignment, approver independence, policy and request state]
   B -->|Invalid or stale| C[Reject command]
   B -->|Valid| D{Decision}
   D -->|Reject| E[Reject only this system's roles]
@@ -156,11 +155,11 @@ flowchart TD
   G --> H
 ```
 
-Requests spanning multiple systems require one decision per distinct affected system. A rejection affects only that system's roles; other systems continue independently. The owner-side approver must differ from the inviter/Manager and the external-user subject. The accountable System Owner decides unless that owner is also the inviter/Manager; in that case, an authorized Delegate explicitly assigned to that system may decide. Delegates may approve onboarding system access only in this same-person case and must differ from both the inviter/Manager and the external-user subject. If no eligible Delegate is available, that system's roles remain pending; a missing or inactive Manager or System Owner does not authorize fulfillment.
+Requests spanning multiple systems require one decision per distinct affected system. A rejection affects only that system's roles; other systems continue independently. The owner-side approver must differ from the managing internal user and the external-user subject. Any assigned System Owner who meets this independence check may decide. If the managing internal user is also a system owner, another assigned owner decides; without an independent owner, that system's roles remain pending. A missing or inactive manager relationship or System Owner does not authorize fulfillment.
 
 ### E06: Request Additional Business Role
 
-Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). The external user requests a role for themselves; the requested role's System Owner or an explicitly assigned Delegate approves through BUR02. The owner-initiated BR01 grant is a separate process.
+Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). The external user requests a role for themselves; a System Owner independent from the requester approves through BUR02. The owner-initiated BR01 grant is a separate process.
 
 ### E09: Attest or Revoke an Assignment
 
@@ -172,9 +171,9 @@ Shared process flow: [AR03: Monitor and Retry Failed Operation](access_review.md
 
 ## 5. Controls and Limitations
 
-- The requested onboarding flow has no separate Manager task: the inviter/Manager approves business roles at submission, while each distinct System Owner independently approves only system access for their system. The Manager cannot approve their own system's access; only an explicitly assigned Delegate for that system may provide the independent owner-side approval in this conflict case.
-- After creation, external users may request additional business roles for themselves; the requested role's System Owner or an explicitly assigned Delegate decides that request. A System Owner may separately initiate a grant for a system they own. External targets must remain linked to an accepted, non-cancelled onboarding case.
-- The application must link the external actor to the Guest during invitation acceptance, process each affected System Owner decision independently, and grant additional business roles only through the System Owner process.
+- The internal user whose identity matches managerIdentityId approves business roles at submission; each distinct System Owner independently approves only system access for their system. The managing internal user cannot approve their own system's access; another assigned owner must decide.
+- After creation, external users may request additional business roles for themselves; a System Owner independent from the requester decides. A System Owner may separately initiate a grant for a system they own. External targets must remain linked to an accepted, non-cancelled onboarding case.
+- The application must link the external identity to the Guest during invitation acceptance, process each affected System Owner decision independently, and grant additional business roles only through the System Owner process.
 - Provider failures, delayed work, and unknown outcomes must remain visible and must not be reported as verified. Evidence must be attributable, immutable, and retained under approved policy.
 - Policy and system ownership changes must be versioned and checked when authorizing commands so that concurrent changes cannot silently invalidate an approval.
 

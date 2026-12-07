@@ -1,6 +1,6 @@
 # Internal and External User Access Review Process Document
 
-> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
+> **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
@@ -50,7 +50,7 @@ Each action ID has a matching process flow in section 4.
 
 | System | System | Description |
 | --- | --- | --- |
-| zbig portal | zbig API | Sends authenticated snapshot and command requests; the API resolves the tenant and actor scope. |
+| zbig portal | zbig API | Sends authenticated snapshot and command requests; the API resolves the tenant and identity scope. |
 | zbig governance API | Azure Table Storage and immutable evidence store | Reads assignments and persists attestations, revocation operations and attributable evidence. |
 | zbig governance API | zbig background worker | Queues assignment revocations and eligible retries. |
 | zbig background worker | Provider connectors | Removes assignment-specific grant reasons and verifies provider outcomes. |
@@ -96,7 +96,7 @@ Unknown outcomes are reconciled before missing grant reasons are written again. 
 
 ## 5. Controls and Limitations
 
-- The backend checks the tenant and active actor. Attestation and revocation require an active assignment belonging to a system owned by the acting System owner.
+- The backend checks the tenant and active identity. Attestation and revocation require an active assignment belonging to a system owned by the acting System owner.
 - Governance commands use idempotency keys and snapshot versions; stale writes are rejected. Policy, system ownership and governance state are stored separately, so concurrent external changes are not atomically serialized with governance commands.
 - Provider-backed revocation must be verified before it is marked complete. Removing one assignment's grant reasons must not remove access supported by another valid reason.
 - Assignment status is not necessarily a complete view of direct, inherited or out-of-band access. Each connector must disclose effective-access coverage and verification limits.

@@ -1,6 +1,6 @@
 # zbig Target System Architecture and Process Document
 
-> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
+> **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
@@ -10,7 +10,7 @@ The [blueprint](initial_blueprint.md) and [business context](initial_businesscon
 
 ## 2. Business Context
 
-zbig is a planned identity governance application for creating identities, granting and reviewing access, recording approval decisions, and managing assignment and revocation workflows. The proposed architecture uses a React portal, an authenticated backend API, asynchronous workers, provider connectors, Azure Table Storage for operational state, and a separate immutable evidence store. Microsoft Entra ID and other governed systems remain authoritative for their respective identities and entitlements.
+zbig is a planned identity governance application for managing human identities and their linked accounts, granting and reviewing access, recording approval decisions, and managing assignment and revocation workflows. The proposed architecture uses a React portal, an authenticated backend API, asynchronous workers, provider connectors, Azure Table Storage for operational state, and a separate immutable evidence store. Microsoft Entra ID and other governed systems remain authoritative for their respective directory accounts and entitlements.
 
 ```mermaid
 flowchart LR
@@ -18,9 +18,8 @@ flowchart LR
     ext[External user]
     int[Internal user]
     owner[System owner]
-    manager[Manager]
+    manager[Internal user recorded as manager on the identity]
     igaAdmin[IGA Administrator]
-    assessor[Assessor]
   end
   subgraph planned[Planned zbig application]
     ui[React portal]
@@ -33,9 +32,8 @@ flowchart LR
   ext -->|Accept invitation and view assigned access| ui
   int -->|View assigned access and status| ui
   owner -->|Create Members, grant business roles, decide system roles and review access| ui
-  manager -->|Start external invitation and approve business roles| ui
+  manager -->|Start onboarding for managed people and approve business roles| ui
   igaAdmin -->|Configure, curate and retry eligible operations| ui
-  assessor -->|Campaign and finding commands| ui
   ui -->|Authenticated API requests| api
   api -->|Queue and process work| worker
   api -->|Read and write identities| directory
@@ -51,36 +49,40 @@ flowchart LR
 
 | Concept | Meaning in the target system |
 | --- | --- |
-| External user | A person represented by a Guest and associated with a Manager. Onboarding requires an external email, Manager and purpose. The External User authenticates through their home identity provider; invitation delivery and notification providers require deployment design. |
-| Internal user | A person represented by a Member requested by a Manager after business-role approval and all affected System Owner decisions. The Manager may select an existing Guest to prefill person details or enter them manually. No invitation is sent; after Member creation and verification, the selected Guest's access is removed and the account disabled. This is not a directory-object conversion or automatic identity link. |
-| Governance persona | An actor's authority in zbig, such as System owner, Manager or IGA Administrator. It is not a requestable business role. A person may be represented by different actors/personas. |
-| Business role | A validated catalog entry for one governed system, distinct from a system role. Initial roles are assigned during identity creation; later additions may be requested by the user for themselves with approval from that system's System Owner or an explicitly assigned Delegate, or directly granted by the System Owner for that system. Business-role and system-role approval remain separate decisions. |
-| System | A tenant-local enterprise application with a service-principal ID, one accountable System owner and optional explicitly assigned delegates. It is not the same as a business role. |
+| Identity | A tenant-scoped record representing one real human. It may link to that person's internal Member account, external Guest account, or both. Governance personas belong to the human identity; they are not separate people or requestable business roles. |
+| External user | A human identity linked to a Guest account and to an internal manager through `managerIdentityId`. Onboarding requires an external email, a valid manager relationship and purpose. The external user authenticates through their home identity provider; invitation delivery and notification providers require deployment design. |
+| Internal user | A human identity linked to a Member account. The internal user whose identity matches the subject's `managerIdentityId` may submit the request and approve initial business roles. If an existing Guest is selected, the new Member links to the same identity; the Guest is then disabled, stripped of all permissions, and verified to have zero effective access. |
+| Governance persona | An identity's governance authority in zbig, such as System Owner or IGA Administrator. One human identity may hold multiple personas. Manager is a relationship, not a persona or requestable business role. |
+| Business role | A valid catalog entry for one governed system, distinct from a system role. Initial roles are assigned during onboarding to the selected Member or Guest account linked to the human identity; later additions may be requested by the user for themselves and approved by a System Owner independent from the requester, or directly granted by an assigned System Owner. Business-role and system-role approval remain separate decisions. |
+| System | A tenant-local enterprise application with a service-principal ID and one or more assigned System Owners. It is not the same as a business role. |
 | System role | In this document, an application role defined on a system's service principal and referenced by its role value in a business-role mapping. It is distinct from a governance persona and from a group. |
 | Grant reason | A case or assignment that justifies a group or application-role membership. Multiple reasons can support the same effective membership; removing one reason must preserve the others. |
 
 ```mermaid
 flowchart TD
-  human[External or internal person] --> actor[actor and governance persona]
-  human --> identity[Guest or Member identity]
-  manager[Manager] -->|Approves initial business roles| case[Onboarding request]
+  human[Real human] --> identity[Human identity]
+  identity -->|May link to| member[Member account]
+  identity -->|May also link to| guest[Guest account]
+  identity -->|May hold| persona[Governance personas]
+  manager[Internal user recorded in managerIdentityId] -->|Approves initial business roles| case[Onboarding request]
   owner[System Owner] -->|Approves system access roles| case
   owner -->|Grants additional business roles| assignment[Business-role assignment]
   case --> assignment
-  assignment -->|References| business[Validated business role / catalog entry]
+  assignment -->|References| business[Valid business role / catalog entry]
   business -->|Belongs to| system[One governed system]
-  system -->|Has one accountable owner| owner[System owner actor]
-  system -->|May have explicit| delegates[System-owner delegates]
+  system -->|Has one or more owners| owner[System owner identities]
   system -->|Identified by| sp[service principal]
   sp -->|Defines| appRole[application role / system role]
   business -->|Maps to zero or more| appRole
   business -->|Maps to groups and/or roles| group[directory group]
-  assignment -->|Applies to| identity
+  assignment -->|Associated with human| identity
+  assignment -->|Targets| member
+  assignment -->|or| guest
   assignment -->|Grants| group
   assignment -->|May grant| appRole
 ```
 
-An entry must map to at least one governed entitlement. Whether role-only mappings are permitted, and how per-role ownership or delegation is represented, remain catalog design decisions. Business roles do not confer system ownership or zbig governance personas. Onboarding owner approval is resolved from the active System Owner assignment in the system registry. Only an explicitly assigned, authorized Delegate for the affected system may provide the independent owner-side approval when the inviter/Manager is also that System Owner. The Delegate must differ from the inviter/Manager and external-user subject. If no eligible Delegate is available, that system's roles remain pending.
+An entry must map to at least one governed entitlement. Whether role-only mappings are permitted and how per-role ownership is represented remain catalog design decisions. Business roles do not confer system ownership or zbig governance personas. Onboarding owner approval is resolved from the assigned System Owners in the system registry. When the managing internal user is also an assigned System Owner, another assigned System Owner who is independent of the managing user and subject must decide. If no independent owner is assigned, that system's roles remain pending.
 
 ### Seeded Examples
 
@@ -137,10 +139,9 @@ This is the proposed initial runtime direction, subject to deployment and securi
 
 | State | Purpose |
 | --- | --- |
-| Identity and authorization | Tenant-scoped identities, verified sessions, governance personas, ownership and delegated authority. |
-| Systems and approval policy | enterprise applications, service principals, ownership/delegates, actors and approval routing. |
+| Identity and authorization | Tenant-scoped identities, verified sessions, governance personas, ownership and manager relationships. |
+| Systems and approval policy | Enterprise applications, service principals, assigned owners, identities and approval routing. |
 | Onboarding cases, operations and outbox | Case state, selected roles, approvals, queued commands, operation status and workflow events. |
-| Governance resources | Catalog entries, requests, assignments, campaigns, findings, provider operations, command receipts and control version. |
 | Source and directory records | Correlated identity records, invitations, groups, application roles, membership edges and authoritative-source references. |
 | Lifecycle and evidence records | Durable event processing, operational outcomes and immutable, attributable evidence with approved retention. |
 
@@ -155,21 +156,20 @@ This is the proposed initial runtime direction, subject to deployment and securi
 
 ### Table 1: User-to-System Interactions
 
-Each action ID has a corresponding process flow in section 5. A row can include related actions performed in the same process; an actor is not necessarily a separate human.
+Each action ID has a corresponding process flow in section 5. A row can include related actions performed in the same process; a governance persona is an authority associated with a human identity, not a separate human.
 
 | User | System | Description |
 | --- | --- | --- |
-| IGA Administrator | zbig portal, administration and governance | **P02-P04, P14:** Configure systems, actors, business roles and approval routing; create roles from valid definitions or remove roles from the catalog; monitor and retry eligible operations (shared flow AR03). |
-| Manager, including a System Owner acting as inviter | zbig onboarding | **P05:** Start a manager-linked external-user case, choose and approve business roles, and select system access roles. |
+| IGA Administrator | zbig portal, administration and governance | **P02-P04, P14:** Configure systems, identities, business roles and approval routing; create roles from valid definitions or remove roles from the catalog; monitor and retry eligible operations (shared flow AR03). |
+| Internal user matching subject's managerIdentityId | zbig onboarding | **P05:** Start an external-user case, choose and approve business roles, and select system access roles. |
 | External user | zbig onboarding | **P06:** Accept an invitation and provide the requested profile details. |
 | System owner | zbig onboarding approvals | **P07:** Independently approve or reject system access roles for an owned system. |
-| Manager | zbig internal-user onboarding | **P08:** Start an internal-user request, supply or select identity details, and approve business roles at submission. |
-| System Owner or explicitly assigned Delegate for same-person conflict | zbig internal-user approvals | **P08:** Independently approve or reject system access roles for owned systems. |
+| Internal user matching subject's managerIdentityId | zbig internal-user onboarding | **P08:** Start an internal-user request, supply or select identity details, and approve business roles at submission. |
+| Assigned System Owner independent from the managing user and subject | zbig internal-user approvals | **P08:** Independently approve or reject system access roles for owned systems. |
 | System owner | zbig governance | **P09:** Grant an additional business role for an owned system to an existing internal or external user (shared flow BR01). |
 | Internal user; External user | zbig governance | **P10:** Request an additional existing business role for themselves (shared flow BUR01). |
-| System Owner or explicitly assigned Delegate | zbig governance approvals | **P11:** Approve or reject a user-submitted additional-role request for an owned system (shared flow BUR02); this is the only approval stage. |
+| Assigned System Owner independent from the requester | zbig governance approvals | **P11:** Approve or reject a user-submitted additional-role request for an owned system (shared flow BUR02); this is the only approval stage. |
 | System owner | zbig governance | **P12:** Attest or revoke an assignment for an owned system (shared flow AR01). |
-| Assessor | zbig portal and governance API | **P13:** Plan a review campaign, certify or flag assignments, and investigate findings (shared flow AS01). |
 | Internal user; External user | zbig portal and API | **P15:** View their scoped identity, requests, assignments and status (shared flow US01). |
 | System owner | zbig lifecycle API | **P16:** Submit lifecycle events, inspect event outcomes and retry failed events. |
 
@@ -177,10 +177,10 @@ Each action ID has a corresponding process flow in section 5. A row can include 
 
 | System | System | Description |
 | --- | --- | --- |
-| Browser portal | zbig API | Authenticated requests for snapshots, configuration and commands; the API determines tenant and actor scope. |
+| Browser portal | zbig API | Authenticated requests for snapshots, configuration and commands; the API determines tenant and identity scope. |
 | zbig API | Azure Table Storage and immutable evidence store | Persists tenant-scoped governance, onboarding, directory, policy, operation and attributable evidence records. |
 | zbig API | Microsoft Entra and other providers | Uses capability-scoped connectors to provision, reconcile and verify approved changes. |
-| zbig internal-user workflow | Microsoft Entra and provider connectors | Creates and verifies the Member after all system-role decisions resolve, automatically associates the internal actor, then removes grants from and disables a selected Guest. |
+| zbig internal-user workflow | Microsoft Entra and provider connectors | Creates and verifies the Member after all system-role decisions resolve, links it to the selected Guest's human identity, then disables the Guest, removes all permissions and verifies zero effective access. |
 | Durable workers | Workflow services and Azure Table Storage | Process queued onboarding, lifecycle and governance work; persist state and outcomes. |
 | Provider connectors | Governed systems and evidence store | Process provider operations and record authoritative outcomes and evidence. |
 | Governance allocation | directory | Adds or removes grant reasons and reads membership back before marking directory-backed operations verified. |
@@ -190,14 +190,14 @@ No live zbig-to-Entra, zbig-to-AWS, zbig-to-ITDR or zbig-to-immutable-evidence-s
 
 ## 5. Process Flows
 
-### P02: Administer Systems, Actors and Directory
+### P02: Administer Systems, Identities and Directory
 
 ```mermaid
 flowchart TD
-  A[IGA Administrator opens administration] --> B[Load systems, actors and directory]
+  A[IGA Administrator opens administration] --> B[Load systems, identities and directory]
   B --> C{Action}
-  C -->|Create or update system| D[Specify system, active owner and explicit delegates]
-  C -->|Manage actor| E[Create or update permitted persona and active status]
+  C -->|Create or update system| D[Specify system and one or more assigned owners]
+  C -->|Manage identity| E[Create or update permitted persona and active status]
   C -->|Edit directory user| G[Update profile or account status]
   D --> H[Validate assignments and concurrency]
   E --> H
@@ -236,18 +236,18 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  A[Manager starts case and acts as inviter] --> B[Enter external identity and purpose]
+  A[Internal user recorded in managerIdentityId starts case] --> B[Enter external identity and purpose]
   B --> C[Select existing business roles and separate system access roles]
   C --> D{Server validates case, scope and roles?}
   D -->|No| E[Reject or correct case]
-  D -->|Yes| F[Manager approves business roles at submission]
+  D -->|Yes| F[Managing internal user approves business roles at submission]
   F --> G{Invitation operation succeeds?}
   G -->|No| N[Record failure; correct or retry]
-  G -->|Yes| H[Issue invitation and route system roles to each owner or explicitly assigned Delegate for same-person conflict - P07]
-  H --> I[Each owner decides independently; use assigned system Delegate only for same-person conflict]
+  G -->|Yes| H[Issue invitation and route system roles to assigned owners for independent decisions - P07]
+  H --> I[Each assigned owner decides independently]
   H --> J[External user accepts - P06]
-  J --> K[Create Guest and link actor]
-  K --> L[Apply Manager-approved business roles]
+  J --> K[Create Guest and link identity]
+  K --> L[Apply managing user's approved business roles]
   K --> M[Apply each approved system's roles independently]
   I --> M
   L --> O[Show case and access state]
@@ -255,18 +255,18 @@ flowchart TD
   O -->|Explicit cancellation| P[Remove case grant reasons and disable Guest]
 ```
 
-The inviter/Manager approves business roles at submission; no separate Manager task is created. A business-role-only invitation needs no owner stage. System-role decisions are independent per system: one owner's rejection does not block grants for another system. If the inviter/Manager also owns a system with requested access, only an authorized Delegate explicitly assigned to that system may provide the independent owner-side approval; the Delegate must differ from the inviter/Manager and external-user subject. Otherwise, the accountable System Owner decides. If no eligible Delegate is available, only that system's roles remain pending. Case-grant removal and governance-assignment revocation are separate operations, and provider verification is limited to declared connector coverage.
+The internal user whose identity is recorded in the subject's `managerIdentityId` approves business roles at submission; no separate Manager task is created. A business-role-only invitation needs no owner stage. System-role decisions are independent per system: one owner's rejection does not block grants for another system. An assigned System Owner who is also the managing user or subject cannot approve that system's request; another assigned System Owner independent from both must decide. If none is assigned, only that system's roles remain pending. Case-grant removal and governance-assignment revocation are separate operations, and provider verification is limited to declared connector coverage.
 
 ### P06: Accept External Invitation
 
 ```mermaid
 flowchart TD
-  A[External actor opens invitation] --> B[Enter required profile information]
-  B --> C{Invitation and manager-linked case valid?}
+  A[External identity opens invitation] --> B[Enter required profile information]
+  B --> C{Invitation and identity manager relationship valid?}
   C -->|No| D[Reject acceptance]
   C -->|Yes| E[Accept invitation and create Guest]
-  E --> F[Link External User actor]
-  F --> G[Apply Manager-approved business roles]
+  E --> F[Link External User identity]
+  F --> G[Apply managing user's approved business roles]
   F --> H{System Owner decision for each system?}
   H -->|Approved| I[Apply and verify that system's roles]
   H -->|Pending| J[Keep that system's roles pending]
@@ -281,7 +281,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  A[System Owner or explicitly assigned Delegate for same-person conflict receives the system request] --> B[Recheck assignment, independence, policy and case]
+  A[Assigned System Owner receives the system request] --> B[Recheck assignment, independence, policy and case]
   B --> C{Valid?}
   C -->|No| D[Reject stale or invalid decision]
   C -->|Yes| E{Decision for this system}
@@ -294,46 +294,47 @@ flowchart TD
   J --> K
 ```
 
-Approver eligibility, independence, policy and case state are checked server-side. A selection spanning systems creates one decision per distinct system, and each System Owner can approve or reject only that system's roles. The owner-side approver must differ from the inviter/Manager and the external-user subject. The accountable System Owner decides unless that owner is also the inviter/Manager; in that case, only an explicitly assigned, authorized Delegate for that system may provide the independent owner-side approval. Delegation is permitted only for this same-person case. If no eligible Delegate is available, that system's roles remain pending; a Delegate cannot refer the decision onward.
+Approver eligibility, independence, policy and case state are checked server-side. A selection spanning systems creates one decision per distinct system, and each assigned System Owner can approve or reject only that system's roles. The owner-side approver must differ from the managing internal user and the external-user subject. Any assigned owner who is also the managing user or subject is ineligible for that case; another assigned owner independent from both must decide. If no independent owner is assigned, that system's roles remain pending.
 
 ### P08: Request and Create Internal User
 
 ```mermaid
 flowchart TD
-  A[Manager starts an internal-user request] --> B{Existing External User for this person?}
+  A[Internal user whose identity matches managerIdentityId starts the request] --> B{Existing External User for this person?}
   B -->|Yes| C[Select Guest from search; copy all available person details]
   B -->|No| D[Enter name, surname, telephone number and external email]
   C --> E[Select location, account status, business roles and system access roles]
   D --> E
-  E --> F{Identity valid, Manager authorized and independent of subject, roles and uniqueness valid?}
+  E --> F{Identity valid, manager relationship matches and requester differs from subject, roles and uniqueness valid?}
   F -->|No| G[Reject or correct request]
-  F -->|Yes| H[Manager approves business roles at submission]
+  F -->|Yes| H[Managing internal user approves business roles at submission]
   H --> I[Route system access roles to each System Owner]
-  I --> J[System Owners decide independently; use assigned Delegate only for same-person conflict]
+  I --> J[Assigned System Owners decide independently]
   J --> K{All system-role decisions resolved?}
   K -->|No| L[Keep request pending; do not create Member]
   L --> J
   K -->|Yes| M[Create Member with baseline groups and approved roles; omit rejected system roles]
   M --> N{Member creation and Entra read-back verified?}
   N -->|No| O[Record failure; leave selected Guest unchanged]
-  N -->|Yes| U[Automatically associate request subject's actor with verified Member]
-  U --> V{Association valid and unique?}
+  N -->|Yes| U[Link Member to the request's human identity]
+  U --> V{Identity link valid and unique?}
   V -->|Yes| P{Was an existing Guest selected?}
-  V -->|No or unknown| W[Keep association unresolved for reconciliation]
+  V -->|No or unknown| W[Keep identity link unresolved for reconciliation]
   W --> P
   P -->|No| Q[Record identity and cleanup outcomes]
-  P -->|Yes| R[Remove selected Guest's grants, revoke supported sessions and tokens, and disable Guest]
-  R --> S{Guest cleanup verified?}
+  P -->|Yes| R[Disable Guest, revoke sessions, remove every permission, and read back]
+  R --> S{Guest disabled with zero effective permissions?}
   S -->|Yes| Q
   S -->|No or unknown| T[Keep cleanup visible for reconciliation or retry]
-  Q --> X{Association verified?}
+  T --> Q
+  Q --> X{Identity link and required Guest cleanup verified?}
   X -->|Yes| Y[Record completed request]
   X -->|No| Z[Keep request open for association reconciliation]
 ```
 
-The initiating Manager must be authorized and differ from the internal-user subject; self-approval is rejected. The Manager approves business roles at submission. Each affected System Owner independently approves or rejects only system access roles for their system; approvers must be independent of the Manager and internal-user subject. If the Manager is also the affected System Owner, only an explicitly assigned Delegate may decide, and that Delegate must differ from the Manager and subject. A rejection affects only that system's roles. P08 waits until all system-role decisions resolve before Member creation; no invitation or acceptance step applies. The selected Guest remains unchanged if Member creation or read-back fails. After successful verification, remove the selected Guest's case and governance grants and disable the account. Preserve any group or application-role membership still supported by another valid grant reason. Revoke sessions and tokens where supported; keep unsupported or unknown access paths visible for reconciliation. Manual entry does not automatically match or retire a Guest by email. After creation, internal users may request additional roles under P10/P11 for approval by the requested role's System Owner or an explicitly assigned Delegate, or receive a separate System Owner grant through P09. Ordinary external onboarding remains a separate invitation flow.
+The initiating internal user must match the subject's `managerIdentityId`; self-approval is rejected. That user approves business roles at submission. Each affected assigned System Owner independently approves or rejects only system access roles for their system; approvers must be independent of the managing user and internal-user subject. If the managing user is an assigned System Owner, another assigned System Owner who is independent from both must decide; without one, the decision remains pending. A rejection affects only that system's roles. P08 waits until all system-role decisions resolve before Member creation; no invitation or acceptance step applies. The selected Guest remains unchanged if Member creation or read-back fails. After successful verification, link both accounts to the same human identity, disable the Guest, revoke supported sessions and tokens, remove its case and all direct, inherited, group-based and application-role permissions, and verify zero effective access. Do not preserve permissions based on another grant reason. Unsupported or unknown cleanup paths prevent completion and remain visible for reconciliation. Manual entry does not automatically match or retire a Guest by email. After creation, internal users may request additional roles under P10/P11 for approval by an assigned System Owner independent from the requester, or receive a separate System Owner grant through P09. Ordinary external onboarding remains a separate invitation flow.
 
-Actor-to-Member association is automatic after Member verification, subject to the uniqueness, reconciliation and self-service controls in [I02](internal_user.md#i02-request-and-create-internal-user). This does not create a Guest-to-Member identity link.
+The Member account links to the request's human identity after verification. When a Guest was selected, the Guest and Member link to the same identity; they remain separate directory accounts. The Guest cleanup and identity link must both be verified before P08 is complete.
 
 ### P09: Grant Additional Business Role
 
@@ -343,17 +344,13 @@ Shared flow: [BR01: Grant Additional Business Role to an Existing User](addition
 
 Shared flow: [BUR01: Request Additional Business Role](additional_business_role_request_use_case.md#bur01-request-additional-business-role). An internal or external user can request an existing business role for themselves. External requests require an accepted onboarding case.
 
-### P11: System Owner or Delegate Decision for Additional Business Role
+### P11: System Owner Decision for Additional Business Role
 
-Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request), implemented for the owner persona as SO07. The requester cannot approve their own request; no Manager or IGA Administrator approval follows.
+Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request), implemented for the owner persona as SO07. The requester cannot approve their own request; no separate manager-relationship or IGA Administrator approval follows.
 
 ### P12: Attest or Revoke an Assignment
 
 Shared process flow: [AR01: Review, Attest or Revoke an Assignment](access_review.md#ar01-review-attest-or-revoke-an-assignment). Other valid grant reasons are preserved; the system does not model direct, inherited or out-of-band access.
-
-### P13: Review Campaign and Findings
-
-Shared process flow: [AS01: Plan Campaign, Assess Assignments and Investigate Findings](assessor.md#as01-plan-campaign-assess-assignments-and-investigate-findings).
 
 ### P14: Retry Failed Operation
 
@@ -363,7 +360,7 @@ Shared process flow: [AR03: Monitor and Retry Failed Operation](access_review.md
 
 User status flow: [US01: View Personal Status](user_self_service.md#us01-view-personal-status). This flow is shared by internal and external users; governance worklists remain scoped to their assigned personas.
 
-Directory and audit visibility depend on authorization. The owner governance audit view contains the actor's own command receipts, not a complete tenant audit.
+Directory and audit visibility depend on authorization. The owner governance audit view contains the identity's own command receipts, not a complete tenant audit.
 
 ### P16: Submit and Process Lifecycle Events
 
@@ -384,16 +381,15 @@ Lifecycle-event contracts must define authentication, schemas, payload limits, s
 
 ## 6. Target Requirements and Open Decisions
 
-- **Authentication and authorization:** integrate an approved identity provider and enforce tenant-scoped RBAC/ABAC, ownership, approval independence, and policy checks on every backend command. Identity assurance, MFA requirements, break-glass access, and delegation rules require security approval.
+- **Authentication and authorization:** integrate an approved identity provider and enforce tenant-scoped RBAC/ABAC, ownership, approval independence, and policy checks on every backend command. Identity assurance, MFA requirements, break-glass access, and independent-approval rules require security approval.
 - **Catalog and SoD:** maintain versioned system, entitlement, business-role, and policy definitions. Separate business-role approval from system-role approval. Define detective and preventive SoD modes, exceptions, conflict serialization, and role-only mapping policy before implementation.
 - **Provisioning:** use capability-scoped provider adapters and durable, idempotent operations. Reconcile unknown outcomes before retry and require authoritative read-back or provider evidence before reporting verification. Direct, inherited, and out-of-band access coverage depends on each connector and must be disclosed.
 - **External lifecycle:** provision an External User after the required acceptance and approval conditions; independently process decisions for each affected system. Define invitation delivery, cancellation, notification, and recovery semantics with the identity-provider design.
-- **Reviews and evidence:** distinguish decisions from fulfillment and verification. Store immutable, attributable evidence separately from operational state, with approved retention and export controls. Define campaign scope and effective-access coverage for each connector.
+- **Reviews and evidence:** distinguish decisions from fulfillment and verification. Store immutable, attributable evidence separately from operational state, with approved retention and export controls. Define assignment scope and effective-access coverage for each connector.
 - **Scale and recovery:** approve capacity limits, SLOs, RPO/RTO, retention, backup/restore, disaster recovery, and failure handling before production deployment.
 
 ## 7. Planning References
 
 - [Target blueprint](initial_blueprint.md) and [business context](initial_businesscontext.md)
-- [Assessor process](assessor.md): campaign, assessment and finding investigation.
 - [Access review process](access_review.md): owner attestation, user status and assignment revocation flows.
 - [External user use case](initial_onboarding_use_case.md): business identity distinctions and intended process.

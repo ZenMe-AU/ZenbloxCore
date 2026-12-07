@@ -1,12 +1,12 @@
 # IGA Administrator Process Document
 
-> **Fixture mode:** This design is fixture-only; automated role and assignment expiry is out of scope. Do not treat it as production-ready.
+> **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
 ## 1. Purpose and Scope
 
-This document defines the planned IGA Administrator's responsibilities, including the removal of IGA approval from user-submitted additional business-role requests. Scope includes actor and directory administration, catalog curation, approval-policy configuration, and operation monitoring.
+This document defines the planned IGA Administrator's responsibilities, including the removal of IGA approval from user-submitted additional business-role requests. Scope includes identity and directory administration, catalog curation, approval-policy configuration, and operation monitoring.
 
-The IGA Administrator is a zbig governance persona. This role is distinct from a System Owner, Manager, business role or application role. The IGA Administrator does not approve user-submitted additional business-role requests; the requested role's System Owner or an explicitly assigned Delegate approves those requests. Direct System Owner grants are a separate process, and System Owners independently decide system access roles for their own systems.
+The IGA Administrator is a zbig governance persona. This role is distinct from a System Owner, manager relationship, business role or application role. The IGA Administrator does not approve user-submitted additional business-role requests; an assigned System Owner independent from the requester approves those requests. Direct System Owner grants are a separate process, and assigned System Owners independently decide system access roles for their own systems.
 
 ## 2. Business Context Diagram
 
@@ -14,7 +14,7 @@ The IGA Administrator is a zbig governance persona. This role is distinct from a
 flowchart LR
   igaAdmin[IGA Administrator]
   owner[System Owner]
-  manager[Manager]
+  manager[Internal user recorded in managerIdentityId]
   requester[Internal or external user]
   subgraph zbig[Planned zbig application]
     portal[React portal]
@@ -27,7 +27,7 @@ flowchart LR
   end
   igaAdmin -->|Configure, curate, monitor and retry| portal
   owner -->|Configure ownership and approve user requests and system-role requests| portal
-  manager -->|Start external invitation and approve business roles| portal
+  manager -->|Start onboarding for managed people and approve business roles| portal
   requester -->|View assigned access and status| portal
   portal -->|Sessions, snapshots and commands| admin
   admin --> registry
@@ -42,7 +42,7 @@ flowchart LR
   directory --> store
 ```
 
-System ownership and delegates are configured in the system registry. A business role exists only after its definition and mappings pass validation. The inviter/Manager approves initial business roles at submission; each affected System Owner independently approves system access roles for their system. User-submitted additional-role requests are approved by the requested role's System Owner or an explicitly assigned Delegate; direct owner grants remain separate.
+System ownership is configured in the system registry. A business role exists only after its definition and mappings pass validation. The internal user whose identity matches the subject's `managerIdentityId` approves initial business roles at submission; each affected System Owner independently approves system access roles for their system. User-submitted additional-role requests are approved by an assigned System Owner independent from the requester; direct owner grants remain separate.
 
 ## 3. Interaction Tables
 
@@ -52,10 +52,9 @@ Each action ID has a matching process flow in section 4.
 
 | User | System | Description |
 | --- | --- | --- |
-| IGA Administrator | zbig administration | **IA02:** Manage permitted actor records and status. |
-| IGA Administrator | zbig system registry | **IA03:** Configure governed systems, accountable System Owners and explicit delegates. |
+| IGA Administrator | zbig administration | **IA02:** Manage permitted identity records and status. |
+| IGA Administrator | zbig system registry | **IA03:** Configure governed systems and one or more assigned System Owners. |
 | IGA Administrator | zbig business-role catalog | **IA04:** Configure a candidate role definition and requester eligibility. |
-| IGA Administrator | zbig approval policy | **IA05:** Configure the Manager route for external onboarding. |
 | IGA Administrator | zbig business-role catalog | **IA06:** Validate a candidate definition and create a business role. |
 | IGA Administrator | zbig business-role catalog | **IA07:** Remove an eligible business role from the catalog. |
 | IGA Administrator | zbig directory | **IA09:** Inspect users and displayed system-role assignments. |
@@ -65,8 +64,8 @@ Each action ID has a matching process flow in section 4.
 
 | System | System | Description |
 | --- | --- | --- |
-| zbig portal | zbig administration and governance APIs | Sends authenticated snapshot, configuration and command requests; backend authorization determines tenant and actor scope. |
-| Administration API | System registry and approval policy | Persists systems, ownership, delegates, actors and onboarding routing. |
+| zbig portal | zbig administration and governance APIs | Sends authenticated snapshot, configuration and command requests; backend authorization determines tenant and identity scope. |
+| Administration API | System registry and approval policy | Persists systems, ownership, identities and approval routing. |
 | Governance configuration API | Business-role catalog and Entra connector | Persists candidate definitions and checks mapped group and application-role definitions before creating a role. |
 | Governance workflow | Entra connector | Writes or removes request-specific grant reasons and verifies provider outcomes after approvals. |
 | zbig API | Durable workers | Queues asynchronous onboarding, governance allocation, lifecycle and retry work. |
@@ -76,13 +75,13 @@ Provider and source integrations, permissions, and evidence retention are deploy
 
 ## 4. Process Flows
 
-### IA02: Manage Actors and Directory Profiles
+### IA02: Manage Identities and Directory Profiles
 
 ```mermaid
 flowchart TD
-  A[IGA Administrator opens actor administration] --> B[Load actors and eligible directory users]
+  A[IGA Administrator opens identity administration] --> B[Load identities and eligible directory users]
   B --> C{Action}
-  C -->|Create or update permitted actor| D[Set persona, person and active status]
+  C -->|Create or update permitted identity| D[Set persona, person, managerIdentityId and active status]
   C -->|Update directory profile or status| F[Select directory user and allowed change]
   D --> G[Validate tenant, persona and concurrency]
   F --> I[Validate directory update]
@@ -92,23 +91,20 @@ flowchart TD
   J -->|Yes| L[Persist change and attributable evidence]
 ```
 
-Internal actor-to-Member association is established automatically during [internal-user onboarding](internal_user.md#i02-request-and-create-internal-user), not by an administrator. External actors link to their Guest when the invitation is accepted.
+Internal identity-to-Member association is established automatically during [internal-user onboarding](internal_user.md#i02-request-and-create-internal-user), not by an administrator. External identities link to their Guest when the invitation is accepted.
 
-### IA03: Configure System Ownership and Delegates
+### IA03: Configure System Ownership
 
 ```mermaid
 flowchart TD
   A[IGA Administrator opens system administration] --> B[Create or edit governed system]
   B --> C[Specify system and service-principal information]
-  C --> D[Assign one active accountable System Owner]
-  D --> E[Optionally assign explicit system delegates]
-  E --> F{Assignments and concurrency valid?}
-  F -->|No| G[Reject and correct or reload]
-  F -->|Yes| H[Persist system, owner and delegates]
+  C --> D[Assign one or more active System Owners]
+  D --> E{Assignments and concurrency valid?}
+  E -->|No| G[Reject and correct or reload]
+  E -->|Yes| H[Persist system and owners]
   H --> I[System is available for catalog configuration]
 ```
-
-Delegates may be configured in the system registry. For onboarding system access, only a Delegate explicitly assigned to the affected system may provide independent owner-side approval, and only when the inviter/Manager is also that system's owner; the Delegate must differ from the inviter/Manager and External User. For user-submitted additional-role requests, an explicitly assigned Delegate may approve for that system and must be active and independent from the requester. If no eligible owner or Delegate is available, the request remains pending or is rejected under fail-closed policy. These authorities do not extend to direct owner grants.
 
 ### IA04: Configure Candidate Role Definition
 
@@ -126,19 +122,6 @@ flowchart TD
 ```
 
 Candidate definitions are not business roles and cannot be selected or assigned. The catalog design must specify whether role-only mappings are permitted, how mapping validation is performed, and how system ownership is versioned and coordinated.
-
-### IA05: Configure External-Onboarding Manager Route
-
-```mermaid
-flowchart TD
-  A[IGA Administrator opens approval configuration] --> B[Select active Manager for external onboarding]
-  B --> C{Manager and policy version valid?}
-  C -->|No| D[Reject and correct or reload]
-  C -->|Yes| E[Persist Manager route and policy version]
-  E --> F[Future external onboarding proposals use current route]
-```
-
-This setting identifies the responsible Manager for external onboarding. The Manager is the inviter and approves initial business roles at submission; it is not a separate approval stage. It does not route user-submitted additional-role requests, which resolve the requested role's System Owner and explicitly assigned Delegates. Direct System Owner grants do not use this route.
 
 ### IA06: Validate Candidate and Create Business Role
 
@@ -173,7 +156,7 @@ The guard is scoped to governance records; it is not a complete inventory of onb
 
 ```mermaid
 flowchart TD
-  A[IGA Administrator opens directory view] --> B[API authorizes active actor]
+  A[IGA Administrator opens directory view] --> B[API authorizes active identity]
   B --> C[Load tenant users, app-role definitions and assignments]
   C --> D[Resolve system and role display names]
   D --> E[Deduplicate displayed roles per user and role ID]
@@ -201,9 +184,9 @@ Retries are bounded. Unknown outcomes are reconciled before missing grant reason
 
 ## 5. Controls and Limitations
 
-- The backend must enforce tenant and authenticated-actor scope, approval independence, ownership, eligibility and current policy. Identity assurance and authentication requirements are defined with the identity-provider design.
-- The Manager approves initial business roles at submission for external onboarding and internal-user requests; for internal requests, the Manager must be authorized and independent of the subject. Each affected System Owner independently approves system access roles. Internal Member creation waits until all affected system-role decisions resolve.
-- User-submitted additional-role requests receive one approval from the requested role's System Owner or an explicitly assigned Delegate; the requester cannot approve their own request. System Owners may separately grant roles directly for owned systems. No Manager or IGA Administrator approval stage applies to either additional-role path.
+- The backend must enforce tenant and authenticated-identity scope, approval independence, ownership, eligibility and current policy. Identity assurance and authentication requirements are defined with the identity-provider design.
+- The internal user whose identity matches the subject's `managerIdentityId` approves initial business roles at submission; the managing user must be independent of the subject. Each affected System Owner independently approves system access roles. If the managing user is an assigned System Owner, another assigned System Owner independent from both must decide. Internal Member creation waits until all affected system-role decisions resolve.
+- User-submitted additional-role requests receive one approval from an assigned System Owner independent from the requester; the requester cannot approve their own request. System Owners may separately grant roles directly for systems assigned to them. No separate manager or IGA Administrator approval stage applies to additional-role requests.
 - System, ownership, catalog, approval policy and governance transactions are stored separately; changes across them are not one atomic transaction.
 - Catalog role removal checks specified governance records and does not prove that every onboarding or external access path is removed.
 - Provider read-back must be authoritative for the connector's declared scope. The product must distinguish incomplete effective-access visibility from verified outcomes and retain immutable evidence under an approved retention policy.
