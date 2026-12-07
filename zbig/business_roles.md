@@ -25,7 +25,7 @@ flowchart LR
     directory[Entra directory]
     store[(Azure Table Storage and immutable evidence store)]
   end
-  igaAdmin -->|Configure systems, validate and retire roles, bind identities, and retry operations| portal
+  igaAdmin -->|Configure systems, validate and retire roles, and retry operations| portal
   internal -->|View assigned access and status| portal
   external -->|Accept invitation and view assigned access| portal
   owner -->|Create Members, grant business roles and approve system roles| portal
@@ -86,7 +86,7 @@ Each action ID has a matching process flow in section 4. Automatic assignment ex
 
 | User | System | Description |
 | --- | --- | --- |
-| IGA Administrator | zbig administration and governance | **B01-B05, B10, B16:** Configure systems, actors, directory bindings, roles and onboarding Manager eligibility; validate or retire catalog entries; monitor and retry eligible operations (shared flow AR03). |
+| IGA Administrator | zbig administration and governance | **B01-B05, B16:** Configure systems, actors, roles and onboarding Manager eligibility; validate or retire catalog entries; monitor and retry eligible operations (shared flow AR03). |
 | Manager, including a System Owner acting as inviter | zbig onboarding | **B06:** Start an external-user case, select business roles and approve them at submission. |
 | External user | zbig onboarding | **B07:** Accept the invitation required for onboarding role fulfillment. |
 | System Owner | zbig governance | **B11:** Grant an additional validated business role for an owned system to an existing internal or external user (shared flow BR01). |
@@ -226,18 +226,7 @@ flowchart TD
   H --> I
 ```
 
-### B10: Bind Requester to Identity
-
-```mermaid
-flowchart TD
-  A[IGA Administrator selects active Internal User actor] --> B[Select enabled Member]
-  B --> C{Identity and existing bindings valid?}
-  C -->|No| D[Reject binding and correct selection]
-  C -->|Yes| E[Persist actor-to-directory identity binding]
-  E --> F[Internal User actor is linked for scoped status - I09]
-```
-
-Binding does not grant a role. External actors are intended to link to the Guest when the invitation is accepted; external requests also require a current manager-linked case.
+Internal actors are automatically associated with their verified Members during [internal-user onboarding](internal_user.md#i02-request-and-create-internal-user). External actors link to their Guest when the invitation is accepted; external requests also require a current manager-linked case. Association does not grant a role.
 
 ### B11: Grant an Additional Business Role
 

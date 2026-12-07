@@ -29,7 +29,7 @@ flowchart LR
   owner -->|Decide system access roles for owned systems| portal
   manager -->|Create internal-user request and approve business roles| portal
   delegate[Assigned system delegate] -->|Approve explicitly delegated user requests| portal
-  igaAdmin -->|Bind internal actors and retry eligible operations| portal
+  igaAdmin -->|Monitor and retry eligible operations| portal
   owner -->|Submit lifecycle events| api
   assessor -->|Campaign and finding commands| portal
   portal -->|Session, snapshots and commands| api
@@ -74,7 +74,7 @@ Each action ID has a matching process flow in section 4. Automatic assignment ex
 | Internal user | zbig governance | **I04:** Request an additional validated business role for themselves (shared flow BUR01). |
 | System Owner or explicitly assigned Delegate | zbig governance approvals | **I05:** Approve or reject the request for an owned system (shared flow BUR02); this is the only approval stage. |
 | System owner | zbig governance | **I07:** Attest or revoke an internal-user assignment for an owned system (shared flow AR01). |
-| IGA Administrator | zbig administration and governance | **I03, I08:** Bind the Internal User actor to its Member and monitor or retry eligible failed operations (shared flow AR03). |
+| IGA Administrator | zbig administration and governance | **I08:** Monitor or retry eligible failed operations (shared flow AR03). |
 | Internal user | zbig portal | **I09:** View scoped identity, request, assignment and status information (shared flow US01). |
 | System owner | zbig lifecycle API | **I10:** Submit hire, change, leave or rehire events, inspect status and retry failed events. |
 | Assessor | zbig portal and governance API | **I11:** Review campaign assignments, including internal-user access, and investigate flagged findings (shared flow AS01). |
@@ -86,7 +86,7 @@ Each action ID has a matching process flow in section 4. Automatic assignment ex
 | zbig portal | zbig API | Sends authenticated snapshot and command requests; the API checks tenant and actor scope. |
 | Lifecycle event client | zbig lifecycle API | Submits authenticated lifecycle events under a defined source contract. |
 | zbig API | Azure Table Storage and immutable evidence store | Persists actors, cases, catalog entries, requests, assignments, operations and attributable evidence. |
-| zbig internal-user workflow | Microsoft Entra and provider connectors | Creates and verifies the Member after all system-role decisions resolve; then removes grants from and disables a selected Guest. |
+| zbig internal-user workflow | Microsoft Entra and provider connectors | Creates and verifies the Member after all system-role decisions resolve, automatically associates the internal actor, then removes grants from and disables a selected Guest. |
 | zbig governance workflow | Provider connectors | Writes or removes mapped group and application-role grant reasons and verifies provider outcomes. |
 | zbig lifecycle worker | Provider connectors | Processes authorized events through cloud or hybrid provisioning, or disables a matching user and removes supported memberships for a leaver. |
 | zbig background worker | Workflow services and Azure Table Storage | Processes queued operations, lifecycle events, expiry and resulting state. |
@@ -115,28 +115,24 @@ flowchart TD
   K -->|Yes| M[Create Member with baseline groups and approved roles; omit rejected system roles]
   M --> N{Member creation and Entra read-back verified?}
   N -->|No| O[Record failure; leave selected Guest unchanged]
-  N -->|Yes| P{Was an existing Guest selected?}
-  P -->|No| Q[Record completed request]
+  N -->|Yes| U[Automatically associate request subject's actor with verified Member]
+  U --> V{Association valid and unique?}
+  V -->|Yes| P{Was an existing Guest selected?}
+  V -->|No or unknown| W[Keep association unresolved for reconciliation]
+  W --> P
+  P -->|No| Q[Record identity and cleanup outcomes]
   P -->|Yes| R[Remove selected Guest's grants, revoke supported sessions and tokens, and disable Guest]
   R --> S{Guest cleanup verified?}
   S -->|Yes| Q
   S -->|No or unknown| T[Keep cleanup visible for reconciliation or retry]
+  Q --> X{Association verified?}
+  X -->|Yes| Y[Record completed request]
+  X -->|No| Z[Keep request open for association reconciliation]
 ```
 
 If an External User is selected, all available person details are copied into the request; otherwise the Manager enters name, surname, telephone number and external email. Location and account status are also selected. The initiating Manager must be authorized and differ from the internal-user subject; self-approval is rejected. Manager approval covers business roles only. Each affected System Owner decides only system access roles for their system; a rejection affects only that system's roles. The owner-side approver must be independent of the Manager and internal-user subject. If the Manager is also the affected System Owner, only an explicitly assigned Delegate may decide, and that Delegate must differ from the Manager and subject. Member creation waits until every system-role decision is resolved; no invitation or acceptance is part of I02. The selected account status can be disabled. Creation verifies baseline groups and approved role grants. The selected Guest remains active if Member creation or read-back fails. After successful Member verification, remove the selected Guest's case and governance grants and disable it. Preserve any group or application-role membership still supported by another valid grant reason. Revoke sessions and tokens where supported; unsupported or unknown access paths remain visible and require reconciliation. Manual entry does not automatically match or retire a Guest by email.
 
-### I03: Bind Internal Actor to Member
-
-```mermaid
-flowchart TD
-  A[IGA Administrator opens actor and directory administration] --> B[Select active Internal User actor and enabled Member]
-  B --> C{Identity type and binding valid?}
-  C -->|No| D[Reject binding and correct selection]
-  C -->|Yes| E[Persist actor-to-directory identity binding]
-  E --> F[Internal user can request an additional role - I04]
-```
-
-The same identity cannot be bound to another actor, and an actor already bound to another identity cannot be rebound through this action. Binding itself does not grant a business role.
+After Member creation and read-back are verified, zbig automatically associates the request subject's Internal User actor with the Member using the tenant-scoped directory identity returned by provisioning. The association must be unique; never overwrite a conflicting actor or identity association. If it cannot be confirmed, keep it unresolved for reconciliation, deny identity-scoped self-service until resolved, and do not create another Member merely because association failed. The association does not itself grant a role or prove the person's real-world identity. Authentication and the trusted mapping to this identity remain deployment-design decisions.
 
 ### I04: Request Additional Business Role
 

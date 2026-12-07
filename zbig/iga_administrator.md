@@ -50,7 +50,7 @@ Each action ID has a matching process flow in section 4.
 
 | User | System | Description |
 | --- | --- | --- |
-| IGA Administrator | zbig administration | **IA02:** Manage permitted actor records and status, and bind internal actors to Members. |
+| IGA Administrator | zbig administration | **IA02:** Manage permitted actor records and status. |
 | IGA Administrator | zbig system registry | **IA03:** Configure governed systems, accountable System Owners and explicit delegates. |
 | IGA Administrator | zbig business-role catalog | **IA04:** Configure draft business-role mappings, requester eligibility and duration policy. |
 | IGA Administrator | zbig approval policy | **IA05:** Configure the Manager route for external onboarding. |
@@ -64,7 +64,7 @@ Each action ID has a matching process flow in section 4.
 | System | System | Description |
 | --- | --- | --- |
 | zbig portal | zbig administration and governance APIs | Sends authenticated snapshot, configuration and command requests; backend authorization determines tenant and actor scope. |
-| Administration API | System registry and approval policy | Persists systems, ownership, delegates, actors, identity bindings and onboarding routing. |
+| Administration API | System registry and approval policy | Persists systems, ownership, delegates, actors and onboarding routing. |
 | Governance configuration API | Business-role catalog and Entra connector | Persists draft mappings and validates mapped group and application-role definitions. |
 | Governance workflow | Entra connector | Writes or removes request-specific grant reasons and verifies provider outcomes after approvals. |
 | zbig API | Durable workers | Queues asynchronous onboarding, governance allocation, lifecycle and retry work. |
@@ -74,26 +74,23 @@ Provider and source integrations, permissions, and evidence retention are deploy
 
 ## 4. Process Flows
 
-### IA02: Manage Actors and Identity Bindings
+### IA02: Manage Actors and Directory Profiles
 
 ```mermaid
 flowchart TD
   A[IGA Administrator opens actor administration] --> B[Load actors and eligible directory users]
   B --> C{Action}
   C -->|Create or update permitted actor| D[Set persona, person and active status]
-  C -->|Bind internal actor| E[Select active Internal User actor and enabled Member]
   C -->|Update directory profile or status| F[Select directory user and allowed change]
   D --> G[Validate tenant, persona and concurrency]
-  E --> H[Validate identity type, uniqueness and existing bindings]
   F --> I[Validate directory update]
   G --> J{Valid?}
-  H --> J
   I --> J
   J -->|No| K[Reject and correct or reload]
   J -->|Yes| L[Persist change and attributable evidence]
 ```
 
-Internal actor binding associates the actor with a Member; it does not grant access or prove the human's real-world identity. External actors link to their Guest when the invitation is accepted.
+Internal actor-to-Member association is established automatically during [internal-user onboarding](internal_user.md#i02-request-and-create-internal-user), not by an administrator. External actors link to their Guest when the invitation is accepted.
 
 ### IA03: Configure System Ownership and Delegates
 

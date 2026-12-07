@@ -79,7 +79,7 @@ Each action ID has a matching process flow in section 4. Automatic expiry and ma
 
 | User | System | Description |
 | --- | --- | --- |
-| IGA Administrator | zbig administration, catalog and governance | **S01-S05, S14:** Configure systems, role mappings and internal identity bindings; validate or retire catalog entries; monitor and retry eligible operations (shared flow AR03). |
+| IGA Administrator | zbig administration, catalog and governance | **S01-S04, S14:** Configure systems and role mappings; validate or retire catalog entries; monitor and retry eligible operations (shared flow AR03). |
 | System owner | zbig governance | **S06:** Grant an additional business role for an owned system to an existing internal or external user (shared flow BR01). |
 | Internal user or External user | zbig governance | **S07:** Request an additional validated business role for themselves (shared flow BUR01). |
 | System Owner or explicitly assigned Delegate | zbig governance approvals | **S08:** Approve or reject the request for an owned system (shared flow BUR02); this is the only approval stage. |
@@ -168,18 +168,7 @@ flowchart TD
 
 The guard checks governance records, not a complete inventory of onboarding grants or external access. Retirement does not delete the underlying app-role definition or independently revoke grants.
 
-### S05: Bind Internal Actor to Member
-
-```mermaid
-flowchart TD
-  A[IGA Administrator selects active Internal User actor] --> B[Select enabled Member]
-  B --> C{Identity and existing bindings valid?}
-  C -->|No| D[Reject binding and correct selection]
-  C -->|Yes| E[Persist actor-to-directory identity binding]
-  E --> F[Actor may view scoped status - US01]
-```
-
-Binding does not itself grant an application role. External actors link to their Guest on invitation acceptance. Users may request additional business roles for themselves through S07; a System Owner may separately grant roles through S06.
+Internal actors are automatically associated with their verified Members during [internal-user onboarding](internal_user.md#i02-request-and-create-internal-user). Association does not itself grant an application role. External actors link to their Guest on invitation acceptance. Users may request additional business roles for themselves through S07; a System Owner may separately grant roles through S06.
 
 ### S06: Grant Additional Business Role
 

@@ -129,9 +129,9 @@ Illustrative payload. The custom namespace and all mappings must be configured f
           "urn:contoso:employee"
         ],
         "externalId": "HR-10042",
-        "userName": "alex.lee@example.com",
-        "name": {"givenName": "Alex", "familyName": "Lee"},
-        "displayName": "Alex Lee",
+        "userName": "programmer@example.com",
+        "name": {"givenName": "Programmer", "familyName": "Example"},
+        "displayName": "Example Programmer",
         "title": "Senior",
         "active": true,
         "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User": {

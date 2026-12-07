@@ -157,7 +157,7 @@ Each action ID has a corresponding process flow in section 5. A row can include 
 
 | User | System | Description |
 | --- | --- | --- |
-| IGA Administrator | zbig portal, administration and governance | **P02-P04, P14:** Configure systems, actors, directory bindings, business roles and approval routing; validate or retire catalog entries; monitor and retry eligible operations (shared flow AR03). |
+| IGA Administrator | zbig portal, administration and governance | **P02-P04, P14:** Configure systems, actors, business roles and approval routing; validate or retire catalog entries; monitor and retry eligible operations (shared flow AR03). |
 | Manager, including a System Owner acting as inviter | zbig onboarding | **P05:** Start a manager-linked external-user case, choose and approve business roles, and select system access roles. |
 | External user | zbig onboarding | **P06:** Accept an invitation and provide the requested profile details. |
 | System owner | zbig onboarding approvals | **P07:** Independently approve or reject system access roles for an owned system. |
@@ -178,7 +178,7 @@ Each action ID has a corresponding process flow in section 5. A row can include 
 | Browser portal | zbig API | Authenticated requests for snapshots, configuration and commands; the API determines tenant and actor scope. |
 | zbig API | Azure Table Storage and immutable evidence store | Persists tenant-scoped governance, onboarding, directory, policy, operation and attributable evidence records. |
 | zbig API | Microsoft Entra and other providers | Uses capability-scoped connectors to provision, reconcile and verify approved changes. |
-| zbig internal-user workflow | Microsoft Entra and provider connectors | Creates and verifies the Member after all system-role decisions resolve; then removes grants from and disables a selected Guest. |
+| zbig internal-user workflow | Microsoft Entra and provider connectors | Creates and verifies the Member after all system-role decisions resolve, automatically associates the internal actor, then removes grants from and disables a selected Guest. |
 | Durable workers | Workflow services and Azure Table Storage | Process queued onboarding, lifecycle, expiry and governance work; persist state and outcomes. |
 | Provider connectors | Governed systems and evidence store | Process provider operations and record authoritative outcomes and evidence. |
 | Governance allocation | directory | Adds or removes grant reasons and reads membership back before marking directory-backed operations verified. |
@@ -196,11 +196,9 @@ flowchart TD
   B --> C{Action}
   C -->|Create or update system| D[Specify system, active owner and explicit delegates]
   C -->|Manage actor| E[Create or update permitted persona and active status]
-  C -->|Bind identity| F[Bind eligible actor to directory user]
   C -->|Edit directory user| G[Update profile or account status]
   D --> H[Validate assignments and concurrency]
   E --> H
-  F --> H
   G --> H
   H -->|Valid| I[Persist changes and attributable evidence]
   H -->|Invalid or stale| J[Reject and reload or correct]
@@ -316,15 +314,24 @@ flowchart TD
   K -->|Yes| M[Create Member with baseline groups and approved roles; omit rejected system roles]
   M --> N{Member creation and Entra read-back verified?}
   N -->|No| O[Record failure; leave selected Guest unchanged]
-  N -->|Yes| P{Was an existing Guest selected?}
-  P -->|No| Q[Record completed request]
+  N -->|Yes| U[Automatically associate request subject's actor with verified Member]
+  U --> V{Association valid and unique?}
+  V -->|Yes| P{Was an existing Guest selected?}
+  V -->|No or unknown| W[Keep association unresolved for reconciliation]
+  W --> P
+  P -->|No| Q[Record identity and cleanup outcomes]
   P -->|Yes| R[Remove selected Guest's grants, revoke supported sessions and tokens, and disable Guest]
   R --> S{Guest cleanup verified?}
   S -->|Yes| Q
   S -->|No or unknown| T[Keep cleanup visible for reconciliation or retry]
+  Q --> X{Association verified?}
+  X -->|Yes| Y[Record completed request]
+  X -->|No| Z[Keep request open for association reconciliation]
 ```
 
 The initiating Manager must be authorized and differ from the internal-user subject; self-approval is rejected. The Manager approves business roles at submission. Each affected System Owner independently approves or rejects only system access roles for their system; approvers must be independent of the Manager and internal-user subject. If the Manager is also the affected System Owner, only an explicitly assigned Delegate may decide, and that Delegate must differ from the Manager and subject. A rejection affects only that system's roles. P08 waits until all system-role decisions resolve before Member creation; no invitation or acceptance step applies. The selected Guest remains unchanged if Member creation or read-back fails. After successful verification, remove the selected Guest's case and governance grants and disable the account. Preserve any group or application-role membership still supported by another valid grant reason. Revoke sessions and tokens where supported; keep unsupported or unknown access paths visible for reconciliation. Manual entry does not automatically match or retire a Guest by email. After creation, internal users may request additional roles under P10/P11 for approval by the requested role's System Owner or an explicitly assigned Delegate, or receive a separate System Owner grant through P09. Ordinary external onboarding remains a separate invitation flow.
+
+Actor-to-Member association is automatic after Member verification, subject to the uniqueness, reconciliation and self-service controls in [I02](internal_user.md#i02-request-and-create-internal-user). This does not create a Guest-to-Member identity link.
 
 ### P09: Grant Additional Business Role
 
