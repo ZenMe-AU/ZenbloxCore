@@ -13,16 +13,14 @@ test("Happy path", async ({ page, context }, testInfo) => {
   await runHappyPath(page, context, testInfo);
 });
 
-test("Requires a non-empty access group", async ({ page, context }, testInfo) => {
+test("Keeps the access group fixed to PrivilegedAccounts", async ({ page, context }, testInfo) => {
   const { card, setup } = await prepare(page, context);
-  await card.getByRole("button", { name: "Edit Access group", exact: true }).click();
-  await card.getByRole("textbox", { name: "Access group", exact: true }).fill("");
-  await expect(card.getByRole("button", { name: "Deploy", exact: true })).toBeDisabled();
-  await card.getByRole("button", { name: "Confirm Access group", exact: true }).click();
-  await expect(card.getByText("Required", { exact: true })).toBeVisible();
+  expect(setup.github.variables.TF_VAR_PAW_GROUP).toBe("PrivilegedAccounts");
+  await expect(card.getByRole("textbox", { name: "Access group", exact: true })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Deploy", exact: true })).toBeEnabled();
   expect(setup.dispatches).toEqual([]);
   expect(setup.unexpected).toEqual([]);
-  await expectSnapshot(page, card, testInfo, "access-group-required", getViewportName(testInfo));
+  await expectSnapshot(page, card, testInfo, "access-group-fixed", getViewportName(testInfo));
 });
 
 async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestInfo) {

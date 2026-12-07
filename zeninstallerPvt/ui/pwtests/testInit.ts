@@ -30,5 +30,6 @@ export const TEST_REPO_FROM_PROD = "pwtestsV2-test-from-prod"; // creating test 
 
 // Domain for CreateDomainCard.spec.mts
 export const TEST_DNS_DOMAIN = "zenblox.com.au";
+export const TEST_DNS_DOMAIN2 = "zenme.com.au";
 
 

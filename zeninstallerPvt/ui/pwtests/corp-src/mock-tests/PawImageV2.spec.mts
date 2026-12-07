@@ -13,17 +13,18 @@ test("Happy path", async ({ page, context }, testInfo) => {
   await runHappyPath(page, context, testInfo);
 });
 
-test("An empty image version cannot be confirmed or deployed", async ({ page, context }, testInfo) => {
+test("An empty image version cannot be saved or deployed", async ({ page, context }, testInfo) => {
   test.setTimeout(180_000);
-  const { dispatches, unexpected } = await prepareInstallerCards(page, context, { galleryReady: true });
+  const { github, dispatches, unexpected } = await prepareInstallerCards(page, context, { galleryReady: true });
   await expect(page.locator("#card-title-avd_gallery_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   const card = page.locator("#card-paw_image_v2");
   await expandCard(card);
   await expect(card.getByRole("button", { name: "Deploy", exact: true })).toBeEnabled({ timeout: 60_000 });
-  await card.getByRole("button", { name: "Edit Image version" }).click();
-  await card.getByRole("textbox", { name: "Image version" }).fill("");
-  await card.getByRole("button", { name: "Confirm Image version" }).click();
-  await expect(card.getByText("Required", { exact: true })).toBeVisible();
+  await card.getByRole("button", { name: "View prerequisites", exact: true }).click();
+  const version = card.locator("#variable-TF_VAR_IMAGE_VERSION");
+  await version.fill("");
+  await card.getByRole("button", { name: "Save 1 variable", exact: true }).click();
+  await expect.poll(() => github.variables.TF_VAR_IMAGE_VERSION).toBeUndefined();
   await expect(card.getByRole("button", { name: "Deploy", exact: true })).toBeDisabled();
   expect(dispatches).toEqual([]);
   expect(unexpected).toEqual([]);
@@ -32,11 +33,12 @@ test("An empty image version cannot be confirmed or deployed", async ({ page, co
 
 async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestInfo) {
   test.setTimeout(180_000);
-  const { github, writes, dispatches, unexpected } = await prepareInstallerCards(page, context, { galleryReady: true });
+  const { github, dispatches, unexpected } = await prepareInstallerCards(page, context, { galleryReady: true });
   await expect(page.locator("#card-title-avd_gallery_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   const card = page.locator("#card-paw_image_v2");
   await expandCard(card);
-  await expect(card.getByRole("button", { name: "Edit Image version" })).toBeVisible();
+  await card.getByRole("button", { name: "View prerequisites", exact: true }).click();
+  await expect(card.locator("#variable-TF_VAR_IMAGE_VERSION")).toHaveValue("1.0");
   await expect(card.getByRole("button", { name: "Deploy", exact: true })).toBeEnabled({ timeout: 60_000 });
   const viewport = getViewportName(testInfo);
   await expectSnapshot(page, card, testInfo, "start", viewport);
@@ -46,7 +48,6 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
     await expect.poll(() => dispatches.length).toBe(1);
     expect(dispatches[0]).toMatchObject({ ref: "PROD", inputs: { dir: "buildImage", github_env_name: "PROD" } });
     expect(github.variables.TF_VAR_IMAGE_VERSION).toBe("1.0");
-    expect(writes.some((write) => JSON.stringify(write.body).includes("TF_VAR_IMAGE_VERSION"))).toBe(true);
     await expect(card.getByRole("button", { name: "End terminal session" })).toBeVisible();
     expect(unexpected).toEqual([]);
     await expectSnapshot(page, card, testInfo, "started", viewport, { mask: [card.locator(".xterm").locator("../..")] });

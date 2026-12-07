@@ -26,6 +26,7 @@ const groupIds: Record<string, string> = {
   PrivilegedAccountApproved: "group-approved",
   ResourceGroupDeployer: "group-deployer",
 };
+const mockApplicationReadAllPermissionId = "9a5d68dd-52b0-4cc2-bd40-abcf44ac3a30";
 const mockAwsRoleClaim = (accountId: string, tenantId: string, access: "admin" | "readonly") =>
   `arn:aws:iam::${accountId}:role/zeninstaller-entra-${access}-${tenantId},arn:aws:iam::${accountId}:saml-provider/zeninstaller-entra-${tenantId}`;
 
@@ -34,6 +35,7 @@ type Options = {
   galleryReady?: boolean;
   awsAccountId?: string;
   roleArn?: string;
+  emptyLocations?: boolean;
 };
 
 // These are API responses and saved results, not card lifecycle overrides: each prerequisite
@@ -80,6 +82,8 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
       TF_VAR_IMAGE_PUBLISHER: "Zenblox",
       TF_VAR_IMAGE_OFFER: "PrivilegedWorkstation",
       TF_VAR_IMAGE_SKU: "paw-win11-tl",
+      TF_VAR_IMAGE_VERSION: "1.0",
+      TF_VAR_BUILD_VM_SIZE: "Standard_D4s_v5",
       TF_VAR_PAW_LOCATION: "australiaeast",
       AWS_ACCOUNT_ID: options.awsAccountId ?? accountId,
       ...(options.roleArn ? { AWS_ROLE_ARN: options.roleArn } : {}),
@@ -166,6 +170,11 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
         path.startsWith(`/repos/mock-user/${repo}/git/ref/`))
     )
       return route.fallback();
+    if (method === "DELETE" && path.startsWith(`/repos/mock-user/${repo}/environments/PROD/variables/`)) {
+      const name = decodeURIComponent(path.slice(path.lastIndexOf("/") + 1));
+      delete github.variables[name];
+      return route.fulfill({ status: 204 });
+    }
     if (["POST", "PATCH"].includes(method) && path.startsWith(`/repos/mock-user/${repo}/environments/PROD/variables`)) {
       const body = request.postDataJSON() as { name?: string; value?: string };
       if (["AWS_ACCOUNT_ID", "AWS_ROLE_ARN", "TF_VAR_IMAGE_VERSION"].includes(body.name ?? "")) {
@@ -186,6 +195,10 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
     if (method === "GET" && path === "/v1.0/groups") {
       const name = /displayName eq '([^']+)'/.exec(filter)?.[1] ?? "";
       return route.fulfill({ json: { value: groupIds[name] ? [{ id: groupIds[name], displayName: name }] : [] } });
+    }
+    if (method === "POST" && path === "/v1.0/me/checkMemberGroups") return route.fulfill({ json: { value: [] } });
+    if (method === "GET" && path === `/v1.0/servicePrincipals/${mockServicePrincipalId}/appRoleAssignments`) {
+      return route.fulfill({ json: { value: [{ appRoleId: mockApplicationReadAllPermissionId }] } });
     }
     if (method === "GET" && path === "/v1.0/users") return route.fulfill({ json: { value: [] } });
     if (method === "GET" && path === "/v1.0/me") return route.fulfill({ json: { id: "mock-user", userType: "Member", userPrincipalName: "mock@example.com" } });
@@ -296,7 +309,25 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
     if (method === "GET" && lower.includes("/roledefinitions/"))
       return route.fulfill({ json: { properties: { permissions: [{ actions: ["*"], notActions: [], dataActions: ["*"], notDataActions: [] }] } } });
     if (method === "GET" && lower.endsWith("/locations"))
-      return route.fulfill({ json: { value: [{ name: "australiaeast", displayName: "Australia East", metadata: { regionType: "Physical" } }] } });
+      return route.fulfill({
+        json: {
+          value: options.emptyLocations ? [] : [{ name: "australiaeast", displayName: "Australia East", metadata: { regionType: "Physical" } }],
+        },
+      });
+    if (method === "GET" && lower.endsWith("/providers/microsoft.compute/skus"))
+      return route.fulfill({
+        json: {
+          value: [{
+            resourceType: "virtualMachines",
+            name: "Standard_D4s_v5",
+            capabilities: [
+              { name: "vCPUs", value: "4" },
+              { name: "MemoryGB", value: "16" },
+              { name: "HyperVGenerations", value: "V1,V2" },
+            ],
+          }],
+        },
+      });
     if (method === "GET" && /\/providers\/microsoft\.[^/]+$/i.test(path)) return route.fulfill({ json: { registrationState: "Registered" } });
     if (method === "GET" && lower.endsWith("/resources")) {
       const type = /resourceType eq '([^']+)'/.exec(url.searchParams.get("$filter") ?? "")?.[1];

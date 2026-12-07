@@ -11,12 +11,15 @@ import { expandCard } from "../util/cardHelperV2.mts";
 import { installMockAzure, installRelayNetworkGuard, mockTenantId } from "../util/mockTestHelperV2.mts";
 
 const user = { id: "mock-managed-user", displayName: "Mock Managed User", userPrincipalName: "managed@example.test" };
+const manager = { id: "mock-manager", displayName: "Mock Manager", userPrincipalName: "manager@example.test" };
+const privilegedGroupId = "mock-privileged-group";
 
 test("Happy path", async ({ page, context }, testInfo) => {
   const { card, viewportName, writes, unexpectedRequests } = await prepare(page, context, testInfo);
 
   await test.step("Confirm the managed user's identity", async () => {
     const row = card.getByRole("row").filter({ hasText: user.displayName });
+    await expect(card.getByRole("row").filter({ hasText: manager.displayName })).toHaveCount(0);
     await expect(row.getByRole("button", { name: "Create Access Pass", exact: true })).toBeEnabled();
     await row.getByRole("button", { name: "Create Access Pass", exact: true }).click();
     const confirm = card.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID.", exact: true });
@@ -75,11 +78,24 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
   const writes: string[] = [];
   await page.route(`${MICROSOFT_GRAPH_URL}/**`, async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (path === "/v1.0/me/directReports/microsoft.graph.user") {
-      return route.fulfill({ json: { value: [user] } });
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (request.method() === "GET" && path === "/v1.0/groups" && url.searchParams.get("$filter")?.includes("PrivilegedAccounts")) {
+      return route.fulfill({ json: { value: [{ id: privilegedGroupId, displayName: "PrivilegedAccounts" }] } });
     }
-    if (path === "/v1.0/me?$select=userType,userPrincipalName") {
+    if (request.method() === "POST" && path === "/v1.0/me/checkMemberGroups") {
+      return route.fulfill({ json: { value: [privilegedGroupId] } });
+    }
+    if (request.method() === "POST" && path === `/v1.0/users/${user.id}/checkMemberGroups`) {
+      return route.fulfill({ json: { value: [privilegedGroupId] } });
+    }
+    if (request.method() === "GET" && path === "/v1.0/me/directReports/microsoft.graph.user") {
+      return route.fulfill({ json: { value: [manager] } });
+    }
+    if (request.method() === "GET" && path === `/v1.0/users/${manager.id}/directReports/microsoft.graph.user`) {
+      return route.fulfill({ json: { value: [{ ...user, userPrincipalName: "adm_managed@example.test" }] } });
+    }
+    if (path === "/v1.0/me" && url.searchParams.get("$select") === "userType,userPrincipalName") {
       return route.fulfill({ json: { userType: "Member", userPrincipalName: "operator@example.test" } });
     }
     if (path === "/v1.0/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/TemporaryAccessPass") {

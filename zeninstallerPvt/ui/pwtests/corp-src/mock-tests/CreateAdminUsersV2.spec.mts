@@ -32,11 +32,15 @@ test("Happy path", async ({ page, context }, testInfo) => {
     expect(mockState.users.map(({ userPrincipalName }) => userPrincipalName).sort()).toEqual(["Alex.Mock@example.test", "adm_Alex.Mock@example.test"]);
     expect(mockState.users.map(({ managerId }) => managerId)).toEqual(["mock-operator", "mock-user-1"]);
     expect([...mockState.memberships].sort()).toEqual(
-      [`${mockState.groups.get("PrivilegedAccountApproved")!.id}:mock-user-1`, `${mockState.groups.get("PrivilegedAccounts")!.id}:mock-user-2`].sort()
+      [
+        `${mockState.groups.get("PrivilegedAccountApproved")!.id}:mock-user-1`,
+        `${mockState.groups.get("PrivilegedAccounts")!.id}:mock-operator`,
+        `${mockState.groups.get("PrivilegedAccounts")!.id}:mock-user-2`,
+      ].sort()
     );
     expect(mockState.roleAssignments).toBe(1);
     expect(mockState.graphWrites.filter((write) => write.startsWith("PUT /v1.0/users/"))).toHaveLength(2);
-    expect(mockState.graphWrites.filter((write) => write.includes("/members/$ref"))).toHaveLength(2);
+    expect(mockState.graphWrites.filter((write) => write.includes("/members/$ref"))).toHaveLength(3);
     expect(mockState.graphWrites).toContain("POST /v1.0/groups");
     expect(mockState.graphWrites).toContain("POST /v1.0/users");
     expect(azure.roleAssignmentWrites).toHaveLength(2);

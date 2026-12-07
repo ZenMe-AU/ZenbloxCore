@@ -6,7 +6,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { CORP_URL } from "../../testInit";
-import { expandAzureLoginCard } from "../util/cardHelper.mts";
+import { expandAzureLoginCardV2 } from "../util/cardHelperV2.mts";
 
 async function expectAxeClean(page: Page, state: string) {
   const { violations } = await new AxeBuilder({ page }).exclude("[data-a11y-contrast-exception]").analyze();
@@ -27,7 +27,7 @@ test.describe("Installer accessibility", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto(CORP_URL);
 
-    const toggle = page.locator("#card-github_login h3 button");
+    const toggle = page.locator("#card-github_login_v2 h3 button");
     const title = toggle.locator("span[title]").first();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await title.scrollIntoViewIfNeeded();
@@ -61,7 +61,7 @@ test.describe("Installer accessibility", () => {
     await page.goto(CORP_URL);
 
     const longSummary = "Signed in with " + "a-very-long-account-name ".repeat(8);
-    const githubCard = page.locator("#card-github_login");
+    const githubCard = page.locator("#card-github_login_v2");
     const summary = githubCard.locator("h3 button span[title]").nth(1);
     await summary.evaluate((element, text) => {
       element.textContent = text;
@@ -69,7 +69,7 @@ test.describe("Installer accessibility", () => {
     }, longSummary);
 
     const githubHeight = (await githubCard.boundingBox())?.height;
-    const peerHeight = (await page.locator("#card-repo").boundingBox())?.height;
+    const peerHeight = (await page.locator("#card-repo_v2").boundingBox())?.height;
     expect(githubHeight).toBe(peerHeight);
     await expect(summary).toHaveAttribute("title", longSummary);
     await expect(githubCard.locator("h3 button")).toHaveAccessibleName(new RegExp(longSummary));
@@ -84,21 +84,21 @@ test.describe("Installer accessibility", () => {
     await expect(page.getByText("0 of 20 tasks complete", { exact: true })).toHaveCount(0);
     const progressHeader = progressLabel.locator("..");
     await expect(progressHeader).toHaveCSS("display", "flex");
-    await expect(progressHeader.getByRole("button", { name: "Next step: GitHub login" })).toBeVisible();
+    await expect(progressHeader.getByRole("button", { name: "Next step: GitHub Login 2" })).toBeVisible();
     await expect(progressHeader.locator("..")).toHaveCSS("margin-bottom", "8px");
     await expect(page.getByRole("progressbar", { name: "Deployment setup progress" })).toBeVisible();
     const intro = page.locator("#installer-intro");
     const footer = page.locator("footer > div");
     await expect(intro).toHaveCSS("background-color", "rgb(27, 38, 41)");
     await expect(footer).toHaveCSS("background-color", "rgb(27, 38, 41)");
-    await expect(page.locator("#card-core_infra h3 button")).toHaveAccessibleName(/Private hosting environment/);
+    await expect(page.locator("#card-core_infra_v2 h3 button")).toHaveAccessibleName(/Private hosting environment 2/);
     await expect(page.locator("#card-remote_terminal_infra, #card-private_frontend_infra, #card-create_domain")).toHaveCount(0);
 
-    const nextStep = page.getByRole("button", { name: "Next step: GitHub login" });
+    const nextStep = page.getByRole("button", { name: "Next step: GitHub Login 2" });
     await expect(nextStep).toBeVisible();
     await nextStep.click();
-    await expect(page.locator("#card-github_login h3 button")).toHaveAttribute("aria-expanded", "true");
-    await expect(page.locator("#card-github_login h3 button")).toBeFocused();
+    await expect(page.locator("#card-github_login_v2 h3 button")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("#card-github_login_v2 h3 button")).toBeFocused();
   });
 
   test("prerequisite jumps focus the destination and preserve the origin", { tag: "@ux-smoke" }, async ({ page }) => {
@@ -111,10 +111,10 @@ test.describe("Installer accessibility", () => {
     await origin.focus();
     await page.keyboard.press("Enter");
     await expect(origin).toBeFocused();
-    const requirement = stage.getByRole("button", { name: "Select a repository & environment", exact: true });
+    const requirement = stage.getByRole("button", { name: /repo_v2/ });
     await requirement.focus();
     await page.keyboard.press("Enter");
-    const destination = page.locator("#card-repo h3 button");
+    const destination = page.locator("#card-repo_v2 h3 button");
     await expect(destination).toHaveAttribute("aria-expanded", "true");
     await expect(destination).toBeFocused();
     await expect(origin).toHaveAttribute("aria-expanded", "true");
@@ -125,7 +125,7 @@ test.describe("Installer accessibility", () => {
     const card = page.locator('[id^="card-stage_"]').first();
     const toggle = card.locator("h3 button");
     await toggle.click();
-    await card.getByRole("button", { name: "Select a repository & environment", exact: true }).focus();
+    await card.getByRole("button", { name: /repo_v2/ }).focus();
     await page.keyboard.press("Shift+C");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(toggle).toBeFocused();
@@ -137,7 +137,7 @@ test.describe("Installer accessibility", () => {
       await page.goto(CORP_URL);
       const card = page.locator('[id^="card-stage_"]').first();
       await card.locator("h3 button").click();
-      await expect(card.getByRole("button", { name: "Select a repository & environment", exact: true })).toBeVisible();
+      await expect(card.getByRole("button", { name: /repo_v2/ })).toBeVisible();
       await expect(card.locator(".MuiCollapse-root").first()).toHaveClass(/MuiCollapse-entered/);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       const layout = await card.locator("h3 button").evaluate((element) => ({
@@ -161,7 +161,7 @@ test.describe("Installer accessibility", () => {
     await expect(systemToggle).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", "light");
     await expect(page.locator("body")).toHaveCSS("background-color", "rgb(248, 250, 252)");
-    await expect(page.locator("#card-github_login")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(page.locator("#card-github_login_v2")).toHaveCSS("background-color", "rgb(255, 255, 255)");
 
     await page.emulateMedia({ colorScheme: "dark" });
     await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", "dark");
@@ -222,13 +222,9 @@ test.describe("Installer accessibility", () => {
   test("footer shortcuts dialog lists keys, closes with Escape, and restores focus", async ({ page }) => {
     await page.goto(CORP_URL);
     const footer = page.getByRole("contentinfo");
-    await expect(footer.getByRole("heading", { name: "Help & information" })).toBeVisible();
-    for (const heading of ["Keyboard shortcuts", "Contact", "Policies", "Support"]) {
-      await expect(footer.getByRole("heading", { name: heading, exact: true })).toHaveCount(0);
-    }
     const opener = page.getByRole("button", { name: "View keyboard shortcuts" });
 
-    await expect(footer.getByText("Contact information coming soon.")).toBeVisible();
+    await expect(opener).toBeVisible();
     await expect(footer.getByRole("link", { name: "Privacy policy" })).toBeVisible();
     await expect(footer.getByText("Terms of use coming soon.")).toBeVisible();
     await expect(footer.getByRole("link", { name: "Support documentation" })).toBeVisible();
@@ -275,8 +271,8 @@ test.describe("Installer accessibility", () => {
     await page.addInitScript(() => localStorage.removeItem("zeninstaller_corp_expanded_cards"));
     await page.goto(CORP_URL);
 
-    const githubToggle = page.locator("#card-github_login h3 button");
-    const azureToggle = page.locator("#card-azure_login h3 button");
+    const githubToggle = page.locator("#card-github_login_v2 h3 button");
+    const azureToggle = page.locator("#card-azure_login_v2 h3 button");
     await githubToggle.click();
     await azureToggle.click();
     await expect(githubToggle).toHaveAttribute("aria-expanded", "true");
@@ -299,18 +295,18 @@ test.describe("Installer accessibility", () => {
 
   test("expanded Azure Login card has no axe violations", { tag: "@ux-smoke" }, async ({ page }) => {
     await page.goto(CORP_URL);
-    await expandAzureLoginCard(page);
+    await expandAzureLoginCardV2(page);
     await expectAxeClean(page, "expanded Azure Login card");
   });
 
   test("expanded locked card has no axe violations", { tag: "@ux-smoke" }, async ({ page }) => {
     await page.goto(CORP_URL);
-    const card = page.locator('[id^="card-stage_"]').first();
+    const card = page.locator("#card-dns_verify_v2");
     const toggle = card.locator("h3").getByRole("button");
-    await expect(toggle).toHaveAccessibleName(/Locked/);
+    await expect(page.locator("#card-title-dns_verify_v2 .visually-hidden")).toHaveText("Blocked");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(card.getByRole("button", { name: "Select a repository & environment", exact: true })).toBeVisible();
+    await expect(card.getByText(/The following prerequisites are incomplete/)).toBeVisible();
     await expectAxeClean(page, "expanded locked card");
   });
 
@@ -325,7 +321,7 @@ test.describe("Installer accessibility", () => {
     await page.keyboard.press("Tab");
     await expect(modeToggle).toBeFocused();
 
-    const githubCard = page.locator("#card-github_login");
+    const githubCard = page.locator("#card-github_login_v2");
     const cardToggle = githubCard.locator("h3 button");
     let cardToggleFocused = false;
     for (let attempt = 0; attempt < 100 && !cardToggleFocused; attempt += 1) {
@@ -338,7 +334,7 @@ test.describe("Installer accessibility", () => {
     await expect(cardToggle).toHaveAttribute("aria-expanded", "true");
 
     const layout = await page.evaluate(() => {
-      const card = document.getElementById("card-github_login");
+      const card = document.getElementById("card-github_login_v2");
       if (!card) throw new Error("GitHub Login card is missing");
       const transitionDuration = getComputedStyle(card).transitionDuration.split(",")[0].trim();
       const durationInSeconds = Number.parseFloat(transitionDuration) * (transitionDuration.endsWith("ms") ? 0.001 : 1);

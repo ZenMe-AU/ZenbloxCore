@@ -266,7 +266,6 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
   }).toString();
   await page.goto(url.toString());
   const card = page.locator("#card-dns_verify_v2");
-  await expandCard(card);
   await expect(page.locator("#card-github_login_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   await expect(page.locator("#card-repo_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   await expect(page.locator("#card-azure_login_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
@@ -275,6 +274,7 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
   await expect(page.locator("#card-core_infra_v2").getByRole("button", { name: /^Private hosting environment 2 .* Complete$/ })).toBeVisible({
     timeout: 120_000,
   });
+  await expandCard(card);
   await expect(card.getByRole("button", { name: "Verify domain now", exact: true })).toBeVisible({ timeout: 120_000 });
   if (snapshotStart) await expectSnapshot(page, card, testInfo, "start", viewportName);
   return { card, viewportName, github, writes, unexpectedRequests, azure };

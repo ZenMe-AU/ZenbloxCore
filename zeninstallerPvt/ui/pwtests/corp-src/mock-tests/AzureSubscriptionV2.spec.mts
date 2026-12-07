@@ -194,7 +194,7 @@ async function runHappyPath({ page, context }: { page: import("@playwright/test"
 
   await test.step("Saving prefilled Azure subscription variables", async () => {
     await expect(azureSubscriptionCard.getByText("Loading subscriptions...")).toBeHidden();
-    await expect(azureSubscriptionCard.getByRole("link", { name: "Change on Azure login 2 →", exact: true })).toBeVisible();
+    await expect(azureSubscriptionCard.getByRole("link", { name: "Change on Azure login →", exact: true })).toBeVisible();
     const subscriptionSelect = azureSubscriptionCard.getByRole("combobox");
     await expect(subscriptionSelect).toBeVisible();
     await subscriptionSelect.click();

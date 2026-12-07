@@ -13,17 +13,20 @@ test("Happy path", async ({ page, context }, testInfo) => {
   await runHappyPath(page, context, testInfo);
 });
 
-test("An empty location cannot be confirmed or deployed", async ({ page, context }, testInfo) => {
+test("An empty location blocks deployment", async ({ page, context }, testInfo) => {
   test.setTimeout(180_000);
-  const { dispatches, unexpected } = await prepareInstallerCards(page, context);
+  const { dispatches, github, unexpected } = await prepareInstallerCards(page, context, { emptyLocations: true });
   await expect(page.locator("#card-title-core_infra_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   const card = page.locator("#card-avd_gallery_v2");
   await expandCard(card);
+  await card.getByRole("button", { name: "Prerequisites" }).click();
   await expect(card.getByRole("button", { name: "Deploy", exact: true })).toBeEnabled({ timeout: 60_000 });
-  await card.getByRole("button", { name: "Edit Location" }).click();
-  await card.getByRole("textbox", { name: "Location" }).fill("");
-  await card.getByRole("button", { name: "Confirm Location" }).click();
-  await expect(card.getByText("Required", { exact: true })).toBeVisible();
+  const location = card.locator("#variable-TF_VAR_PAW_LOCATION");
+  await expect(location).toHaveValue("australiaeast");
+  await location.fill("");
+  await expect(location).toHaveValue("");
+  await card.getByRole("button", { name: "Save 1 variable" }).click();
+  await expect.poll(() => github.variables.TF_VAR_PAW_LOCATION).toBeUndefined();
   await expect(card.getByRole("button", { name: "Deploy", exact: true })).toBeDisabled();
   expect(dispatches).toEqual([]);
   expect(unexpected).toEqual([]);
@@ -36,7 +39,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
   await expect(page.locator("#card-title-core_infra_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   const card = page.locator("#card-avd_gallery_v2");
   await expandCard(card);
-  await expect(card.getByText(/Compute gallery:/)).toContainText("paw_gallery");
+  await expect(card.getByRole("row").filter({ hasText: "Compute gallery" })).toContainText("paw_gallery");
   await expect(card.getByRole("button", { name: "Deploy", exact: true })).toBeEnabled({ timeout: 60_000 });
   const viewport = getViewportName(testInfo);
   await expectSnapshot(page, card, testInfo, "start", viewport);

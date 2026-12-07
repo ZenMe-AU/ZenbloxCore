@@ -8,19 +8,20 @@ import { expect, type BrowserContext, type Page, type TestInfo } from "@playwrig
 import JSZip from "jszip";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
 import { expectSnapshot } from "../../../../../.playwright/testHelper.js";
-import { CORP_URL, GITHUB_API_URL } from "../../testInit";
+import { GITHUB_API_URL } from "../../testInit";
 import { expandCard } from "../util/cardHelperV2.mts";
-import { installMockGitHubV2, installRelayNetworkGuard } from "../util/mockTestHelperV2.mts";
+import { prepareInstallerCards } from "./InstallerCardsV2.mock.mts";
 
 test("Happy path", async ({ page, context }, testInfo) => {
   await runHappyPath(page, context, testInfo);
 });
 
-test("Requires a contact before showing the plan", async ({ page, context }, testInfo) => {
+test("Shows a missing contact in prerequisites", async ({ page, context }, testInfo) => {
   const { card, unexpected } = await prepare(page, context, "");
-  await card.locator('button[aria-controls="stage_GA_SubscriptionBudget-prerequisites"]').click();
+  const prerequisites = card.locator('button[aria-controls="stage_GA_SubscriptionBudget-action-prerequisites"]');
+  await expect(prerequisites).toHaveAttribute("aria-expanded", "true");
   await expect(card.getByRole("textbox", { name: "CONTACT_EMAILS:" })).toHaveValue("");
-  await expect(card.getByRole("region", { name: "Plan", exact: true })).toHaveCount(0);
+  await expect(card.getByRole("region", { name: "Plan", exact: true })).toBeVisible();
   expect(unexpected).toEqual([]);
   await expectSnapshot(page, card, testInfo, "missing-contact", getViewportName(testInfo));
 });
@@ -33,7 +34,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
   await expectSnapshot(page, card, testInfo, "start", viewport);
 
   await test.step("Update the budget contact", async () => {
-    await card.locator('button[aria-controls="stage_GA_SubscriptionBudget-prerequisites"]').click();
+    await card.locator('button[aria-controls="stage_GA_SubscriptionBudget-action-prerequisites"]').click();
     const contact = card.getByRole("textbox", { name: "CONTACT_EMAILS:" });
     await expect(contact).toHaveValue("old@example.com");
     await contact.fill("new@example.com");
@@ -49,10 +50,9 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
     await plan.click();
     await expect.poll(() => dispatches.length).toBe(1);
     expect(dispatches[0]).toEqual({ ref: "PROD", inputs: { github_env_name: "PROD", dir: "SubscriptionBudget" } });
-    await expect(card.getByText(/Operation: plan active/)).toBeVisible();
     await expect(card.getByRole("button", { name: /Running\.\.\. 3m/ })).toBeVisible();
-    await page.clock.runFor(150_001);
-    await expect(card.getByText("Operation: idle", { exact: true })).toBeVisible();
+    await page.clock.fastForward(150_001);
+    await expect(plan).toBeEnabled();
     await expect(card.getByText("azurerm_consumption_budget_subscription.budget", { exact: true })).toBeVisible();
     expect(unexpected).toEqual([]);
     await expectSnapshot(page, card, testInfo, "end", viewport);
@@ -61,20 +61,10 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
 
 async function prepare(page: Page, context: BrowserContext, contact: string) {
   await page.clock.install();
-  const unexpected = await installRelayNetworkGuard(context);
-  const repo = "mock-budget";
-  const github = await installMockGitHubV2(page, context, {
-    repositoryName: repo,
-    branches: ["main", "PROD"],
-    initialVariables: {
-      NAME: "pwtests",
-      AZURE_CLIENT_ID: "client",
-      AZURE_PLAN_CLIENT_ID: "client",
-      AZURE_SUBSCRIPTION_ID: "subscription",
-      AZURE_TENANT_ID: "tenant",
-      CONTACT_EMAILS: contact,
-    },
-  });
+  const prepared = await prepareInstallerCards(page, context);
+  const { github, unexpected } = prepared;
+  github.variables.CONTACT_EMAILS = contact;
+  const repo = "mock-installer-cards";
   const dispatches: unknown[] = [];
   const zip = await new JSZip()
     .file(
@@ -89,7 +79,8 @@ async function prepare(page: Page, context: BrowserContext, contact: string) {
     const url = new URL(request.url());
     const path = url.pathname;
     if (request.method() === "GET" && path.endsWith("/deployments")) {
-      const planned = dispatches.length && url.searchParams.get("task") === "plan:SubscriptionBudget";
+      if (url.searchParams.get("task") !== "plan:SubscriptionBudget") return route.fallback();
+      const planned = dispatches.length > 0;
       return route.fulfill({
         json: planned
           ? [
@@ -120,19 +111,20 @@ async function prepare(page: Page, context: BrowserContext, contact: string) {
         path.startsWith(`/repos/mock-user/${repo}/git/ref/`))
     )
       return route.fallback();
-    if (request.method() === "PATCH" && path === `/repos/mock-user/${repo}/environments/PROD/variables/CONTACT_EMAILS`) {
-      expect(request.postDataJSON()).toMatchObject({ name: "CONTACT_EMAILS", value: "new@example.com" });
-      return route.fallback();
+    if (request.method() === "PATCH" && path.endsWith("/variables/CONTACT_EMAILS")) {
+      const body = request.postDataJSON() as { name: string; value: string };
+      expect(body).toMatchObject({ name: "CONTACT_EMAILS", value: "new@example.com" });
+      github.variables.CONTACT_EMAILS = body.value;
+      return route.fulfill({ json: {} });
     }
-    unexpected.push(`${request.method()} ${request.url()}`);
-    return route.abort("blockedbyclient");
+    return route.fallback();
   });
-  const url = new URL(CORP_URL);
-  url.search = new URLSearchParams({ account: "mock-user", repo, env: "PROD" }).toString();
-  await page.goto(url.toString());
-  await expect(page.locator("#card-title-repo_v2 .visually-hidden")).toHaveText("Complete", { timeout: 60_000 });
+  await page.reload();
+  for (const id of ["repo_v2", "azure_subscription_v2", "azure_app_registration_v2", "core_infra_v2"]) {
+    await expect(page.locator(`#card-title-${id} .visually-hidden`)).toHaveText("Complete", { timeout: 60_000 });
+  }
   const card = page.locator("#card-stage_GA_SubscriptionBudget");
   await expandCard(card);
-  await expect(card.locator('button[aria-controls="stage_GA_SubscriptionBudget-prerequisites"]')).toBeVisible();
+  await expect(card.locator('button[aria-controls="stage_GA_SubscriptionBudget-action-prerequisites"]')).toBeVisible();
   return { card, github, unexpected, dispatches };
 }

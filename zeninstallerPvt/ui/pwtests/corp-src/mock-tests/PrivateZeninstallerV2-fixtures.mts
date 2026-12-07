@@ -55,6 +55,9 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
       VITE_GITHUB_CLIENT_ID: options.missingClient ? "" : "mock-oauth-client",
       TF_VAR_GALLERY_RG: "paw_gallery",
       TF_VAR_IMAGE_NAME: "PrivilegedWorkstation",
+      TF_VAR_IMAGE_VERSION: "1.0",
+      TF_VAR_BUILD_VM_SIZE: "Standard_D4s_v5",
+      TF_VAR_PAW_LOCATION: "australiaeast",
       TF_VAR_HOST_POOL_NAME: "paw-hostpool",
       TF_VAR_PAW_GROUP: "PrivilegedAccounts",
     },
@@ -123,6 +126,8 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
         /\/federatedIdentityCredentials$/.test(path)
       )
         return route.fallback();
+      if (path.endsWith("/appRoleAssignments") && request.method() === "GET")
+        return route.fulfill({ json: { value: [{ appRoleId: "7e05723c-0bb0-42da-be95-ae9f08a6e53c" }] } });
     }
     unexpected.push(`${request.method()} ${request.url()}`);
     return route.abort("blockedbyclient");
@@ -156,6 +161,22 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
         },
       });
     if (/\/providers\/Microsoft\.[^/]+$/i.test(path)) return route.fulfill({ json: { registrationState: "Registered" } });
+    if (/\/providers\/Microsoft\.Compute\/skus$/i.test(path))
+      return route.fulfill({
+        json: {
+          value: [{
+            resourceType: "virtualMachines",
+            name: "Standard_D4s_v5",
+            capabilities: [
+              { name: "CpuArchitectureType", value: "x64" },
+              { name: "HyperVGenerations", value: "V1,V2" },
+              { name: "TrustedLaunchDisabled", value: "False" },
+              { name: "vCPUs", value: "4" },
+              { name: "MemoryGB", value: "16" },
+            ],
+          }],
+        },
+      });
     if (/\/locations$/i.test(path))
       return route.fulfill({ json: { value: [{ name: "australiaeast", displayName: "Australia East", metadata: { regionType: "Physical" } }] } });
     if (/\/permissions$/i.test(path)) return route.fulfill({ json: { value: [{ actions: ["*"], notActions: [], dataActions: ["*"], notDataActions: [] }] } });
@@ -249,9 +270,9 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
         task === "build:frontend" && dispatches.includes("buildFrontend.yml")
           ? build
           : task === "deploy:initImageGallery" || task === "deploy:buildImage"
-            ? { deployStatus: "success", deployRunId: "old" }
+            ? { stage: task.slice("deploy:".length), deployStatus: "success", deployRunId: "old", deployedAt: 1800000000 }
             : task === "deploy:deployPaw" && dispatches.includes("deployPrivAvd.yml")
-              ? { deployStatus: "success", deployRunId: "202", deployedAt: 1800000000 }
+              ? { stage: "deployPaw", deployStatus: "success", deployRunId: "202", deployedAt: 1800000000 }
               : null;
       return route.fulfill({ json: report ? [{ created_at: "2099-01-01T00:00:00Z", payload: report }] : [] });
     }

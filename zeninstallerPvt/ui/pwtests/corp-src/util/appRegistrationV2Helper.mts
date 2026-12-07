@@ -65,7 +65,7 @@ export async function completeAppRegistrationPrerequisites(page: Page, repoName:
 
 export function appRegistrationAction(card: Locator): Locator {
   return card.getByRole("button", {
-    name: /^(Create app registration|Re-run app registration|Grant Reader access on this subscription)$/,
+    name: /^(Create app registration|Re-run app registration|Re-run to assign Reader access on this subscription)$/,
     exact: true,
   });
 }

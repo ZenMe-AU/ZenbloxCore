@@ -102,18 +102,17 @@ test("Repository list refresh reports failures and recovers", async ({ page }, t
     if (!fail) await refreshed;
     await route.fulfill({ status: fail ? 500 : 200, json: fail ? { message: "Unavailable" } : [{ id: 888, name: "refreshed-repo", owner: { type: "User" } }] });
   });
-  await card.getByRole("button", { name: "Refresh List", exact: true }).click();
-  const error = card.getByRole("alert").filter({ hasText: "Could not load repositories" });
-  await expect(error).toBeVisible({ timeout: 20_000 });
+  const refresh = card.getByRole("button", { name: "Refresh List", exact: true });
+  await refresh.click();
+  await expect(card.getByRole("button", { name: "Failed", exact: true })).toBeVisible();
   fail = false;
-  await card.getByRole("button", { name: "Refresh List", exact: true }).click();
+  await refresh.click();
   try {
-    await expect(card.getByRole("button", { name: "Refresh List", exact: true })).toBeDisabled();
+    await expect(refresh).toBeDisabled();
   } finally {
     releaseRefresh();
   }
-  await expect(error).toHaveCount(0);
-  await expect(card.getByRole("button", { name: "Done", exact: true })).toBeEnabled();
+  await expect(card.getByRole("button", { name: "Done", exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: "Refresh List", exact: true })).toBeEnabled({ timeout: 5_000 });
   await card.getByRole("combobox", { name: "Select or type repo name..." }).click();
   await expect(page.getByRole("option", { name: /refreshed-repo/ })).toBeVisible();

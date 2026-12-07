@@ -91,7 +91,6 @@ test("Continues from saved prerequisites through app registration", async ({ pag
   await expect(subscription.locator("#card-title-azure_subscription_v2 .visually-hidden")).toHaveText("Complete");
   await expect(subscription.getByRole("combobox", { name: "Mock subscription" })).toHaveCount(1, { timeout: 60_000 });
 
-  await prepared.appRegistrationCard.getByRole("button", { name: "Collapse GitHub App Registration 2" }).click();
   await completeAppRegistrationPrerequisites(page, repoName, "Mock subscription");
   const card = await expandAzureAppRegistrationCard(page);
   await card.getByRole("textbox", { name: "App registration name", exact: true }).fill("mock-saved-prerequisites");
@@ -175,7 +174,7 @@ test("Creating app when MS Graph permission denied", async ({ page, context }, t
   await prepared.appRegistrationCard.getByRole("button", { name: "Create app registration", exact: true }).click();
   await expect(prepared.appRegistrationCard.getByText("Running...", { exact: true })).toBeHidden();
   await expect(prepared.appRegistrationCard.getByRole("button", { name: "Try again" })).toBeVisible();
-  await expect(prepared.appRegistrationCard.getByRole("alert").filter({ hasText: /403.*Mock Graph permission denied/i })).toBeVisible();
+  await expect(prepared.appRegistrationCard.getByText(/403.*Mock Graph permission denied/i)).toBeVisible();
   expect(prepared.azure.appDisplayName).toBeNull();
   expect(prepared.azure.federatedCredentialWrites).toHaveLength(0);
   await expectSnapshot(page, prepared.appRegistrationCard, testInfo, "graph-permission-rejected", viewportName);
@@ -246,13 +245,13 @@ test("Warns when there is no subscription role", async ({ page, context }, testI
   });
   const card = prepared.appRegistrationCard;
   await expect(card.getByText(/Missing on the selected subscription:/)).toContainText("Reader");
-  await expect(card.getByRole("button", { name: "Grant Reader access on this subscription" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Re-run to assign Reader access on this subscription" })).toBeVisible();
   await expectSnapshot(page, card, testInfo, "saved-app-role-missing", viewportName);
   const action = appRegistrationAction(card);
   await recheckAppRegistrationAccess(card, action, testInfo);
   await action.click();
   await expect(card.getByText(/Missing on the selected subscription:/)).toHaveCount(0);
-  await expect(card.getByRole("button", { name: "Grant Reader access on this subscription" })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Re-run to assign Reader access on this subscription" })).toHaveCount(0);
   expect(prepared.azure.rbacAssigned).toBe(true);
   expect(prepared.azure.roleAssignmentWrites).toEqual([
     {

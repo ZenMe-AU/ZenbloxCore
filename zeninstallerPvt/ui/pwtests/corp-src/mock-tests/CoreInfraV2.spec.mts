@@ -218,7 +218,7 @@ test("Shows prerequisites before infrastructure setup", async ({ page, context }
   await expandCard(card);
 
   await expect(card.getByText("The following prerequisites are incomplete,", { exact: false })).toBeVisible();
-  for (const prerequisite of ["Azure login 2 (azure_login_v2)", "Repository & environment 2 (repo_v2)", "Choose Azure subscription 2 (azure_subscription_v2)", "GitHub App Registration 2 (azure_app_registration_v2)"]) {
+  for (const prerequisite of ["Azure login 2 (azure_login_v2)", "Repository & environment 2 (repo_v2)", "Choose Azure subscription (azure_subscription_v2)", "GitHub Azure App Registration (azure_app_registration_v2)"]) {
     await expect(card.getByRole("button", { name: prerequisite, exact: true })).toBeVisible();
   }
   await expect(card.getByRole("button", { name: "Create private hosting environment" })).toHaveCount(0);
