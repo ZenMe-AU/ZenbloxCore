@@ -1,4 +1,12 @@
+# Zenblox Core IT Enterprise Architecture
 
+Zenblox Core is a reference implementation for building secure, repeatable IT cloud environments designed to remain trustworthy in the presence of AI and other high-risk workloads.
+
+The project provides the infrastructure, automation and architecture patterns used to construct environments from known configuration rather than relying on the continued integrity of a long-lived environment. This makes environments reproducible and, where assurance is required, replaceable rather than dependent solely on remediation of an existing system.
+
+The implementation combines cloud infrastructure, identity, privileged access, network security and deployment automation, with architectural decisions aligned to relevant Australian Information Security Manual (ISM) controls.
+
+This repository contains the core implementation and the reusable patterns behind that architecture.
 
 
 ## Design decisions
