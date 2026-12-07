@@ -45,9 +45,11 @@ export type AdminGroup = {
   roles: GroupRole[];
 };
 
-export const PRIVILEGED_GROUP = "PrivilegedAccounts";
+export const PRIVILEGED_GROUP: "PrivilegedAccounts" = "PrivilegedAccounts";
 
-export const ADMIN_GROUPS: AdminGroup[] = [
+type AdminGroupsArray = readonly AdminGroup[];
+
+export const ADMIN_GROUPS: AdminGroupsArray = [
   { name: "PrivilegedAccountApproved", description: "This group indicates that user has been approved to have a privileged account. This approval will be renewed during access review sessions that are run every 6 months.", memberOf: [], roles: [] },
   {
     name: PRIVILEGED_GROUP,
@@ -64,6 +66,9 @@ export const ADMIN_GROUPS: AdminGroup[] = [
     roles: [{ azureRole: "Owner", scope: "subscription" }],
   },
 ];
+
+// Explicitly define the group names for type safety (must match ADMIN_GROUPS names exactly)
+export type AdminGroupName = "PrivilegedAccountApproved" | "PrivilegedAccounts" | "ResourceGroupDeployer";
 
 export const USER_ACCOUNT_GROUPS = ["PrivilegedAccountApproved"] as const;
 export const PRIVILEGED_ACCOUNT_GROUPS = [PRIVILEGED_GROUP] as const;

@@ -26,7 +26,7 @@ import {
 import { ensureRbacRoleAtScope, ensureRbacRoleEligibility } from "../../api/azureArm";
 import { generateRandomPassword } from "../../logic/password";
 import type { AzureAccount, SetupStep } from "../../types";
-import { ADMIN_GROUPS, PRIVILEGED_ACCOUNT_GROUPS, PRIVILEGED_GROUP, USER_ACCOUNT_GROUPS, roleLabel, type RoleTarget } from "./config";
+import { ADMIN_GROUPS, PRIVILEGED_ACCOUNT_GROUPS, PRIVILEGED_GROUP, USER_ACCOUNT_GROUPS, roleLabel, type AdminGroupName, type RoleTarget } from "./config";
 import { byManager, resolveAdmin, type AdminRow, type CreatedAdmin, type FoundAccount } from "./logic";
 
 // What the run works on; the card hook runs only once all of it is there.
@@ -51,13 +51,13 @@ export type AdminUsersRun = AdminUsersInput & {
 const NESTED = ADMIN_GROUPS.some((g) => g.memberOf.length > 0);
 
 // Every admin gets a user account and an adm_ account, each in its fixed groups; managers from this list come first.
-function accountsOf({ admins, defaultDomain }: AdminUsersInput) {
+function accountsOf({ admins, defaultDomain }: AdminUsersInput): Array<{ a: AdminRow; kind: "user" | "priv"; upn: string; displayName: string; groups: readonly string[] }> {
   return byManager(admins).flatMap((a) => {
     const r = resolveAdmin(a);
     const domain = a.domain ?? defaultDomain;
     return [
-      { a, kind: "user", upn: `${r.username.trim()}@${domain}`, displayName: r.displayName.trim(), groups: USER_ACCOUNT_GROUPS },
-      { a, kind: "priv", upn: `${r.privilegedUsername.trim()}@${domain}`, displayName: r.privilegedDisplayName, groups: PRIVILEGED_ACCOUNT_GROUPS },
+      { a, kind: "user" as const, upn: `${r.username.trim()}@${domain}`, displayName: r.displayName.trim(), groups: USER_ACCOUNT_GROUPS },
+      { a, kind: "priv" as const, upn: `${r.privilegedUsername.trim()}@${domain}`, displayName: r.privilegedDisplayName, groups: PRIVILEGED_ACCOUNT_GROUPS },
     ];
   });
 }
@@ -250,7 +250,7 @@ async function createAccounts(run: AdminUsersRun, ids: Map<string, string>): Pro
       for (const name of groups) {
         if (!(await isGroupMember(azureAccount, ids.get(name)!, user.id, tid))) await addGroupMember(azureAccount, ids.get(name)!, user.id, tid);
       }
-      const roles = groups.includes(PRIVILEGED_GROUP) ? userRoles : [];
+      const roles = groups.includes(PRIVILEGED_GROUP as string) ? userRoles : [];
       const ensureRole = usePim ? ensureDirectoryRoleEligibility : ensureDirectoryRoleAssignment;
       for (const role of roles) await ensureRole(azureAccount, user.id, DIRECTORY_ROLE_IDS[role], tid);
       const membership = [

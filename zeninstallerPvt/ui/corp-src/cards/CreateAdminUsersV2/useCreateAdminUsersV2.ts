@@ -29,6 +29,7 @@ import type { SetupStep } from "../../types";
 import { ADMIN_GROUPS, PIM_OPTION, PRIVILEGED_ACCOUNT_GROUPS, USER_ACCOUNT_GROUPS, createAdminUsersAccess, licenceAllows, type LicenceState, type RoleTarget } from "./config";
 import { adminRowErrors, adminRowIssues, adminRowWarnings, duplicateUpns, errorText, isUntouched, newAdmin, rowUpns, withoutCreated, type AdminRow, type FoundAccount, type RowIssue, type WaitingAdmin } from "./logic";
 import { adminUsersSteps, runAdminUsers } from "./steps";
+import { type RowId } from "./rowId";
 import {
   azureLoginCardId,
   canLifecycleTransition,
@@ -52,14 +53,14 @@ type Directory = { missingGroups: string[]; existingAdmins: AdminPair[]; signedI
 type PrivateContext = {
   appContext: ReturnType<AppContext["getSnapshot"]>;
   admins: AdminRow[];
-  rowErrors: Record<string, string>; // Each row's first problem; rowIssues has them all.
-  rowIssues: Record<string, RowIssue[]>; // Every problem, with its field and few words for the header.
-  rowWarnings: Record<string, string>; // A row reusing accounts Entra already has, confirmed as this person.
-  duplicateUpns: Record<string, { upn: string; row: number }>; // A row whose UPN an earlier row already uses.
+  rowErrors: Partial<Record<RowId, string>>; // Each row's first problem; rowIssues has them all.
+  rowIssues: Partial<Record<RowId, RowIssue[]>>; // Every problem, with its field and few words for the header.
+  rowWarnings: Partial<Record<RowId, string>>; // A row reusing accounts Entra already has, confirmed as this person.
+  duplicateUpns: Partial<Record<RowId, { upn: string; row: number }>>; // A row whose UPN an earlier row already uses.
   takenUpns: Map<string, FoundAccount>; // The accounts Entra already has under the rows' UPNs, by lowercase UPN.
-  addAdmin: () => string; // Returns the new row's key.
-  updateAdmin: (key: string, patch: Partial<Omit<AdminRow, "key">>) => void;
-  removeAdmin: (key: string) => void;
+  addAdmin: () => RowId; // Returns the new row's key.
+  updateAdmin: (key: RowId, patch: Partial<Omit<AdminRow, "key">>) => void;
+  removeAdmin: (key: RowId) => void;
   searchUsers: (query: string) => Promise<EntraUser[]>; // For the manager picker.
   signedInUser: EntraUser | null; // Every user account's default manager; null until read.
   domains: VerifiedDomain[] | null; // The tenant's verified domains; null until read.
