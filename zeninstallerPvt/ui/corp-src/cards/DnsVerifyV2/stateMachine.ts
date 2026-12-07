@@ -6,6 +6,10 @@
 import type { AppContextCardId } from "../../appContext";
 import type { Lifecycle as BaseCardLifecycle, BaseCardContext, BaseCardStateGraph } from "../../components/basecardlifecycle";
 
+function assertNever(x: never): never {
+  throw new Error(`Unexpected event: ${JSON.stringify(x)}`);
+}
+
 export const cardId = "dns_verify_v2" as const;
 export const cardTitle = "Verify DNS domain" as const;
 
@@ -123,6 +127,8 @@ export function reducer(state: State, event: Event): State {
       return { ...state, settingPrimary: false };
     case "primary-failed":
       return { ...state, settingPrimary: false, primaryError: event.error };
+    default:
+      return assertNever(event);
   }
 }
 

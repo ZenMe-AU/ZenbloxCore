@@ -7,11 +7,11 @@ import type { CardResourceAccessRequest } from "../../types";
 import { APP_SCOPES, DOMAIN_SCOPES, readWrite } from "../../config/azureConfig";
 import { TERMINAL_DEPLOY_CONTAINER, TERMINAL_HUB, TERMINAL_SESSION_TABLE, TFSTATE_CONTAINER } from "../../logic/naming";
 
-const GROUP_READ = "Microsoft.Resources/subscriptions/resourceGroups/read";
-const ROLE_ASSIGNMENTS = [...readWrite("Microsoft.Authorization/roleAssignments"), "Microsoft.Authorization/roleDefinitions/read"];
+const GROUP_READ = "Microsoft.Resources/subscriptions/resourceGroups/read" as const;
+const ROLE_ASSIGNMENTS = [...readWrite("Microsoft.Authorization/roleAssignments"), "Microsoft.Authorization/roleDefinitions/read"] as const;
 const DIAGNOSTICS = readWrite("Microsoft.Insights/diagnosticSettings");
 const STORAGE = [...readWrite("Microsoft.Storage/storageAccounts"), ...ROLE_ASSIGNMENTS];
-const STORAGE_NAME_CHECK = ["Microsoft.Storage/checkNameAvailability/read"];
+const STORAGE_NAME_CHECK = ["Microsoft.Storage/checkNameAvailability/read"] as const;
 const BLOB_SERVICE = [...readWrite("Microsoft.Storage/storageAccounts/blobServices"), ...DIAGNOSTICS];
 const CONTAINERS = readWrite("Microsoft.Storage/storageAccounts/blobServices/containers");
 const WORKSPACES = readWrite("Microsoft.OperationalInsights/workspaces");
@@ -24,7 +24,7 @@ type PrivateNames = { resourceGroup: string; workspace: string; siteStorage: str
 
 // ─── To run the card ─────────────────────────────────────────────────────────
 
-const RESOURCE_PROVIDERS = ["Microsoft.OperationalInsights", "Microsoft.Insights", "Microsoft.Storage", "Microsoft.Network", "Microsoft.SignalRService", "Microsoft.Web"];
+const RESOURCE_PROVIDERS = ["Microsoft.OperationalInsights", "Microsoft.Insights", "Microsoft.Storage", "Microsoft.Network", "Microsoft.SignalRService", "Microsoft.Web"] as const;
 const APP_CONSENT = [...APP_SCOPES, ...DOMAIN_SCOPES];
 // The installer and pipeline apps: create them and their service principals, add a redirect uri and the GitHub OIDC credential.
 const ENTRA_ROLES = [
@@ -32,9 +32,9 @@ const ENTRA_ROLES = [
   "microsoft.directory/servicePrincipals/create",
   "microsoft.directory/applications/authentication/update",
   "microsoft.directory/applications/credentials/update",
-];
+] as const;
 // Adding the custom domain and reading its verification record.
-const DOMAIN_ENTRA_ROLES = ["microsoft.directory/domains/allProperties/allTasks"];
+const DOMAIN_ENTRA_ROLES = ["microsoft.directory/domains/allProperties/allTasks"] as const;
 
 // What the signed-in user needs to create everything; the core roles wait for the company code and domain their names come from.
 // A storage account, Web PubSub or Function App name is global to Azure, so locate finds the group it may already sit in.
@@ -97,10 +97,10 @@ export const coreInfraAccess = (core: CoreNames | null, names: PrivateNames): Ca
 
 // ─── What the run grants ─────────────────────────────────────────────────────
 
-const BLOB_DATA = ["Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read", "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write", "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete"];
-const QUEUE_DATA = ["Microsoft.Storage/storageAccounts/queueServices/queues/messages/read", "Microsoft.Storage/storageAccounts/queueServices/queues/messages/write", "Microsoft.Storage/storageAccounts/queueServices/queues/messages/delete"];
-const TABLE_DATA = ["Microsoft.Storage/storageAccounts/tableServices/tables/entities/read", "Microsoft.Storage/storageAccounts/tableServices/tables/entities/write", "Microsoft.Storage/storageAccounts/tableServices/tables/entities/delete"];
-const WEB_PUBSUB_DATA = ["Microsoft.SignalRService/WebPubSub/*"];
+const BLOB_DATA = ["Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read", "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write", "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete"] as const;
+const QUEUE_DATA = ["Microsoft.Storage/storageAccounts/queueServices/queues/messages/read", "Microsoft.Storage/storageAccounts/queueServices/queues/messages/write", "Microsoft.Storage/storageAccounts/queueServices/queues/messages/delete"] as const;
+const TABLE_DATA = ["Microsoft.Storage/storageAccounts/tableServices/tables/entities/read", "Microsoft.Storage/storageAccounts/tableServices/tables/entities/write", "Microsoft.Storage/storageAccounts/tableServices/tables/entities/delete"] as const;
+const WEB_PUBSUB_DATA = ["Microsoft.SignalRService/WebPubSub/*"] as const;
 
 // Who the run grants roles to: the GitHub Actions app, the terminal pipeline app and the Function App's identity.
 type Principals = { githubActions: string; pipeline: string; functionApp: string };

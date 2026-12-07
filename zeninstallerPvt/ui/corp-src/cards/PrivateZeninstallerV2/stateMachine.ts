@@ -13,6 +13,10 @@ import type {
 } from "../../components/basecardlifecycle";
 import type { CardStatus, SetupStep } from "../../types";
 
+function assertNever(x: never): never {
+  throw new Error(`Unhandled case: ${x}`);
+}
+
 export const cardId = "private_zeninstaller_v2" as const;
 export const cardTitle = "Private Zeninstaller GA" as const;
 
@@ -163,6 +167,8 @@ export function partReducer(state: PartState, event: PartEvent): PartState {
         steps: error ? state.steps.map((step) => (step.status === "running" ? { ...step, status: "error", detail: error } : step)) : state.steps,
       };
     }
+    default:
+      return assertNever(event as never);
   }
 }
 

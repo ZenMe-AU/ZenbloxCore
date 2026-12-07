@@ -11,6 +11,10 @@ import type {
   BaseCardStateGraph,
 } from "../../components/basecardlifecycle";
 
+function assertNever(x: never): never {
+  throw new Error(`Unexpected event: ${JSON.stringify(x)}`);
+}
+
 export const cardId = "core_infra_v2" as const;
 export const cardTitle = "Private Zeninstaller environment" as const;
 
@@ -170,6 +174,8 @@ export function reducer(state: State, event: Event): State {
       return state.autoSaveFailed ? { ...state, autoSaveFailed: false } : state;
     case "auto-save-failed":
       return state.autoSaveFailed ? state : { ...state, autoSaveFailed: true };
+    default:
+      return assertNever(event);
   }
 }
 

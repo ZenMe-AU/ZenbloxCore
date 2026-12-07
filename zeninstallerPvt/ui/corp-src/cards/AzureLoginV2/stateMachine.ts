@@ -12,6 +12,10 @@ import type {
 import { tenantDisplayName } from "../../logic/tenant";
 import type { AzureAccount, AzureTenant } from "../../types";
 
+function assertNever(x: never): never {
+  throw new Error(`Unexpected event: ${JSON.stringify(x)}`);
+}
+
 type AzureLoginIdentity = Pick<AzureAccount, "homeAccountId" | "environment" | "tenantId" | "localAccountId" | "username">;
 
 export const cardId = "azure_login_v2" as const;
@@ -194,6 +198,8 @@ export function reducer(state: State, event: Event): State {
           tenantIdError: null,
         },
       });
+    default:
+      return assertNever(event);
   }
 }
 

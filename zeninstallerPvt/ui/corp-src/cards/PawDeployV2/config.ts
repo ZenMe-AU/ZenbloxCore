@@ -69,7 +69,7 @@ const tfStateKeyAccess = (resourceGroup: string, storageAccount: string): ArmRol
   actions: ["Microsoft.Storage/storageAccounts/listKeys/action"],
 });
 
-const ROLE_ASSIGNMENTS = [...readWrite("Microsoft.Authorization/roleAssignments"), "Microsoft.Authorization/roleDefinitions/read"];
+const ROLE_ASSIGNMENTS = [...readWrite("Microsoft.Authorization/roleAssignments"), "Microsoft.Authorization/roleDefinitions/read"] as const;
 // The host pool's group and everything in it: the desktop, its network, the session host, and who may sign in.
 // No firewall or route table: network.tf has them commented out.
 const PAW_GROUP_ACTIONS = [
@@ -95,9 +95,9 @@ const PAW_GROUP_ACTIONS = [
   "Microsoft.Network/virtualNetworks/subnets/join/action",
   "Microsoft.Network/publicIPAddresses/join/action",
   ...ROLE_ASSIGNMENTS,
-];
+] as const;
 // An eligible assignment to the desktop, made through PIM.
-const PIM_ELIGIBILITY = ["Microsoft.Authorization/roleEligibilityScheduleRequests/write"];
+const PIM_ELIGIBILITY = ["Microsoft.Authorization/roleEligibilityScheduleRequests/write"] as const;
 
 type PawNames = { hostPool: string; galleryGroup: string; imageName: string; enablePim: boolean };
 
