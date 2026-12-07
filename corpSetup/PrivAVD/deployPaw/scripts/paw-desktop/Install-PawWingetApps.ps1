@@ -1,8 +1,8 @@
 # Desktop shortcut "Install approved apps (winget)" on a PAW session host.
 # Runs as the signed-in user, without admin rights. Installs every winget
-# package in the approved files' Manifests folder that this user does not have
-# yet, one at a time:
-#     winget install --manifest P:\Manifests\<App>\<Version> --scope user
+# app in the approved files' Apps folder that this user does not have yet, one
+# at a time (Artifact Keeper stacks from before 2026-12-07: Manifests folder):
+#     winget install --manifest P:\Apps\<App>\<Version> --scope user
 # The Artifact Keeper publish job writes those manifests; their installers
 # download from the PAW's private blob store. Only the newest version of each
 # package is installed. What this script installed is remembered in
@@ -12,7 +12,7 @@
 # policies EnableLocalManifestFiles and LowRiskFileTypes (deployPaw PAW_WINGET_SHORTCUT).
 # Log: %LOCALAPPDATA%\Zenblox\logs\paw-winget.log. Exit 0 = nothing failed.
 param(
-    [string] $ManifestRoot,   # default: <share>\Manifests
+    [string] $ManifestRoot,   # default: <share>\Apps (older stacks: <share>\Manifests)
     [switch] $NoPause
 )
 $ErrorActionPreference = 'Stop'
@@ -135,9 +135,14 @@ function Save-State([hashtable] $State) {
 $failed = 0
 try {
     Write-Host 'Installing the approved apps for you (winget, from the approved files).' -ForegroundColor Cyan
-    if (-not $ManifestRoot) { $ManifestRoot = Join-Path (Connect-PawShare $log) 'Manifests' }
+    if (-not $ManifestRoot) {
+        $share = Connect-PawShare $log
+        $ManifestRoot = Join-Path $share 'Apps'
+        # Artifact Keeper stacks from before 2026-12-07 keep the recipes in Manifests\.
+        if (-not (Test-Path -LiteralPath $ManifestRoot)) { $ManifestRoot = Join-Path $share 'Manifests' }
+    }
     Write-PawLog $log "=== $env:USERNAME on $env:COMPUTERNAME, manifests $ManifestRoot"
-    if (-not (Test-Path -LiteralPath $ManifestRoot)) { throw "no Manifests folder at $ManifestRoot yet - nothing to install" }
+    if (-not (Test-Path -LiteralPath $ManifestRoot)) { throw "no approved apps at $ManifestRoot yet - nothing to install" }
     $packages = Get-Packages $ManifestRoot
     if (-not $packages) { Write-PawLog $log 'No winget manifests on the share yet - nothing to install.' }
     $winget = Get-Winget

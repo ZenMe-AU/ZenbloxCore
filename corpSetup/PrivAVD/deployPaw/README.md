@@ -124,6 +124,35 @@ Setting `TF_VAR_APPROVED_STORAGE_ACCOUNT` (the approved-files storage account
 name, same as in the AK `.env`) makes the session hosts trust its blob host, so
 winget installs from it run unattended.
 
+### Approved apps task (`PAW_WINGET_AUTO_INSTALL`, default true)
+
+With `TF_VAR_APPROVED_STORAGE_ACCOUNT` set, every session host gets the task
+**\Zenblox\PAW approved apps** (SYSTEM, 5 minutes after start-up and every 4
+hours). It reads the Artifact Keeper app list (`Apps/apps.json` in the private
+blob container) and:
+
+| The app is | The task |
+|---|---|
+| Required, not on the PC | installs the newest approved version |
+| on the PC (installed for the whole machine) in an older version | updates it to the newest approved version |
+| Available and not on the PC, or up to date | leaves it |
+| open when its update is due | leaves it for a later run |
+
+The PC is never restarted and nothing is uninstalled. Code:
+`scripts/paw-apps/Update-PawApps.ps1` (what "on the PC" means is described at
+its top), set up by `scripts/Install-PawAppsTask.ps1` through the `paw-apps` run
+command. Tests without Azure: `pwsh scripts/paw-apps/Update-PawApps.Tests.ps1`
+(also under Windows PowerShell 5.1) and `terraform test` (`tests/`). On a
+session host: `C:\Program Files\Zenblox\PawApps\last-run.json` (the last
+result, per app) and `logs\paw-apps.log` next to it; users can read them.
+
+SYSTEM cannot open the users' share, so the task signs in to the storage as
+one user-assigned identity that every session host carries. **Connecting
+value:** after `terraform apply`, put the output `paw_session_host_principal_id`
+into the Artifact Keeper `.env` as `TF_VAR_PAW_SESSION_HOST_PRINCIPAL_ID` and
+deploy that stack; it gives the identity read access to the approved files and
+nothing else. Until then the task logs "no read access" and installs nothing.
+
 ### Desktop tools: approved files, developer tools, winget apps
 
 With `TF_VAR_APPROVED_SHARE_NAME` set, every user gets shortcuts on the
@@ -137,7 +166,7 @@ scripts from `scripts/paw-desktop/` into `C:\ProgramData\Zenblox\PawTools`
 |---|---|
 | **Approved files (P)** | Maps `\\<account>.file.core.windows.net\<share>` to `APPROVED_SHARE_DRIVE_LETTER` (default `P`) for the session and opens it. Not persistent, so there is no stale reconnect at the next sign-in. |
 | **Install developer tools** (`PAW_DEV_TOOLS_SHORTCUT`, default true) | Installs, for that user only, the tools listed in `Installers\paw-user-tools.json` on the share. Starting list: `user-tools/paw-user-tools.json` (VS Code, Git, Node.js with npm, pnpm, Terraform). Each file is copied from the share, its SHA-256 checked against the list (a mismatch is refused), installed into the user's profile, and smoke-tested. About 5 minutes the first time; tools that are already current are skipped. |
-| **Install approved apps (winget)** (`PAW_WINGET_SHORTCUT`, default false) | Runs `winget install --manifest <folder> --scope user` for every package in `Manifests\` on the share that this user does not have yet (the newest version of each). The installers download from the Artifact Keeper private blob store through time-limited links that the AK publish job renews (run it daily). Switching it on also sets two machine policies: local manifests allowed (`EnableLocalManifestFiles`), so users can also run `winget install --manifest P:\Manifests\<App>\<version>` themselves, and `.exe;.msi` as low-risk file types (`LowRiskFileTypes`): winget leaves every download marked as from the internet, and with no internet Windows would hold Git and VS Code installers at a security prompt nobody can answer. SmartScreen stays on. Switching it off removes both. Needs an image with App Installer 1.29.380 or newer (2026-12 image build); older images fail with `0x8A150001`. Tested 2026-12-03 on a 24H2 VM behind the PAW firewall rules: Git, VS Code, Node.js and Terraform in about 10 minutes. |
+| **Install approved apps (winget)** (`PAW_WINGET_SHORTCUT`, default false) | Runs `winget install --manifest <folder> --scope user` for every app in `Apps\` on the share (`Manifests\` on Artifact Keeper stacks from before 2026-12-07) that this user does not have yet (the newest version of each). The installers download from the Artifact Keeper private blob store through time-limited links that the AK publish job renews (run it daily). With this shortcut or the approved apps task on, the `paw-apps` run command sets two machine policies: local manifests allowed (`EnableLocalManifestFiles`), so users can also run `winget install --manifest P:\Apps\<app id>\<version>` themselves, and `.exe;.msi` as low-risk file types (`LowRiskFileTypes`): winget leaves every download marked as from the internet, and with no internet Windows would hold Git and VS Code installers at a security prompt nobody can answer. SmartScreen stays on. Both off removes them. Needs an image with App Installer 1.29.380 or newer (2026-12 image build); older images fail with `0x8A150001`. Tested 2026-12-03 on a 24H2 VM behind the PAW firewall rules: Git, VS Code, Node.js and Terraform in about 10 minutes. |
 
 Logs: `%LOCALAPPDATA%\Zenblox\logs\` (`paw-user-tools.log`, `paw-winget.log`,
 `paw-share.log`).
@@ -148,8 +177,15 @@ job copies files to the share unchanged, except manifests, see below):
 ```
 Installers\paw-user-tools.json                 the developer tool list
 Installers\<Tool>\<version>\<installer file>   one folder per tool and version
-Manifests\<App>\<version>\<id>.yaml            winget manifests, one folder per version
+Files\<path>                                    plain files (approved into paw-files)
+Apps\<app id>\<version>\                        a winget app: installer and recipe
+Apps\apps.json                                  the app list (Available / Required)
 ```
+
+Since 2026-12-07 the approver picks the destination at Promote (`paw-files`,
+`paw-apps-available`, `paw-apps-required`) and the publish job writes `Files\`
+and `Apps\`; see ZbArtifactKeeper `docs/PAW-INTEGRATION.md`, "What goes where".
+Stacks from before keep `Manifests\<App>\<version>\<id>.yaml`.
 
 **Adding or updating a developer tool:** upload the installer to Artifact Keeper
 under `Installers/<Tool>/<version>/`, add or change its entry in
@@ -161,9 +197,12 @@ types: `exe` (vendor installer that installs per user, run with `args`), `zip`
 PATH), `npm` (a package `.tgz` installed into another tool's folder, e.g. pnpm
 into Node.js). The list order is the install order.
 
-**Adding a winget app:** upload the installer under `Installers/<App>/<version>/`
-and a manifest template under `Manifests/<App>/<version>/<id>.yaml`, then run the
-publish job. In the template, `InstallerUrl` is just the installer's file name;
+**Adding a winget app (stacks from before 2026-12-07):** upload the installer
+under `Installers/<App>/<version>/` and a manifest template under
+`Manifests/<App>/<version>/<id>.yaml`, then run the publish job. Since 2026-12-07:
+upload the installer (and, for apps Microsoft's catalogue does not list, its
+recipe) to `paw-incoming` and approve it into `paw-apps-available` or
+`paw-apps-required`. In the template, `InstallerUrl` is just the installer's file name;
 the publish job points it at the private blob copy and fills in
 `InstallerSha256`. An official winget-pkgs manifest also works as a template:
 its vendor URLs are matched to the uploaded files by checksum, and installers

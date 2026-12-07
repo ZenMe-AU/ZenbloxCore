@@ -51,3 +51,8 @@ output "paw_file_dns_zone_id" {
   description = "ID of the privatelink.file.core.windows.net zone linked to this VNet (created here or reused). The AK .env needs it as TF_VAR_PAW_FILE_DNS_ZONE_ID when the read-only file share is on."
   value       = local.paw_file_dns_zone_id
 }
+
+output "paw_session_host_principal_id" {
+  description = "Principal ID of the identity the session hosts' PAW approved apps task reads the approved files with (PAW_WINGET_AUTO_INSTALL). The AK .env needs it as TF_VAR_PAW_SESSION_HOST_PRINCIPAL_ID, which gives it read access to the approved-files container. Empty when the task is off."
+  value       = local.apps_task_on ? azurerm_user_assigned_identity.session_host_apps[0].principal_id : ""
+}

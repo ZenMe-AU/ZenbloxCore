@@ -169,9 +169,15 @@ variable "PAW_DEV_TOOLS_SHORTCUT" {
 }
 
 variable "PAW_WINGET_SHORTCUT" {
-  description = "false (default) = off. true = a public-desktop shortcut \"Install approved apps (winget)\" runs winget install --manifest, per user and without admin rights, for every package in Manifests/ on the Artifact Keeper file share (the AK publish job writes them, with time-limited download links: run that job daily). It also sets two machine policies winget needs on a PAW: local manifests allowed (EnableLocalManifestFiles), and .exe/.msi as low-risk file types (Attachment Manager LowRiskFileTypes; winget leaves every download marked as from the internet, so without it Git and VS Code installers wait at a security prompt nobody can answer). SmartScreen stays on. Switching it off removes both policies. Needs APPROVED_SHARE_NAME and an image with App Installer 1.29.380 or newer (buildImage img-install-appinstaller.ps1, 2026-12); older images fail with 0x8A150001."
+  description = "false (default) = off. true = a public-desktop shortcut \"Install approved apps (winget)\" runs winget install --manifest, per user and without admin rights, for every app in Apps/ on the Artifact Keeper file share (Manifests/ on stacks from before 2026-12-07; the AK publish job writes them, with time-limited download links: run that job daily). Machine-wide installers need PAW_WINGET_AUTO_INSTALL instead (users have no admin rights). Needs APPROVED_SHARE_NAME and an image with App Installer 1.29.380 or newer (buildImage img-install-appinstaller.ps1, 2026-12); older images fail with 0x8A150001. With this or PAW_WINGET_AUTO_INSTALL on, the session hosts get two machine policies winget needs on a PAW: local manifests allowed (EnableLocalManifestFiles), and .exe/.msi as low-risk file types (Attachment Manager LowRiskFileTypes; winget leaves every download marked as from the internet, so without it Git and VS Code installers wait at a security prompt nobody can answer). SmartScreen stays on. Both off removes the two policies."
   type        = bool
   default     = false
+}
+
+variable "PAW_WINGET_AUTO_INSTALL" {
+  description = "true (default) = the PAW approved apps task on every session host (SYSTEM, 5 minutes after start-up and every 4 hours): installs the Required apps from the Artifact Keeper app list (Apps/apps.json in the approved-files storage) and updates the apps the PC already has to the newest approved version. Available apps stay on the shelf; an open app waits for the next run; the PC is never restarted; nothing is uninstalled. Needs APPROVED_STORAGE_ACCOUNT, an image with App Installer 1.29.380 or newer, and on the Artifact Keeper side TF_VAR_PAW_SESSION_HOST_PRINCIPAL_ID = this deployment's output paw_session_host_principal_id (until then the task logs \"no read access\" and does nothing). false = no task."
+  type        = bool
+  default     = true
 }
 
 variable "SESSION_IDLE_MINUTES" {
