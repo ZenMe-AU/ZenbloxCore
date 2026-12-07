@@ -18,7 +18,6 @@ flowchart LR
     ext[External user]
     int[Internal user]
     owner[System owner]
-    manager[Internal user recorded as manager on the identity]
     igaAdmin[IGA Administrator]
   end
   subgraph planned[Planned zbig application]
@@ -32,7 +31,7 @@ flowchart LR
   ext -->|Accept invitation and view assigned access| ui
   int -->|View assigned access and status| ui
   owner -->|Create Members, grant business roles, decide system roles and review access| ui
-  manager -->|Start onboarding for managed people and approve business roles| ui
+  int -->|Start onboarding and approve business roles| ui
   igaAdmin -->|Configure, curate and retry eligible operations| ui
   ui -->|Authenticated API requests| api
   api -->|Queue and process work| worker
@@ -64,7 +63,7 @@ flowchart TD
   identity -->|May link to| member[Member account]
   identity -->|May also link to| guest[Guest account]
   identity -->|May hold| persona[Governance personas]
-  manager[Internal user recorded in managerIdentityId] -->|Approves initial business roles| case[Onboarding request]
+  internalUser[Internal user] -->|Approves initial business roles| case[Onboarding request]
   owner[System Owner] -->|Approves system access roles| case
   owner -->|Grants additional business roles| assignment[Business-role assignment]
   case --> assignment
@@ -236,7 +235,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  A[Internal user recorded in managerIdentityId starts case] --> B[Enter external identity and purpose]
+  A[Internal user starts case] --> B[Enter external identity and purpose]
   B --> C[Select existing business roles and separate system access roles]
   C --> D{Server validates case, scope and roles?}
   D -->|No| E[Reject or correct case]
@@ -262,7 +261,7 @@ The internal user whose identity is recorded in the subject's `managerIdentityId
 ```mermaid
 flowchart TD
   A[External identity opens invitation] --> B[Enter required profile information]
-  B --> C{Invitation and identity manager relationship valid?}
+  B --> C{Invitation and case valid?}
   C -->|No| D[Reject acceptance]
   C -->|Yes| E[Accept invitation and create Guest]
   E --> F[Link External User identity]
@@ -300,12 +299,12 @@ Approver eligibility, independence, policy and case state are checked server-sid
 
 ```mermaid
 flowchart TD
-  A[Internal user whose identity matches managerIdentityId starts the request] --> B{Existing External User for this person?}
+  A[Internal user starts the request] --> B{Existing External User for this person?}
   B -->|Yes| C[Select Guest from search; copy all available person details]
   B -->|No| D[Enter name, surname, telephone number and external email]
   C --> E[Select location, account status, business roles and system access roles]
   D --> E
-  E --> F{Identity valid, manager relationship matches and requester differs from subject, roles and uniqueness valid?}
+  E --> F{Requester authorized, identity and roles valid, requester differs from subject, and unique?}
   F -->|No| G[Reject or correct request]
   F -->|Yes| H[Managing internal user approves business roles at submission]
   H --> I[Route system access roles to each System Owner]

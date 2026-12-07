@@ -18,7 +18,7 @@ A separate internal-user request may select an existing Guest to prefill person 
 flowchart LR
   external[External user]
   owner[System owner]
-  manager[Internal user recorded in managerIdentityId]
+  internalUser[Internal user]
   igaAdmin[IGA Administrator]
   subgraph zbig[Planned zbig application]
     portal[Portal]
@@ -29,7 +29,7 @@ flowchart LR
   end
   external -->|Accept invitation and view assigned access| portal
   owner -->|Decide system access for owned systems| portal
-  manager -->|Start onboarding for managed people and approve business roles| portal
+  internalUser -->|Start onboarding and approve business roles| portal
   igaAdmin -->|Retry eligible operations| portal
   portal -->|Session, snapshots and commands| api
   api -->|Queue and process work| worker
@@ -90,7 +90,7 @@ Provider coverage, invitation delivery, read-back guarantees, and evidence reten
 
 ```mermaid
 flowchart TD
-  A[Internal user whose identity matches managerIdentityId starts case] --> B[Enter external identity, purpose and location]
+  A[Internal user starts case] --> B[Enter external identity, purpose and location]
   B --> C[Select existing business roles and separate system access roles]
   C --> D{Case, roles and approvers valid?}
   D -->|No| E[Reject input or resolve prerequisites]
@@ -123,7 +123,7 @@ A business-role-only invitation needs only approval by the internal user recorde
 ```mermaid
 flowchart TD
   A[External identity opens invitation] --> B[Enter first name, surname and telephone number]
-  B --> C{Invitation and identity manager relationship valid?}
+  B --> C{Invitation and case valid?}
   C -->|No| D[Reject acceptance]
   C -->|Yes| E[Accept invitation and create Guest]
   E --> F[Link External User identity to the Guest]

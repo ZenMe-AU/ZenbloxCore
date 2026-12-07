@@ -16,7 +16,6 @@ The authoritative employee source, authentication provider, directory connector,
 flowchart LR
   internal[Internal user]
   owner[System owner]
-  manager[Internal user recorded in managerIdentityId]
   igaAdmin[IGA Administrator]
   subgraph zbig[Planned zbig application]
     portal[Portal]
@@ -28,7 +27,7 @@ flowchart LR
   internal -->|View assigned access and status| portal
   internal -->|Request additional role for self| portal
   owner -->|Decide system access roles for owned systems| portal
-  manager -->|Create internal-user request and approve business roles| portal
+  internal -->|Create internal-user request and approve business roles| portal
   igaAdmin -->|Monitor and retry eligible operations| portal
   owner -->|Submit lifecycle events| api
   portal -->|Session, snapshots and commands| api
@@ -47,7 +46,7 @@ flowchart LR
   person[Real human] --> identity[Human identity]
   identity --> member[Member account]
   member -->|Receives configured baseline| baseline[baseline groups]
-  manager[Internal user recorded in managerIdentityId] -->|Approves| role[Valid business role]
+  internalUser[Internal user] -->|Approves| role[Valid business role]
   owner[System owner] -->|Approves| access[System access roles]
    role -->|Belongs to| system[Governed system]
   system -->|Has one or more| owner[System owners]
@@ -96,12 +95,12 @@ Source authentication, provider permissions, connector coverage, and evidence re
 
 ```mermaid
 flowchart TD
-  A[Internal user whose identity matches managerIdentityId starts request] --> B{Existing External User for this person?}
+  A[Internal user starts request] --> B{Existing External User for this person?}
   B -->|Yes| C[Select Guest from search; copy all available person details]
   B -->|No| D[Enter name, surname, telephone number and external email]
   C --> E[Select location, account status, business roles and system access roles]
   D --> E
-  E --> F{Manager relationship, identity and roles valid, and requester differs from subject?}
+  E --> F{Requester authorized, identity and roles valid, and requester differs from subject?}
   F -->|No| G[Reject or correct request]
   F -->|Yes| H[Managing internal user approves business roles at submission]
   H --> I[Route system access roles to the system's assigned owners]

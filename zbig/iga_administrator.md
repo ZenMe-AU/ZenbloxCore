@@ -14,7 +14,7 @@ The IGA Administrator is a zbig governance persona. This role is distinct from a
 flowchart LR
   igaAdmin[IGA Administrator]
   owner[System Owner]
-  manager[Internal user recorded in managerIdentityId]
+  internalUser[Internal user]
   requester[Internal or external user]
   subgraph zbig[Planned zbig application]
     portal[React portal]
@@ -27,7 +27,7 @@ flowchart LR
   end
   igaAdmin -->|Configure, curate, monitor and retry| portal
   owner -->|Configure ownership and approve user requests and system-role requests| portal
-  manager -->|Start onboarding for managed people and approve business roles| portal
+  internalUser -->|Start onboarding and approve business roles| portal
   requester -->|View assigned access and status| portal
   portal -->|Sessions, snapshots and commands| admin
   admin --> registry
@@ -81,7 +81,7 @@ Provider and source integrations, permissions, and evidence retention are deploy
 flowchart TD
   A[IGA Administrator opens identity administration] --> B[Load identities and eligible directory users]
   B --> C{Action}
-  C -->|Create or update permitted identity| D[Set persona, person, managerIdentityId and active status]
+  C -->|Create or update permitted identity| D[Set persona, person and active status]
   C -->|Update directory profile or status| F[Select directory user and allowed change]
   D --> G[Validate tenant, persona and concurrency]
   F --> I[Validate directory update]

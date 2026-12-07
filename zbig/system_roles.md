@@ -23,7 +23,6 @@ flowchart LR
   internal[Internal user]
   external[External user]
   owner[System owner]
-  manager[Internal user recorded in managerIdentityId]
   subgraph zbig[Planned zbig application]
     portal[Portal]
     api[API and workflow services]
@@ -37,7 +36,7 @@ flowchart LR
   internal -->|View assigned access and status| portal
   external -->|Accept invitation and view assigned access| portal
   owner -->|Grant business roles, approve system roles and review access| portal
-  manager -->|Start onboarding for managed people and approve business roles| portal
+  internal -->|Start onboarding and approve business roles| portal
   portal -->|Sessions, snapshots and commands| api
   api --> registry
   api --> catalog
@@ -182,8 +181,8 @@ Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_req
 
 ```mermaid
 flowchart TD
-  A[Internal user recorded in managerIdentityId starts external case] --> B[Select existing business roles and separate system access roles]
-  B --> C{Manager relationship, case, mappings and system owners valid?}
+  A[Internal user starts external case] --> B[Select existing business roles and separate system access roles]
+  B --> C{Requester authorized, case, mappings and system owners valid?}
   C -->|No| D[Reject input or resolve prerequisites]
   C -->|Yes| E[Managing internal user approves business roles at submission]
   E --> F[Issue invitation and route each system's roles to an independent assigned System Owner]
@@ -209,7 +208,7 @@ The managing internal user's approval covers business roles only. A business-rol
 ```mermaid
 flowchart TD
   A[External user opens invitation] --> B[Enter required profile details]
-  B --> C{Invitation and identity manager relationship valid?}
+  B --> C{Invitation and case valid?}
   C -->|No| D[Reject acceptance]
   C -->|Yes| E[Accept invitation and create Guest]
   E --> F[Link Guest account to human identity]
@@ -241,7 +240,7 @@ Each distinct affected system has one decision, even when several system roles t
 
 ```mermaid
 flowchart TD
-  A[Internal user recorded in managerIdentityId submits request and approves business roles] --> B[Route system access roles to each affected system's owners]
+  A[Internal user submits request and approves business roles] --> B[Route system access roles to each affected system's owners]
   B --> C[Independent System Owner checks scope, policy and request version]
   C -->|Invalid or stale| D[Reject decision command]
   C -->|Valid| E{Decision for this system}

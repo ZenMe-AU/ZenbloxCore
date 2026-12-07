@@ -4,15 +4,16 @@
 
 ## 1. Purpose and Scope
 
-This document defines the shared fixture-mode access-review process for internal and external users. System Owners review active governance assignments for systems they own and record an attestation or initiate revocation. Failed operations follow shared governance handling. User status viewing is documented in [user_self_service.md](user_self_service.md).
+This document defines the shared fixture-mode access-review process for internal and external users. System Owners review active governance assignments for systems they own and record an attestation or initiate revocation. When a review requires manager attestation, the subject's manager records a separate attestation in addition to the System Owner's decision. Failed operations follow shared governance handling. User status viewing is documented in [user_self_service.md](user_self_service.md).
 
-An access review in this document concerns an internal or external user's governance assignment; it is not an onboarding approval.
+An access review in this document concerns an internal or external user's governance assignment; it is not an onboarding approval. The manager relationship is used here only when manager attestation is required for that review.
 
 ## 2. Business Context
 
 ```mermaid
 flowchart LR
   owner[System owner]
+  manager[Manager]
   internal[Internal user]
   external[External user]
   admin[IGA Administrator]
@@ -24,6 +25,7 @@ flowchart LR
     store[(Azure Table Storage)]
   end
   owner -->|Review, attest or revoke owned-system assignments| portal
+  manager -->|Provide required attestation for managed person's access| portal
   admin -->|Monitor and retry eligible operations| portal
   portal -->|Sessions, snapshots and commands| api
   api -->|Persist decisions and operations| store
@@ -33,7 +35,7 @@ flowchart LR
   directory --> store
 ```
 
-Internal and external users follow the same assignment-review workflow. The user type changes the identity and lifecycle context, not the System owner's attestation or revocation decision. Other valid reasons for the same group or application-role membership are preserved when one assignment is revoked.
+Internal and external users follow the same assignment-review workflow. The user type changes the identity and lifecycle context, not the System Owner's decision. When manager attestation is required, it is an additional decision and does not replace the System Owner's attestation or revocation decision. Other valid reasons for the same group or application-role membership are preserved when one assignment is revoked.
 
 ## 3. Interaction Tables
 
@@ -44,6 +46,7 @@ Each action ID has a matching process flow in section 4.
 | User | System | Description |
 | --- | --- | --- |
 | System owner | zbig governance | **AR01:** Review, attest or revoke an active governance assignment for an owned system. |
+| Manager (internal user whose identity matches the subject's `managerIdentityId`) | zbig access review | **AR02:** Provide a separate attestation for a managed person's assignment when required by the review. |
 | IGA Administrator | zbig administration and governance | **AR03:** Monitor and retry eligible failed review-related operations. |
 
 ### Table 2: System-to-System Interactions
@@ -51,7 +54,7 @@ Each action ID has a matching process flow in section 4.
 | System | System | Description |
 | --- | --- | --- |
 | zbig portal | zbig API | Sends authenticated snapshot and command requests; the API resolves the tenant and identity scope. |
-| zbig governance API | Azure Table Storage and immutable evidence store | Reads assignments and persists attestations, revocation operations and attributable evidence. |
+| zbig governance API | Azure Table Storage and immutable evidence store | Reads assignments and persists separate manager and System Owner attestations, revocation operations and attributable evidence. |
 | zbig governance API | zbig background worker | Queues assignment revocations and eligible retries. |
 | zbig background worker | Provider connectors | Removes assignment-specific grant reasons and verifies provider outcomes. |
 
@@ -76,6 +79,21 @@ flowchart TD
 ```
 
 Only this assignment's grant reasons are removed; other valid reasons for the same group or application role remain. An assignment without a provider-supported identity mapping remains unverified and must not be reported as a provider revocation.
+
+### AR02: Manager Attests a Managed Person's Assignment
+
+```mermaid
+flowchart TD
+  A[Manager opens the managed person's assignment review] --> B[Resolve the subject identity and current managerIdentityId]
+  B --> C{Manager identity matches and attestation is required?}
+  C -->|No| D[Reject attestation command]
+  C -->|Yes| E[Record manager attestation separately]
+  E --> F{System Owner decision also recorded?}
+  F -->|No| G[Keep review pending]
+  F -->|Yes| H[Mark required attestations complete]
+```
+
+The authenticated internal user must match the subject identity's current `managerIdentityId`. Manager attestation is required only when the review specifies it, and it is additional to the System Owner's decision; it cannot authorize a grant, revoke an assignment, or replace owner review. A review is complete only after every required attestation is recorded.
 
 ### AR03: Monitor and Retry Failed Operation
 

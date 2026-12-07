@@ -15,7 +15,6 @@ flowchart LR
   owner[System Owner]
   external[External user]
   internal[Internal user]
-  manager[Internal user recorded in managerIdentityId]
   igaAdmin[IGA Administrator]
   subgraph zbig[Planned zbig application]
     portal[React portal]
@@ -28,7 +27,7 @@ flowchart LR
   owner -->|Submit lifecycle events| api
   external -->|Accept invitation and view assigned access| portal
   internal -->|Request business roles and view assigned access| portal
-  manager -->|Start onboarding for managed people; approve business roles| portal
+  internal -->|Start onboarding and approve business roles| portal
   igaAdmin -->|Configure and retry eligible operations| portal
   portal -->|Sessions, snapshots and commands| api
   api -->|Queue and process work| worker
@@ -79,9 +78,9 @@ Source authentication, provider permissions, connector coverage, and evidence re
 
 ```mermaid
 flowchart TD
-  A[Managing internal user starts an external case] --> B[Enter external identity and purpose]
+  A[Internal user starts an external case] --> B[Enter external identity and purpose]
   B --> C[Select existing business roles and separately select system access roles]
-  C --> D{Case, roles and manager relationship valid?}
+  C --> D{Case, roles and requester authorization valid?}
   D -->|No| E[Reject or correct input]
   D -->|Yes| F[Managing internal user approves business roles at submission]
   F --> G[Issue invitation and route each system's roles to an independent assigned System Owner - SO02]
@@ -140,7 +139,7 @@ Cancellation removes case-specific grant reasons and disables the Guest after pr
 
 ```mermaid
 flowchart TD
-  A[Internal user recorded in managerIdentityId submits request and approves business roles]
+  A[Internal user submits request and approves business roles]
   A --> B[Route this system's requested access roles to its System Owners]
   B --> C[Independent System Owner checks scope, policy and current request]
   C -->|Invalid or stale| D[Reject decision command]

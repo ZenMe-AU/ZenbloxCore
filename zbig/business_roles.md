@@ -16,7 +16,6 @@ flowchart LR
   internal[Internal user]
   external[External user]
   owner[System owner]
-  manager[Internal user recorded in the subject's managerIdentityId]
   subgraph zbig[Planned zbig application]
     portal[Portal]
     api[API and workflow services]
@@ -30,7 +29,7 @@ flowchart LR
   internal -->|View assigned access and status| portal
   external -->|Accept invitation and view assigned access| portal
   owner -->|Create Members, grant business roles and approve system roles| portal
-  manager -->|Start external invitation and approve initial business roles| portal
+  internal -->|Start external invitation and approve initial business roles| portal
   portal -->|Sessions, snapshots and commands| api
   api --> catalog
   api --> registry
@@ -52,7 +51,7 @@ flowchart TD
   identity --> member[Member account]
   identity --> guest[Guest account]
   identity --> persona[Governance persona]
-  manager[Internal user linked by managerIdentityId] -->|Approves initial roles| case[Onboarding case]
+  internalUser[Internal user] -->|Approves initial roles| case[Onboarding case]
   owner[System Owner] -->|Assigns initial or additional role| assignment[Business-role assignment]
   case --> assignment
   assignment -->|References| role[Business-role catalog entry]
@@ -142,20 +141,9 @@ flowchart TD
 
 Candidate definitions are not business roles and cannot be selected or assigned. The catalog design must define supported group and application-role mappings and how definitions are checked against provider resources. System ownership and catalog state require coordinated versioning. The SoD policy model and its administration workflow remain design decisions.
 
-### B03: Resolve the Managing Internal User
+### B03: Check Onboarding Authority
 
-```mermaid
-flowchart TD
-  A[Load subject human identity] --> B[Read managerIdentityId]
-  B --> C{managerIdentityId resolves to an enabled internal Member identity?}
-  C -->|No or unknown| D[Keep request pending or reject; do not authorize]
-  C -->|Yes| E[Compare managerIdentityId with authenticated internal user's identity]
-  E --> F{Relationship matches?}
-  F -->|No| G[Reject command]
-  F -->|Yes| H[Allow managing internal user to continue]
-```
-
-There is no Manager role or configurable Manager route. Any internal user is the manager of another person when their identity is recorded in that person's `managerIdentityId`. This relationship is checked server-side and must still match when the operation is fulfilled.
+For the identity-level manager relationship and its authorization check, see the [Manager Relationship Process](manager.md).
 
 ### B04: Validate Candidate and Create Business Role
 
@@ -191,7 +179,7 @@ Removal must check active assignments and pending requests within its declared s
 flowchart TD
   A[Managing internal user starts external case] --> B[Enter external identity and purpose]
   B --> C[Select existing business roles and separately select system access roles]
-  C --> D{Manager relationship, case and roles valid?}
+  C --> D{Requester authorized, case and roles valid?}
   D -->|No| E[Reject input or resolve prerequisites]
   D -->|Yes| F[Managing internal user approves business roles at submission]
   F --> G[Issue invitation and route each system's roles to an independent assigned System Owner]
@@ -217,7 +205,7 @@ The managing internal user's approval covers business roles only; no System Owne
 ```mermaid
 flowchart TD
   A[External identity opens invitation] --> B[Enter required profile details]
-  B --> C{Invitation and identity manager relationship valid?}
+  B --> C{Invitation and case valid?}
   C -->|No| D[Reject acceptance]
   C -->|Yes| E[Accept invitation and create Guest]
   E --> F[Link External User identity]

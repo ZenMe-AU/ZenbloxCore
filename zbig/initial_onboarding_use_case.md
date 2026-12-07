@@ -18,12 +18,12 @@ External User access remains assigned until explicitly cancelled under this proc
 flowchart LR
   externalUser[External User<br/>identity]
   internalUser[Internal User<br/>identity]
-  manager[Internal user recorded in managerIdentityId]
+  internalUser[Internal user]
   owner[System owner]
   zbig[zbig application]
   entra[Microsoft Entra ID]
 
-  manager -->|Starts invitation and approves business roles for managed person| zbig
+  internalUser -->|Starts invitation and approves business roles| zbig
   owner -->|Approves access for owned system| zbig
   externalUser -->|Accepts invitation with home identity| entra
   externalUser -->|Uses zbig and approved system access| zbig
@@ -36,7 +36,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  A[Internal user recorded in managerIdentityId starts case] --> B[Enter identity, purpose and location]
+  A[Internal user starts case] --> B[Enter identity, purpose and location]
   B --> C[Select existing business roles and separate system access roles]
   C --> D{Case, roles and approvers valid?}
   D -->|No| E[Reject input or resolve prerequisites]

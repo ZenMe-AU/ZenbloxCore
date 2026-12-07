@@ -16,7 +16,7 @@ Before submission, the authenticated internal user must match the subject's `man
 
 ```mermaid
 flowchart LR
-  manager[Internal user whose identity matches managerIdentityId]
+  internalUser[Internal user]
   programmer[Programmer]
   owners[Independent System Owners]
   subgraph zbig[Planned zbig application]
@@ -30,7 +30,7 @@ flowchart LR
   source[Example Source Control system]
   platform[Example Development Platform system]
 
-  manager -->|Invite Guest or request Member and approve business roles| portal
+  internalUser -->|Invite Guest or request Member and approve business roles| portal
   owners -->|Decide external and internal system access roles| portal
   owners -->|Another owner handles conflicts| portal
   programmer -->|View own identity and access status| portal
@@ -87,9 +87,9 @@ The outcome is successful only when the Member, its link to the Programmer's hum
 
 ```mermaid
 flowchart TD
-  A[Internal user whose identity matches managerIdentityId starts external-user invitation and case] --> B[Enter the Programmer's external email, purpose and location]
+  A[Internal user starts external-user invitation and case] --> B[Enter the Programmer's external email, purpose and location]
   B --> C[Select existing business role and separate system access roles]
-  C --> D{Manager relationship, case, roles and approvers valid?}
+  C --> D{Requester authorized, case, roles and approvers valid?}
   D -->|No| E[Reject input or resolve prerequisites]
   D -->|Yes| F[Managing internal user approves business role at submission]
   F --> G[Record case and queue invitation]
@@ -104,7 +104,7 @@ The external case records the managing user's identity and has an approved busin
 ```mermaid
 flowchart TD
   A[Programmer opens the invitation using their home identity] --> B[Provide first name, surname and telephone number]
-  B --> C{Invitation and identity manager relationship valid?}
+  B --> C{Invitation and case valid?}
   C -->|No| D[Reject acceptance]
   C -->|Yes| E[Accept invitation and create Guest]
   E --> F[Link Guest account to the Programmer's human identity]
@@ -138,13 +138,13 @@ The owner-side approver must differ from the managing internal user and Programm
 
 ```mermaid
 flowchart TD
-  A[Internal user whose identity matches managerIdentityId starts request] --> B{Existing Guest selected for the Programmer?}
+  A[Internal user starts request] --> B{Existing Guest selected for the Programmer?}
   B -->|No| C0[Enter name, surname, telephone and external email]
   B -->|Yes| C1[Select Guest and prefill available person details]
   C0 --> C[Select location and enabled account status]
   C1 --> C
   C --> D[Select existing business role and separate system access roles]
-  D --> E{Manager relationship, identity, roles and uniqueness valid?}
+  D --> E{Requester authorized, identity, roles and uniqueness valid?}
   E -->|No| F[Reject or correct request]
   E -->|Yes| G[Managing internal user approves business role at submission]
   G --> H[Record request and route each system's roles for P02]
