@@ -80,7 +80,15 @@ not imported automatically.
 
 This deletes local `terraform.tfstate` and backup files beneath this folder. It
 does not delete Azure or Entra resources. It affects both gallery and PAW local
-state when those files exist.
+state when those files exist, for every PAW workspace at once.
+
+It first copies them with `.\backupLocalTfState.ps1` to
+`<your profile>\ZenbloxTfStateBackups\PrivAVD-<date-time>\` (same folder layout,
+each copy checked by SHA256, `manifest.txt` lists them) and stops if that fails;
+`-NoBackup` skips it. Run `.\backupLocalTfState.ps1` on its own at any time;
+`-Destination <folder>` picks another place, never inside the repository. To
+restore one stack, copy its folder back to the same place here. The backups hold
+secrets: keep them private.
 
 After deleting state, do not apply immediately against resources that still
 exist online. Choose one recovery path first:
