@@ -6,7 +6,7 @@
 
 This document defines the System Owner's target responsibilities, including independent per-system approval of external and internal onboarding system access roles, approval of user-submitted additional business-role requests, and direct grants to existing users. The scope includes internal Member requests, scoped reviews, and lifecycle operations.
 
-A System Owner is a governance persona assigned to a system in the system registry. Each system may have one or more System Owners. A decision must be made by an assigned owner who is independent from the managing internal user and subject; when one owner is conflicted, another assigned owner decides. If no independent owner is available, the decision remains pending until system ownership is updated. System ownership is not a business role or an application role.
+A System Owner is a governance persona assigned to a system in the system registry. Each system may have one or more System Owners. A decision must be made by an assigned owner who is independent from the submitting internal user and subject; when one owner is conflicted, another assigned owner decides. If no independent owner is available, the decision remains pending until system ownership is updated. System ownership is not a business role or an application role.
 
 ## 2. Business Context Diagram
 
@@ -46,10 +46,10 @@ Each action ID has a matching process flow in section 4.
 
 | User | System | Description |
 | --- | --- | --- |
-| Internal user recorded in the subject identity's managerIdentityId | zbig onboarding | **SO01:** Start an external-user case, select business roles and system access roles, and approve the business roles at submission. |
+| Authenticated internal user | zbig onboarding | **SO01:** Start an external-user case, select business roles and system access roles, and approve the business roles at submission. |
 | System Owner | zbig onboarding approvals | **SO02:** Independently approve or reject system access roles for an owned system. |
 | System Owner | zbig onboarding and directory | **SO03:** Cancel an eligible external-user case. |
-| System Owner other than the managing internal user and subject | zbig internal-user approvals | **SO04:** Independently approve or reject system access roles in an internal-user request. |
+| System Owner other than the submitting internal user and subject | zbig internal-user approvals | **SO04:** Independently approve or reject system access roles in an internal-user request. |
 | System Owner | zbig lifecycle API | **SO06:** Submit lifecycle events, inspect event outcomes and retry eligible failures. |
 | System Owner other than the requester | zbig governance approvals | **SO07:** Approve or reject a user's additional business-role request for an owned system (shared flow BUR02). |
 | System Owner | zbig governance | **SO08:** Attest or revoke an active assignment for an owned system. |
@@ -82,12 +82,12 @@ flowchart TD
   B --> C[Select existing business roles and separately select system access roles]
   C --> D{Case, roles and requester authorization valid?}
   D -->|No| E[Reject or correct input]
-  D -->|Yes| F[Managing internal user approves business roles at submission]
+  D -->|Yes| F[Submitting internal user approves business roles at submission]
   F --> G[Issue invitation and route each system's roles to an independent assigned System Owner - SO02]
   G --> H[Owners decide only their own system's roles independently]
   G --> I[External user accepts invitation]
   I --> J[Create Guest and link External User identity]
-  J --> K[Apply managing user's approved business roles]
+  J --> K[Apply submitter-approved business roles]
   J --> L{Owner decision available for each system?}
   H --> L
   L -->|Approved| M[Apply that system's roles]
@@ -99,7 +99,7 @@ flowchart TD
   O --> P
 ```
 
-The managing internal user's approval covers business roles only; those grants do not wait for System Owner decisions. A business-role-only invitation needs no owner stage. Each System Owner can approve or reject only the requested roles for their system, without waiting for decisions about other systems. System-role grants wait for both that system's approval and invitation acceptance. The owner-side approver must differ from the managing internal user and External User. If the managing internal user is also one of the system's owners, another assigned owner decides; without an independent owner, only that system's roles remain pending.
+The submitting internal user's approval covers business roles only; those grants do not wait for System Owner decisions. A business-role-only invitation needs no owner stage. Each System Owner can approve or reject only the requested roles for their system, without waiting for decisions about other systems. System-role grants wait for both that system's approval and invitation acceptance. The owner-side approver must differ from the submitting internal user and External User. If the submitter is also one of the system's owners, another assigned owner decides; without an independent owner, only that system's roles remain pending.
 
 ### SO02: Decide Onboarding Owner Stage
 
@@ -118,7 +118,7 @@ flowchart TD
   I -->|Yes| K[Fulfill and verify this system's approved roles]
 ```
 
-Each distinct system has one owner decision, regardless of how many roles are requested for that system. A rejection affects only that system's roles. The owner-side approver must differ from the managing internal user and external subject. Any assigned System Owner who meets this independence check may decide. If the managing internal user is also an owner, another assigned owner must decide; if no independent owner is assigned, keep that system's roles pending.
+Each distinct system has one owner decision, regardless of how many roles are requested for that system. A rejection affects only that system's roles. The owner-side approver must differ from the submitting internal user and external subject. Any assigned System Owner who meets this independence check may decide. If the submitter is also an owner, another assigned owner must decide; if no independent owner is assigned, keep that system's roles pending.
 
 ### SO03: Cancel an External Case
 
@@ -152,7 +152,7 @@ flowchart TD
   H -->|Yes| J[Return decisions to I02 for Member creation]
 ```
 
-The internal user recorded in the subject identity's managerIdentityId approves business roles at submission; each System Owner decides only system access roles for their system. A rejection affects only that system's roles. The owner-side approver must differ from the managing internal user and subject. When the managing internal user is also an affected System Owner, another assigned owner must decide; without one, the decision remains pending. SO04 records decisions; I02 creates the Member only after all affected system decisions resolve. I02 creates and verifies the Member before it disables a selected Guest, removes all Guest permissions, and verifies zero effective access. If Member creation fails, the selected Guest remains unchanged. Ordinary external onboarding remains a separate invitation flow. After creation, internal users may request additional roles through an independent System Owner under SO07, or a System Owner may grant existing business roles for systems they own through SO11.
+The authenticated internal submitter approves business roles at submission; each System Owner decides only system access roles for their system. A rejection affects only that system's roles. The owner-side approver must differ from the submitting internal user and subject. When the submitter is also an affected System Owner, another assigned owner must decide; without one, the decision remains pending. SO04 records decisions; I02 creates the Member only after all affected system decisions resolve. I02 creates and verifies the Member before it disables a selected Guest, removes all Guest permissions, and verifies zero effective access. If Member creation fails, the selected Guest remains unchanged. Ordinary external onboarding remains a separate invitation flow. After creation, internal users may request additional roles through an independent System Owner under SO07, or a System Owner may grant existing business roles for systems they own through SO11.
 
 ### SO06: Submit and Process Lifecycle Events
 
@@ -200,7 +200,7 @@ flowchart TD
   M -->|No or unknown| O[Keep operation open for reconciliation or retry]
 ```
 
-An assigned System Owner who is independent from the requester approves the requested role. The requester's managing internal user and IGA Administrator do not approve this flow. The requester cannot approve their own request; if no independent System Owner is assigned, keep the request pending until ownership is updated. `SO07` approves a user-submitted request; `SO11` is a separate owner-initiated direct grant.
+An assigned System Owner who is independent from the requester approves the requested role. The IGA Administrator does not approve this flow. The requester cannot approve their own request; if no independent System Owner is assigned, keep the request pending until ownership is updated. `SO07` approves a user-submitted request; `SO11` is a separate owner-initiated direct grant.
 
 ### SO08: Attest or Revoke Assignment
 
@@ -253,7 +253,7 @@ Shared flow: [BR01: Grant Additional Business Role to an Existing User](addition
 ## 5. Controls and Limitations
 
 - The backend must enforce authenticated tenant scope, owned-system scope and applicable approval rules. Identity assurance is defined with the identity-provider design.
-- Initial external and internal business roles are approved at submission by the internal user whose identity matches the subject's `managerIdentityId`; each affected System Owner independently approves only system access roles for their system. If the managing internal user is also an assigned System Owner, another assigned owner independent from the managing user and subject must decide. Internal Member creation waits until all affected system-role decisions resolve.
+- Initial external and internal business roles are approved at submission by the authenticated internal submitter, who must differ from the subject; each affected System Owner independently approves only system access roles for their system. If the submitter is also an assigned System Owner, another assigned owner independent from the submitter and subject must decide. Internal Member creation waits until all affected system-role decisions resolve.
 - After identity creation, a user may request an additional business role for a system through `SO07`; an assigned System Owner independent from the requester approves, and the requester cannot approve their own request. The System Owner may separately grant roles directly for an owned system through `SO11`.
 - Lifecycle events require authenticated, versioned source contracts and defined exception handling.
 - Provider failures, delayed work and unknown outcomes must remain visible rather than being treated as verified. Evidence must be attributable, immutable, and retained under approved policy.

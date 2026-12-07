@@ -4,7 +4,7 @@
 
 ## Business context
 
-An **employee** is a human identity with a direct employment relationship to the tenant organization and an authoritative HR record. Full-time, part-time, and fixed-term classifications are separate HR-source attributes, not identity types or automatic access grants. Contractors and vendor personnel are non-employees and require an internal user recorded in their `managerIdentityId`, a purpose, and engagement dates. **External Users** authenticate with their home identity provider and also link to an internal manager through that property. Manager is a relationship, not a governance persona; any internal user can manage another person when recorded as that person's manager. Non-human identities are machine principals, not employees.
+An **employee** is a human identity with a direct employment relationship to the tenant organization and an authoritative HR record. Full-time, part-time, and fixed-term classifications are separate HR-source attributes, not identity types or automatic access grants. Contractors and vendor personnel are non-employees and require an authenticated internal submitter, a purpose, and engagement dates. A person's optional manager relationship is used only when an access review requires manager attestation; it is not an onboarding prerequisite or approval role. Non-human identities are machine principals, not employees.
 
 ```mermaid
 flowchart LR
@@ -71,8 +71,8 @@ flowchart LR
 | Source | Target | Interaction description |
 | --- | --- | --- |
 | Internal User account | zbig app | Submits access requests and views personal task status. |
-| External User (contractor, vendor, or other external person) | zbig app | Submits External User access requests and views assigned work; the internal user in `managerIdentityId` is accountable for onboarding. |
-| Internal user recorded as manager | zbig app | Starts onboarding and approves initial business roles only for people whose identity records link to that internal user's identity. |
+| External User (contractor, vendor, or other external person) | zbig app | Accepts an invitation, views assigned work, and uses approved access. |
+| Authenticated internal user | zbig app | Submits onboarding requests and approves initial business roles; the submitter is recorded separately from the subject's optional manager relationship. |
 | System owner | zbig app | Sees systems assigned to them and provides independent decisions and assignment reviews for those systems. |
 | IGA operator | zbig app | Monitors operation status and resolves assigned failures or exceptions. |
 

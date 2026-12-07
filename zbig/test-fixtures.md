@@ -7,7 +7,7 @@ Fixture examples do not require request justifications or timeouts. Assignments 
 
 ## 1. Human Identity and Account Fixtures
 
-Each identity represents one real human. A human identity may link to one or more internal Member or external Guest accounts; governance personas belong to the human identity.
+Each identity represents one real human. A human identity may link to one or more internal Member or external Guest accounts; governance personas belong to the human identity. `managerIdentityId` is optional and appears only when a test covers required manager attestation during an access review; it is not an onboarding submitter or prerequisite.
 
 ### Internal User Identity
 ```json
@@ -33,7 +33,6 @@ Each identity represents one real human. A human identity may link to one or mor
 {
   "identityId": "identity-external-1",
   "tenantId": "tenant-1",
-  "managerIdentityId": "identity-manager-1",
   "person": {
     "email": "bob.contractor@external.com",
     "firstName": "Bob",
@@ -58,7 +57,6 @@ Each identity represents one real human. A human identity may link to one or mor
 {
   "identityId": "identity-owner-1",
   "tenantId": "tenant-1",
-  "managerIdentityId": "identity-manager-1",
   "person": {"email": "owner.alice@organization.com", "firstName": "Owner", "lastName": "Alice"},
   "linkedAccounts": [
     {"accountId": "member-owner-001", "accountType": "InternalUser", "status": "enabled"}
@@ -67,7 +65,20 @@ Each identity represents one real human. A human identity may link to one or mor
 }
 ```
 
-### Managing Internal User Identity
+### Internal Submitter Identity
+```json
+{
+  "identityId": "identity-submitter-1",
+  "tenantId": "tenant-1",
+  "person": {"email": "jordan.lee@organization.com", "firstName": "Jordan", "lastName": "Lee"},
+  "linkedAccounts": [
+    {"accountId": "member-submitter-001", "accountType": "InternalUser", "status": "enabled"}
+  ],
+  "governancePersonas": []
+}
+```
+
+### Internal User Who Attests as Manager
 ```json
 {
   "identityId": "identity-manager-1",
@@ -98,7 +109,6 @@ Each identity represents one real human. A human identity may link to one or mor
 {
   "identityId": "identity-programmer-1",
   "tenantId": "tenant-1",
-  "managerIdentityId": "identity-manager-1",
   "person": {"email": "programmer@example.com", "firstName": "Programmer", "lastName": "Example"},
   "beforeInternalUserCreation": {
     "linkedAccounts": [
@@ -211,26 +221,26 @@ Each identity represents one real human. A human identity may link to one or mor
       "appRoleName": "PayrollAdmin"
     }
   ],
-  "eligibility": "managers-only",
+  "eligibility": "all-users",
   "mappingVersion": "1.0"
 }
 ```
 
 ## 4. External User Onboarding Fixtures
 
-### External Onboarding Case (Managing-User-Initiated)
+### External Onboarding Case (Internal-User-Submitted)
 ```json
 {
   "caseId": "case-external-1",
   "caseType": "external-user-onboarding",
   "tenantId": "tenant-1",
+  "submittedByIdentityId": "identity-submitter-1",
   "externalUser": {
     "email": "bob.contractor@external.com",
     "firstName": "Bob",
     "lastName": "Contractor",
     "phoneNumber": "+61-2-9999-0002"
   },
-  "managerIdentityId": "identity-manager-1",
   "purpose": "Financial audit engagement",
   "status": "pending-acceptance",
   "selectedBusinessRoles": ["role-finance-analyst"],
@@ -240,7 +250,7 @@ Each identity represents one real human. A human identity may link to one or mor
       "roles": ["Finance Read-Only"]
     }
   ],
-  "managingUserApprovalTime": "2026-12-07T10:00:00Z",
+  "submitterApprovalTime": "2026-12-07T10:00:00Z",
   "invitationToken": "token-ext-001",
   "invitationDeliveryMethod": "email"
 }
@@ -277,12 +287,13 @@ Each identity represents one real human. A human identity may link to one or mor
 
 ## 5. Internal User Creation Fixtures
 
-### Internal User Request (Managing-User-Initiated)
+### Internal User Request (Internal-User-Submitted)
 ```json
 {
   "requestId": "req-internal-1",
   "requestType": "internal-user-creation",
   "tenantId": "tenant-1",
+  "submittedByIdentityId": "identity-submitter-1",
   "person": {
     "firstName": "Alice",
     "lastName": "Smith",
@@ -291,7 +302,6 @@ Each identity represents one real human. A human identity may link to one or mor
     "accountStatus": "enabled",
     "location": "Sydney"
   },
-  "managerIdentityId": "identity-manager-1",
   "selectedGuestAccountId": null,
   "selectedBusinessRoles": ["role-finance-analyst"],
   "selectedSystemAccessRoles": [
@@ -300,7 +310,7 @@ Each identity represents one real human. A human identity may link to one or mor
       "roles": ["Finance Read-Only"]
     }
   ],
-  "managingUserApprovalTime": "2026-12-07T10:00:00Z",
+  "submitterApprovalTime": "2026-12-07T10:00:00Z",
   "status": "pending-system-decisions"
 }
 ```
@@ -312,7 +322,7 @@ Each identity represents one real human. A human identity may link to one or mor
   "requestType": "internal-user-creation",
   "tenantId": "tenant-1",
   "identityId": "identity-programmer-1",
-  "initiatingManagingUserIdentityId": "identity-manager-1",
+  "submittedByIdentityId": "identity-submitter-1",
   "selectedGuestAccountId": "guest-programmer-1",
   "selectedBusinessRoles": ["role-developer-collaboration"],
   "selectedSystemAccessRoles": [
@@ -478,7 +488,8 @@ Each identity represents one real human. A human identity may link to one or mor
   "userAccountId": "member-123",
   "governedSystem": "system-finance",
   "businessRole": "role-finance-analyst",
-  "reviewStatus": "pending-owner-review",
+  "reviewStatus": "pending-required-attestations",
+  "requiredAttestations": ["system-owner", "manager"],
   "lastReviewTime": null,
   "daysActive": 180
 }
@@ -492,6 +503,19 @@ Each identity represents one real human. A human identity may link to one or mor
   "decisionType": "attestation",
   "decidingOwnerIdentityId": "identity-owner-1",
   "decisionTime": "2026-12-07T10:00:00Z",
+  "status": "attested"
+}
+```
+
+### Manager Attestation
+```json
+{
+  "assignmentId": "assign-001",
+  "reviewId": "review-001",
+  "subjectIdentityId": "identity-internal-1",
+  "managerIdentityId": "identity-manager-1",
+  "decisionType": "manager-attestation",
+  "decisionTime": "2026-12-07T10:05:00Z",
   "status": "attested"
 }
 ```
@@ -618,14 +642,14 @@ Each identity represents one real human. A human identity may link to one or mor
 
 ## 12. Policy and Configuration Fixtures
 
-### Approval Policy
+### Access-Review Manager Attestation Policy
 ```json
 {
-  "policyId": "policy-approval-001",
+  "policyId": "policy-manager-attestation-001",
   "tenantId": "tenant-1",
-  "policyType": "approval-routing",
+  "policyType": "access-review",
+  "managerAttestationRequired": true,
   "managerProperty": "managerIdentityId",
-  "managerRoleRequired": false,
   "effectiveDate": "2026-11-01",
   "version": "1.0",
   "status": "active"
@@ -696,7 +720,7 @@ Each identity represents one real human. A human identity may link to one or mor
 ## 14. Minimal Happy Path Scenarios
 
 ### Scenario 1: External User End-to-End (E01-E02-E04)
-1. The internal user recorded in the subject's managerIdentityId initiates case-external-1 with business and system roles
+1. The authenticated internal user in `case-external-1.submittedByIdentityId` submits the case with business and system roles
 2. That user approves business roles at submission
 3. External user accepts invitation → guest-456 created, identity-external-1 linked
 4. System owner approves system access
@@ -710,7 +734,7 @@ Each identity represents one real human. A human identity may link to one or mor
 - `assign-002`
 
 ### Scenario 2: Internal User Creation End-to-End (I02)
-1. The internal user recorded in the subject's managerIdentityId submits the internal-user request with business and system roles
+1. The authenticated internal user in `req-internal-1.submittedByIdentityId` submits the request with business and system roles
 2. That user approves business roles
 3. System owner approves system access roles
 4. Member created → member-123
@@ -725,7 +749,7 @@ Each identity represents one real human. A human identity may link to one or mor
 - `assign-001`
 
 ### Scenario 3: Existing Guest to Internal Member Identity Transition (I02)
-1. The internal user recorded in the subject's managerIdentityId selects the existing Guest and requests an internal Member account
+1. The authenticated internal user in `req-programmer-internal-1.submittedByIdentityId` selects the existing Guest and requests an internal Member account
 2. The Member account is created and linked to identity-programmer-1
 3. The Guest account is disabled and all direct, inherited, group and application-role permissions are removed
 4. Verify the Guest is disabled and has zero effective permissions; any unknown or unsupported cleanup remains incomplete
@@ -761,14 +785,17 @@ Each identity represents one real human. A human identity may link to one or mor
 - `role-finance-analyst`
 - `assign-004`
 
-### Scenario 6: Assignment Review and Attestation (AR01)
+### Scenario 6: Assignment Review with Owner and Manager Attestation (AR01-AR02)
 1. System owner reviews assign-001
 2. Owner attests it is still required
-3. Attestation recorded
+3. The internal user in `identity-internal-1.managerIdentityId` provides the separately required manager attestation
+4. The review completes only after both required attestations are recorded
 
 **Key Fixtures:**
 - `assign-001`
 - `review-001`
+- `identity-internal-1`, `identity-manager-1`
+- `policy-manager-attestation-001`
 
 ### Scenario 7: Assignment Review and Revocation (AR01)
 1. System owner reviews assign-002
@@ -802,8 +829,8 @@ Each identity represents one real human. A human identity may link to one or mor
 - `lifecycle-hire-001` or `lifecycle-leave-001`
 
 ### Scenario 10: Independent Owner Decision (Multiple System Owners)
-1. The internal user recorded in the subject's managerIdentityId starts onboarding and approves business roles
-2. That managing internal user is also one of the affected system's owners
+1. For this scenario, set `case-external-1.submittedByIdentityId` to `identity-manager-1`, start onboarding, and approve business roles
+2. The submitting internal user is also one of the affected system's owners
 3. Another assigned System Owner provides the independent system-role decision
 4. If no independent owner is assigned, keep the system's roles pending
 

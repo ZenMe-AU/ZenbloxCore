@@ -66,7 +66,7 @@ The System Owner must be assigned to the role's system. The identity must be act
 
 - Initial business roles are assigned during invitation or Member creation. After creation, a user may request an additional role for themselves through the self-service request process, or a System Owner may use this direct grant path for an owned system.
 - The System Owner is restricted to existing business roles for owned systems; the target identity must be active and eligible.
-- External targets must be linked to an accepted, non-cancelled case whose manager relationship is valid.
+- External targets must be linked to an accepted, non-cancelled onboarding case.
 - This process grants business roles only; it does not approve separately requested system roles.
 - Provider read-back must be authoritative for the connector's declared scope; incomplete effective-access visibility must be disclosed, and operation evidence must be immutable and attributable.
 - The catalog design must define whether business roles may bundle groups and application roles, and how mapping versions are approved and audited.

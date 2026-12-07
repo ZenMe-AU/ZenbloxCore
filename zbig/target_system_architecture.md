@@ -49,9 +49,9 @@ flowchart LR
 | Concept | Meaning in the target system |
 | --- | --- |
 | Identity | A tenant-scoped record representing one real human. It may link to that person's internal Member account, external Guest account, or both. Governance personas belong to the human identity; they are not separate people or requestable business roles. |
-| External user | A human identity linked to a Guest account and to an internal manager through `managerIdentityId`. Onboarding requires an external email, a valid manager relationship and purpose. The external user authenticates through their home identity provider; invitation delivery and notification providers require deployment design. |
-| Internal user | A human identity linked to a Member account. The internal user whose identity matches the subject's `managerIdentityId` may submit the request and approve initial business roles. If an existing Guest is selected, the new Member links to the same identity; the Guest is then disabled, stripped of all permissions, and verified to have zero effective access. |
-| Governance persona | An identity's governance authority in zbig, such as System Owner or IGA Administrator. One human identity may hold multiple personas. Manager is a relationship, not a persona or requestable business role. |
+| External user | A human identity linked to a Guest account. It may have a `managerIdentityId` relationship used only for manager attestation when an access review requires it; that relationship is not an onboarding prerequisite. The external user authenticates through their home identity provider; invitation delivery and notification providers require deployment design. |
+| Internal user | A human identity linked to a Member account. An authenticated internal user may submit an onboarding request and approve initial business roles; the subject does not need to exist or have a `managerIdentityId` before onboarding. If an existing Guest is selected, the new Member links to the same identity; the Guest is then disabled, stripped of all permissions, and verified to have zero effective access. |
+| Governance persona | An identity's governance authority in zbig, such as System Owner or IGA Administrator. One human identity may hold multiple personas. Manager is a relationship used only for required access-review attestation, not a persona or requestable business role. |
 | Business role | A valid catalog entry for one governed system, distinct from a system role. Initial roles are assigned during onboarding to the selected Member or Guest account linked to the human identity; later additions may be requested by the user for themselves and approved by a System Owner independent from the requester, or directly granted by an assigned System Owner. Business-role and system-role approval remain separate decisions. |
 | System | A tenant-local enterprise application with a service-principal ID and one or more assigned System Owners. It is not the same as a business role. |
 | System role | In this document, an application role defined on a system's service principal and referenced by its role value in a business-role mapping. It is distinct from a governance persona and from a group. |
@@ -81,7 +81,7 @@ flowchart TD
   assignment -->|May grant| appRole
 ```
 
-An entry must map to at least one governed entitlement. Whether role-only mappings are permitted and how per-role ownership is represented remain catalog design decisions. Business roles do not confer system ownership or zbig governance personas. Onboarding owner approval is resolved from the assigned System Owners in the system registry. When the managing internal user is also an assigned System Owner, another assigned System Owner who is independent of the managing user and subject must decide. If no independent owner is assigned, that system's roles remain pending.
+An entry must map to at least one governed entitlement. Whether role-only mappings are permitted and how per-role ownership is represented remain catalog design decisions. Business roles do not confer system ownership or zbig governance personas. Onboarding owner approval is resolved from the assigned System Owners in the system registry. When the submitting internal user is also an assigned System Owner, another assigned System Owner who is independent of the submitter and subject must decide. If no independent owner is assigned, that system's roles remain pending.
 
 ### Seeded Examples
 
@@ -138,7 +138,7 @@ This is the proposed initial runtime direction, subject to deployment and securi
 
 | State | Purpose |
 | --- | --- |
-| Identity and authorization | Tenant-scoped identities, verified sessions, governance personas, ownership and manager relationships. |
+| Identity and authorization | Tenant-scoped identities, verified sessions, governance personas and ownership, with optional manager relationships for required access-review attestations. |
 | Systems and approval policy | Enterprise applications, service principals, assigned owners, identities and approval routing. |
 | Onboarding cases, operations and outbox | Case state, selected roles, approvals, queued commands, operation status and workflow events. |
 | Source and directory records | Correlated identity records, invitations, groups, application roles, membership edges and authoritative-source references. |
@@ -160,11 +160,11 @@ Each action ID has a corresponding process flow in section 5. A row can include 
 | User | System | Description |
 | --- | --- | --- |
 | IGA Administrator | zbig portal, administration and governance | **P02-P04, P14:** Configure systems, identities, business roles and approval routing; create roles from valid definitions or remove roles from the catalog; monitor and retry eligible operations (shared flow AR03). |
-| Internal user matching subject's managerIdentityId | zbig onboarding | **P05:** Start an external-user case, choose and approve business roles, and select system access roles. |
+| Authenticated internal user | zbig onboarding | **P05:** Start an external-user case, choose and approve business roles, and select system access roles. |
 | External user | zbig onboarding | **P06:** Accept an invitation and provide the requested profile details. |
 | System owner | zbig onboarding approvals | **P07:** Independently approve or reject system access roles for an owned system. |
-| Internal user matching subject's managerIdentityId | zbig internal-user onboarding | **P08:** Start an internal-user request, supply or select identity details, and approve business roles at submission. |
-| Assigned System Owner independent from the managing user and subject | zbig internal-user approvals | **P08:** Independently approve or reject system access roles for owned systems. |
+| Authenticated internal user | zbig internal-user onboarding | **P08:** Start an internal-user request, supply or select identity details, and approve business roles at submission. |
+| Assigned System Owner independent from the submitting user and subject | zbig internal-user approvals | **P08:** Independently approve or reject system access roles for owned systems. |
 | System owner | zbig governance | **P09:** Grant an additional business role for an owned system to an existing internal or external user (shared flow BR01). |
 | Internal user; External user | zbig governance | **P10:** Request an additional existing business role for themselves (shared flow BUR01). |
 | Assigned System Owner independent from the requester | zbig governance approvals | **P11:** Approve or reject a user-submitted additional-role request for an owned system (shared flow BUR02); this is the only approval stage. |
@@ -239,14 +239,14 @@ flowchart TD
   B --> C[Select existing business roles and separate system access roles]
   C --> D{Server validates case, scope and roles?}
   D -->|No| E[Reject or correct case]
-  D -->|Yes| F[Managing internal user approves business roles at submission]
+  D -->|Yes| F[Submitting internal user approves business roles at submission]
   F --> G{Invitation operation succeeds?}
   G -->|No| N[Record failure; correct or retry]
   G -->|Yes| H[Issue invitation and route system roles to assigned owners for independent decisions - P07]
   H --> I[Each assigned owner decides independently]
   H --> J[External user accepts - P06]
   J --> K[Create Guest and link identity]
-  K --> L[Apply managing user's approved business roles]
+  K --> L[Apply submitter-approved business roles]
   K --> M[Apply each approved system's roles independently]
   I --> M
   L --> O[Show case and access state]
@@ -254,7 +254,7 @@ flowchart TD
   O -->|Explicit cancellation| P[Remove case grant reasons and disable Guest]
 ```
 
-The internal user whose identity is recorded in the subject's `managerIdentityId` approves business roles at submission; no separate Manager task is created. A business-role-only invitation needs no owner stage. System-role decisions are independent per system: one owner's rejection does not block grants for another system. An assigned System Owner who is also the managing user or subject cannot approve that system's request; another assigned System Owner independent from both must decide. If none is assigned, only that system's roles remain pending. Case-grant removal and governance-assignment revocation are separate operations, and provider verification is limited to declared connector coverage.
+The submitting internal user approves business roles at submission; no manager relationship is required for onboarding. A business-role-only invitation needs no owner stage. System-role decisions are independent per system: one owner's rejection does not block grants for another system. An assigned System Owner who is also the submitter or subject cannot approve that system's request; another assigned System Owner independent from both must decide. If none is assigned, only that system's roles remain pending. Case-grant removal and governance-assignment revocation are separate operations, and provider verification is limited to declared connector coverage.
 
 ### P06: Accept External Invitation
 
@@ -265,7 +265,7 @@ flowchart TD
   C -->|No| D[Reject acceptance]
   C -->|Yes| E[Accept invitation and create Guest]
   E --> F[Link External User identity]
-  F --> G[Apply managing user's approved business roles]
+  F --> G[Apply submitter-approved business roles]
   F --> H{System Owner decision for each system?}
   H -->|Approved| I[Apply and verify that system's roles]
   H -->|Pending| J[Keep that system's roles pending]
@@ -293,7 +293,7 @@ flowchart TD
   J --> K
 ```
 
-Approver eligibility, independence, policy and case state are checked server-side. A selection spanning systems creates one decision per distinct system, and each assigned System Owner can approve or reject only that system's roles. The owner-side approver must differ from the managing internal user and the external-user subject. Any assigned owner who is also the managing user or subject is ineligible for that case; another assigned owner independent from both must decide. If no independent owner is assigned, that system's roles remain pending.
+Approver eligibility, independence, policy and case state are checked server-side. A selection spanning systems creates one decision per distinct system, and each assigned System Owner can approve or reject only that system's roles. The owner-side approver must differ from the submitting internal user and the external-user subject. Any assigned owner who is also the submitter or subject is ineligible for that case; another assigned owner independent from both must decide. If no independent owner is assigned, that system's roles remain pending.
 
 ### P08: Request and Create Internal User
 
@@ -331,7 +331,7 @@ flowchart TD
   X -->|No| Z[Keep request open for association reconciliation]
 ```
 
-The initiating internal user must match the subject's `managerIdentityId`; self-approval is rejected. That user approves business roles at submission. Each affected assigned System Owner independently approves or rejects only system access roles for their system; approvers must be independent of the managing user and internal-user subject. If the managing user is an assigned System Owner, another assigned System Owner who is independent from both must decide; without one, the decision remains pending. A rejection affects only that system's roles. P08 waits until all system-role decisions resolve before Member creation; no invitation or acceptance step applies. The selected Guest remains unchanged if Member creation or read-back fails. After successful verification, link both accounts to the same human identity, disable the Guest, revoke supported sessions and tokens, remove its case and all direct, inherited, group-based and application-role permissions, and verify zero effective access. Do not preserve permissions based on another grant reason. Unsupported or unknown cleanup paths prevent completion and remain visible for reconciliation. Manual entry does not automatically match or retire a Guest by email. After creation, internal users may request additional roles under P10/P11 for approval by an assigned System Owner independent from the requester, or receive a separate System Owner grant through P09. Ordinary external onboarding remains a separate invitation flow.
+The authenticated internal submitter must differ from the subject; self-approval is rejected. That user approves business roles at submission. Each affected assigned System Owner independently approves or rejects only system access roles for their system; approvers must be independent of the submitter and internal-user subject. If the submitter is an assigned System Owner, another assigned System Owner who is independent from both must decide; without one, the decision remains pending. A rejection affects only that system's roles. P08 waits until all system-role decisions resolve before Member creation; no invitation or acceptance step applies. The selected Guest remains unchanged if Member creation or read-back fails. After successful verification, link both accounts to the same human identity, disable the Guest, revoke supported sessions and tokens, remove its case and all direct, inherited, group-based and application-role permissions, and verify zero effective access. Do not preserve permissions based on another grant reason. Unsupported or unknown cleanup paths prevent completion and remain visible for reconciliation. Manual entry does not automatically match or retire a Guest by email. After creation, internal users may request additional roles under P10/P11 for approval by an assigned System Owner independent from the requester, or receive a separate System Owner grant through P09. Ordinary external onboarding remains a separate invitation flow.
 
 The Member account links to the request's human identity after verification. When a Guest was selected, the Guest and Member link to the same identity; they remain separate directory accounts. The Guest cleanup and identity link must both be verified before P08 is complete.
 
@@ -345,7 +345,7 @@ Shared flow: [BUR01: Request Additional Business Role](additional_business_role_
 
 ### P11: System Owner Decision for Additional Business Role
 
-Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request), implemented for the owner persona as SO07. The requester cannot approve their own request; no separate manager-relationship or IGA Administrator approval follows.
+Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request), implemented for the owner persona as SO07. The requester cannot approve their own request; no additional approval stage follows.
 
 ### P12: Attest or Revoke an Assignment
 

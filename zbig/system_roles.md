@@ -4,7 +4,7 @@
 
 ## 1. Purpose and Scope
 
-This document defines governed systems and system roles, including independent System Owner decisions during external onboarding and manager-relationship-authorized internal-user creation, plus owner grants of additional business roles.
+This document defines governed systems and system roles, including independent System Owner decisions during external onboarding and authenticated internal-user creation, plus owner grants of additional business roles.
 
 Here, a **system role** means an application role defined on a system's service principal. A **business role** is a requestable catalog entry for one system that maps to groups and optionally application-role values. A **System owner** is a governance persona assigned to a system, not an application role. A group is another type of mapped grant, not an application role.
 
@@ -73,7 +73,7 @@ The role definition records tenant, service-principal ID, role ID, value and dis
 
 ### Table 1: User-to-System Interactions
 
-Each action ID has a matching process flow in section 4. Manager relationship updates are described in section 5.
+Each action ID has a matching process flow in section 4. Manager attestation is described in the [access-review process](access_review.md#ar02-manager-attests-a-managed-persons-assignment).
 
 | User | System | Description |
 | --- | --- | --- |
@@ -81,11 +81,11 @@ Each action ID has a matching process flow in section 4. Manager relationship up
 | System owner | zbig governance | **S06:** Grant an additional business role for an owned system to an existing internal or external user (shared flow BR01). |
 | Internal user or External user | zbig governance | **S07:** Request an additional business role for themselves (shared flow BUR01). |
 | System Owner other than the requester | zbig governance approvals | **S08:** Approve or reject the request for an owned system (shared flow BUR02); this is the only approval stage. |
-| Internal user matching subject's managerIdentityId | zbig onboarding | **S09:** Select and approve business roles and select separate system access roles for an external-user case. |
-| Internal user matching subject's managerIdentityId | zbig internal-user onboarding | **S16:** Submit an internal-user request and approve business roles at submission. |
+| Authenticated internal user | zbig onboarding | **S09:** Select and approve business roles and select separate system access roles for an external-user case. |
+| Authenticated internal user | zbig internal-user onboarding | **S16:** Submit an internal-user request and approve business roles at submission. |
 | External user | zbig onboarding | **S10:** Accept the invitation required for onboarding role fulfillment. |
 | System owner | zbig onboarding approvals | **S11:** Independently approve or reject system access roles for an owned system. |
-| System Owner other than the managing internal user and subject | zbig internal-user approvals | **S16:** Independently approve or reject system access roles in an internal-user request. |
+| System Owner other than the submitting internal user and subject | zbig internal-user approvals | **S16:** Independently approve or reject system access roles in an internal-user request. |
 | System owner | zbig governance | **S12:** Attest or revoke a mapped assignment for an owned system (shared flow AR01). |
 | IGA Administrator or System owner | zbig directory | **S15:** Inspect users and their displayed system-role assignments. |
 
@@ -133,7 +133,7 @@ flowchart TD
   I --> J[Make candidate available for validation - S03]
 ```
 
-Candidate definitions are not business roles and cannot be selected. The display name of a seeded application role is its configured value. Catalog mappings, system ownership and identity manager relationships are stored separately and are not one atomic cross-table transaction.
+Candidate definitions are not business roles and cannot be selected. The display name of a seeded application role is its configured value. Catalog mappings, system ownership and optional manager relationships for access-review attestation are stored separately and are not one atomic cross-table transaction.
 
 ### S03: Validate Candidate and Create Business Role
 
@@ -175,7 +175,7 @@ Shared flow: [BUR01: Request Additional Business Role](additional_business_role_
 
 ### S08: System Owner Decision
 
-Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request). The requester cannot approve their own request; no separate manager-relationship or IGA Administrator approval follows.
+Shared flow: [BUR02: Approve or Reject the Request](additional_business_role_request_use_case.md#bur02-approve-or-reject-the-request). The requester cannot approve their own request; no additional approval stage follows.
 
 ### S09: Select Business Roles and System Access Roles for Onboarding
 
@@ -184,12 +184,12 @@ flowchart TD
   A[Internal user starts external case] --> B[Select existing business roles and separate system access roles]
   B --> C{Requester authorized, case, mappings and system owners valid?}
   C -->|No| D[Reject input or resolve prerequisites]
-  C -->|Yes| E[Managing internal user approves business roles at submission]
+  C -->|Yes| E[Submitting internal user approves business roles at submission]
   E --> F[Issue invitation and route each system's roles to an independent assigned System Owner]
   F --> G[Each owner decides only their own system's roles - S11]
   F --> H[External user accepts - S10]
   H --> I[Create Guest and link identity]
-  I --> J[Apply managing user's approved business roles]
+  I --> J[Apply submitter-approved business roles]
   I --> K{Owner decision available for each system?}
   G --> K
   K -->|Approved| L[Apply that system's roles]
@@ -201,7 +201,7 @@ flowchart TD
   N --> O
 ```
 
-The managing internal user's approval covers business roles only. A business-role-only invitation needs no owner stage. System Owners approve system access roles independently; a rejection for one system does not block approved roles for another. Both grant types wait for invitation acceptance. The owner-side approver must differ from the managing internal user and External User. If the managing internal user is also one of the affected system's owners, another assigned owner decides; if none is independent, only that system's roles remain pending.
+The submitting internal user's approval covers business roles only. A business-role-only invitation needs no owner stage. System Owners approve system access roles independently; a rejection for one system does not block approved roles for another. Both grant types wait for invitation acceptance. The owner-side approver must differ from the submitting internal user and External User. If the submitter is also one of the affected system's owners, another assigned owner decides; if none is independent, only that system's roles remain pending.
 
 ### S10: Accept External Invitation
 
@@ -212,7 +212,7 @@ flowchart TD
   C -->|No| D[Reject acceptance]
   C -->|Yes| E[Accept invitation and create Guest]
   E --> F[Link Guest account to human identity]
-  F --> G[Apply managing user's approved business roles]
+  F --> G[Apply submitter-approved business roles]
   F --> H[Apply system roles already approved by their owners]
   G --> I[Keep pending system decisions independent]
   H --> I
@@ -234,7 +234,7 @@ flowchart TD
   I --> J
 ```
 
-Each distinct affected system has one decision, even when several system roles target it. A rejection applies only to that system's roles and does not block approved roles for other systems. The owner-side approver must differ from the managing internal user and the external-user subject. Any assigned System Owner who meets this independence check may decide. If the managing internal user is also an owner, another assigned owner must decide; if no independent owner is available, that system's roles remain pending.
+Each distinct affected system has one decision, even when several system roles target it. A rejection applies only to that system's roles and does not block approved roles for other systems. The owner-side approver must differ from the submitting internal user and the external-user subject. Any assigned System Owner who meets this independence check may decide. If the submitter is also an owner, another assigned owner must decide; if no independent owner is available, that system's roles remain pending.
 
 ### S16: Decide Internal-User System Access Roles
 
@@ -253,7 +253,7 @@ flowchart TD
   H -->|Yes| J[Return decisions to I02 for Member creation]
 ```
 
-Each distinct affected system has one decision, regardless of how many roles target it. A rejection applies only to that system's roles; approved roles for other systems remain eligible. The authenticated internal user must match the subject identity's managerIdentityId and differ from the subject; self-approval is rejected. The owner-side approver must also differ from that managing internal user and subject. If the managing internal user is also an affected System Owner, another assigned owner must decide; otherwise the request stays pending. S16 does not wait for invitation acceptance because no invitation is sent; I02 creates the Member only after all system-role decisions resolve. This internal-request gate is separate from S11's external invitation acceptance gate.
+Each distinct affected system has one decision, regardless of how many roles target it. A rejection applies only to that system's roles; approved roles for other systems remain eligible. The authenticated internal submitter must differ from the subject; self-approval is rejected. The owner-side approver must also differ from the submitter and subject. If the submitter is also an affected System Owner, another assigned owner must decide; otherwise the request stays pending. S16 does not wait for invitation acceptance because no invitation is sent; I02 creates the Member only after all system-role decisions resolve. This internal-request gate is separate from S11's external invitation acceptance gate.
 
 ### S12: Attest or Revoke Assignment
 
@@ -280,7 +280,7 @@ This directory read returns tenant users for authorized Administrators and Syste
 
 - A system role is scoped by tenant and service principal; a business role maps to a system and may bundle groups and application roles. Neither grants the System owner persona.
 - The backend must check authenticated identities, tenant scope, ownership, approval independence, eligibility and current policies. Governance commands use idempotency keys and snapshot versions; stale writes are rejected.
-- For external onboarding and internal-user requests, the authenticated internal user whose identity matches the subject's `managerIdentityId` approves business roles at submission. Each affected System Owner independently approves or rejects only system access roles for their system; the managing user cannot approve that system access. If the managing user is an assigned System Owner, another assigned System Owner independent from the managing user and subject must decide. Internal Member creation waits until all affected system-role decisions resolve.
+- For external onboarding and internal-user requests, the authenticated submitting internal user approves business roles at submission and must differ from the subject. Each affected System Owner independently approves or rejects only system access roles for their system; the submitter cannot approve that system access. If the submitter is an assigned System Owner, another assigned System Owner independent from the submitter and subject must decide. Internal Member creation waits until all affected system-role decisions resolve.
 - External onboarding creates and links the Guest on invitation acceptance. A separate internal-user request sends no invitation, creates the Member after all decisions resolve, and removes a selected Guest only after Member creation and verification.
 - Policy, system ownership and governance state require coordinated version checks so concurrent changes cannot silently invalidate commands. Removing a business role from the catalog is distinct from deleting an application role or revoking existing grants.
 - Provider reads, writes and evidence must reflect the declared connector scope. Unsupported access paths remain unresolved and must not be reported as removed; decision and operation evidence must be immutable and attributable.
