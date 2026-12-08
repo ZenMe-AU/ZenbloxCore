@@ -24,7 +24,7 @@ import { useAccessPassV2, type UseAccessPassV2 } from "./useAccessPassV2";
 function Intro() {
   return (
     <Typography color="text.secondary" sx={{ lineHeight: 1.7 }}>
-      Create a one-hour Temporary Access Pass for a privileged adm_ account two management levels below you in Microsoft Entra, in the PrivilegedAccounts group.
+      Create a one-hour Temporary Access Pass for an internal normal account one management level below you or an adm_ account two levels below you in Microsoft Entra. Only adm_ target accounts must be in the PrivilegedAccounts group.
       ZenInstaller removes the user's existing sign-in methods and resets
       their password to a random value before issuing the pass. They may be unable to sign in until they use it, so confirm the user's identity and arrange to
       deliver the pass securely.
@@ -84,10 +84,10 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
         backgroundColor: "background.default", border: "1px solid", borderColor: "divider", borderRadius: 1,
         px: 2, py: 1.5, display: "flex", flexDirection: "column", gap: 1.25,
       }}>
-        <Typography variant="sectionLabel">Select privileged Entra account</Typography>
+        <Typography variant="sectionLabel">Select Entra account</Typography>
         {managerUsers.length === 0 && !managerUsersError && (
           <Typography color="text.secondary" role="status">
-            No privileged accounts were found two management levels below your signed-in account in PrivilegedAccounts. Check the tenant, management relationships, and group membership.
+            No eligible accounts were found: normal accounts must be internal members one management level below you, and adm_ accounts two levels below and in PrivilegedAccounts. Check the tenant, management relationships, and admin group membership.
           </Typography>
         )}
         {managerUsers.length > 0 && (
