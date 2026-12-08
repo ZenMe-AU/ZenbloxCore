@@ -168,17 +168,22 @@ describe("AccessPassV2 UI", () => {
   });
 
   for (const mode of ["light", "dark"] as const) {
-    it(`preserves creation, masking, delivery gates and subtle accessible colours in ${mode}`, async () => {
+    it(`preserves creation, masking, card completion and subtle accessible colours in ${mode}`, async () => {
       const store = createAppContext();
       login(store);
       await render(store, mode);
       await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
-      await userEvent.click(page.getByRole("button", { name: "Create Access Pass", exact: true }));
+      await userEvent.click(page.getByRole("button", { name: "Access Pass", exact: true }));
       const createButton = () => Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Create Access Pass")!;
       expect(createButton().disabled).toBe(true);
+      expect(getComputedStyle(createButton()).backgroundImage).toBe("none");
       expect(mocks.resetUserPassword).not.toHaveBeenCalled();
       await userEvent.click(page.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID." }));
       expect(createButton().disabled).toBe(false);
+      const warning = theme.colorSchemes[mode]!.palette.warning;
+      const expectedStyle = document.createElement("div").style;
+      expectedStyle.backgroundImage = `linear-gradient(135deg, ${warning.light}, ${warning.main})`;
+      expect(getComputedStyle(createButton()).backgroundImage).toBe(expectedStyle.backgroundImage);
       await userEvent.click(page.getByRole("button", { name: "Create Access Pass", exact: true }));
       await expect.poll(() => container.textContent).toContain("New Temporary Access Pass:");
       expect(container.textContent).not.toContain("test-pass-secret");
@@ -209,21 +214,15 @@ describe("AccessPassV2 UI", () => {
         }
         return background;
       };
-      const greenBackground = checkContrast();
-      const markButton = () => Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Mark Complete")!;
-      expect(markButton().disabled).toBe(true);
-      await userEvent.click(page.getByRole("checkbox", { name: /Confirm that the person has signed in/ }));
-      expect(markButton().disabled).toBe(false);
-      await userEvent.click(page.getByRole("button", { name: "Mark Complete" }));
-      expect(container.textContent).toContain("Completed");
-      expect(checkContrast()).not.toBe(greenBackground);
+      checkContrast();
+      expect(container.textContent).not.toContain("Confirm that the person has signed in");
+      expect(container.querySelector("#access-pass-v2-delivery-user-1")).toBeNull();
+      expect(Array.from(container.querySelectorAll("button")).some((button) => button.textContent === "Mark Complete")).toBe(false);
       await expect.poll(() => cardCompleteButton().disabled).toBe(false);
       expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
       await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
       await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
       expect(page.getByRole("button", { name: "Mark Card Incomplete" }).element().hasAttribute("disabled")).toBe(false);
-      await userEvent.click(page.getByRole("checkbox", { name: /Confirm that the person has signed in/ }));
-      expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
       await userEvent.click(page.getByRole("button", { name: "Mark Card Incomplete" }));
       await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
       expect(cardCompleteButton().disabled).toBe(false);

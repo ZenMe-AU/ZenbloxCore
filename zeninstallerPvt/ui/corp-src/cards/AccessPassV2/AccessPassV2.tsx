@@ -11,7 +11,6 @@ import type { Theme } from "@mui/material/styles";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CopyRow from "../../components/CopyRow";
 import ErrorText from "../../components/ErrorText";
-import ExternalLink from "../../components/ExternalLink";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
 import ViewLink from "../../components/ViewLink";
 import WarningNotice from "../../components/WarningNotice";
@@ -36,7 +35,7 @@ function Intro() {
 export function CardContentMain({ baseCardContext, privateContext }: UseAccessPassV2) {
   const {
     managerUsers, managerUsersError, currentPage, pageInput, totalPages, visiblePages, selectedUserId, confirmationUserId,
-    photoIdConfirmed, passes, deliveryConfirmed, completed, cardCompleted, steps, running, error, consentRequired,
+    photoIdConfirmed, passes, completed, cardCompleted, steps, running, error, consentRequired,
     membership, membershipError, retryMembershipCheck,
     dispatch, canCreate, canConfirmUser, canMarkCardComplete, markCardComplete, confirmUser, createPass, requestAccessPassConsent, refresh, goToPage,
   } = privateContext;
@@ -156,7 +155,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
                                   />
                                   <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1 }}>
                                     <Button onClick={() => dispatch({ type: "reset" })}>Cancel</Button>
-                                    <Button variant="contained" disabled={!canCreate || running} onClick={() => {
+                                    <Button variant="contained" color="warning" disabled={!canCreate || running} onClick={() => {
                                       logEvent("accessPassCreateButtonClicked", {
                                         actorUserPrincipalName,
                                         targetUserId: user.id,
@@ -180,25 +179,6 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
                                   {userSteps.length === 0 && <StepRow step={{ id: "tap", label: "Create Temporary Access Pass", status: "done" }} />}
                                   <Box sx={{ "& .MuiButton-root": { color: "text.secondary" } }}>
                                     <CopyRow label="New Temporary Access Pass:" value={pass.accessPassValue} masked />
-                                  </Box>
-                                  <Box sx={{ borderLeft: "2px solid", borderColor: "primary.light", pl: 1.25 }}>
-                                    <FormControlLabel
-                                      control={<Checkbox
-                                        id={`access-pass-v2-delivery-${user.id}`} data-id="chkDeliveryConfirmV2"
-                                        checked={!!deliveryConfirmed[user.id]} disabled={running}
-                                        onChange={(event) => dispatch({ type: "delivery-confirmed", userId: user.id, confirmed: event.target.checked })}
-                                      />}
-                                      label={<Box>
-                                        <Typography component="span" color="text.primary">Confirm that the person has signed in and set up their own sign-in method at: </Typography>
-                                        <ExternalLink href="https://mysignins.microsoft.com/" label="Microsoft My Sign-ins">https://mysignins.microsoft.com/</ExternalLink>
-                                      </Box>}
-                                    />
-                                    <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-                                      {isCompleted ? <Typography sx={{ color: "primary.main", fontWeight: 600 }}>Completed</Typography> : (
-                                        <Button variant="contained" disabled={running || !deliveryConfirmed[user.id]}
-                                          onClick={() => dispatch({ type: "mark-complete", userId: user.id })}>Mark Complete</Button>
-                                      )}
-                                    </Box>
                                   </Box>
                                 </>
                               )}
