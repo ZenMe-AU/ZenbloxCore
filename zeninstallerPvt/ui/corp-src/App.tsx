@@ -33,6 +33,7 @@ import AwsSsoStackV2 from "./cards/AwsSsoStackV2/AwsSsoStackV2";
 import AvdGalleryV2 from "./cards/AvdGalleryV2/AvdGalleryV2";
 import PawImageV2 from "./cards/PawImageV2/PawImageV2";
 import PawDeployV2 from "./cards/PawDeployV2/PawDeployV2";
+import ConditionalAccessV2 from "./cards/ConditionalAccessV2/ConditionalAccessV2";
 
 import { withAITracking } from "@microsoft/applicationinsights-react-js";
 import { reactPlugin } from "./monitor/applicationInsights";
@@ -52,6 +53,7 @@ const PROGRESS_CARDS = [
   ["private_zeninstaller_v2", "Private Zeninstaller 2"],
   [GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE.label],
   [GA_CLOUDFRONT_CARD_ID, GA_CLOUDFRONT_STAGE.label],
+  ["conditional_access_v2", "Conditional Access policies"],
 ] as const;
 
 function AppDashboard() {
@@ -209,6 +211,7 @@ function AppDashboard() {
 
               <GaSubscriptionBudget appCtx={appCtxStore} />
               <GaCloudFront appCtx={appCtxStore} />
+              <ConditionalAccessV2 appCtx={appCtxStore} />
 
               {/* ProtoCard: Pass protocard=true in URL to show it at the end of the card list. */}
               {INITIAL_URL_PARAMS.get("protocard") === "true" && <ProtoCard appCtx={appCtxStore} />}
