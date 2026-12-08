@@ -186,6 +186,28 @@ it("reports when the selected manager is already in PrivilegedAccounts", async (
   }
 });
 
+it("asks for a year when a role's PIM policy refuses a permanent eligibility", async () => {
+  mocks.getEntraLicence.mockResolvedValue("p2");
+  mocks.ensureDirectoryRoleEligibility.mockResolvedValue("created");
+  mocks.ensureRbacRoleEligibility.mockImplementation(async (...args: unknown[]) => (args[5] ? "created" : "permanentRefused"));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.usePim).toBe(true));
+    act(() => card().privateContext.removeAdmin(card().privateContext.admins[0].key));
+    await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
+    await act(async () => card().privateContext.run());
+    const yearLong = mocks.ensureRbacRoleEligibility.mock.calls.filter((call) => call[5] === "P365D");
+    expect(yearLong.length).toBeGreaterThan(0);
+    expect(mocks.ensureRbacRoleEligibility).toHaveBeenCalledTimes(yearLong.length * 2);
+    expect(card().privateContext.steps.filter((step) => step.detail?.startsWith("Eligible for one year"))).toHaveLength(yearLong.length);
+    expect(card().privateContext.steps.filter((step) => step.status === "error")).toEqual([]);
+  } finally {
+    await unmount();
+  }
+});
+
 it("uses the corp domain from GitHub once Entra lists it as verified", async () => {
   githubVariables.values = { DNS: "corp.com" };
   const store = createAppContext();

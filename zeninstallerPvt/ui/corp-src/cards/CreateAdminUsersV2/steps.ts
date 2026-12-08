@@ -150,17 +150,25 @@ async function assignGroupRoles(run: AdminUsersRun, ids: Map<string, string>) {
     updateStep(id, "running");
     try {
       const principalId = ids.get(group.name)!;
-      let result: "created" | "exists";
+      let result: "created" | "exists" | "permanentRefused";
+      let forOneYear = false;
       if ("directoryRole" in role) {
         const ensure = eligible ? ensureDirectoryRoleEligibility : ensureDirectoryRoleAssignment;
         result = await ensure(azureAccount, principalId, DIRECTORY_ROLE_IDS[role.directoryRole], tid);
       } else {
         const scope = role.scope === "root" ? `/providers/Microsoft.Management/managementGroups/${tid}` : `/subscriptions/${subscriptionId}`;
-        result = eligible
-          ? await ensureRbacRoleEligibility(azureAccount, scope, principalId, role.azureRole, tid)
-          : await ensureRbacRoleAtScope(azureAccount, scope, principalId, role.azureRole, tid, "Group");
+        if (!eligible) {
+          result = await ensureRbacRoleAtScope(azureAccount, scope, principalId, role.azureRole, tid, "Group");
+        } else {
+          result = await ensureRbacRoleEligibility(azureAccount, scope, principalId, role.azureRole, tid);
+          forOneYear = result === "permanentRefused";
+          // A year is the longest the policy allows unless someone changed it; with a shorter limit this fails too.
+          if (forOneYear) result = await ensureRbacRoleEligibility(azureAccount, scope, principalId, role.azureRole, tid, "P365D");
+        }
       }
-      updateStep(id, result === "exists" ? "skipped" : "done", result === "exists" ? (eligible ? "Already eligible" : "Already assigned") : undefined);
+      const detail = result === "exists" ? (eligible ? "Already eligible" : "Already assigned")
+        : forOneYear ? "Eligible for one year: the role's PIM policy doesn't allow a permanent assignment" : undefined;
+      updateStep(id, result === "exists" ? "skipped" : "done", detail);
     } catch (err) {
       fail(id, err);
     }
