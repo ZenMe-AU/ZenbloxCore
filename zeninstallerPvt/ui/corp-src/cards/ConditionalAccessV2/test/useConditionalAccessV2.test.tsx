@@ -376,6 +376,29 @@ it("lists the privileged accounts without a passkey as a hint that blocks nothin
   }
 });
 
+it("asks for consent to read the user's Entra roles together with the card's own, rather than reporting a missing role", async () => {
+  mocks.hasScopeConsent.mockResolvedValue(false);
+  mocks.ensureCardResourceAccess.mockResolvedValue({
+    missingRoles: null, unregisteredProviders: [], needsElevation: false, missingConsent: ["https://graph.microsoft.com/Policy.ReadWrite.ConditionalAccess"],
+  });
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.access.status).toBe("warning"));
+    // One Grant consent click asks for both.
+    expect(card().privateContext.access.missingConsent).toEqual([
+      "https://graph.microsoft.com/Policy.ReadWrite.ConditionalAccess",
+      "https://graph.microsoft.com/RoleManagement.Read.Directory",
+    ]);
+    expect(card().privateContext.access.missingEntra).toBeNull();
+    expect(mocks.ensureEntraActions).not.toHaveBeenCalled();
+    expect(card().privateContext.canRun).toBe(false);
+  } finally {
+    await unmount();
+  }
+});
+
 it("is an error when a task fails, and retrying it writes only that policy", async () => {
   mocks.createConditionalAccessPolicy.mockRejectedValueOnce(new Error("Graph is down"));
   const store = createAppContext();

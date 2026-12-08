@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getAzureAccessFailureKind, type AzureAccessFailureKind } from "../../logic/azureAccessFailure";
 import { formatAzureAccessError } from "../../api/azureArm";
 import { ensureEntraActions } from "../../api/azureGraph";
-import { ensureScopeConsent } from "../../auth/msal";
+import { ensureScopeConsent, hasScopeConsent } from "../../auth/msal";
 import { scopeResource } from "../../logic/consent";
 import { MissingAccessError } from "../../logic/azureAccess";
 import { ROLE_READ_SCOPES } from "../../config/azureConfig";
@@ -73,10 +73,12 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
   // All four kinds run to the end so every gap shows at once; only a check that can't run throws.
   const findGaps = useCallback(async (account: NonNullable<AzureTarget["azureAccount"]>, subscription: string, tenant?: string): Promise<Gaps> => {
     const request = JSON.parse(requestKey) as CardResourceAccessRequest;
+    // Unreadable roles are a consent gap.
+    const rolesReadable = !request.entraRoles.length || await hasScopeConsent(account, ROLE_READ_SCOPES, tenant);
     // Azure and Entra are asked at once.
     const [found, missingEntra] = await Promise.all([
       ensureCardResourceAccess(account, subscription, request, tenant),
-      request.entraRoles.length
+      request.entraRoles.length && rolesReadable
         ? ensureEntraActions(account, request.entraRoles, tenant).then(() => null, (err: unknown) => {
           if (err instanceof MissingAccessError) return formatMissingEntraRolesError(err);
           throw err;
@@ -85,7 +87,7 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
     ]);
     return {
       missingRoles: found?.missingRoles ?? null, missingEntra, unregisteredProviders: found?.unregisteredProviders ?? [],
-      missingConsent: found?.missingConsent ?? [], needsElevation: found?.needsElevation ?? false,
+      missingConsent: [...found?.missingConsent ?? [], ...(rolesReadable ? [] : ROLE_READ_SCOPES)], needsElevation: found?.needsElevation ?? false,
     };
   }, [requestKey]);
 
@@ -170,17 +172,12 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
     const scopes = missingConsent.filter((scope) => scopeResource(scope) === scopeResource(missingConsent[0]));
     void ensureScopeConsent(azureAccount, scopes, tenantId).then((redirecting) => redirecting || rerun(), reportFailure);
   };
-  // Recheck is a click, so it may redirect to grant the Entra role read scope; the automatic check stays silent.
-  const retry = () => {
-    if (!request.entraRoles.length || !azureAccount) return rerun();
-    void ensureScopeConsent(azureAccount, ROLE_READ_SCOPES, tenantId).then((redirecting) => redirecting || rerun(), reportFailure);
-  };
   const warning = current ? gapsMessage(current) : "";
   return {
     ...access,
     // A gap is a warning: the card stays blocked until it's fixed, but nothing failed. A check that couldn't run is an error.
     ...(currentFailure ? { status: "error" as const, error: currentFailure } : warning ? { status: "warning" as const, error: warning } : {}),
-    retry,
+    retry: rerun,
     check,
     reportFailure,
     missingRoles,

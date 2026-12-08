@@ -34,7 +34,7 @@ vi.mock("../../../hooks/util/useAzureAccessCheck", async (importOriginal) => ({
   ...await importOriginal<object>(),
   ensureCardResourceAccess,
 }));
-vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), ensureScopeConsent: vi.fn(async () => false) }));
+vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), ensureScopeConsent: vi.fn(async () => false), hasScopeConsent: vi.fn(async () => true) }));
 vi.mock("../../../hooks/util/useAzureCardAccessV2", async (importOriginal) => ({
   ...await importOriginal<object>(),
   useCardResourceAccessV2: () => ({ status: "ready", check: vi.fn(), reportFailure: vi.fn(), retry: vi.fn() }),
