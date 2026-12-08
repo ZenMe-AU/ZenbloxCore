@@ -17,6 +17,7 @@ import {
   getUserByUpn,
   getUserManagerId,
   isGroupMember,
+  removeGroupMember,
   setUserManager,
   updateUser,
   type AdminAccount,
@@ -26,7 +27,7 @@ import {
 import { ensureRbacRoleAtScope, ensureRbacRoleEligibility } from "../../api/azureArm";
 import { generateRandomPassword } from "../../logic/password";
 import type { AzureAccount, SetupStep } from "../../types";
-import { ADMIN_GROUPS, PRIVILEGED_ACCOUNT_GROUPS, PRIVILEGED_GROUP, USER_ACCOUNT_GROUPS, roleLabel, type AdminGroupName, type RoleTarget } from "./config";
+import { ADMIN_GROUPS, BREAK_GLASS_GROUP, PRIVILEGED_ACCOUNT_GROUPS, PRIVILEGED_GROUP, USER_ACCOUNT_GROUPS, roleLabel, type AdminGroupName, type RoleTarget } from "./config";
 import { byManager, resolveAdmin, type AdminRow, type CreatedAdmin, type FoundAccount } from "./logic";
 
 // What the run works on; the card hook runs only once all of it is there.
@@ -37,6 +38,7 @@ export type AdminUsersInput = {
   admins: AdminRow[];
   defaultDomain: string;
   signedInUser: EntraUser;
+  breakGlass: { add: EntraUser[]; remove: EntraUser[] }; // Member changes the card showed.
   roleTarget: RoleTarget;
   usePim: boolean;
   takenUpns: ReadonlyMap<string, FoundAccount>; // Accounts Entra already has under the rows' UPNs; a confirmed one is updated, not created.
@@ -75,6 +77,8 @@ function roleStepsOf({ roleTarget, usePim }: AdminUsersInput) {
   );
 }
 
+const who = (users: EntraUser[]) => (users.length === 1 ? users[0].userPrincipalName : `${users.length} accounts`);
+
 // The checklist, in the order the run goes.
 export function adminUsersSteps(input: AdminUsersInput): { id: string; label: string }[] {
   const accounts = accountsOf(input);
@@ -85,6 +89,8 @@ export function adminUsersSteps(input: AdminUsersInput): { id: string; label: st
   return [
     { id: "groups", label: "Create the security groups" },
     ...(NESTED ? [{ id: "nesting", label: "Nest the groups" }] : []),
+    ...(input.breakGlass.add.length ? [{ id: "break-glass", label: `Add ${who(input.breakGlass.add)} to ${BREAK_GLASS_GROUP}` }] : []),
+    ...(input.breakGlass.remove.length ? [{ id: "break-glass-remove", label: `Remove ${who(input.breakGlass.remove)} from ${BREAK_GLASS_GROUP}` }] : []),
     ...roleStepsOf(input).map(({ id, label }) => ({ id, label })),
     { id: "fido2", label: "Allow passkey (FIDO2) sign-in" },
     ...accounts.map((acc) => ({ id: `${acc.kind}:${acc.a.key}`, label: `${reused(acc.upn, acc.a) ? "Update" : "Create"} ${acc.upn}` })),
@@ -98,6 +104,7 @@ export async function runAdminUsers(run: AdminUsersRun): Promise<CreatedAdmin[]>
   const ids = await createGroups(run);
   if (!ids) return []; // Every later step needs the group ids.
   await nestGroups(run, ids);
+  await updateBreakGlassMembers(run, ids);
   await assignGroupRoles(run, ids);
   await allowFido2(run);
   return createAccounts(run, ids);
@@ -141,6 +148,32 @@ async function nestGroups({ azureAccount, tenantId: tid, updateStep, fail }: Adm
     updateStep("nesting", added ? "done" : "skipped", added ? undefined : "Already nested");
   } catch (err) {
     fail("nesting", err);
+  }
+}
+
+// Members added by someone else stay.
+async function updateBreakGlassMembers({ azureAccount, tenantId: tid, breakGlass, updateStep, fail }: AdminUsersRun, ids: Map<string, string>) {
+  const groupId = ids.get(BREAK_GLASS_GROUP)!;
+  const changes = [
+    { stepId: "break-glass", users: breakGlass.add, member: true, change: addGroupMember, changed: "Added", unchanged: "Already" },
+    { stepId: "break-glass-remove", users: breakGlass.remove, member: false, change: removeGroupMember, changed: "Removed", unchanged: "No longer" },
+  ];
+  for (const { stepId, users, member, change, changed, unchanged } of changes) {
+    if (!users.length) continue;
+    updateStep(stepId, "running");
+    try {
+      const done: string[] = [];
+      for (const user of users) {
+        if ((await isGroupMember(azureAccount, groupId, user.id, tid)) === member) continue;
+        await change(azureAccount, groupId, user.id, tid);
+        done.push(user.userPrincipalName);
+      }
+      const several = users.length > 1;
+      if (!done.length) updateStep(stepId, "skipped", several ? `${unchanged} members` : `${unchanged} a member`);
+      else updateStep(stepId, "done", several ? `${changed} ${done.join(", ")}` : undefined);
+    } catch (err) {
+      fail(stepId, err);
+    }
   }
 }
 

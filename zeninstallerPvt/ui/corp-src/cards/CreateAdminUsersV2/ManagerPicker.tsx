@@ -81,3 +81,36 @@ export default function ManagerPicker({ label, self, privileged, value, fallback
     />
   );
 }
+
+// Picks any number of Entra users.
+export function MemberPicker({ label, value, signedInUser, search, onChange, disabled }: {
+  label: string;
+  value: EntraUser[];
+  signedInUser: EntraUser | null; // Always offered.
+  search: (query: string) => Promise<EntraUser[]>;
+  onChange: (users: EntraUser[]) => void;
+  disabled: boolean;
+}) {
+  const { setQuery, foundUsers } = useUserSearch(search);
+  const text = (user: EntraUser) => `${user.displayName} (${user.userPrincipalName})`;
+  const others = [...value, ...foundUsers.filter((user) => !value.some((picked) => picked.id === user.id))].filter((user) => user.id !== signedInUser?.id);
+  return (
+    <Autocomplete
+      multiple
+      size="small"
+      options={[...(signedInUser ? [signedInUser] : []), ...others]}
+      value={value}
+      onChange={(_, users) => onChange(users)}
+      onInputChange={(_, text, reason) => setQuery(reason === "input" ? text : "")}
+      groupBy={(user) => (user.id === signedInUser?.id ? "Signed-in user" : "Entra users")}
+      getOptionLabel={text}
+      isOptionEqualToValue={(option, picked) => option.id === picked.id}
+      // Entra already matched the found users.
+      filterOptions={(shown, { inputValue }) => shown.filter((user) => user.id !== signedInUser?.id || text(user).toLowerCase().includes(inputValue.trim().toLowerCase()))}
+      filterSelectedOptions
+      noOptionsText="Type a name or UPN to search Entra"
+      disabled={disabled}
+      renderInput={(params) => <TextField {...params} placeholder="Search Entra users" inputProps={{ ...params.inputProps, "aria-label": label, "data-sensitive": true }} />}
+    />
+  );
+}

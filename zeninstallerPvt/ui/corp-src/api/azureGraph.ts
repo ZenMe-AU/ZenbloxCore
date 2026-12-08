@@ -1197,3 +1197,13 @@ export async function ensureEntraActions(account: AzureAccount, actions: readonl
     throw new MissingAccessError("Missing required Microsoft Entra permissions.", missing);
   }
 }
+
+export async function listGroupUsers(account: AzureAccount, groupId: string, overrideTenantId?: string): Promise<EntraUser[]> {
+  const token = await getToken(account, GROUPS_SCOPES, overrideTenantId);
+  const data = await gFetch(token, GRAPH, `/groups/${groupId}/members/microsoft.graph.user?$select=id,displayName,userPrincipalName&$top=999`);
+  return (data?.value ?? []).map((user: { id: string; displayName?: string; userPrincipalName: string }) => ({
+    id: user.id,
+    displayName: user.displayName ?? user.userPrincipalName,
+    userPrincipalName: user.userPrincipalName,
+  }));
+}
