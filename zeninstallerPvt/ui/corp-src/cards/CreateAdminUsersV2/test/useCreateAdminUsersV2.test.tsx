@@ -1,0 +1,269 @@
+/**
+ * @license SPDX-FileCopyrightText: © 2026 Zenme Pty Ltd <info@zenme.com.au>
+ * @license SPDX-License-Identifier: MIT
+ */
+
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
+import { createAppContext } from "../../../appContext";
+import { canLifecycleTransition, cardId } from "../stateMachine";
+import { useCreateAdminUsersV2, type UseCreateAdminUsersV2 } from "../useCreateAdminUsersV2";
+
+const { mocks, githubVariables } = vi.hoisted(() => ({
+  mocks: {
+    getGroupByName: vi.fn(),
+    createGroup: vi.fn(),
+    isGroupMember: vi.fn(),
+    addGroupMember: vi.fn(),
+    ensureDirectoryRoleAssignment: vi.fn(),
+    ensureDirectoryRoleEligibility: vi.fn(),
+    ensureFido2Enabled: vi.fn(),
+    ensureRbacRoleEligibility: vi.fn(),
+    ensureRbacRoleAtScope: vi.fn(),
+    getUserByUpn: vi.fn(),
+    createUser: vi.fn(),
+    getEntraLicence: vi.fn(),
+    listVerifiedDomainsViaOrganization: vi.fn(),
+    listAdminPairs: vi.fn(),
+    getUserManagerId: vi.fn(),
+    setUserManager: vi.fn(),
+    updateUser: vi.fn(),
+    listUsersByEmployeeId: vi.fn(),
+    getSignedInUser: vi.fn(),
+    ensureCardResourceAccess: vi.fn(),
+  },
+  // The corp domain comes from the GitHub environment's variables.
+  githubVariables: { values: {} as Record<string, string> },
+}));
+
+vi.mock("../../../api/azureGraph", () => ({ ...mocks, searchUsers: vi.fn() }));
+vi.mock("../../../hooks/util/useAzureAccessCheck", async (importOriginal) => ({ ...await importOriginal<object>(), ensureCardResourceAccess: mocks.ensureCardResourceAccess }));
+vi.mock("../../../api/azureArm", async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  ensureRbacRoleAtScope: mocks.ensureRbacRoleAtScope,
+  ensureRbacRoleEligibility: mocks.ensureRbacRoleEligibility,
+}));
+vi.mock("../../../config/azureConfig", async (importOriginal) => ({ ...await importOriginal<object>(), AZURE_CLIENT_ID: "this-app" }));
+vi.mock("../../../logic/password", () => ({ generateRandomPassword: () => "pw" }));
+vi.mock("../../../hooks/useGithubVariablesV2", () => ({
+  useGithubVariablesV2: () => ({ values: githubVariables.values, loading: false, target: null }),
+}));
+
+async function render(store: ReturnType<typeof createAppContext>) {
+  let latest: UseCreateAdminUsersV2 | undefined;
+  const states: string[] = [];
+  function Harness() {
+    latest = useCreateAdminUsersV2(store);
+    states.push(latest.baseCardContext.stateMachine!.currentState);
+    return null;
+  }
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>));
+  return { card: () => latest!, states, unmount: () => act(async () => root.unmount()) };
+}
+
+function completePrerequisites(store: ReturnType<typeof createAppContext>) {
+  const complete = { currentBaseCardStatus: "complete", currentStatus: "complete" } as const;
+  store.update("azure_login_v2", { ...complete, title: "Azure login 2", azureTenantId: "tenant-1", azureAccount: { homeAccountId: "home-1", tenantId: "tenant-1" } as never });
+  store.update("azure_subscription_v2", { ...complete, title: "Subscription 2", azureSubscription: { id: "sub-1", displayName: "Sub", tenantId: "tenant-1" } });
+}
+
+const ann = { givenName: "Ann", surname: "Lee", mobile: "+61 400 000 001", employeeId: "E001" };
+
+// Every move the derived lifecycle makes in any test is one the state graph lists.
+let warn: MockInstance<typeof console.warn>;
+beforeEach(() => {
+  vi.clearAllMocks();
+  warn = vi.spyOn(console, "warn");
+  githubVariables.values = {};
+  mocks.ensureCardResourceAccess.mockResolvedValue(undefined);
+  // Only PrivilegedAccounts is missing; created groups exist from then on.
+  const existing = new Set(["PrivilegedAccountApproved", "ResourceGroupDeployer"]);
+  mocks.getGroupByName.mockImplementation(async (_account, name: string) => (existing.has(name) ? { id: `id-${name}`, displayName: name, description: "" } : null));
+  mocks.createGroup.mockImplementation(async (_account, params: { displayName: string }) => {
+    existing.add(params.displayName);
+    return { id: `id-${params.displayName}`, displayName: params.displayName, description: "" };
+  });
+  mocks.isGroupMember.mockResolvedValue(false);
+  mocks.addGroupMember.mockResolvedValue(undefined);
+  mocks.ensureDirectoryRoleAssignment.mockResolvedValue("created");
+  mocks.ensureRbacRoleAtScope.mockResolvedValue("exists");
+  mocks.ensureFido2Enabled.mockResolvedValue(true);
+  mocks.getUserByUpn.mockResolvedValue(null);
+  mocks.createUser.mockImplementation(async (_account, params: { userPrincipalName: string }) => ({ id: `u-${params.userPrincipalName}`, userPrincipalName: params.userPrincipalName }));
+  mocks.getEntraLicence.mockResolvedValue("p1");
+  mocks.listVerifiedDomainsViaOrganization.mockResolvedValue([
+    { name: "corp.onmicrosoft.com", isDefault: true, isInitial: true },
+    { name: "corp.com", isDefault: false, isInitial: false },
+  ]);
+  mocks.listAdminPairs.mockResolvedValue([]);
+  mocks.getUserManagerId.mockResolvedValue(null);
+  mocks.setUserManager.mockResolvedValue(undefined);
+  mocks.listUsersByEmployeeId.mockResolvedValue([]);
+  mocks.getSignedInUser.mockResolvedValue({ id: "me", displayName: "Max Ng", userPrincipalName: "max@corp.com" });
+});
+afterEach(() => {
+  const offGraph = warn.mock.calls.filter(([message]) => String(message).includes("is not in stateGraph"));
+  warn.mockRestore();
+  expect(offGraph).toEqual([]);
+});
+
+it("returns the two-key card shape and stays blocked until Azure login 2 and the subscription are complete", async () => {
+  const store = createAppContext();
+  const { card, unmount } = await render(store);
+  try {
+    expect(Object.keys(card())).toEqual(["baseCardContext", "privateContext"]);
+    expect(card().baseCardContext).toMatchObject({ cardId, lifecycle: "blocked" });
+    expect(card().baseCardContext.unmetCardPrerequisites).toEqual(["azure_login_v2", "azure_subscription_v2"]);
+    expect(card().privateContext.canRun).toBe(false);
+    expect(mocks.getGroupByName).not.toHaveBeenCalled();
+  } finally {
+    await unmount();
+  }
+});
+
+it("draws blocked → checking → ready → running → complete, and never runs from error", () => {
+  expect(canLifecycleTransition("blocked", "checking")).toBe(true);
+  expect(canLifecycleTransition("checking", "complete")).toBe(true); // Every group is already there.
+  expect(canLifecycleTransition("ready", "running")).toBe(true);
+  expect(canLifecycleTransition("running", "complete")).toBe(true);
+  expect(canLifecycleTransition("complete", "running")).toBe(true); // More admins.
+  expect(canLifecycleTransition("checking", "running")).toBe(false); // The run waits for the check.
+  expect(canLifecycleTransition("error", "running")).toBe(false); // Start over first.
+  expect(canLifecycleTransition("complete", "blocked")).toBe(true);
+});
+
+it("checks Entra, creates the missing group and an admin, then is complete", async () => {
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, states, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "1 of 3 groups missing" }));
+    expect(states).toContain("checking");
+    // No DNS variable: new accounts use the tenant's primary domain.
+    expect(card().privateContext.defaultDomain).toBe("corp.onmicrosoft.com");
+    act(() => card().privateContext.updateAdmin(card().privateContext.admins[0].key, ann));
+    await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
+
+    await act(async () => card().privateContext.run());
+    expect(card().privateContext.steps.filter((step) => step.status === "error")).toEqual([]);
+    expect(mocks.createGroup).toHaveBeenCalledTimes(1);
+    expect(mocks.createUser.mock.calls.map((call) => call[1].userPrincipalName)).toEqual(["Ann.Lee@corp.onmicrosoft.com", "adm_Ann.Lee@corp.onmicrosoft.com"]);
+    expect(mocks.addGroupMember).toHaveBeenCalledWith(expect.anything(), "id-PrivilegedAccounts", "me", "tenant-1");
+    expect(card().privateContext.steps.find((step) => step.label === "Create Ann.Lee@corp.onmicrosoft.com")?.detail)
+      .toContain("added Max Ng to PrivilegedAccounts");
+    expect(card().privateContext.steps.find((step) => step.label === "Create adm_Ann.Lee@corp.onmicrosoft.com")?.detail)
+      .not.toContain("added Max Ng to PrivilegedAccounts");
+    await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "complete", summary: "Admin groups are in Entra" }));
+    expect(card().privateContext.admins).toEqual([]);
+    expect(card().privateContext.waitingAdmins.map((admin) => admin.status)).toEqual(["preparing"]);
+    expect(store.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "complete" });
+  } finally {
+    await unmount();
+  }
+});
+
+it("reports when the selected manager is already in PrivilegedAccounts", async () => {
+  mocks.isGroupMember.mockImplementation(async (_account, groupId: string, memberId: string) => groupId === "id-PrivilegedAccounts" && memberId === "manager");
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext.lifecycle).toBe("ready"));
+    act(() => card().privateContext.updateAdmin(card().privateContext.admins[0].key, {
+      ...ann, manager: { kind: "entra", id: "manager", displayName: "Other Manager", userPrincipalName: "manager@corp.com" },
+    }));
+    await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
+    await act(async () => card().privateContext.run());
+    expect(card().privateContext.steps.find((step) => step.label === "Create Ann.Lee@corp.onmicrosoft.com")?.detail)
+      .toContain("Other Manager already a member of PrivilegedAccounts");
+    expect(mocks.addGroupMember).not.toHaveBeenCalledWith(expect.anything(), "id-PrivilegedAccounts", "manager", "tenant-1");
+  } finally {
+    await unmount();
+  }
+});
+
+it("uses the corp domain from GitHub once Entra lists it as verified", async () => {
+  githubVariables.values = { DNS: "corp.com" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  store.update("github_login_v2", { currentBaseCardStatus: "complete", currentStatus: "complete", title: "GitHub login 2", githubAccount: null, githubToken: { reveal: () => "token" } as never, githubMode: "direct" });
+  store.update("repo_v2", { currentBaseCardStatus: "complete", currentStatus: "complete", title: "Repo 2", githubRepository: { account: { login: "org", id: 1 }, repository: { id: 2, name: "repo" }, environment: { id: 3, name: "dev" } } as never });
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.defaultDomain).toBe("corp.com"));
+  } finally {
+    await unmount();
+  }
+});
+
+it("is an error when a step fails, and Start over leaves it without running again", async () => {
+  mocks.createGroup.mockRejectedValueOnce(new Error("Insufficient privileges"));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext.lifecycle).toBe("ready"));
+    act(() => card().privateContext.removeAdmin(card().privateContext.admins[0].key));
+    await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
+    await act(async () => card().privateContext.run());
+    expect(card().baseCardContext).toMatchObject({ lifecycle: "error", summary: "Failed: Create the security groups" });
+    expect(card().privateContext.steps.find((step) => step.id === "groups")).toMatchObject({ status: "error", detail: "Insufficient privileges" });
+    expect(card().privateContext.canRun).toBe(false);
+
+    act(() => card().privateContext.reset());
+    await vi.waitFor(() => expect(card().baseCardContext.lifecycle).toBe("ready"));
+    expect(card().privateContext.canRun).toBe(true);
+  } finally {
+    await unmount();
+  }
+});
+
+it("is complete straight from the check when every group is already in Entra", async () => {
+  mocks.getGroupByName.mockImplementation(async (_account, name: string) => ({ id: `id-${name}`, displayName: name, description: "" }));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, states, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext.lifecycle).toBe("complete"));
+    expect(states).toContain("checking");
+    expect(states).not.toContain("ready");
+  } finally {
+    await unmount();
+  }
+});
+
+it("goes back to ready when a user account is started once the groups are in Entra, and is complete again once it's created", async () => {
+  mocks.getGroupByName.mockImplementation(async (_account, name: string) => ({ id: `id-${name}`, displayName: name, description: "" }));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    // The empty row the card starts with isn't an account to add.
+    await vi.waitFor(() => expect(card().baseCardContext.lifecycle).toBe("complete"));
+    act(() => card().privateContext.updateAdmin(card().privateContext.admins[0].key, ann));
+    expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "1 user account to add" });
+    await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
+    await act(async () => card().privateContext.run());
+    await vi.waitFor(() => expect(card().baseCardContext.lifecycle).toBe("complete"));
+  } finally {
+    await unmount();
+  }
+});
+
+it("asks for consent rather than failing when Entra can't be read without it", async () => {
+  mocks.listAdminPairs.mockRejectedValue(new Error("AADSTS65001: consent_required"));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.consentRequired).toBe(true));
+    expect(card().privateContext.error).toBeNull();
+    expect(card().baseCardContext.lifecycle).not.toBe("error");
+  } finally {
+    await unmount();
+  }
+});

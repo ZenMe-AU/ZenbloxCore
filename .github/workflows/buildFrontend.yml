@@ -41,22 +41,29 @@ jobs:
 
       - uses: pnpm/setup@v2
         with:
-          runtime: node@22
+          runtime: node@^24.22.1
           install: false
 
       - name: Install dependencies
         working-directory: ${{ env.FRONTEND_DIR }}
         run: pnpm install --frozen-lockfile
 
-      # Vite bakes these into the bundle, so the environment's values decide what the site talks to.
+      - name: set environment variables
+        shell: bash
+        env:
+          ALL_VARS: ${{ toJSON(vars) }}
+        run: |
+          # The heredoc form is what survives a value that contains newlines, such as a pasted key.
+          jq -r --arg keys "$VITE_KEYS" \
+            'with_entries(select(.key | IN(($keys | split(" "))[]))) | to_entries[]
+             | "\(.key)<<__VAR__\n\(.value)\n__VAR__"' <<< "$ALL_VARS" >> "$GITHUB_ENV"
+          jq -r --arg keys "$VITE_KEYS" \
+            'with_entries(select(.key | IN(($keys | split(" "))[]))) | keys[] | "  \(.)"' <<< "$ALL_VARS"
+
+      # Vite bakes them into the bundle, so the environment's values decide what the site talks to.
       - name: Build the static site
         working-directory: ${{ env.FRONTEND_DIR }}
         run: pnpm run build
-        env:
-          VITE_API_URL: ${{ vars.VITE_API_URL }}
-          VITE_AZURE_CLIENT_ID: ${{ vars.VITE_AZURE_CLIENT_ID }}
-          VITE_GITHUB_CLIENT_ID: ${{ vars.VITE_GITHUB_CLIENT_ID }}
-          VITE_APPINSIGHTS_CONNECTION_STRING: ${{ vars.VITE_APPINSIGHTS_CONNECTION_STRING }}
 
       # The card uploads whatever is in here blob by blob, so the zip root must be the site root.
       - name: Upload the site
@@ -102,3 +109,16 @@ jobs:
           dir: frontend
           state: success
           payload: ${{ steps.report.outputs.payload }}
+
+      # Publish a failure report so the frontend card can show and link the actual failed run.
+      - name: Record build failure
+        if: ${{ failure() }}
+        uses: ./.github/actions/record-deployment
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          environment: ${{ inputs.github_env_name }}
+          ref: ${{ github.ref_name }}
+          kind: build
+          dir: frontend-failure
+          state: failure
+          payload: '{"runId": "${{ github.run_id }}"}'

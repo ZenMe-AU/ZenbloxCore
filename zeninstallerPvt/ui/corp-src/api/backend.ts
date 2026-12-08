@@ -15,6 +15,7 @@ import type { RemoteLoginDispatch } from "./github";
 import { REMOTE_TERMINAL_TTL_SECONDS } from "../config/remoteTerminal";
 import { ARM_SCOPES } from "../config/azureConfig";
 import type { SessionCredentials } from "../logic/remoteTerminal";
+import { githubResponseError } from "./githubError";
 
 const url = import.meta.env.VITE_API_URL;
 export const BACKEND_CONFIGURED = !!url;
@@ -33,10 +34,11 @@ export const MS_TOKEN_HEADER = "Zb.Msal.Authorization";
 // msScopes says this endpoint authorises against the Microsoft identity; the scopes decide which
 // token, so the caller names them rather than handing one over.
 export type AuthedInit = RequestInit & { msScopes?: string[] };
+type GithubAuth = { token: string; expiryEvent: string };
 
-export async function fetchWithAuth(input: string, init: AuthedInit = {}): Promise<Response> {
+export async function fetchWithAuth(input: string, init: AuthedInit = {}, githubAuth?: GithubAuth): Promise<Response> {
   const { msScopes, ...requestInit } = init;
-  const token = getStoredToken(GITHUB_TOKEN_KEYS);
+  const token = githubAuth ? githubAuth.token : getStoredToken(GITHUB_TOKEN_KEYS);
   const headers: Record<string, string> = {
     ...((requestInit.headers as Record<string, string>) ?? {}),
     ...(token ? { [GH_TOKEN_HEADER]: `Bearer ${token}` } : {}),
@@ -45,7 +47,7 @@ export async function fetchWithAuth(input: string, init: AuthedInit = {}): Promi
   };
   const res = await fetch(input, { ...requestInit, headers });
   // A Microsoft 401 says nothing about the GitHub session, and this event is what marks it expired.
-  if (res.status === 401 && !msScopes) window.dispatchEvent(new CustomEvent("auth:session-expired"));
+  if (res.status === 401 && !msScopes) window.dispatchEvent(new CustomEvent(githubAuth?.expiryEvent ?? "auth:session-expired"));
   return res;
 }
 
@@ -74,10 +76,17 @@ export async function verifyAuth(): Promise<{ login: string }> {
   return data.user;
 }
 
+export async function verifyAuthWithToken(token: string, expiryEvent: string): Promise<{ login: string }> {
+  const res = await fetchWithAuth(`${url}/getUser`, {}, { token, expiryEvent });
+  if (!res.ok) throw new Error("Unauthorized");
+  const data = await res.json();
+  return data.user;
+}
+
 // ─── Orgs & Repos ─────────────────────────────────────────────────────────────
 
-export async function fetchOrgList(): Promise<Account[]> {
-  const [userRes, orgsRes] = await Promise.all([fetchWithAuth(`${url}/getUser`), fetchWithAuth(`${url}/getOrgs`)]);
+export async function fetchOrgList(githubAuth?: GithubAuth): Promise<Account[]> {
+  const [userRes, orgsRes] = await Promise.all([fetchWithAuth(`${url}/getUser`, {}, githubAuth), fetchWithAuth(`${url}/getOrgs`, {}, githubAuth)]);
   if (!userRes.ok) throw new Error(`Failed to fetch user: ${userRes.status}`);
   if (!orgsRes.ok) throw new Error(`Failed to fetch orgs: ${orgsRes.status}`);
   const [userData, orgsData] = await Promise.all([userRes.json(), orgsRes.json()]);
@@ -91,9 +100,9 @@ export async function fetchOrgList(): Promise<Account[]> {
   ];
 }
 
-export async function fetchRepos(account: Account): Promise<Repo[]> {
+export async function fetchRepos(account: Account, githubAuth?: GithubAuth): Promise<Repo[]> {
   const params = new URLSearchParams({ owner: account.login, type: account.type });
-  const res = await fetchWithAuth(`${url}/getRepos?${params}`);
+  const res = await fetchWithAuth(`${url}/getRepos?${params}`, {}, githubAuth);
   if (!res.ok) throw new Error(`Failed to fetch repos: ${res.status}`);
   const data = await res.json();
   return data.repoList || [];
@@ -101,9 +110,9 @@ export async function fetchRepos(account: Account): Promise<Repo[]> {
 
 // ─── Template ─────────────────────────────────────────────────────────────────
 
-export async function checkTemplate(account: Account, repo: string): Promise<{ isTemplate: boolean; templateName: string }> {
+export async function checkTemplate(account: Account, repo: string, githubAuth?: GithubAuth): Promise<{ isTemplate: boolean; templateName: string }> {
   const params = new URLSearchParams({ owner: account.login, repo, type: account.type });
-  const res = await fetchWithAuth(`${url}/checkTemplate?${params}`);
+  const res = await fetchWithAuth(`${url}/checkTemplate?${params}`, {}, githubAuth);
   if (!res.ok) throw new Error(`Failed to check template: ${res.status}`);
   return res.json();
 }
@@ -117,7 +126,8 @@ export async function generateRepo(
   includeAllBranch: boolean,
   createEnvs: boolean,
   templateRepo?: string,
-  validEnvs?: readonly string[]
+  validEnvs?: readonly string[],
+  githubAuth?: GithubAuth,
 ): Promise<{
   repo: Repo;
   envSuccess: boolean;
@@ -135,28 +145,28 @@ export async function generateRepo(
       templateRepo,
       envNames: validEnvs,
     }),
-  });
-  if (!res.ok) throw new Error(`Failed to clone repo: ${res.status}`);
+  }, githubAuth);
+  if (!res.ok) throw await githubResponseError(res, `Could not clone repository "${account.login}/${targetName}"`);
   const data = await res.json();
   return { repo: data.data, envSuccess: data.envSuccess, results: data.results };
 }
 
 // ─── Branches ─────────────────────────────────────────────────────────────────
 
-export async function fetchBranches(account: Account, repo: string): Promise<Branch[]> {
+export async function fetchBranches(account: Account, repo: string, githubAuth?: GithubAuth): Promise<Branch[]> {
   const params = new URLSearchParams({ owner: account.login, repo, type: account.type });
-  const res = await fetchWithAuth(`${url}/getBranches?${params}`);
-  if (!res.ok) throw new Error(`Failed to fetch branches: ${res.status}`);
+  const res = await fetchWithAuth(`${url}/getBranches?${params}`, { cache: "no-store" }, githubAuth);
+  if (!res.ok) throw await githubResponseError(res, "Failed to fetch branches");
   const data = await res.json();
   return data.branches || [];
 }
 
-export async function createBranch(account: Account, repo: string, branchName: string, sourceBranch: string): Promise<Branch> {
+export async function createBranch(account: Account, repo: string, branchName: string, sourceBranch: string, githubAuth?: GithubAuth): Promise<Branch> {
   const res = await fetchWithAuth(`${url}/createBranch`, {
     method: "POST",
     body: JSON.stringify({ owner: account.login, type: account.type, repo, branch: branchName, source: sourceBranch }),
-  });
-  if (!res.ok) throw new Error(`Failed to create branch: ${res.status}`);
+  }, githubAuth);
+  if (!res.ok) throw await githubResponseError(res, `Failed to create branch "${branchName}"`);
   const data = await res.json();
   return data.branch;
 }
@@ -183,9 +193,9 @@ export async function fetchRuns(account: Account, repo: string, headSha: string)
 
 // ─── GitHub Environments ──────────────────────────────────────────────────────
 
-export async function fetchEnvs(account: Account, repo: string): Promise<GhEnv[]> {
+export async function fetchEnvs(account: Account, repo: string, githubAuth?: GithubAuth): Promise<GhEnv[]> {
   const params = new URLSearchParams({ owner: account.login, repo, type: account.type });
-  const res = await fetchWithAuth(`${url}/getEnvs?${params}`);
+  const res = await fetchWithAuth(`${url}/getEnvs?${params}`, {}, githubAuth);
   if (!res.ok) throw new Error(`Failed to fetch envs: ${res.status}`);
   const data = await res.json();
   return data.envList || [];
@@ -335,7 +345,7 @@ export async function setOidcImmutableSubject(account: Account, repo: string): P
 
 // ─── Workflow ─────────────────────────────────────────────────────────────────
 
-export async function triggerWorkflow(account: Account, repo: string, workflowId: string, githubEnvName: string, ref: string) {
+export async function triggerWorkflow(account: Account, repo: string, workflowId: string, githubEnvName: string, ref: string, dir?: string) {
   const res = await fetchWithAuth(`${url}/triggerActions`, {
     method: "POST",
     body: JSON.stringify({
@@ -345,6 +355,7 @@ export async function triggerWorkflow(account: Account, repo: string, workflowId
       workflow_id: workflowId,
       ref,
       github_env_name: githubEnvName,
+      dir,
     }),
   });
   if (!res.ok) throw new Error(`Failed to trigger workflow: ${res.status}`);

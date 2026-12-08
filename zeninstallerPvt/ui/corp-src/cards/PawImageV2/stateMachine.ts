@@ -1,0 +1,90 @@
+/**
+ * @license SPDX-FileCopyrightText: © 2026 Zenme Pty Ltd <info@zenme.com.au>
+ * @license SPDX-License-Identifier: MIT
+ */
+
+import type { AppContextCardId } from "../../appContext";
+import type { BaseCardContext, BaseCardState, BaseCardStateGraph, BaseCardStateMachine, Lifecycle as BaseCardLifecycle } from "../../components/basecardlifecycle";
+import { PRIVAVD_IMAGE_TITLE } from "./config";
+
+export const cardId = "paw_image_v2" as const;
+export const avdGalleryCardId = "avd_gallery_v2" satisfies BaseCardContext["cardId"];
+export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["cardId"];
+export const repoCardId = "repo_v2" satisfies BaseCardContext["cardId"];
+export const azureLoginCardId = "azure_login_v2" satisfies BaseCardContext["cardId"];
+
+declare module "../../appContext" {
+  interface SharedCardDataById {
+    [cardId]: Record<never, never>;
+  }
+}
+
+export const initialCardContext = {
+  cardId,
+  title: PRIVAVD_IMAGE_TITLE,
+  prerequisiteIds: [avdGalleryCardId],
+} satisfies Omit<BaseCardContext, "lifecycle">;
+
+export type Lifecycle = "loading" | "blocked" | "configure" | "ready" | "action" | "complete" | "error";
+
+export type State = BaseCardState<Lifecycle> & {
+  baseCardContext: Omit<BaseCardContext<Lifecycle>, "lifecycle"> & {
+    unmetCardPrerequisites: AppContextCardId[];
+  };
+};
+
+export type Event = {
+  type: "sync";
+  lifecycle: Lifecycle;
+  unmetCardPrerequisites: AppContextCardId[];
+};
+
+export const stateGraph = {
+  loading: { label: "Loading image build status", baseCardLifecycle: "loading", transitions: ["blocked", "configure", "ready", "action", "complete", "error"] },
+  blocked: { label: "Waiting for PAW image gallery", baseCardLifecycle: "blocked", transitions: ["loading", "configure", "ready", "action", "complete", "error"] },
+  // A setting the workflow reads isn't saved to GitHub yet: it is filled in and saved from Prerequisites first. Deploy can't start from here.
+  configure: { label: "Set the GitHub settings", baseCardLifecycle: "ready", transitions: ["loading", "blocked", "ready", "complete", "error"] },
+  ready: { label: "Ready to build image", baseCardLifecycle: "ready", transitions: ["loading", "blocked", "configure", "action", "complete", "error"] },
+  action: { label: "Building image", baseCardLifecycle: "action", transitions: ["loading", "blocked", "configure", "ready", "complete", "error"] },
+  complete: { label: "PAW image built", baseCardLifecycle: "complete", transitions: ["loading", "blocked", "configure", "ready", "action", "error"] },
+  error: { label: "Image build failed", baseCardLifecycle: "error", transitions: ["loading", "blocked", "configure", "ready", "action", "complete"] },
+} as const satisfies BaseCardStateGraph<Lifecycle>;
+
+export const initialState: State = {
+  lifecycle: "loading",
+  baseCardContext: { ...initialCardContext, unmetCardPrerequisites: [avdGalleryCardId] },
+};
+
+export function toBaseCardLifecycle(lifecycle: Lifecycle): BaseCardLifecycle {
+  return stateGraph[lifecycle].baseCardLifecycle;
+}
+
+export function canTransition(state: State, lifecycle: Lifecycle): boolean {
+  return state.lifecycle === lifecycle || stateGraph[state.lifecycle].transitions.some((target) => target === lifecycle);
+}
+
+export function reducer(state: State, event: Event): State {
+  if (!canTransition(state, event.lifecycle)) throw new Error(`Cannot transition from ${state.lifecycle} to ${event.lifecycle}`);
+  const samePrerequisites = state.baseCardContext.unmetCardPrerequisites.length === event.unmetCardPrerequisites.length
+    && state.baseCardContext.unmetCardPrerequisites.every((id, index) => id === event.unmetCardPrerequisites[index]);
+  if (state.lifecycle === event.lifecycle && samePrerequisites) return state;
+  return { ...state, lifecycle: event.lifecycle, baseCardContext: { ...state.baseCardContext, unmetCardPrerequisites: [...event.unmetCardPrerequisites] } };
+}
+
+export function getBaseCardContext(state: State, summary: string) {
+  return {
+    ...state.baseCardContext,
+    lifecycle: toBaseCardLifecycle(state.lifecycle),
+    summary,
+    done: state.lifecycle === "complete" && state.baseCardContext.unmetCardPrerequisites.length === 0,
+    stateMachine: { graph: stateGraph, currentState: state.lifecycle },
+  } as const;
+}
+
+export const stateMachine: BaseCardStateMachine<Lifecycle, State, Event> = {
+  graph: stateGraph,
+  initialState,
+  canTransition,
+  reducer,
+  toBaseCardLifecycle,
+};

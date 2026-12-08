@@ -10,28 +10,33 @@ export default defineConfig({
   test: {
     projects: [
       defineProject({
+        esbuild: { jsx: "automatic" },
         optimizeDeps: {
           include: ["react", "react-dom", "react-dom/client", "react/jsx-dev-runtime"],
         },
         test: {
           name: "unit",
-          include: ["*-src/test/**/*.{test}.{ts,tsx,js,jsx}"],
-          exclude: ["*-src/test/**/*.browser.{test}.{ts,tsx,js,jsx}"],
+          include: ["*-src/test/**/*.test.{ts,tsx,js,jsx}", "*-src/cards/*/test/**/*.test.{ts,tsx,js,jsx}"],
+          exclude: ["**/*.browser.test.{ts,tsx,js,jsx}"],
           environment: "jsdom",
           setupFiles: ["./vitest.setup.js"],
           globals: true,
         },
       }),
       defineProject({
+        esbuild: { jsx: "automatic" },
         optimizeDeps: {
           include: ["react", "react-dom", "react-dom/client", "react/jsx-dev-runtime"],
         },
         test: {
           name: "web",
-          include: ["*-src/test/**/*.browser.{test}.{ts,tsx,js,jsx}"],
+          include: ["*-src/test/**/*.browser.test.{ts,tsx,js,jsx}", "*-src/cards/*/test/**/*.browser.test.{ts,tsx,js,jsx}"],
           browser: {
             enabled: true,
-            provider: playwright(),
+            ui: false,
+            provider: playwright({
+              launchOptions: { args: ["--window-size=1280,900"] },
+            }),
             instances: [{ browser: "chromium" }],
           },
           globals: true,

@@ -1,0 +1,379 @@
+/**
+ * @license SPDX-FileCopyrightText: © 2026 Zenme Pty Ltd <info@zenme.com.au>
+ * @license SPDX-License-Identifier: MIT
+ */
+
+import { act, useEffect } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { ThemeProvider } from "@mui/material";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Stage } from "../components/baseGithubActions/types";
+import type { UseDeploymentPlan } from "../components/baseGithubActions/useDeploymentPlan";
+import theme from "../theme";
+import { createAppContext, SensitiveToken, type AppContext } from "../appContext";
+
+const mocks = vi.hoisted(() => ({
+  createVariable: vi.fn(),
+  fetchLogArtifact: vi.fn(),
+  fetchPlan: vi.fn(),
+  updateVariable: vi.fn(),
+  remoteStart: vi.fn(),
+  remoteHook: vi.fn(),
+  onConfirmed: vi.fn(),
+  variables: {} as Record<string, string>,
+  plan: {} as Partial<UseDeploymentPlan>,
+}));
+
+vi.mock("../components/baseGithubActions/api", () => ({
+  createVariable: mocks.createVariable,
+  fetchLogArtifact: mocks.fetchLogArtifact,
+  fetchPlan: mocks.fetchPlan,
+  updateVariable: mocks.updateVariable,
+}));
+
+vi.mock("../api/github", () => ({ createGithubApi: () => ({}) }));
+vi.mock("../cards/RepoV2/api", () => ({
+  createRepoApi: () => ({ fetchBranches: async () => [{ name: "PROD", commit: "latest", protected: false }] }),
+}));
+
+vi.mock("../hooks/useGithubVariablesV2", () => ({
+  useGithubVariablesV2: () => ({
+    values: mocks.variables,
+    loading: false,
+    refreshing: false,
+    error: false,
+    onRefresh: vi.fn(),
+    onConfirmed: mocks.onConfirmed,
+  }),
+}));
+
+vi.mock("../components/baseGithubActions/useDeploymentPlan", () => ({
+  useDeploymentPlan: () => mocks.plan,
+}));
+
+vi.mock("../hooks/util/useAzurePermissions", () => ({
+  useAzurePermissions: () => ({ ready: true, missing: [], error: null, granting: false, grant: vi.fn() }),
+  useServicePrincipalId: () => ({ id: "plan-app-object-id", error: null }),
+}));
+
+vi.mock("../hooks/util/useAzureCardAccess", () => ({
+  useCardResourceAccess: () => ({
+    status: "ready",
+    error: null,
+    failureKind: null,
+    retry: vi.fn(),
+    check: vi.fn(),
+    reportFailure: vi.fn(),
+    missingRoles: null,
+    missingEntra: null,
+    unregisteredProviders: [],
+    registeringProviders: false,
+    registerProviders: vi.fn(),
+    missingConsent: [],
+    grantConsent: vi.fn(),
+  }),
+}));
+
+vi.mock("../hooks/util/useProviderRegistration", () => ({
+  useUnregisteredProviders: () => ({
+    status: "ready",
+    error: null,
+    unregistered: [],
+    registering: false,
+    register: vi.fn(),
+    retry: vi.fn(),
+  }),
+}));
+
+vi.mock("../components/RemoteTerminal/useRemoteTerminal", () => ({
+  useRemoteTerminal: (options: unknown) => {
+    mocks.remoteHook(options);
+    return {
+      start: mocks.remoteStart,
+      stop: vi.fn(),
+      terminal: null,
+      resize: vi.fn(),
+      status: "idle",
+      runnerJoined: false,
+      stage: null,
+      sessionId: null,
+      deviceCode: null,
+      loggedIn: [],
+      error: null,
+    };
+  },
+}));
+
+vi.mock("../components/RemoteTerminal/RemoteTerminal", () => ({
+  default: () => <div data-testid="ga-remote-terminal">Remote terminal</div>,
+}));
+
+import GaCloudFront from "../cards/GaCloudFront/GaCloudFront";
+import { GA_CLOUDFRONT_CARD_ID } from "../cards/GaCloudFront/config";
+import GaSubscriptionBudget from "../cards/GaSubscriptionBudget/GaSubscriptionBudget";
+import { GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE } from "../cards/GaSubscriptionBudget/config";
+import { useBaseGithubActionsMachine, type UseBaseGithubActions } from "../components/baseGithubActions/useBaseGithubActionsMachine";
+
+const account = { id: 1, login: "owner", type: "Organization" as const, htmlUrl: "https://github.example/owner" };
+const githubSession = { token: new SensitiveToken("v2-token"), mode: "direct" as const };
+const baseVariables = {
+  AZURE_CLIENT_ID: "client",
+  AZURE_PLAN_CLIENT_ID: "plan-client",
+  AZURE_SUBSCRIPTION_ID: "subscription",
+  AZURE_TENANT_ID: "tenant",
+  AWS_ROLE_ARN: "arn:aws:iam::123456789012:role/github",
+  TF_STATE_RESOURCE_GROUP: "state-rg",
+  TF_STATE_STORAGE_ACCOUNT: "stateaccount",
+};
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+function plan(stage: Partial<Stage> = {}, overrides: Partial<UseDeploymentPlan> = {}): Partial<UseDeploymentPlan> {
+  return {
+    latestSha: "latest",
+    stages: [
+      { stage: "SubscriptionBudget", status: "pending", ...stage } as Stage,
+      { stage: "CloudFront", status: "pending", ...stage } as Stage,
+    ],
+    stageSummaries: {},
+    hasPlan: true,
+    stagesLoading: false,
+    runs: {},
+    deployedEnv: null,
+    onRun: vi.fn(),
+    deployStage: vi.fn(async (_dir: string, start: (isCurrent: () => boolean) => Promise<boolean>) => { await start(() => true); }),
+    forcePlan: vi.fn(),
+    forceDeploy: vi.fn(),
+    forceIdle: vi.fn(),
+    forceError: vi.fn(),
+    setStageSummary: vi.fn(),
+    ...overrides,
+  };
+}
+
+function publishPrerequisites(appCtx: AppContext) {
+  const complete = { currentBaseCardStatus: "complete", currentStatus: "complete" } as const;
+  appCtx.update("github_login_v2", { title: "GitHub Login 2", ...complete, githubAccount: { login: "owner" }, githubToken: githubSession.token, githubMode: githubSession.mode });
+  appCtx.update("repo_v2", {
+    title: "Repository & environment 2",
+    ...complete,
+    githubRepository: {
+      account,
+      repository: { id: 7, name: "repo", htmlUrl: "https://github.example/owner/repo" },
+      environment: { id: 1, name: "PROD", settingsUrl: "https://github.example/env" },
+    },
+  });
+  appCtx.update("azure_login_v2", {
+    title: "Azure login 2",
+    ...complete,
+    azureAccount: { homeAccountId: "home", environment: "login.microsoftonline.com", tenantId: "tenant", localAccountId: "local", username: "user@example.com" },
+    azureTenantId: "tenant",
+  });
+  appCtx.update("core_infra_v2", { title: "Private hosting environment 2", ...complete, corpName: "corp", dnsName: "corp.example", location: "australiaeast" });
+  appCtx.update("azure_subscription_v2", {
+    title: "Choose Azure subscription 2",
+    ...complete,
+    azureSubscription: { id: "subscription", displayName: "Subscription", tenantId: "tenant" },
+    tenantId: "tenant",
+    subscriptionId: "subscription",
+  });
+  appCtx.update("azure_app_registration_v2", { title: "Azure app registration 2", ...complete, azureClientId: "client", planClientId: "plan-client" });
+  appCtx.update("aws_sso_stack_v2", { title: "AWS SSO stack 2", ...complete, roleArn: baseVariables.AWS_ROLE_ARN });
+}
+
+function Providers({ children }: { children: React.ReactNode }) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider theme={theme}>{children}</ThemeProvider>
+    </QueryClientProvider>
+  );
+}
+
+async function renderCard({ prerequisites = true } = {}) {
+  const appCtx = createAppContext();
+  if (prerequisites) publishPrerequisites(appCtx);
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<Providers><GaSubscriptionBudget appCtx={appCtx} /></Providers>);
+  });
+  await act(async () => container.querySelector<HTMLButtonElement>(`#card-title-${GA_SUBSCRIPTION_BUDGET_CARD_ID} button`)?.click());
+  return { appCtx, container, root };
+}
+
+function buttonNamed(container: HTMLElement, name: string): HTMLButtonElement | undefined {
+  return [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes(name));
+}
+
+describe("GA stage cards", () => {
+  let root: Root | undefined;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryClient.clear();
+    mocks.variables = { ...baseVariables, CONTACT_EMAILS: "owner@example.com" };
+    mocks.plan = plan();
+    mocks.fetchPlan.mockResolvedValue({ resource_changes: [] });
+    mocks.fetchLogArtifact.mockResolvedValue("failure output");
+    mocks.remoteStart.mockResolvedValue(true);
+  });
+
+  afterEach(async () => {
+    await act(async () => root?.unmount());
+    root = undefined;
+    document.body.replaceChildren();
+  });
+
+  it("returns exactly baseCardContext and privateContext", async () => {
+    const appCtx = createAppContext();
+    const onCard = vi.fn<(card: UseBaseGithubActions) => void>();
+    function Probe() {
+      const card = useBaseGithubActionsMachine(appCtx, GA_SUBSCRIPTION_BUDGET_STAGE);
+      useEffect(() => onCard(card));
+      return null;
+    }
+    const container = document.createElement("div");
+    root = createRoot(container);
+    await act(async () => root!.render(<Providers><Probe /></Providers>));
+
+    expect(Object.keys(onCard.mock.lastCall![0])).toEqual(["baseCardContext", "privateContext"]);
+  });
+
+  it("keeps concrete card anchors and remote-terminal dispatch identities distinct", async () => {
+    const appCtx = createAppContext();
+    publishPrerequisites(appCtx);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <Providers>
+          <GaSubscriptionBudget appCtx={appCtx} />
+          <GaCloudFront appCtx={appCtx} />
+        </Providers>
+      );
+    });
+
+    expect(container.querySelector(`#card-${GA_SUBSCRIPTION_BUDGET_CARD_ID}`)).not.toBeNull();
+    expect(container.querySelector(`#card-${GA_CLOUDFRONT_CARD_ID}`)).not.toBeNull();
+    expect(mocks.remoteHook).toHaveBeenCalledWith(expect.objectContaining({ dir: "SubscriptionBudget", workflowId: "deploy.yml" }));
+    expect(mocks.remoteHook).toHaveBeenCalledWith(expect.objectContaining({ dir: "CloudFront", workflowId: "deploy.yml" }));
+  });
+
+  it("blocks through BaseCard until its prerequisite cards complete, then unblocks", async () => {
+    const rendered = await renderCard({ prerequisites: false });
+    root = rendered.root;
+
+    expect(rendered.container.textContent).toContain(GA_SUBSCRIPTION_BUDGET_STAGE.description);
+    expect(rendered.container.textContent).toContain("The following prerequisites are incomplete");
+    expect(rendered.container.textContent).not.toContain("Update variables");
+    expect(rendered.appCtx.getSnapshot().cards[GA_SUBSCRIPTION_BUDGET_CARD_ID]).toMatchObject({ currentBaseCardStatus: "blocked" });
+
+    await act(async () => publishPrerequisites(rendered.appCtx));
+
+    await expect.poll(() => rendered.container.textContent).toContain("Update variables");
+    expect(rendered.container.textContent).not.toContain("The following prerequisites are incomplete");
+    await expect.poll(() => rendered.appCtx.getSnapshot().cards[GA_SUBSCRIPTION_BUDGET_CARD_ID]).toMatchObject({
+      title: GA_SUBSCRIPTION_BUDGET_STAGE.label,
+      currentBaseCardStatus: "ready",
+    });
+  });
+
+  it("asks for missing stage variables without blocking the card", async () => {
+    mocks.variables = { ...baseVariables };
+    const rendered = await renderCard();
+    root = rendered.root;
+
+    expect(rendered.container.textContent).toContain("CONTACT_EMAILS not set");
+    expect(rendered.container.querySelector("#stage_GA_SubscriptionBudget-variable-CONTACT_EMAILS")).not.toBeNull();
+    expect(buttonNamed(rendered.container, "Get Updated Plan")?.disabled).toBe(true);
+  });
+
+  it("runs a prerequisite refresh when a changed input is otherwise valid", async () => {
+    mocks.variables = { ...baseVariables, CONTACT_EMAILS: "new@example.com" };
+    mocks.plan = plan({}, { deployedEnv: { ...baseVariables, CONTACT_EMAILS: "old@example.com" } });
+    const rendered = await renderCard();
+    root = rendered.root;
+
+    expect(rendered.container.querySelector<HTMLInputElement>("#stage_GA_SubscriptionBudget-variable-CONTACT_EMAILS")?.value).toBe("new@example.com");
+    await act(async () => buttonNamed(rendered.container, "Refresh plan")?.click());
+    expect(mocks.plan.onRun).toHaveBeenCalledWith("SubscriptionBudget");
+  });
+
+  it("updates an edited stage variable and confirms it with the owner", async () => {
+    mocks.variables = { ...baseVariables, CONTACT_EMAILS: "old@example.com" };
+    const rendered = await renderCard();
+    root = rendered.root;
+
+    const input = rendered.container.querySelector<HTMLInputElement>("#stage_GA_SubscriptionBudget-variable-CONTACT_EMAILS")!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(input, "new@example.com");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => buttonNamed(rendered.container, "Update 1 variable")?.click());
+
+    expect(mocks.updateVariable).toHaveBeenCalledWith(account, "repo", "CONTACT_EMAILS", "new@example.com", "PROD", githubSession);
+    expect(mocks.onConfirmed).toHaveBeenCalledWith("CONTACT_EMAILS", "new@example.com");
+  });
+
+  it("shows an active plan run and disables duplicate refreshes", async () => {
+    mocks.plan = plan({}, { runs: { SubscriptionBudget: { state: "active", kind: "plan", countdown: 30, retryCount: 0 } } });
+    const rendered = await renderCard();
+    root = rendered.root;
+
+    const button = buttonNamed(rendered.container, "Running...");
+    expect(button?.disabled).toBe(true);
+    expect(rendered.container.textContent).toContain("Running... 30s");
+    expect(rendered.container.textContent).toContain("Plan running...");
+  });
+
+  it("loads a successful plan, exposes deploy, and starts terminal tracking", async () => {
+    mocks.plan = plan({ status: "success", runId: "plan-1", planJsonId: "artifact-1", planJsonUrl: "https://github.example/plan.json" });
+    const rendered = await renderCard();
+    root = rendered.root;
+
+    expect(mocks.fetchPlan).toHaveBeenCalledWith("artifact-1", account, "repo", githubSession);
+    await expect.poll(() => mocks.plan.setStageSummary).toHaveBeenCalledWith("SubscriptionBudget", { create: 0, update: 0, delete: 0, replace: 0 });
+    await expect.poll(() => rendered.container.textContent).toContain("No changes detected.");
+
+    await act(async () => [...rendered.container.querySelectorAll("button")].find((button) => button.textContent === "Deploy")?.click());
+    expect(mocks.plan.deployStage).toHaveBeenCalledOnce();
+    expect(mocks.remoteStart).toHaveBeenCalledOnce();
+  });
+
+  it("loads and reveals failed plan output", async () => {
+    mocks.plan = plan({ status: "failed", planLogId: 42 });
+    const rendered = await renderCard();
+    root = rendered.root;
+
+    expect(rendered.appCtx.getSnapshot().cards[GA_SUBSCRIPTION_BUDGET_CARD_ID]).toMatchObject({ currentBaseCardStatus: "error" });
+    expect(mocks.fetchLogArtifact).toHaveBeenCalledWith(account, "repo", 42, githubSession);
+    await act(async () => buttonNamed(rendered.container, "view result")?.click());
+    await expect.poll(() => rendered.container.textContent).toContain("failure output");
+  });
+
+  it("shows failed, completed and cancelled deployment outcomes", async () => {
+    mocks.plan = plan({ status: "success", runId: "plan-2", deployStatus: "failed", deployRunId: "deploy-2", deployLogId: 43, deployedAt: 1 });
+    const failed = await renderCard();
+    root = failed.root;
+    expect(mocks.fetchLogArtifact).toHaveBeenCalledWith(account, "repo", 43, githubSession);
+    expect(failed.container.textContent).toContain("Last Deploy");
+    await expect.poll(() => failed.container.textContent).toContain("failure output");
+    await act(async () => failed.root.unmount());
+
+    mocks.plan = plan({ status: "deployed", runId: "plan-3", deployStatus: "success", deployRunId: "deploy-3", deployedAt: 1 });
+    const completed = await renderCard();
+    root = completed.root;
+    expect(completed.container.textContent).toContain("Open deployment run in GitHub");
+    expect(completed.container.textContent).not.toContain("Cancelled");
+    expect(completed.appCtx.getSnapshot().cards[GA_SUBSCRIPTION_BUDGET_CARD_ID]).toMatchObject({ currentBaseCardStatus: "complete" });
+    await act(async () => completed.root.unmount());
+
+    mocks.plan = plan({ status: "success", runId: "plan-4", deployStatus: "cancelled", deployRunId: "deploy-4", deployedAt: 1 });
+    const cancelled = await renderCard();
+    root = cancelled.root;
+    expect(cancelled.container.textContent).toContain("Cancelled");
+  });
+});

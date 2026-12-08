@@ -1,0 +1,47 @@
+/**
+ * @license SPDX-FileCopyrightText: © 2026 Zenme Pty Ltd <info@zenme.com.au>
+ * @license SPDX-License-Identifier: MIT
+ */
+
+import { type Configuration } from "@azure/msal-browser";
+const cfg =
+  window.__APP_CONFIG__ ||
+  (() => {
+    if (import.meta.env.MODE === "development") {
+      // dev fallback
+      return {
+        tenantId: "15fb0613-7977-4551-801b-6aadac824241",
+        clientId: "b0ee1412-c79a-48f3-978e-f61f740d7832",
+        redirectUri: "http://localhost:3000",
+        domainName: "localhost",
+      };
+    }
+    // production fallback
+    return null;
+  })();
+
+if (!cfg) {
+  throw new Error("config.js not loaded");
+}
+
+console.log("Local config:", cfg);
+
+// MSAL configuration
+export const msalConfig: Configuration = {
+  auth: {
+    clientId: cfg.clientId,
+    authority: `https://login.microsoftonline.com/${cfg.tenantId}`, //use common for multi-tenant app
+    redirectUri: cfg.redirectUri,
+  },
+  cache: {
+    cacheLocation: "localStorage",
+  },
+};
+
+// Login request scopes
+export const loginRequest = {
+  scopes: ["openid", "profile", "email"],
+  prompt: "select_account",
+};
+
+export const cookieDomain = cfg.domainName;

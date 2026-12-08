@@ -13,6 +13,10 @@
       "path": "portalEnv",
     },
     {
+      "name": "zbGrc-ui",
+      "path": "zbGrc-ui",
+    },
+    {
       "name": "zeninstallerPvt-ui",
       "path": "zeninstallerPvt/ui",
     },
@@ -22,15 +26,11 @@
     },
     {
       "name": "authGuardLambdaEdge",
-      "path": "./corpSetup/c25cloudfront/source/authGuardLambdaEdge",
+      "path": "./corpSetup/CloudFront/source/authGuardLambdaEdge",
     },
     {
       "name": "loginApp",
-      "path": "./corpSetup/c25cloudfront/source/loginApp",
-    },
-    {
-      "name": "portal-ui",
-      "path": "./portal/ui",
+      "path": "./corpSetup/CloudFront/source/loginApp",
     },
     {
       "name": "portal-accessPass-ui",
@@ -81,7 +81,7 @@
       "editor.defaultFormatter": "dbaeumer.vscode-eslint"
     },
     "[typescriptreact]": {
-      "editor.defaultFormatter": "dbaeumer.vscode-eslint"
+      "editor.defaultFormatter": "vscode.typescript-language-features"
     },
     "eslint.workingDirectories": [
       {

@@ -8,11 +8,16 @@ import JSZip from "jszip";
 import type { Account, Branch, GhEnv, PullRequest, Repo, StageReport, WorkflowRun, UpsertSecretResult } from "../types";
 import { toStageReport } from "../logic/stage";
 import { readBlobWithProgress, type DownloadProgress } from "../logic/download";
+import { githubResponseError } from "./githubError";
 
 const GH = "https://api.github.com";
 
 function decodeContent(encoded: string): string {
-  return atob(encoded.replace(/\n/g, ""));
+  // GitHub's content field is Base64-encoded. atob returns those bytes as a binary string,
+  // so decode the bytes as UTF-8 before parsing to preserve non-ASCII environment values.
+  const binary = atob(encoded.replace(/\n/g, ""));
+  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
 }
 
 // ─── Standalone — used before provider is set (initial login check) ───────────
@@ -25,6 +30,20 @@ export async function fetchGithubUser(token: string): Promise<{ login: string; i
   return res.json();
 }
 
+// The job page anchored at the first failed step, which GitHub opens with that step's log expanded.
+export async function fetchFailedStepUrl(token: string, account: Account, repo: string, runId: string): Promise<string | null> {
+  const res = await fetch(`${GH}/repos/${account.login}/${repo}/actions/runs/${runId}/jobs`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+  });
+  if (!res.ok) throw await githubResponseError(res, "Could not read the run's jobs");
+  const data = (await res.json()) as { jobs?: { html_url: string; steps?: { number: number; conclusion: string | null }[] }[] };
+  for (const job of data.jobs ?? []) {
+    const step = job.steps?.find((candidate) => candidate.conclusion === "failure");
+    if (step) return `${job.html_url}#step:${step.number}:1`;
+  }
+  return null;
+}
+
 // ─── Provider factory — token injected once, all calls use it via closure ─────
 
 export type RemoteLoginDispatch = {
@@ -33,8 +52,8 @@ export type RemoteLoginDispatch = {
   ref: string;
   sessionId: string;
   dir: string;
-  // The plan run whose tfplan the workflow applies once the sign-in completes.
-  planRunId: string;
+  // The plan run whose tfplan the workflow applies once the sign-in completes; workflows that run without a plan omit it.
+  planRunId?: string;
 };
 
 export function createGithubApi(token: string) {
@@ -55,12 +74,12 @@ export function createGithubApi(token: string) {
     });
   }
 
-  async function paginate<T>(path: string): Promise<T[]> {
+  async function paginate<T>(path: string, init: RequestInit = {}): Promise<T[]> {
     const results: T[] = [];
     let url: string | null = `${GH}${path}${path.includes("?") ? "&" : "?"}per_page=100`;
     while (url) {
-      const res = await fetch(url, { headers: hdr() });
-      if (!res.ok) throw new Error(`GitHub API ${res.status}: ${url}`);
+      const res = await fetch(url, { ...init, headers: hdr() });
+      if (!res.ok) throw await githubResponseError(res, "GitHub API request failed");
       const data = await res.json();
       // Some endpoints return { total_count, items: [...] } instead of a bare array
       const page: T[] = Array.isArray(data) ? data : ((Object.values(data as object).find(Array.isArray) as T[]) ?? []);
@@ -139,7 +158,7 @@ export function createGithubApi(token: string) {
         include_all_branches: includeAllBranch,
       }),
     });
-    if (!res.ok) throw new Error(`Failed to generate repo: ${res.status}`);
+    if (!res.ok) throw await githubResponseError(res, `Could not clone repository "${account.login}/${targetName}"`);
     const data = await res.json();
     const repo: Repo = { id: data.id, name: data.name };
     if (!createEnvs) return { repo, envSuccess: true, results: { envs: [] } };
@@ -158,19 +177,19 @@ export function createGithubApi(token: string) {
   // ── Branches ──────────────────────────────────────────────────────────────────
 
   async function fetchBranches(account: Account, repo: string): Promise<Branch[]> {
-    const all = await paginate<{ name: string; commit: { sha: string }; protected: boolean }>(`/repos/${account.login}/${repo}/branches`);
+    const all = await paginate<{ name: string; commit: { sha: string }; protected: boolean }>(`/repos/${account.login}/${repo}/branches`, { cache: "no-store" });
     return all.map((b) => ({ name: b.name, commit: b.commit.sha, protected: b.protected }));
   }
 
   async function createBranch(account: Account, repo: string, branchName: string, sourceBranch: string): Promise<Branch> {
-    const refRes = await gh(`/repos/${account.login}/${repo}/git/ref/heads/${sourceBranch}`);
-    if (!refRes.ok) throw new Error(`Failed to resolve source branch "${sourceBranch}": ${refRes.status}`);
+    const refRes = await gh(`/repos/${account.login}/${repo}/git/ref/heads/${encodeURIComponent(sourceBranch)}`, { cache: "no-store" });
+    if (!refRes.ok) throw await githubResponseError(refRes, `Failed to resolve source branch "${sourceBranch}"`);
     const { object } = await refRes.json();
     const res = await gh(`/repos/${account.login}/${repo}/git/refs`, {
       method: "POST",
       body: JSON.stringify({ ref: `refs/heads/${branchName}`, sha: object.sha }),
     });
-    if (!res.ok) throw new Error(`Failed to create branch "${branchName}": ${res.status}`);
+    if (!res.ok) throw await githubResponseError(res, `Failed to create branch "${branchName}"`);
     return { name: branchName, commit: object.sha, protected: false };
   }
 
@@ -365,11 +384,13 @@ export function createGithubApi(token: string) {
     }
   }
 
-  async function triggerWorkflow(account: Account, repo: string, workflowId: string, githubEnvName: string, ref: string): Promise<void> {
+  async function triggerWorkflow(account: Account, repo: string, workflowId: string, githubEnvName: string, ref: string, dir?: string): Promise<void> {
     const res = await gh(`/repos/${account.login}/${repo}/actions/workflows/${workflowId}/dispatches`, {
       method: "POST",
-      body: JSON.stringify({ ref, inputs: { github_env_name: githubEnvName } }),
+      // dir is left out of the JSON when undefined; workflows without a dir input reject unknown inputs.
+      body: JSON.stringify({ ref, inputs: { github_env_name: githubEnvName, dir } }),
     });
+    if (res.status === 404) throw new Error(`Build workflow for ${workflowId} is not found.`);
     if (!res.ok) throw new Error(`Failed to trigger workflow: ${res.status}`);
   }
 

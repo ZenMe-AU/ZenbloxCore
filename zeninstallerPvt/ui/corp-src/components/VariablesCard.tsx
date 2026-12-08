@@ -3,31 +3,129 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { Box, IconButton, InputAdornment, TextField, Tooltip, Typography } from "@mui/material";
+import { useId, useMemo, type ReactNode } from "react";
+import { Autocomplete, Box, CircularProgress, IconButton, InputAdornment, TextField, Tooltip, Typography, createFilterOptions } from "@mui/material";
 import ClearIcon from "@mui/icons-material/Clear";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import UndoIcon from "@mui/icons-material/Undo";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import { alpha } from "@mui/material/styles";
+import FieldLabel from "./FieldLabel";
+import InfoTip from "./InfoTip";
 import type { UpsertStatus } from "../types";
 import { getVariableDisplayName } from "../logic/variables";
+import type { SelectionOption } from "./ResourceRows";
 
-// ─── Input style ──────────────────────────────────────────────────────────────
+// A value picked from a list, e.g. a region's VM sizes; an empty list falls back to typing it.
+export type VariableOptions = { options: readonly SelectionOption[]; loading?: boolean };
 
-const inputSx = {
-  "& .MuiInputBase-root": {
-    background: "#f8fafc",
-    color: "#0f172a",
-    fontFamily: "'IBM Plex Mono', monospace",
-    fontSize: "0.78rem",
-    borderRadius: "6px",
-  },
-  "& .MuiInputBase-input": { py: "5px", px: "10px" },
-  "& .MuiOutlinedInput-notchedOutline": { borderColor: "#e2e8f0" },
-  "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#cbd5e1" },
-  "& .MuiInputBase-input::placeholder": { color: "#94a3b8" },
+// Typing matches the label or the value, e.g. "4 vCPU" or "D4s".
+const filterOptions = createFilterOptions<SelectionOption>({ stringify: (option) => `${option.label} ${option.value}` });
+
+// ─── Value inputs ─────────────────────────────────────────────────────────────
+
+type VariableInputProps = {
+  varKey: string;
+  value: string;
+  isDirty: boolean;
+  isError: boolean;
+  describedBy?: string;
+  onChange: (key: string, value: string) => void;
+  onRevert: (key: string) => void;
 };
+
+function RevertButton({ varKey, onRevert }: Pick<VariableInputProps, "varKey" | "onRevert">) {
+  return (
+    <Tooltip title="Revert to saved value">
+      <IconButton aria-label={`Revert ${getVariableDisplayName(varKey)} to saved value`} size="small" onClick={() => onRevert(varKey)} sx={{ color: (theme) => theme.palette.text.muted, p: 0.25, minWidth: 24, minHeight: 24, "&:hover": { color: (theme) => theme.palette.warning.main } }}>
+        <UndoIcon sx={{ typography: "caption" }} />
+      </IconButton>
+    </Tooltip>
+  );
+}
+
+// Picks the value from a list; typing filters it.
+function VariableDropdown({ varKey, value, isDirty, isError, describedBy, onChange, onRevert, listed }: VariableInputProps & { listed: readonly SelectionOption[] }) {
+  // A value the list doesn't have (saved before, or typed while it couldn't load) stays in the list.
+  const options = useMemo(
+    () => (!value || listed.some((option) => option.value === value) ? listed : [{ value, label: value }, ...listed]),
+    [listed, value],
+  );
+  return (
+    <Autocomplete
+      id={`variable-${varKey}`}
+      size="small"
+      autoHighlight
+      options={options}
+      value={options.find((option) => option.value === value) ?? null}
+      onChange={(_, option) => onChange(varKey, option?.value ?? "")}
+      getOptionLabel={(option) => option.label}
+      isOptionEqualToValue={(option, selected) => option.value === selected.value}
+      filterOptions={filterOptions}
+      renderOption={({ key, ...props }, option) => (
+        <li key={key} {...props}>
+          {option.label}{" "}
+          <Box component="span" sx={{ color: "text.muted", ml: 0.5 }}>
+            ({option.value})
+          </Box>
+        </li>
+      )}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          className="corpEditor"
+          data-editor-state={isError ? "error" : isDirty ? "dirty" : undefined}
+          error={isError}
+          placeholder="not set"
+          inputProps={{ ...params.inputProps, "aria-describedby": describedBy }}
+          InputProps={{
+            ...params.InputProps,
+            endAdornment: (
+              <>
+                {isDirty && <RevertButton varKey={varKey} onRevert={onRevert} />}
+                {params.InputProps.endAdornment}
+              </>
+            ),
+          }}
+        />
+      )}
+      sx={{ flex: 1 }}
+    />
+  );
+}
+
+// Free text, for values with no list or while the list couldn't load.
+function VariableTextInput({ varKey, value, isDirty, isError, describedBy, onChange, onRevert }: VariableInputProps) {
+  return (
+    <TextField
+      id={`variable-${varKey}`}
+      className="corpEditor"
+      data-editor-state={isError ? "error" : isDirty ? "dirty" : undefined}
+      data-sensitive="true"
+      error={isError}
+      inputProps={{ "aria-describedby": describedBy }}
+      placeholder="not set"
+      value={value}
+      onChange={(event) => onChange(varKey, event.target.value)}
+      sx={{ flex: 1 }}
+      InputProps={{
+        endAdornment:
+          value || isDirty ? (
+            <InputAdornment position="end" sx={{ gap: 0 }}>
+              {value && (
+                <IconButton aria-label={`Clear ${getVariableDisplayName(varKey)}`} size="small" onClick={() => onChange(varKey, "")} sx={{ color: (theme) => theme.palette.text.muted, p: 0.25, minWidth: 24, minHeight: 24, "&:hover": { color: (theme) => theme.palette.text.secondary } }}>
+                  <ClearIcon sx={{ typography: "caption" }} />
+                </IconButton>
+              )}
+              {isDirty && <RevertButton varKey={varKey} onRevert={onRevert} />}
+            </InputAdornment>
+          ) : undefined,
+      }}
+    />
+  );
+}
 
 // ─── Variable row ─────────────────────────────────────────────────────────────
 
@@ -42,6 +140,8 @@ function VariableRow({
   deployedValues,
   overwriteWarning,
   error,
+  hint,
+  choices,
   onChange,
   onRevert,
 }: {
@@ -55,89 +155,104 @@ function VariableRow({
   deployedValues?: Record<string, string>;
   overwriteWarning?: boolean;
   error?: string; // External validation error (e.g. app reg not found in tenant) — independent of upsert/save status.
+  hint?: ReactNode; // A second line under this row, below a light divider — for the one field it explains.
+  choices?: VariableOptions;
   onChange: (key: string, value: string) => void;
   onRevert: (key: string) => void;
 }) {
+  const descriptionId = useId();
   const isSuccess = upsertStatus?.status === "success";
   const isError = upsertStatus?.status === "error" || !!error;
   // Value differs from what was last planned (corp.env snapshot)
   const isDeployedDiff = deployedValues !== undefined && (savedValue ?? "") !== (deployedValues[varKey] ?? "");
   // A pending edit will replace a non-empty value already saved on GitHub
   const willOverwrite = !!overwriteWarning && isDirty && !!savedValue;
+  const input: VariableInputProps = { varKey, value: localValue, isDirty, isError, describedBy: description ? descriptionId : undefined, onChange, onRevert };
 
   return (
     <Box
       sx={{
         display: "flex",
-        alignItems: "center",
-        gap: 1.5,
+        flexDirection: "column",
+        gap: 0.5,
         py: 0.875,
         px: 2,
-        borderBottom: "1px solid #f8fafc",
-        background: isSuccess ? "#f0fdf4" : isError ? "#fef2f2" : isDirty ? "#fffbeb" : "transparent",
+        borderBottom: (theme) => `1px solid ${theme.palette.background.default}`,
+        backgroundColor: (theme) => isSuccess
+          ? alpha(theme.palette.success.light, 0.1)
+          : isError
+            ? alpha(theme.palette.error.light, 0.08)
+            : isDirty
+              ? alpha(theme.palette.warning.light, 0.08)
+              : "transparent",
         transition: "background 0.2s",
       }}
     >
-      {/* Key label + optional info tooltip */}
-      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: "10.5rem", flexShrink: 0 }}>
-        <Typography
-          sx={{
-            fontSize: "0.78rem",
-            fontFamily: "'IBM Plex Mono', monospace",
-            color: isDirty ? "#92400e" : "#0f172a",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {getVariableDisplayName(varKey)}
-        </Typography>
-        {description && (
-          <Tooltip title={description} placement="top" arrow>
-            <InfoOutlinedIcon sx={{ fontSize: 13, color: "#cbd5e1", cursor: "help", "&:hover": { color: "#94a3b8" } }} />
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+        {/* Key label + optional info tooltip */}
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: "10.5rem", flexShrink: 0 }}>
+          <FieldLabel
+            htmlFor={`variable-${varKey}`}
+            sx={{ color: (theme) => isDirty ? theme.palette.warning.dark : theme.palette.text.primary, whiteSpace: "nowrap", mb: 0 }}
+          >
+            {getVariableDisplayName(varKey)}
+          </FieldLabel>
+          {description && (
+            <InfoTip label={`${getVariableDisplayName(varKey)} information`} description={description}>
+              <InfoOutlinedIcon aria-hidden="true" sx={{ typography: "caption", color: "text.secondary" }} />
+            </InfoTip>
+          )}
+        </Box>
+
+        {choices?.options.length ? (
+          <VariableDropdown {...input} listed={choices.options} />
+        ) : (
+          <VariableTextInput {...input} />
+        )}
+        {choices?.loading && <CircularProgress aria-label={`Loading ${getVariableDisplayName(varKey)} options`} size={12} />}
+
+        {isDeployedDiff && !isDirty && !isError && (
+          <InfoTip label={`${getVariableDisplayName(varKey)} differs from the last plan`} description={`Plan configured: ${deployedValues![varKey] || "(empty)"}`} sensitive>
+            <WarningAmberIcon aria-hidden="true" sx={{ typography: "caption", color: "warning.main" }} />
+          </InfoTip>
+        )}
+
+        {willOverwrite && !isError && (
+          <InfoTip label={`${getVariableDisplayName(varKey)} overwrites a saved value`} description={`Replaces saved value: ${savedValue}`} sensitive>
+            <Box
+              sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 0.4,
+                px: 0.875,
+                py: 0.2,
+                borderRadius: 0.5,
+                backgroundColor: (theme) => alpha(theme.palette.warning.light, 0.08),
+                border: (theme) => `1px solid ${alpha(theme.palette.warning.main, 0.3)}`,
+                color: (theme) => theme.palette.warning.dark,
+                flexShrink: 0,
+                cursor: "help",
+              }}
+            >
+              <WarningAmberIcon sx={{ typography: "caption" }} />
+              overwrites
+            </Box>
+          </InfoTip>
+        )}
+
+        {isError && (
+          <Tooltip title={error ?? upsertStatus?.error ?? "Update failed"}>
+            <Box component="span" role="alert" aria-label={error ?? upsertStatus?.error ?? "Update failed"} sx={{ display: "inline-flex" }}>
+              <ErrorOutlineIcon aria-hidden="true" sx={{ typography: "caption", color: (theme) => theme.palette.error.light, flexShrink: 0 }} />
+            </Box>
           </Tooltip>
         )}
-      </Box>
 
-      <TextField
-        data-sensitive="true"
-        size="small"
-        placeholder="not set"
-        value={localValue}
-        onChange={(e) => onChange(varKey, e.target.value)}
-        sx={{
-          flex: 1,
-          ...inputSx,
-          ...(isDirty ? { "& .MuiOutlinedInput-notchedOutline": { borderColor: "#fbbf24" } } : {}),
-          ...(isError ? { "& .MuiOutlinedInput-notchedOutline": { borderColor: "#ef4444" } } : {}),
-        }}
-        InputProps={{
-          endAdornment:
-            localValue || isDirty ? (
-              <InputAdornment position="end" sx={{ gap: 0 }}>
-                {localValue && (
-                  <IconButton size="small" onClick={() => onChange(varKey, "")} sx={{ color: "#94a3b8", p: 0.25, "&:hover": { color: "#475569" } }}>
-                    <ClearIcon sx={{ fontSize: 13 }} />
-                  </IconButton>
-                )}
-                {isDirty && (
-                  <Tooltip title="Revert to saved value">
-                    <IconButton size="small" onClick={() => onRevert(varKey)} sx={{ color: "#94a3b8", p: 0.25, "&:hover": { color: "#d97706" } }}>
-                      <UndoIcon sx={{ fontSize: 13 }} />
-                    </IconButton>
-                  </Tooltip>
-                )}
-              </InputAdornment>
-            ) : undefined,
-        }}
-      />
+        {isSuccess && (
+          <Typography role="status" aria-live="polite" sx={{ color: "success.dark", whiteSpace: "nowrap" }}>just updated</Typography>
+        )}
 
-      {isDeployedDiff && !isDirty && !isError && (
-        <Tooltip title={`Plan configured: ${deployedValues![varKey] || "(empty)"}`} placement="top" arrow>
-          <WarningAmberIcon sx={{ fontSize: 14, color: "#d97706", flexShrink: 0 }} />
-        </Tooltip>
-      )}
-
-      {willOverwrite && !isError && (
-        <Tooltip title={`Replaces saved value: ${savedValue}`} placement="top" arrow>
+        {!isDirty && !isSuccess && !isError && validStatus === true && (
           <Box
             sx={{
               display: "inline-flex",
@@ -145,75 +260,45 @@ function VariableRow({
               gap: 0.4,
               px: 0.875,
               py: 0.2,
-              borderRadius: "4px",
-              background: "#fffbeb",
-              border: "1px solid #fde68a",
-              fontSize: "0.62rem",
-              fontFamily: "'IBM Plex Mono', monospace",
-              color: "#b45309",
+              borderRadius: 0.5,
+              backgroundColor: (theme) => alpha(theme.palette.success.light, 0.1),
+              border: (theme) => `1px solid ${alpha(theme.palette.success.main, 0.3)}`,
+              color: "success.dark",
               flexShrink: 0,
-              cursor: "help",
             }}
+            role="status"
+            aria-live="polite"
           >
-            <WarningAmberIcon sx={{ fontSize: 10 }} />
-            overwrites
+            <CheckCircleIcon sx={{ typography: "caption" }} />
+            valid
           </Box>
-        </Tooltip>
-      )}
+        )}
 
-      {isError && (
-        <Tooltip title={error ?? upsertStatus?.error ?? "Update failed"}>
-          <ErrorOutlineIcon sx={{ fontSize: 14, color: "#ef4444", flexShrink: 0 }} />
-        </Tooltip>
-      )}
+        {!isDirty && !isSuccess && !isError && validStatus === false && (
+          <Box
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 0.4,
+              px: 0.875,
+              py: 0.2,
+              borderRadius: 0.5,
+              backgroundColor: (theme) => alpha(theme.palette.error.light, 0.08),
+              border: (theme) => `1px solid ${alpha(theme.palette.error.light, 0.3)}`,
+              color: "error.dark",
+              flexShrink: 0,
+            }}
+            role="alert"
+          >
+            <ErrorOutlineIcon sx={{ typography: "caption" }} />
+            invalid
+          </Box>
+        )}
+      </Box>
 
-      {isSuccess && (
-        <Typography sx={{ fontSize: "0.62rem", color: "#16a34a", fontFamily: "'IBM Plex Mono', monospace", whiteSpace: "nowrap" }}>just updated</Typography>
-      )}
-
-      {!isDirty && !isSuccess && !isError && validStatus === true && (
-        <Box
-          sx={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 0.4,
-            px: 0.875,
-            py: 0.2,
-            borderRadius: "4px",
-            background: "#f0fdf4",
-            border: "1px solid #bbf7d0",
-            fontSize: "0.62rem",
-            fontFamily: "'IBM Plex Mono', monospace",
-            color: "#16a34a",
-            flexShrink: 0,
-          }}
-        >
-          <CheckCircleIcon sx={{ fontSize: 10 }} />
-          valid
-        </Box>
-      )}
-
-      {!isDirty && !isSuccess && !isError && validStatus === false && (
-        <Box
-          sx={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 0.4,
-            px: 0.875,
-            py: 0.2,
-            borderRadius: "4px",
-            background: "#fef2f2",
-            border: "1px solid #fecaca",
-            fontSize: "0.62rem",
-            fontFamily: "'IBM Plex Mono', monospace",
-            color: "#ef4444",
-            flexShrink: 0,
-          }}
-        >
-          <ErrorOutlineIcon sx={{ fontSize: 10 }} />
-          invalid
-        </Box>
-      )}
+      {description && <Box component="span" id={descriptionId} className="visually-hidden">{description}</Box>}
+      {/* Light divider so the hint reads as part of this row rather than the solid line between rows. */}
+      {hint && <Box sx={{ borderTop: 1, borderColor: "divider", pt: 0.75 }}>{hint}</Box>}
     </Box>
   );
 }
@@ -230,6 +315,8 @@ type Props = {
   deployedValues?: Record<string, string>; // Values from the last deployed corp.env snapshot — used to highlight changed rows
   overwriteWarning?: boolean; // When true, dirty rows that replace a non-empty saved value show an "overwrites" warning
   keyErrors?: Partial<Record<string, string>>; // Per-key external validation error (e.g. app reg not found in tenant)
+  keyHints?: Partial<Record<string, ReactNode>>; // Note under one variable's row, e.g. where its value comes from
+  keyOptions?: Partial<Record<string, VariableOptions>>; // Rows picked from a list rather than typed
   onChange: (key: string, value: string) => void;
   onRevert: (key: string) => void;
 };
@@ -246,11 +333,13 @@ export default function VariablesCard({
   deployedValues,
   overwriteWarning,
   keyErrors,
+  keyHints,
+  keyOptions,
   onChange,
   onRevert,
 }: Props) {
   return (
-    <Box sx={{ border: "1px solid #f1f5f9", borderRadius: "8px", overflow: "hidden" }}>
+    <Box sx={{ border: "1px solid", borderColor: "card.contentDivider", borderRadius: "8px", overflow: "hidden" }}>
       {requiredKeys.map((key) => (
         <VariableRow
           key={key}
@@ -264,6 +353,8 @@ export default function VariablesCard({
           deployedValues={deployedValues}
           overwriteWarning={overwriteWarning}
           error={keyErrors?.[key]}
+          hint={keyHints?.[key]}
+          choices={keyOptions?.[key]}
           onChange={onChange}
           onRevert={onRevert}
         />

@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { getToken } from "../auth/msal";
+import { getToken, hasScopeConsent } from "../auth/msal";
 import { azFetch as gFetch, ARM, GRAPH } from "./azureFetch";
 import {
   APP_SCOPES,
@@ -12,11 +12,16 @@ import {
   ORGANIZATION_SCOPES,
   GRANT_CONSENT_SCOPES,
   ACCESS_PASS_SCOPES,
+  AUTH_METHODS_POLICY_SCOPES,
   GROUPS_SCOPES,
   ROLE_MANAGEMENT_SCOPES,
+  ROLE_READ_SCOPES,
+  USER_SCOPES,
+  CLAIMS_POLICY_SCOPES,
 } from "../config/azureConfig";
-import { RBAC_ROLE_IDS } from "../config/azureConfig";
+import { DIRECTORY_ROLE_IDS, RBAC_ROLE_IDS } from "../config/azureConfig";
 import { deterministicUuid } from "../logic/crypto";
+import { MissingAccessError } from "../logic/azureAccess";
 import type { AzureAccount, AzureTenant } from "../types";
 
 // ── Subscriptions ──────────────────────────────────────────────────────────────
@@ -62,16 +67,18 @@ export async function listTenants(account: AzureAccount, overrideTenantId?: stri
 
 // ── App registration ───────────────────────────────────────────────────────────
 
-export async function getExistingApp(account: AzureAccount, displayName: string, overrideTenantId?: string): Promise<{ appId: string; id: string } | null> {
+export async function getExistingApp(account: AzureAccount, displayName: string, overrideTenantId?: string, signal?: AbortSignal): Promise<{ appId: string; id: string } | null> {
   const token = await getToken(account, APP_SCOPES, overrideTenantId);
-  const data = await gFetch(token, GRAPH, `/applications?$filter=displayName eq '${displayName}'&$select=appId,id`);
+  signal?.throwIfAborted();
+  const data = await gFetch(token, GRAPH, `/applications?$filter=displayName eq '${displayName}'&$select=appId,id`, { signal });
   return data.value?.[0] ? { appId: data.value[0].appId, id: data.value[0].id } : null;
 }
 
 // Reverse lookup: resolve an app registration's display name from its client (app) id.
-export async function getAppNameByAppId(account: AzureAccount, appId: string, overrideTenantId?: string): Promise<string | null> {
+export async function getAppNameByAppId(account: AzureAccount, appId: string, overrideTenantId?: string, signal?: AbortSignal): Promise<string | null> {
   const token = await getToken(account, APP_SCOPES, overrideTenantId);
-  const data = await gFetch(token, GRAPH, `/applications?$filter=appId eq '${appId}'&$select=displayName`);
+  signal?.throwIfAborted();
+  const data = await gFetch(token, GRAPH, `/applications?$filter=appId eq '${appId}'&$select=displayName`, { signal });
   return data.value?.[0]?.displayName ?? null;
 }
 
@@ -156,6 +163,15 @@ export async function createSpaAppRegistration(
 
 // ── Service principal ──────────────────────────────────────────────────────────
 
+// read-only lookup cannot prove write access; Graph authorizes each create, so replace with a safe write check if available.
+export async function ensureServicePrincipalAccess(account: AzureAccount, overrideTenantId?: string): Promise<void> {
+  const token = await getToken(account, APP_SCOPES, overrideTenantId, true);
+  const data = await gFetch(token, GRAPH, "/servicePrincipals?$top=1&$select=id", { cache: "no-store" });
+  if (!data || !Array.isArray(data.value) || data.value.some((principal: { id?: unknown }) => typeof principal?.id !== "string")) {
+    throw new Error("Microsoft Graph returned an invalid service-principal access response.");
+  }
+}
+
 // A second site means a second origin, so the uri is appended rather than replacing what is registered.
 export async function ensureSpaRedirectUri(account: AzureAccount, appObjectId: string, redirectUri: string, overrideTenantId?: string): Promise<boolean> {
   const token = await getToken(account, APP_SCOPES, overrideTenantId);
@@ -169,9 +185,10 @@ export async function ensureSpaRedirectUri(account: AzureAccount, appObjectId: s
   return true;
 }
 
-export async function getExistingSP(account: AzureAccount, appId: string, overrideTenantId?: string): Promise<{ id: string } | null> {
+export async function getExistingSP(account: AzureAccount, appId: string, overrideTenantId?: string, signal?: AbortSignal): Promise<{ id: string } | null> {
   const token = await getToken(account, APP_SCOPES, overrideTenantId);
-  const data = await gFetch(token, GRAPH, `/servicePrincipals?$filter=appId eq '${appId}'&$select=id`);
+  signal?.throwIfAborted();
+  const data = await gFetch(token, GRAPH, `/servicePrincipals?$filter=appId eq '${appId}'&$select=id`, { signal });
   return data.value?.[0] ? { id: data.value[0].id } : null;
 }
 
@@ -197,7 +214,10 @@ export async function createServicePrincipal(account: AzureAccount, appId: strin
 
 // ── Federated credentials ──────────────────────────────────────────────────────
 
-// Resolves to whether a credential was created; false means one with this subject already existed.
+// A subject without its owner and repo IDs, e.g. repo:org/repo:environment:test.
+const withoutIds = (subject: string) => subject.replace(/@\d+/g, "");
+
+// Resolves to whether a credential was created or repointed; false means one with this subject already existed.
 export async function ensureFederatedCredential(
   account: AzureAccount,
   appObjectId: string,
@@ -207,7 +227,19 @@ export async function ensureFederatedCredential(
 ): Promise<boolean> {
   const token = await getToken(account, APP_SCOPES, overrideTenantId);
   const existing = await gFetch(token, GRAPH, `/applications/${appObjectId}/federatedIdentityCredentials`);
-  if (existing?.value?.some((c: { subject: string }) => c.subject === subject)) return false;
+  const credentials: { id: string; name: string; subject: string }[] = existing?.value ?? [];
+  if (credentials.some((credential) => credential.subject === subject)) return false;
+  const sameName = credentials.find((credential) => credential.name === name);
+  if (sameName) {
+    if (withoutIds(sameName.subject) !== withoutIds(subject)) {
+      throw new Error(`The federated credential ${name} already links ${sameName.subject}. Remove or rename it in Entra, then try again.`);
+    }
+    await gFetch(token, GRAPH, `/applications/${appObjectId}/federatedIdentityCredentials/${sameName.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ subject }),
+    });
+    return true;
+  }
   await gFetch(token, GRAPH, `/applications/${appObjectId}/federatedIdentityCredentials`, {
     method: "POST",
     body: JSON.stringify({
@@ -332,6 +364,20 @@ export async function listVerifiedDomainsViaOrganization(account: AzureAccount, 
   return data?.value?.[0]?.verifiedDomains ?? [];
 }
 
+// P1 allows role-assignable groups; P2 adds PIM. "Warning" is an expired licence still in its grace period.
+export type EntraLicence = "none" | "p1" | "p2";
+const ENTRA_ID_P1_PLAN = "41781fb2-bc02-4b7c-bd55-b576c07bb09d";
+const ENTRA_ID_P2_PLAN = "eec0eb4f-6444-4f95-aba0-50c24d67f998";
+export function entraLicenceFromPlans(plans: { servicePlanId: string; capabilityStatus: string }[]): EntraLicence {
+  const active = new Set(plans.filter((p) => p.capabilityStatus === "Enabled" || p.capabilityStatus === "Warning").map((p) => p.servicePlanId));
+  return active.has(ENTRA_ID_P2_PLAN) ? "p2" : active.has(ENTRA_ID_P1_PLAN) ? "p1" : "none";
+}
+export async function getEntraLicence(account: AzureAccount, overrideTenantId?: string): Promise<EntraLicence> {
+  const token = await getToken(account, ORGANIZATION_SCOPES, overrideTenantId);
+  const data = await gFetch(token, GRAPH, "/organization?$select=assignedPlans");
+  return entraLicenceFromPlans(data?.value?.[0]?.assignedPlans ?? []);
+}
+
 export async function getEntraDomain(account: AzureAccount, domainName: string, overrideTenantId?: string): Promise<EntraDomain | null> {
   const token = await getToken(account, DOMAIN_SCOPES, overrideTenantId);
   try {
@@ -376,6 +422,20 @@ export async function setPrimaryEntraDomain(account: AzureAccount, domainName: s
 // ── Access Pass ─────────────────────────────────────────────────────────────────
 
 export type EntraUser = { id: string; displayName: string; userPrincipalName: string };
+export type SignedInUserMembership = { userType?: string; userPrincipalName?: string };
+
+export function isInternalTenantMember(user: SignedInUserMembership): boolean {
+  return user.userType === "Member" && !user.userPrincipalName?.toUpperCase().includes("#EXT#");
+}
+
+// Only members without EXT is treated as internal staff.
+export async function isSignedInUserInternalMember(account: AzureAccount, overrideTenantId?: string, signal?: AbortSignal): Promise<boolean> {
+  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
+  signal?.throwIfAborted();
+  const user: SignedInUserMembership = await gFetch(token, GRAPH, "/me?$select=userType,userPrincipalName", { signal });
+  if (!user?.userType || !user.userPrincipalName) throw new Error("Graph did not return the signed-in user's type and user principal name");
+  return isInternalTenantMember(user);
+}
 
 export type TemporaryAccessPass = {
   id: string;
@@ -404,6 +464,77 @@ export async function listUsersManagedBySignedInUser(account: AzureAccount, over
     .sort((a: EntraUser, b: EntraUser) => a.displayName.localeCompare(b.displayName));
 }
 
+async function getUniqueAccessPassGroupId(token: string, groupName: string, signal?: AbortSignal): Promise<string> {
+  const filter = `displayName eq '${groupName.replace(/'/g, "''")}'`;
+  const groups: { value?: { id: string }[]; "@odata.nextLink"?: string } =
+    await gFetch(token, GRAPH, `/groups?$filter=${encodeURIComponent(filter)}&$select=id&$top=2`, { signal });
+  if (!Array.isArray(groups?.value)) throw new Error("Graph returned an invalid group list");
+  if (!groups.value.length) throw new Error(`The ${groupName} group was not found in this tenant.`);
+  if (groups.value.length !== 1 || groups["@odata.nextLink"]) throw new Error(`More than one ${groupName} group was found in this tenant.`);
+  const groupId = groups.value[0].id;
+  if (!groupId) throw new Error(`The ${groupName} group has no ID`);
+  return groupId;
+}
+
+export async function isSignedInUserInAccessPassGroup(account: AzureAccount, groupName: string, overrideTenantId?: string, signal?: AbortSignal): Promise<boolean> {
+  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
+  signal?.throwIfAborted();
+  const groupId = await getUniqueAccessPassGroupId(token, groupName, signal);
+  const membership: { value?: string[] } = await gFetch(token, GRAPH, "/me/checkMemberGroups", {
+    method: "POST", body: JSON.stringify({ groupIds: [groupId] }), signal,
+  });
+  if (!Array.isArray(membership?.value)) throw new Error("Graph returned an invalid group membership result");
+  return membership.value.includes(groupId);
+}
+
+// Access Pass V2 lists privileged accounts managed by the signed-in user's direct reports.
+export async function listSecondLevelPrivilegedUsers(account: AzureAccount, groupName: string, overrideTenantId?: string, signal?: AbortSignal): Promise<EntraUser[]> {
+  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
+  signal?.throwIfAborted();
+  const groupId = await getUniqueAccessPassGroupId(token, groupName, signal);
+
+  const directReports = async (path: string): Promise<EntraUser[]> => {
+    const users: EntraUser[] = [];
+    let next: string | null = path;
+    while (next) {
+      const page: { value?: { id: string; displayName?: string; userPrincipalName?: string }[]; "@odata.nextLink"?: string } =
+        await gFetch(token, GRAPH, next, { signal });
+      if (!Array.isArray(page?.value)) throw new Error("Graph returned an invalid direct reports list");
+      users.push(...page.value.map((user) => ({
+        id: user.id,
+        displayName: user.displayName ?? user.userPrincipalName ?? user.id,
+        userPrincipalName: user.userPrincipalName ?? "",
+      })));
+      const link = page["@odata.nextLink"];
+      if (link && !link.startsWith(`${GRAPH}/`)) throw new Error("Graph returned an unexpected direct reports URL");
+      next = link ? link.slice(GRAPH.length) : null;
+    }
+    return users;
+  };
+  const select = "directReports/microsoft.graph.user?$select=id,displayName,userPrincipalName";
+  const managers = await directReports(`/me/${select}`);
+  const candidates = new Map<string, EntraUser>();
+  for (let i = 0; i < managers.length; i += 10) {
+    const reports = await Promise.all(managers.slice(i, i + 10).map((manager) => directReports(`/users/${encodeURIComponent(manager.id)}/${select}`)));
+    for (const user of reports.flat()) {
+      if (/^adm_/i.test(user.userPrincipalName)) candidates.set(user.id, user);
+    }
+  }
+  const users = [...candidates.values()];
+  const eligible: EntraUser[] = [];
+  for (let i = 0; i < users.length; i += 10) {
+    const batch = users.slice(i, i + 10);
+    const memberships = await Promise.all(batch.map((user) => gFetch(token, GRAPH, `/users/${encodeURIComponent(user.id)}/checkMemberGroups`, {
+      method: "POST", body: JSON.stringify({ groupIds: [groupId] }), signal,
+    })));
+    for (const [index, membership] of memberships.entries()) {
+      if (!Array.isArray(membership?.value)) throw new Error("Graph returned an invalid group membership result");
+      if (membership.value.includes(groupId)) eligible.push(batch[index]);
+    }
+  }
+  return eligible.sort((a, b) => a.displayName.localeCompare(b.displayName));
+}
+
 const TAP_POLICY_PATH = "/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/TemporaryAccessPass";
 
 // Ensures the tenant's authentication methods policy allows Temporary Access Pass, enabling
@@ -419,6 +550,21 @@ export async function ensureTemporaryAccessPassEnabled(account: AzureAccount, ov
       "@odata.type": "#microsoft.graph.temporaryAccessPassAuthenticationMethodConfiguration",
       state: "enabled",
     }),
+  });
+  return true;
+}
+
+const FIDO2_POLICY_PATH = "/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/Fido2";
+
+// Lets users register passkeys (FIDO2), enabling the method if it's off; who it targets and which keys it allows stay as they are.
+// Returns true if it needed to be enabled, false if it already was.
+export async function ensureFido2Enabled(account: AzureAccount, overrideTenantId?: string): Promise<boolean> {
+  const token = await getToken(account, AUTH_METHODS_POLICY_SCOPES, overrideTenantId);
+  const data = await gFetch(token, GRAPH, FIDO2_POLICY_PATH);
+  if (data.state === "enabled") return false;
+  await gFetch(token, GRAPH, FIDO2_POLICY_PATH, {
+    method: "PATCH",
+    body: JSON.stringify({ "@odata.type": "#microsoft.graph.fido2AuthenticationMethodConfiguration", state: "enabled" }),
   });
   return true;
 }
@@ -595,7 +741,7 @@ export async function createGroup(
   params: { displayName: string; description: string; mailNickname: string; isAssignableToRole?: boolean },
   overrideTenantId?: string
 ): Promise<EntraGroup> {
-  const token = await getToken(account, GROUPS_SCOPES, overrideTenantId);
+  const token = await getToken(account, params.isAssignableToRole ? [...GROUPS_SCOPES, ...ROLE_MANAGEMENT_SCOPES] : GROUPS_SCOPES, overrideTenantId);
   const data = await gFetch(token, GRAPH, "/groups", {
     method: "POST",
     body: JSON.stringify({
@@ -665,4 +811,383 @@ export async function ensureRoleEligibility(
     }),
   });
   return "created";
+}
+
+// Active, not eligible: members hold the role without activating it in PIM.
+export async function ensureDirectoryRoleAssignment(
+  account: AzureAccount,
+  principalId: string,
+  roleDefinitionId: string,
+  overrideTenantId?: string
+): Promise<"created" | "exists"> {
+  const token = await getToken(account, ROLE_MANAGEMENT_SCOPES, overrideTenantId);
+  const filter = `principalId eq '${principalId}' and roleDefinitionId eq '${roleDefinitionId}'`;
+  const data = await gFetch(token, GRAPH, `/roleManagement/directory/roleAssignments?$filter=${encodeURIComponent(filter)}`);
+  if ((data?.value ?? []).length > 0) return "exists";
+  await gFetch(token, GRAPH, "/roleManagement/directory/roleAssignments", {
+    method: "POST",
+    body: JSON.stringify({ principalId, roleDefinitionId, directoryScopeId: "/" }),
+  });
+  return "created";
+}
+
+// PIM: the principal is eligible and activates the role when needed. Needs Entra ID P2.
+export async function ensureDirectoryRoleEligibility(
+  account: AzureAccount,
+  principalId: string,
+  roleDefinitionId: string,
+  overrideTenantId?: string
+): Promise<"created" | "exists"> {
+  const token = await getToken(account, ROLE_MANAGEMENT_SCOPES, overrideTenantId);
+  const filter = `principalId eq '${principalId}' and roleDefinitionId eq '${roleDefinitionId}'`;
+  const data = await gFetch(token, GRAPH, `/roleManagement/directory/roleEligibilitySchedules?$filter=${encodeURIComponent(filter)}`);
+  if ((data?.value ?? []).length > 0) return "exists";
+  await gFetch(token, GRAPH, "/roleManagement/directory/roleEligibilityScheduleRequests", {
+    method: "POST",
+    body: JSON.stringify({
+      action: "adminAssign",
+      justification: "Set up by ZenInstaller",
+      principalId,
+      roleDefinitionId,
+      directoryScopeId: "/",
+      scheduleInfo: { startDateTime: new Date().toISOString(), expiration: { type: "noExpiration" } },
+    }),
+  });
+  return "created";
+}
+
+// ── Users ─────────────────────────────────────────────────────────────────────
+
+export type EntraUserRef = { id: string; userPrincipalName: string };
+
+// A filter rather than GET /users/{upn}, so a missing user is null instead of a 404. The name and employee ID tell who it is.
+export async function getUserByUpn(account: AzureAccount, upn: string, overrideTenantId?: string): Promise<(EntraUser & { employeeId: string | null }) | null> {
+  const token = await getToken(account, USER_SCOPES, overrideTenantId);
+  const filter = `userPrincipalName eq '${upn.replace(/'/g, "''")}'`;
+  const data = await gFetch(token, GRAPH, `/users?$filter=${encodeURIComponent(filter)}&$select=id,displayName,userPrincipalName,employeeId`);
+  const u = data?.value?.[0];
+  return u ? { id: u.id, displayName: u.displayName ?? u.userPrincipalName, userPrincipalName: u.userPrincipalName, employeeId: u.employeeId ?? null } : null;
+}
+
+// Graph requires a password; nobody is shown it, since the account's first sign-in uses a Temporary Access Pass.
+export async function createUser(
+  account: AzureAccount,
+  params: { userPrincipalName: string; displayName: string; givenName: string; surname: string; mobilePhone?: string; employeeId?: string; mailNickname: string; password: string },
+  overrideTenantId?: string
+): Promise<EntraUserRef> {
+  const token = await getToken(account, USER_SCOPES, overrideTenantId);
+  const { password, ...profile } = params;
+  const data = await gFetch(token, GRAPH, "/users", {
+    method: "POST",
+    body: JSON.stringify({ accountEnabled: true, ...profile, passwordProfile: { password, forceChangePasswordNextSignIn: true } }),
+  });
+  return { id: data.id, userPrincipalName: data.userPrincipalName };
+}
+
+// Users whose name or UPN starts with the query, for the manager picker.
+export async function searchUsers(account: AzureAccount, query: string, overrideTenantId?: string): Promise<EntraUser[]> {
+  const token = await getToken(account, USER_SCOPES, overrideTenantId);
+  const q = query.replace(/'/g, "''");
+  const filter = `startswith(displayName,'${q}') or startswith(userPrincipalName,'${q}')`;
+  const data = await gFetch(token, GRAPH, `/users?$filter=${encodeURIComponent(filter)}&$select=id,displayName,userPrincipalName&$top=10`);
+  return (data?.value ?? []).map((u: { id: string; displayName?: string; userPrincipalName: string }) => ({
+    id: u.id,
+    displayName: u.displayName ?? u.userPrincipalName,
+    userPrincipalName: u.userPrincipalName,
+  }));
+}
+
+// The signed-in user as that tenant sees them; a guest there has its own id.
+export async function getSignedInUser(account: AzureAccount, overrideTenantId?: string): Promise<EntraUser> {
+  const token = await getToken(account, USER_SCOPES, overrideTenantId);
+  const u: { id: string; displayName?: string; userPrincipalName: string } = await gFetch(token, GRAPH, "/me?$select=id,displayName,userPrincipalName");
+  return { id: u.id, displayName: u.displayName ?? u.userPrincipalName, userPrincipalName: u.userPrincipalName };
+}
+
+export type AdminAccount = EntraUser & { manager: string | null; managerId: string | null; employeeId: string | null }; // manager is the manager's display name.
+export type AdminPair = { user: AdminAccount; privileged: AdminAccount };
+
+// Every page of users matching the filter, with their manager's name.
+async function listUsersWithManager(token: string, filter: string): Promise<AdminAccount[]> {
+  const users: AdminAccount[] = [];
+  let path: string | null = `/users?$filter=${encodeURIComponent(filter)}&$select=id,displayName,userPrincipalName,employeeId&$expand=manager($select=id,displayName)&$top=100`;
+  while (path) {
+    const page: { value?: { id: string; displayName?: string; userPrincipalName: string; employeeId?: string | null; manager?: { id?: string; displayName?: string } }[]; "@odata.nextLink"?: string } =
+      await gFetch(token, GRAPH, path);
+    for (const u of page?.value ?? []) {
+      users.push({ id: u.id, displayName: u.displayName ?? u.userPrincipalName, userPrincipalName: u.userPrincipalName, manager: u.manager?.displayName ?? null, managerId: u.manager?.id ?? null, employeeId: u.employeeId ?? null });
+    }
+    const next = page?.["@odata.nextLink"];
+    if (next && !next.startsWith(`${GRAPH}/`)) throw new Error("Graph returned an unexpected users URL");
+    path = next ? next.slice(GRAPH.length) : null;
+  }
+  return users;
+}
+
+// // An adm_ account plus the account with the same UPN minus adm_ is an admin this card made. // Deprecated: admins pair by employee ID and groups now; kept for reference.
+// export async function listAdminPairs(account: AzureAccount, overrideTenantId?: string): Promise<AdminPair[]> {
+//   const token = await getToken(account, USER_SCOPES, overrideTenantId);
+//   const privileged = await listUsersWithManager(token, "startswith(userPrincipalName,'adm_')");
+//   const users = new Map<string, AdminAccount>();
+//   for (let i = 0; i < privileged.length; i += 15) {
+//     // Graph takes at most 15 values in one in().
+//     const upns = privileged.slice(i, i + 15).map((p) => `'${p.userPrincipalName.slice(4).replace(/'/g, "''")}'`);
+//     for (const u of await listUsersWithManager(token, `userPrincipalName in (${upns.join(",")})`)) users.set(u.userPrincipalName.toLowerCase(), u);
+//   }
+//   return privileged
+//     .flatMap((p) => {
+//       const user = users.get(p.userPrincipalName.slice(4).toLowerCase());
+//       return user ? [{ user, privileged: p }] : [];
+//     })
+//     .sort((a, b) => a.user.displayName.localeCompare(b.user.displayName));
+// }
+
+// An admin this card made: an adm_ account in every privileged group, managed by a user account in every user group, both with the same employee ID.
+export async function listAdminPairs(
+  account: AzureAccount,
+  groups: { user: readonly string[]; privileged: readonly string[] },
+  overrideTenantId?: string
+): Promise<AdminPair[]> {
+  const token = await getToken(account, USER_SCOPES, overrideTenantId);
+  const groupIds = new Map(await Promise.all([...groups.user, ...groups.privileged].map(async (name) => [name, (await getGroupByName(account, name, overrideTenantId))?.id] as const)));
+  // Nobody is in a group that doesn't exist yet.
+  const inGroups = async (u: AdminAccount, names: readonly string[]) =>
+    (await Promise.all(names.map((name) => groupIds.get(name)).map((id) => !!id && isGroupMember(account, id, u.id, overrideTenantId)))).every(Boolean);
+  const onlyIn = async (users: AdminAccount[], names: readonly string[]) => {
+    const keep = await Promise.all(users.map((u) => inGroups(u, names)));
+    return users.filter((_, i) => keep[i]);
+  };
+  const idOf = (u: AdminAccount) => u.employeeId?.trim().toLowerCase() ?? "";
+
+  const privileged = await onlyIn((await listUsersWithManager(token, "startswith(userPrincipalName,'adm_')")).filter(idOf), groups.privileged);
+  const privilegedIds = new Set(privileged.map((p) => p.id));
+  const found: AdminAccount[] = [];
+  for (let i = 0; i < privileged.length; i += 15) {
+    // Graph takes at most 15 values in one in().
+    const ids = privileged.slice(i, i + 15).map((p) => `'${(p.employeeId ?? "").trim().replace(/'/g, "''")}'`);
+    found.push(...(await listUsersWithManager(token, `employeeId in (${ids.join(",")})`)).filter((u) => !privilegedIds.has(u.id)));
+  }
+  const users = new Map((await onlyIn(found, groups.user)).map((u) => [u.id, u]));
+  return privileged
+    .flatMap((p) => {
+      const user = p.managerId ? users.get(p.managerId) : undefined;
+      return user && idOf(user) === idOf(p) ? [{ user, privileged: p }] : [];
+    })
+    .sort((a, b) => a.user.displayName.localeCompare(b.user.displayName));
+}
+
+// Null when the user has no manager.
+export async function getUserManagerId(account: AzureAccount, userId: string, overrideTenantId?: string): Promise<string | null> {
+  const token = await getToken(account, USER_SCOPES, overrideTenantId);
+  try {
+    const data = await gFetch(token, GRAPH, `/users/${userId}/manager?$select=id`);
+    return data.id;
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith("404")) return null;
+    throw err;
+  }
+}
+
+export async function setUserManager(account: AzureAccount, userId: string, managerId: string, overrideTenantId?: string): Promise<void> {
+  const token = await getToken(account, USER_SCOPES, overrideTenantId);
+  await gFetch(token, GRAPH, `/users/${userId}/manager/$ref`, {
+    method: "PUT",
+    body: JSON.stringify({ "@odata.id": `${GRAPH}/users/${managerId}` }),
+  });
+}
+
+// The users with this employee ID; one admin's user and adm_ accounts share it.
+export async function listUsersByEmployeeId(account: AzureAccount, employeeId: string, overrideTenantId?: string): Promise<(EntraUser & { employeeId: string | null })[]> {
+  const token = await getToken(account, USER_SCOPES, overrideTenantId);
+  const filter = `employeeId eq '${employeeId.replace(/'/g, "''")}'`;
+  const data: { value?: { id: string; displayName?: string; userPrincipalName: string; employeeId?: string | null }[] } =
+    await gFetch(token, GRAPH, `/users?$filter=${encodeURIComponent(filter)}&$select=id,displayName,userPrincipalName,employeeId`);
+  return (data?.value ?? []).map((user) => ({ id: user.id, displayName: user.displayName ?? user.userPrincipalName, userPrincipalName: user.userPrincipalName, employeeId: user.employeeId ?? null }));
+}
+
+export async function updateUser(account: AzureAccount, userId: string, patch: { employeeId?: string }, overrideTenantId?: string): Promise<void> {
+  const token = await getToken(account, USER_SCOPES, overrideTenantId);
+  await gFetch(token, GRAPH, `/users/${userId}`, { method: "PATCH", body: JSON.stringify(patch) });
+}
+
+// ── AWS console sign-in (SAML) ─────────────────────────────────────────────────
+// The Entra side of AWS console sign-in; replaces the AwsEntraSso and AwsEntraSsoP2 stages.
+
+const GRAPH_BETA = "https://graph.microsoft.com/beta";
+
+export type AwsSsoApp = { appObjectId: string; spId: string };
+
+export async function findAwsSsoApp(account: AzureAccount, displayName: string, overrideTenantId?: string): Promise<AwsSsoApp | null> {
+  const app = await getExistingApp(account, displayName, overrideTenantId);
+  if (!app) return null;
+  const sp = await getExistingSP(account, app.appId, overrideTenantId);
+  if (!sp) throw new Error(`The ${displayName} app registration has no enterprise app; delete it in Entra and run again`);
+  return { appObjectId: app.id, spId: sp.id };
+}
+
+// From the "AWS Single-Account Access" gallery template, which brings the msiam_access role.
+export async function createAwsSsoApp(account: AzureAccount, displayName: string, overrideTenantId?: string): Promise<AwsSsoApp> {
+  const token = await getToken(account, APP_SCOPES, overrideTenantId);
+  const templates = await gFetch(token, GRAPH, "/applicationTemplates?$filter=displayName eq 'AWS Single-Account Access'&$select=id");
+  const templateId = templates.value?.[0]?.id;
+  if (!templateId) throw new Error("The AWS Single-Account Access gallery app was not found");
+  const data = await gFetch(token, GRAPH, `/applicationTemplates/${templateId}/instantiate`, { method: "POST", body: JSON.stringify({ displayName }) });
+  return { appObjectId: data.application.id ?? data.application.objectId, spId: data.servicePrincipal.id ?? data.servicePrincipal.objectId };
+}
+
+// A new app takes a few seconds to replicate, so retry on 404.
+async function afterReplication<T>(call: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await call();
+    } catch (err) {
+      if (attempt === 10 || !(err instanceof Error && err.message.startsWith("404"))) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  }
+}
+
+// SAML sign-in, for assigned people only, with AWS's entity id.
+export async function configureAwsSsoApp(account: AzureAccount, app: AwsSsoApp, overrideTenantId?: string): Promise<void> {
+  const token = await getToken(account, APP_SCOPES, overrideTenantId);
+  await afterReplication(() =>
+    gFetch(token, GRAPH, `/servicePrincipals/${app.spId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ preferredSingleSignOnMode: "saml", appRoleAssignmentRequired: true }),
+    })
+  );
+  await afterReplication(() =>
+    gFetch(token, GRAPH, `/applications/${app.appObjectId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ identifierUris: [`https://signin.aws.amazon.com/saml#${app.appObjectId}`] }),
+    })
+  );
+}
+
+async function sha1Hex(base64: string): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-1", Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// The active SAML signing certificate, base64.
+export async function getAwsSsoSigningCertificate(account: AzureAccount, spId: string, overrideTenantId?: string): Promise<string | null> {
+  const token = await getToken(account, APP_SCOPES, overrideTenantId);
+  const sp = await gFetch(token, GRAPH, `/servicePrincipals/${spId}?$select=keyCredentials,preferredTokenSigningKeyThumbprint`);
+  const thumbprint = sp.preferredTokenSigningKeyThumbprint?.toLowerCase();
+  if (!thumbprint) return null;
+  for (const k of sp.keyCredentials ?? []) {
+    if (k.usage === "Verify" && k.key && (await sha1Hex(k.key)) === thumbprint) return k.key;
+  }
+  return null;
+}
+
+export async function addAwsSsoSigningCertificate(account: AzureAccount, spId: string, overrideTenantId?: string): Promise<string> {
+  const token = await getToken(account, APP_SCOPES, overrideTenantId);
+  const cert = await gFetch(token, GRAPH, `/servicePrincipals/${spId}/addTokenSigningCertificate`, {
+    method: "POST",
+    body: JSON.stringify({ displayName: "CN=AWS SSO Signing" }),
+  });
+  await gFetch(token, GRAPH, `/servicePrincipals/${spId}`, { method: "PATCH", body: JSON.stringify({ preferredTokenSigningKeyThumbprint: cert.thumbprint }) });
+  return cert.key;
+}
+
+// False if the group was already assigned.
+export async function ensureAwsSsoGroupAssignment(account: AzureAccount, spId: string, groupId: string, overrideTenantId?: string): Promise<boolean> {
+  const token = await getToken(account, APP_SCOPES, overrideTenantId);
+  const sp = await gFetch(token, GRAPH, `/servicePrincipals/${spId}?$select=appRoles`);
+  const role = (sp.appRoles ?? []).find((r: { displayName: string }) => r.displayName === "msiam_access");
+  if (!role) throw new Error("The AWS app has no msiam_access role");
+  const assigned = await gFetch(token, GRAPH, `/servicePrincipals/${spId}/appRoleAssignedTo?$select=principalId,appRoleId`);
+  if ((assigned.value ?? []).some((a: { principalId: string; appRoleId: string }) => a.principalId === groupId && a.appRoleId === role.id)) return false;
+  await gFetch(token, GRAPH, `/servicePrincipals/${spId}/appRoleAssignedTo`, {
+    method: "POST",
+    body: JSON.stringify({ principalId: groupId, resourceId: spId, appRoleId: role.id }),
+  });
+  return true;
+}
+
+// Role claim values: "<role ARN>,<SAML provider ARN>".
+export type AwsSsoRoleClaims = { readOnly: string; admin: string; adminGroupIds: string[] };
+
+const userAttribute = (id: string) => ({ "@odata.type": "#microsoft.graph.sourcedAttribute", id, source: "user", isExtensionAttribute: false });
+const fixedValue = (value: string) => ({ "@odata.type": "#microsoft.graph.valueBasedAttribute", value });
+const samlClaim = (namespace: string, name: string, configurations: { attribute: object; condition?: object }[]) => ({
+  "@odata.type": "#microsoft.graph.customClaim",
+  name,
+  namespace,
+  tokenFormat: ["saml"],
+  samlAttributeNameFormat: null,
+  configurations: configurations.map((c) => ({ condition: null, transformations: [], ...c })),
+});
+const XMLSOAP_CLAIMS = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims";
+const AWS_SAML_ATTRIBUTES = "https://aws.amazon.com/SAML/Attributes";
+
+// Same claims as AwsEntraSsoP2/policy.tf.
+export async function setAwsSsoClaims(account: AzureAccount, spId: string, roles: AwsSsoRoleClaims, overrideTenantId?: string): Promise<void> {
+  const token = await getToken(account, [...APP_SCOPES, ...CLAIMS_POLICY_SCOPES], overrideTenantId);
+  await gFetch(token, GRAPH_BETA, `/servicePrincipals/${spId}/claimsPolicy`, {
+    method: "PUT",
+    body: JSON.stringify({
+      includeBasicClaimSet: true,
+      includeApplicationIdInIssuer: false,
+      audienceOverride: null,
+      groupFilter: null,
+      claims: [
+        {
+          "@odata.type": "#microsoft.graph.samlNameIdClaim",
+          serviceProviderNameQualifier: null,
+          nameIdFormat: "emailAddress",
+          configurations: [{ condition: null, attribute: userAttribute("userprincipalname"), transformations: [] }],
+        },
+        samlClaim(XMLSOAP_CLAIMS, "givenname", [{ attribute: userAttribute("givenname") }]),
+        samlClaim(XMLSOAP_CLAIMS, "surname", [{ attribute: userAttribute("surname") }]),
+        samlClaim(XMLSOAP_CLAIMS, "emailaddress", [{ attribute: userAttribute("mail") }]),
+        samlClaim(XMLSOAP_CLAIMS, "name", [{ attribute: userAttribute("userprincipalname") }]),
+        samlClaim(AWS_SAML_ATTRIBUTES, "RoleSessionName", [{ attribute: userAttribute("mail") }]),
+        samlClaim(AWS_SAML_ATTRIBUTES, "SessionDuration", [{ attribute: fixedValue("900") }]),
+        samlClaim(AWS_SAML_ATTRIBUTES, "Role", [
+          { attribute: fixedValue(roles.readOnly) },
+          {
+            condition: { "@odata.type": "#microsoft.graph.customClaimCondition", userType: "members", memberOf: roles.adminGroupIds.map((id) => `oid:${id}`) },
+            attribute: fixedValue(roles.admin),
+          },
+        ]),
+      ],
+    }),
+  });
+}
+
+// Whether the claims policy already sends these roles, the admin one to every one of these groups (what setAwsSsoClaims writes).
+export async function hasAwsSsoRoleClaim(account: AzureAccount, spId: string, roles: AwsSsoRoleClaims, overrideTenantId?: string): Promise<boolean> {
+  const token = await getToken(account, [...APP_SCOPES, ...CLAIMS_POLICY_SCOPES], overrideTenantId);
+  const policy = await gFetch(token, GRAPH_BETA, `/servicePrincipals/${spId}/claimsPolicy`).catch(() => null);
+  const text = JSON.stringify(policy ?? {});
+  return [roles.readOnly, roles.admin, ...roles.adminGroupIds.map((id) => `oid:${id}`)].every((value) => text.includes(value));
+}
+
+// ── Entra role actions ────────────────────────────────────────────────────────
+
+// A role action ending in allTasks covers everything under it, e.g. users/allProperties/allTasks covers users/create.
+const coversEntraAction = (granted: string, needed: string) =>
+  granted === needed || (granted.endsWith("/allTasks") && needed.startsWith(granted.replace(/(\/allProperties)?\/allTasks$/, "/")));
+
+// Global Administrator passes outright: its action list leaves out some it can do, such as userCredentialPolicies.
+// ponytail: only built-in roles held tenant-wide count (directly, through a group, or activated in PIM); custom and admin-unit roles need roleAssignments.
+export async function ensureEntraActions(account: AzureAccount, actions: readonly string[], overrideTenantId?: string): Promise<void> {
+  if (!actions.length) return;
+  if (!(await hasScopeConsent(account, ROLE_READ_SCOPES, overrideTenantId))) {
+    throw new MissingAccessError("Missing required Microsoft Entra permissions.", ROLE_READ_SCOPES);
+  }
+  const token = await getToken(account, ROLE_READ_SCOPES, overrideTenantId);
+  const roles: { value?: { roleTemplateId: string }[] } = await gFetch(token, GRAPH, "/me/transitiveMemberOf/microsoft.graph.directoryRole?$select=roleTemplateId");
+  const templateIds = (roles?.value ?? []).map((role) => role.roleTemplateId);
+  if (templateIds.includes(DIRECTORY_ROLE_IDS["Global Administrator"])) return;
+  const definitions: { rolePermissions: { allowedResourceActions: string[] }[] }[] = await Promise.all(
+    templateIds.map((id) => gFetch(token, GRAPH, `/roleManagement/directory/roleDefinitions/${id}?$select=rolePermissions`))
+  );
+  const granted = definitions.flatMap((definition) => definition.rolePermissions.flatMap((permission) => permission.allowedResourceActions));
+  const missing = actions.filter((needed) => !granted.some((action) => coversEntraAction(action, needed)));
+  if (missing.length) {
+    throw new MissingAccessError("Missing required Microsoft Entra permissions.", missing);
+  }
 }

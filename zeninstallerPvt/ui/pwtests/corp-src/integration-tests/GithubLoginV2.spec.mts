@@ -1,0 +1,85 @@
+/**
+ * @license SPDX-FileCopyrightText: © 2026 Zenme Pty Ltd <info@zenme.com.au>
+ * @license SPDX-License-Identifier: MIT
+ */
+
+// UI component: ../../../corp-src/cards/GithubLoginV2/GithubLoginV2.tsx
+import { expect } from "@playwright/test";
+import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
+import { getCorpGithubAuthModeV2, restoreGithubV2SessionStorage } from "../util/setupHelperV2.mts";
+import { CORP_URL } from "../../testInit";
+import { expectSnapshot, expectVisibleWithin } from "../../../../../.playwright/testHelper.js";
+import { expandGithubLoginCardV2 as expandGithubLoginCard } from "../util/cardHelperV2.mts";
+
+test("Happy path", async ({ page, context }, testInfo) => {
+  await runHappyPath({ page, context }, testInfo);
+});
+
+
+test("Invalid PAT token", async ({ page }, testInfo) => {
+  const viewportName = getViewportName(testInfo);
+  await page.goto(CORP_URL);
+  const githubCard = await expandGithubLoginCard(page);
+  const directMode = githubCard.getByRole("button", { name: "Direct (PAT)", exact: true });
+  if (await directMode.isVisible()) await directMode.click();
+  const patInput = githubCard.getByPlaceholder("ghp_… or github_pat_…");
+  const connectWithPat = githubCard.getByRole("button", { name: "Connect with PAT", exact: true });
+  await expectVisibleWithin(patInput, "GitHub PAT input", 50_000);
+  await expect(connectWithPat).toBeDisabled();
+  await patInput.fill("not-a-valid-pat");
+  await expect(connectWithPat).toBeEnabled();
+  await connectWithPat.click();
+  await expectVisibleWithin(githubCard.getByText(/Must be a GitHub PAT \(ghp_… or github_pat_…\)/i), "Invalid GitHub PAT message", 50_000);
+  await expectSnapshot(page, githubCard, testInfo, "invalid-pat", viewportName);
+});
+
+test("Direct mode back to Backend mode", async ({ page, context }) => {
+  await page.goto(CORP_URL);
+  const githubCard = await expandGithubLoginCard(page);
+  test.skip(await githubCard.getByRole("button", { name: "Backend", exact: true }).count() === 0, "Backend mode is not configured.");
+  await githubCard.getByRole("button", { name: "Direct (PAT)", exact: true }).click();
+  await expectVisibleWithin(githubCard.getByRole("button", { name: "Connect with PAT", exact: true }), "Connect with PAT button", 50_000);
+  await githubCard.getByRole("button", { name: "Backend", exact: true }).click();
+  await expectVisibleWithin(githubCard.getByRole("button", { name: "Connect with Backend", exact: true }), "Connect with Backend button", 50_000);
+});
+
+async function runHappyPath({ page, context }: { page: import("@playwright/test").Page; context: import("@playwright/test").BrowserContext }, testInfo: import("@playwright/test").TestInfo): Promise<void> {
+  const viewportName = getViewportName(testInfo);
+  await page.goto(CORP_URL);
+
+  const githubCard = await test.step("Expand Unauthenticated Github Login Card", async () => {
+    const githubCard = await expandGithubLoginCard(page);
+    await expect(githubCard.getByRole("button", { name: /^(Connect with Backend|Connect with PAT)$/ })).toBeVisible();
+    await expectSnapshot(page, githubCard, testInfo, "start", viewportName);
+    return githubCard;
+  });
+
+  await test.step("Shows authenticated GitHub card after login", async () => {
+    await restoreGithubV2SessionStorage(context);
+    await page.reload();
+
+    const authMode = getCorpGithubAuthModeV2();
+    expect(authMode).not.toBeNull();
+    const githubCard = await expandGithubLoginCard(page);
+    await expectVisibleWithin(githubCard.getByText(/Authenticated as/i), "GitHub authenticated status", 50_000);
+    const patMode = githubCard.getByText(/· PAT mode/i);
+    if (authMode === "direct") {
+      await expectVisibleWithin(patMode, "PAT mode indicator", 50_000);
+    } else {
+      await expect(patMode).toHaveCount(0);
+    }
+    await expectVisibleWithin(githubCard.getByRole("button", { name: "Sign out", exact: true }), "Sign out button", 50_000);
+    await expect(githubCard.getByRole("button", { name: "Connect with Backend", exact: true })).toHaveCount(0);
+    await expectSnapshot(page, githubCard, testInfo, "end", viewportName);
+  });
+  await test.step("Sign out and keep downstream cards unauthenticated after reload", async () => {
+    await githubCard.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(githubCard.getByText(/Authenticated as/i)).toHaveCount(0);
+    expect(await page.evaluate(() => sessionStorage.getItem("github_login_v2_auth"))).toBeNull();
+    await page.reload();
+    await expandGithubLoginCard(page);
+    await expect(githubCard.getByText(/Authenticated as/i)).toHaveCount(0);
+    await expect(githubCard.getByRole("button", { name: /^(Connect with Backend|Connect with PAT)$/ })).toBeVisible();
+    await expectSnapshot(page, githubCard, testInfo, "signed-out", viewportName);
+  });
+}

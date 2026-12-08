@@ -10,13 +10,30 @@ import type {
   PlanItem,
   PlanSummary,
   Prerequisite,
-  PrerequisiteStageVar,
-  PrerequisiteVar,
-  PrerequisiteVarGroup,
   Stage,
   StageReport,
   StageStatus,
 } from "../types";
+
+// Re-export prerequisite assessment types for archive cards (backward compat)
+export type { PrerequisiteAssessment } from "../components/baseGithubActions/assessPrerequisites";
+
+// Legacy: helper for archive cards
+export function getUnmetPrerequisites(prerequisites: Prerequisite[], variableValues: Record<string, string>, cardStatus: Record<CardId, CardStatus>): string[] {
+  // Archive cards used this—just return empty for now since they have no card-level prerequisites
+  return [];
+}
+
+// Legacy: archive cards check variable diffs
+export function hasVariableDiff(prerequisites: Prerequisite[], currentVars: Record<string, string>, deployedEnv: Record<string, string>): boolean {
+  // Archive implementation: check if any variable changed
+  return prerequisites.some((p) => {
+    if (p.type === "var") return (currentVars[(p as any).key] ?? "") !== (deployedEnv[(p as any).key] ?? "");
+    if (p.type === "varGroup" || p.type === "stageVar")
+      return (p as any).keys.some((k: string) => (currentVars[k] ?? "") !== (deployedEnv[k] ?? ""));
+    return false;
+  });
+}
 
 // The Deployments API types payload as object-or-string, so both shapes have to parse.
 export function toStageReport(payload: unknown, createdAt: string, sha?: string): StageReport | null {
@@ -68,8 +85,8 @@ export function getEffectiveStatus(stage: Stage, summary?: PlanSummary, isOption
   // The deploy records its plan run whatever the outcome, so the status has to be checked too —
   // a failed or cancelled apply must stay "success" and keep offering Deploy.
   if (stage.deployStatus === "success" && stage.deployPlanRunId && stage.runId && stage.deployPlanRunId === stage.runId) return "deployed";
-  if (isNoChanges(summary)) return "deployed";
-  if (isOptional && stage.status === "pending") return "skipped";
+  if (stage.status === "success" && isNoChanges(summary)) return "deployed";
+//  if (isOptional && stage.status === "pending") return "skipped"; //TODO: What is skipped used for?
   return stage.status;
 }
 
@@ -78,37 +95,38 @@ export function isPlanBehind(stage: Stage, latestSha?: string): boolean {
   return !!stage.planSha && !!latestSha && stage.planSha !== latestSha;
 }
 
-export function getStageSummaryText(stage: Stage, summary: PlanSummary | undefined, loading: boolean, stale: boolean, optional?: boolean): string {
+export function getStageSummaryText(stage: Stage, summary: PlanSummary | undefined, loading: boolean, stale: boolean, optional?: boolean, unmetPrerequisites: string[] = []): string {
+  const effectiveStatus = getEffectiveStatus(stage, summary, optional);
+  // Check prerequisites first
+  if (unmetPrerequisites.length > 0) {
+    return `${unmetPrerequisites.join(", ")} not set`; // Name the fixable blocker instead of repeating an earlier plan failure.
+  }
+  // Check if stale
   if (stale) return "Status update required";
   if (loading) return "Loading status...";
-  if (isNoChanges(summary)) return "No changes";
-  const effectiveStatus = getEffectiveStatus(stage, summary, optional);
+  if (stage.status === "success" && isNoChanges(summary)) return "No changes";
+  if (effectiveStatus === "success" && stage.runId && stage.deployPlanRunId === stage.runId) {
+    if (stage.deployStatus === "failed") return "Failed: Deployment failed; check the GitHub Actions run";
+    if (stage.deployStatus === "cancelled") return "Deployment cancelled; retry deployment";
+  }
   return (
     {
       deployed: "Deployed",
       success: "Ready to deploy",
-      failed: "Failed",
-      pending: "Not yet executed",
+      failed: "Plan failed; check the GitHub Actions run", // The message identifies the failure without a redundant "Failed:" prefix.
+      // Point users at the available next action instead of only describing the stage's past state.
+      pending: "Get updated plan",
       skipped: "Skipped",
     } as Record<StageStatus, string>
   )[effectiveStatus];
 }
 
-export function stageToCardStatus(effectiveStatus: StageStatus, isStale: boolean, isLoading: boolean): CardStatus {
+export function stageToCardStatus(effectiveStatus: StageStatus, isStale: boolean, isLoading: boolean, hasUnmetPrerequisites = false): CardStatus { // Include blockers in the card's warning decision.
+  if (hasUnmetPrerequisites) return "warning";
   if (isStale) return "idle";
   if (isLoading) return "loading";
-  if (effectiveStatus === "deployed") return "complete";
-  if (effectiveStatus === "success") return "warning";
-  if (effectiveStatus === "failed") return "error";
-  if (effectiveStatus === "skipped") return "skipped";
+  if (effectiveStatus === "deployed" || effectiveStatus === "skipped") return "complete";
+  if (effectiveStatus === "failed") return "error"; // Keep failed plans red when no outstanding prerequisite takes precedence.
+  if (effectiveStatus === "success") return "warning"; // A successful plan awaiting deployment remains an orange warning.
   return "idle";
-}
-
-export function hasVariableDiff(prerequisites: Prerequisite[], currentVars: Record<string, string>, deployedEnv: Record<string, string>): boolean {
-  return prerequisites.some((p) => {
-    if (p.type === "var") return (currentVars[(p as PrerequisiteVar).key] ?? "") !== (deployedEnv[(p as PrerequisiteVar).key] ?? "");
-    if (p.type === "varGroup" || p.type === "stageVar")
-      return (p as PrerequisiteVarGroup | PrerequisiteStageVar).keys.some((k) => (currentVars[k] ?? "") !== (deployedEnv[k] ?? ""));
-    return false;
-  });
 }

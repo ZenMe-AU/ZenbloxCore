@@ -3,458 +3,221 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useState } from "react";
-import { Box, Typography } from "@mui/material";
-import { PIPELINE } from "./logic/pipeline";
-import { type CardChrome, type CardHook, type CardId } from "./types";
-import { groupSx, EXPANDED_W } from "./config/cardLayout";
-import { createResultStorage } from "./logic/resultStorage";
-import { useGithubLoginCard } from "./cards/GithubLogin/useGithubLoginCard";
-import { useRepoCard } from "./cards/Repo/useRepoCard";
-import { useGithubVariables } from "./hooks/useGithubVariables";
-import { useUrlRestore, useUrlSync } from "./hooks/useUrlStateManager";
-import { useDeploymentPlan } from "./cards/Stage/useDeploymentPlan";
-import { useCorpStageCards } from "./cards/Stage/useCorpStageCards";
-import { useAzureLoginCard } from "./cards/AzureLogin/useAzureLoginCard";
-import { useAzureAppRegistrationCard } from "./cards/AzureAppRegistration/useAzureAppRegistrationCard";
-import { useAzureSubscriptionCard } from "./cards/AzureSubscription/useAzureSubscriptionCard";
-import { useCreateDomainCard } from "./cards/CreateDomain/useCreateDomainCard";
-import { useCoreInfraCard } from "./cards/CoreInfra/useCoreInfraCard";
-import { usePrivateFrontendInfraCard } from "./cards/PrivateFrontendInfra/usePrivateFrontendInfraCard";
-import { useRemoteTerminalInfraCard } from "./cards/RemoteTerminalInfra/useRemoteTerminalInfraCard";
-import { useBackendDeployCard } from "./cards/BackendDeploy/useBackendDeployCard";
-import { useAccessPassCard } from "./cards/AccessPass/useAccessPassCard";
-import { useAwsLoginCard } from "./cards/AwsLogin/useAwsLoginCard";
-import { useWebDeployCard } from "./cards/WebDeploy/useWebDeployCard";
-import { useAwsSetupCard } from "./cards/AwsSetup/useAwsSetupCard";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Box, Button, LinearProgress, Link, Typography } from "@mui/material";
+import { groupSx } from "./config/cardLayout";
+import ProtoCard from "./cards/ProtoCard/ProtoCard";
+import { useGithubVariablesCacheSession } from "./hooks/useGithubVariablesV2";
+import { INITIAL_URL_PARAMS } from "./hooks/useUrlStateManager";
+import GaCloudFront from "./cards/GaCloudFront/GaCloudFront";
+import { GA_CLOUDFRONT_CARD_ID, GA_CLOUDFRONT_STAGE } from "./cards/GaCloudFront/config";
+import GaSubscriptionBudget from "./cards/GaSubscriptionBudget/GaSubscriptionBudget";
+import { GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE } from "./cards/GaSubscriptionBudget/config";
 
 import Header from "./components/Header";
-import RestoreToast from "./components/RestoreToast";
-import GithubLoginCard from "./cards/GithubLogin/GithubLoginCard";
-import RepoCard from "./cards/Repo/RepoCard";
-import AzureLoginCard from "./cards/AzureLogin/AzureLoginCard";
-import AzureAppRegistrationCard from "./cards/AzureAppRegistration/AzureAppRegistrationCard";
-import AzureSubscriptionCard from "./cards/AzureSubscription/AzureSubscriptionCard";
-import CoreInfraCard from "./cards/CoreInfra/CoreInfraCard";
-import PrivateFrontendInfraCard from "./cards/PrivateFrontendInfra/PrivateFrontendInfraCard";
-import RemoteTerminalInfraCard from "./cards/RemoteTerminalInfra/RemoteTerminalInfraCard";
-import BackendDeployCard from "./cards/BackendDeploy/BackendDeployCard";
-import WebDeployCard from "./cards/WebDeploy/WebDeployCard";
-import CreateDomainCard from "./cards/CreateDomain/CreateDomainCard";
-import AccessPassCard from "./cards/AccessPass/AccessPassCard";
-import AwsLoginCard from "./cards/AwsLogin/AwsLoginCard";
-import AwsSetupCard from "./cards/AwsSetup/AwsSetupCard";
-import StageCard from "./cards/Stage/StageCard";
+import Footer from "./components/Footer";
+import CardIntro from "./components/CardIntro";
+import ExternalLink from "./components/ExternalLink";
+import GithubLoginV2 from "./cards/GithubLoginV2/GithubLoginV2";
+import RepoV2 from "./cards/RepoV2/RepoV2";
+import AzureLoginV2 from "./cards/AzureLoginV2/AzureLoginV2";
+import AzureSubscriptionCardV2 from "./cards/AzureSubscriptionV2/AzureSubscriptionV2";
+import AzureAppRegistrationCardV2 from "./cards/AzureAppRegistrationV2/AzureAppRegistrationCardV2";
+import CoreInfraV2 from "./cards/CoreInfraV2/CoreInfraV2";
+import DnsVerifyV2 from "./cards/DnsVerifyV2/DnsVerifyV2";
+import PrivateZeninstallerV2 from "./cards/PrivateZeninstallerV2/PrivateZeninstallerV2";
+import CreateAdminUsersV2 from "./cards/CreateAdminUsersV2/CreateAdminUsersV2";
+import AccessPassV2 from "./cards/AccessPassV2/AccessPassV2";
+import AwsSsoV2 from "./cards/AwsSsoV2/AwsSsoV2";
+import AwsSsoStackV2 from "./cards/AwsSsoStackV2/AwsSsoStackV2";
+import AvdGalleryV2 from "./cards/AvdGalleryV2/AvdGalleryV2";
+import PawImageV2 from "./cards/PawImageV2/PawImageV2";
+import PawDeployV2 from "./cards/PawDeployV2/PawDeployV2";
 
 import { withAITracking } from "@microsoft/applicationinsights-react-js";
 import { reactPlugin } from "./monitor/applicationInsights";
-
-// TODO: Remove fontSize and fontFamily from all Typography components and rely on theme defaults instead.
+import { createAppContext } from "./appContext";
 
 // ─── App ──────────────────────────────────────────────────────────────────────
 
-const EXPANDED_CARDS_KEY = "zeninstaller_corp_expanded_cards";
-const { save: saveExpandedCards, load: loadExpandedCards } = createResultStorage<CardId[]>(EXPANDED_CARDS_KEY);
+const PROGRESS_CARDS = [
+  ["github_login_v2", "GitHub Login 2"],
+  ["repo_v2", "Repository & environment 2"],
+  ["azure_login_v2", "Azure login 2"],
+  ["azure_subscription_v2", "Choose Azure subscription 2"],
+  ["azure_app_registration_v2", "Azure app registration 2"],
+  ["core_infra_v2", "Private hosting environment 2"],
+  ["dns_verify_v2", "Verify DNS domain 2"],
+  ["create_admin_users_v2", "Create admin users 2"],
+  ["private_zeninstaller_v2", "Private Zeninstaller 2"],
+  [GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE.label],
+  [GA_CLOUDFRONT_CARD_ID, GA_CLOUDFRONT_STAGE.label],
+] as const;
 
 function AppDashboard() {
-  const allCards: Record<string, CardHook> = {};
-
-  function addCard<T extends CardHook>(newCard: T): T {
-    allCards[newCard.cardId] = newCard;
-    return newCard;
-  }
-  // ── Hooks ──────────────────────────────────────────────────────────────────
-  const githubLogin = addCard(useGithubLoginCard());
-
-  const githubRepoEnv = addCard(
-    useRepoCard({
-      user: githubLogin.account,
-    })
-  );
-  const githubVariables = useGithubVariables({
-    account: githubRepoEnv.repo.selectedAccount,
-    repoName: githubRepoEnv.repo.selectedRepo?.name ?? null,
-    envName: githubRepoEnv.env.branchMatchError ? null : (githubRepoEnv.env.selectedEnv?.name ?? null),
-  });
-  const githubVariableValues = githubVariables.values;
-
-  const corpName = githubVariableValues.NAME ?? "";
-  const dnsName = githubVariableValues.DNS ?? "";
-
-  // The Azure sign-in session, shared by the login / subscription / app-registration / access-pass cards.
-  const azureLogin = addCard(
-    useAzureLoginCard({
-      savedTenantId: githubVariableValues.AZURE_TENANT_ID ?? "",
-    })
-  );
-
-  const awsLogin = addCard(useAwsLoginCard());
-
-  const azureAccessPass = addCard(
-    useAccessPassCard({
-      azureAccount: azureLogin.account,
-      confirmedTenantId: azureLogin.confirmedTenantId,
-    })
-  );
-
-  const azureSubscription = addCard(
-    useAzureSubscriptionCard({
-      azureAccount: azureLogin.account,
-      confirmedTenantId: azureLogin.confirmedTenantId,
-      manualTenantId: azureLogin.manualTenantId,
-      savedSubscriptionId: githubVariableValues.AZURE_SUBSCRIPTION_ID ?? "",
-    })
-  );
-
-  const azureAppSetup = addCard(
-    useAzureAppRegistrationCard({
-      azureAccount: azureLogin.account,
-      githubAccount: githubRepoEnv.repo.selectedAccount,
-      githubRepo: githubRepoEnv.repo.selectedRepo?.name ?? "",
-      githubRepoId: typeof githubRepoEnv.repo.selectedRepo?.id === "number" ? githubRepoEnv.repo.selectedRepo.id : null,
-      subscriptionId: azureSubscription.selectedSubscriptionId,
-      subscriptionLabel: azureSubscription.subscriptionLabel,
-      tenantId: azureLogin.confirmedTenantId || undefined,
-      variableValues: githubVariableValues,
-      manualTenantId: azureLogin.manualTenantId,
-    })
-  );
-
-  const awsSetup = addCard(
-    useAwsSetupCard({
-      githubAccount: githubRepoEnv.repo.selectedAccount?.login ?? "",
-      githubAccountId: githubRepoEnv.repo.selectedAccount?.id ?? 0,
-      githubRepo: githubRepoEnv.repo.selectedRepo?.name ?? "",
-      githubRepoId: typeof githubRepoEnv.repo.selectedRepo?.id === "number" ? githubRepoEnv.repo.selectedRepo.id : null,
-      variableValues: githubVariableValues,
-      awsReady: awsLogin.done,
-      awsAccount: awsLogin.account,
-    })
-  );
-  const infra = addCard(
-    useCoreInfraCard({
-      azureAccount: azureLogin.account,
-      subscriptionId: azureSubscription.selectedSubscriptionId,
-      corpName,
-      spClientId: githubVariableValues.AZURE_CLIENT_ID ?? "",
-      tenantId: githubVariableValues.AZURE_TENANT_ID ?? "",
-    })
-  );
-  const remoteTerminalInfra = addCard(
-    useRemoteTerminalInfraCard({
-      azureAccount: azureLogin.account,
-      subscriptionId: azureSubscription.selectedSubscriptionId,
-      corpName,
-      tenantId: githubVariableValues.AZURE_TENANT_ID ?? "",
-      allowedOrigins: [window.location.origin, ...(dnsName ? [`https://www.${dnsName}`, `https://${dnsName}`] : [])],
-      githubAccount: githubRepoEnv.repo.selectedAccount,
-      githubRepo: githubRepoEnv.repo.selectedRepo?.name ?? "",
-      githubRepoId: typeof githubRepoEnv.repo.selectedRepo?.id === "number" ? githubRepoEnv.repo.selectedRepo.id : null,
-    })
-  );
-  const backendDeploy = addCard(
-    useBackendDeployCard({
-      azureAccount: azureLogin.account,
-      subscriptionId: azureSubscription.selectedSubscriptionId,
-      tenantId: githubVariableValues.AZURE_TENANT_ID ?? "",
-      corpName,
-      githubAccount: githubRepoEnv.repo.selectedAccount,
-      repoName: githubRepoEnv.repo.selectedRepo?.name ?? "",
-      selectedEnv: githubRepoEnv.env.selectedEnv,
-    })
-  );
-  const privateFrontendInfra = addCard(
-    usePrivateFrontendInfraCard({
-      variableValues: githubVariableValues,
-      azureAccount: azureLogin.account,
-      subscriptionId: azureSubscription.selectedSubscriptionId,
-      tenantId: githubVariableValues.AZURE_TENANT_ID ?? "",
-      allowedOrigins: [window.location.origin],
-    })
-  );
-
-  const webDeploy = addCard(
-    useWebDeployCard({
-      variableValues: githubVariableValues,
-      azureAccount: azureLogin.account,
-      subscriptionId: azureSubscription.selectedSubscriptionId,
-      tenantId: githubVariableValues.AZURE_TENANT_ID ?? "",
-      githubAccount: githubRepoEnv.repo.selectedAccount,
-      repoName: githubRepoEnv.repo.selectedRepo?.name ?? "",
-      selectedEnv: githubRepoEnv.env.selectedEnv,
-    })
-  );
-  const createDomain = addCard(
-    useCreateDomainCard({
-      azureAccount: azureLogin.account,
-      subscriptionId: azureSubscription.selectedSubscriptionId,
-      corpName,
-      dnsName,
-      spClientId: githubVariableValues.AZURE_CLIENT_ID ?? "",
-      tenantId: githubVariableValues.AZURE_TENANT_ID ?? "",
-    })
-  );
-
-  const plan = useDeploymentPlan({
-    account: githubRepoEnv.repo.selectedAccount,
-    repoName: githubRepoEnv.repo.selectedRepo?.name ?? null,
-    pipeline: PIPELINE,
-    selectedEnv: githubRepoEnv.env.selectedEnv,
-    branches: githubRepoEnv.repo.branchList,
-    branchMatchError: githubRepoEnv.env.branchMatchError,
-    envReady: githubRepoEnv.done,
-  });
-
-  // ── URL restore + sync ───────────────────────────────────────────────────────
-  const urlRestore = useUrlRestore([
-    {
-      active: githubLogin.status === "complete",
-      fields: {
-        account: githubRepoEnv.repo.restore.account,
-        repo: githubRepoEnv.repo.restore.repo,
-        env: githubRepoEnv.env.restore.env,
-      },
-    },
-    {
-      active: !!azureLogin.account,
-      disabled: azureLogin.status === "unavailable",
-      fields: {
-        tenant: azureLogin.restore.tenant,
-        subscription: azureSubscription.restore.subscription,
-      },
-    },
-  ]);
-  const selectedRepo = githubRepoEnv.repo.selectedRepo;
-  useUrlSync(
-    {
-      account: githubRepoEnv.repo.selectedAccount?.login,
-      repo: selectedRepo && !selectedRepo.isNew ? selectedRepo.name : undefined,
-      env: githubRepoEnv.env.selectedEnv?.name,
-      tenant: azureLogin.confirmedTenantId || undefined,
-      subscription: azureSubscription.selectedSubscriptionId || undefined,
-    },
-    urlRestore.completed && !githubLogin.loggingIn
-  );
-
-  // ── Accordion + completion flags ───────────────────────────────────────────
-  // A Set, not a single id, so multiple cards can stay expanded at once. Persisted so
-  // reloading or navigating back restores what was open.
-  const [expandedIds, setExpandedIds] = useState<Set<CardId>>(() => new Set(loadExpandedCards() ?? []));
-  useEffect(() => {
-    saveExpandedCards(Array.from(expandedIds));
-  }, [expandedIds]);
-  const toggle = (id: CardId) =>
-    setExpandedIds((cur) => {
-      const next = new Set(cur);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
+  const [appCtxStore] = useState(() => createAppContext(Object.fromEntries(INITIAL_URL_PARAMS.entries())));
+  useGithubVariablesCacheSession(appCtxStore);
+  const appContext = useSyncExternalStore(appCtxStore.subscribe, appCtxStore.getSnapshot, appCtxStore.getSnapshot);
+  const openCard = (id: string) => {
+    requestAnimationFrame(() => {
+      const card = document.getElementById(`card-${id}`);
+      const button = card?.querySelector<HTMLButtonElement>("h3 button");
+      if (button?.getAttribute("aria-expanded") === "false") button.click();
+      button?.focus({ preventScroll: true });
+      card?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "center" });
     });
-  // Jumping to a prerequisite adds it to the expanded set rather than replacing it, so the card
-  // you came from stays open too.
-  const openCard = (id: CardId) => {
-    setExpandedIds((cur) => new Set(cur).add(id));
-    requestAnimationFrame(() => document.getElementById(`card-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
   };
 
-  const cardProps = (id: CardId): CardChrome => {
-    const misconfigured = allCards[id].status === "unavailable";
-    const requirementsForCard = (allCards[id].cardRequirements ?? [])
-      .filter((reqCardId) => !allCards[reqCardId]?.done)
-      .map((reqCardId) => ({
-        label: allCards[reqCardId].cardDependencyLabel,
-        target: reqCardId,
-      }));
-    const requirements = misconfigured ? [] : requirementsForCard;
-    const locked = requirements.length > 0;
-    return {
-      cardId: id,
-      // A locked card's hook computed its status assuming prerequisites were already met —
-      // override to "idle" so it doesn't show e.g. a stale "warning" for work it can't do yet.
-      status: locked ? "idle" : allCards[id].status,
-      summary: allCards[id].summary,
-      locked,
-      requirements,
-      unavailable: misconfigured,
-      expanded: expandedIds.has(id),
-      onToggle: () => toggle(id),
-      onRequirementClick: openCard,
-    };
-  };
+  const progressCards = PROGRESS_CARDS.map(([id, title]) => ({
+    id,
+    title,
+    lifecycle: appContext.cards[id]?.initialised ? appContext.cards[id].currentBaseCardStatus : "loading",
+  }));
+  const completedCount = progressCards.filter((item) => item.lifecycle === "complete").length;
+  const uninitialisedCards = PROGRESS_CARDS.filter(([id]) => !appContext.cards[id]?.initialised);
+  const activeRefreshingCards = progressCards.filter((item) => item.lifecycle === "loading");
+  const refreshActive = uninitialisedCards.length > 0 || activeRefreshingCards.length > 0;
+  const [refreshHold, setRefreshHold] = useState(true);
+  const [startupRefreshComplete, setStartupRefreshComplete] = useState(false);
+  // ponytail: temporary quiet-period hold because card state is published in effects one card at a time.
+  // Replace with an explicit page-refresh lifecycle when card publication is coordinated.
+  useEffect(() => {
+    if (refreshActive) {
+      const timer = window.setTimeout(() => setRefreshHold(true), 0);
+      return () => window.clearTimeout(timer);
+    }
+    const timer = window.setTimeout(() => {
+      setRefreshHold(false);
+      setStartupRefreshComplete(true);
+    }, startupRefreshComplete ? 300 : 750);
+    return () => window.clearTimeout(timer);
+  }, [refreshActive, startupRefreshComplete]);
+  const refreshing = refreshActive || refreshHold;
+  const refreshingCardTitles = Array.from(new Set([
+    ...uninitialisedCards.map(([, title]) => title),
+    ...activeRefreshingCards.map((item) => item.title),
+  ]));
+  const nextStep = progressCards.find((item) => !["complete", "blocked", "loading", "unavailable"].includes(item.lifecycle));
 
-  const stageCards = useCorpStageCards({
-    pipeline: PIPELINE,
-    plan,
-    allCards,
-    repoDone: githubRepoEnv.done,
-    repoDependencyLabel: githubRepoEnv.cardDependencyLabel,
-    expandedIds,
-    account: githubRepoEnv.repo.selectedAccount,
-    repoName: githubRepoEnv.repo.selectedRepo?.name ?? "",
-    selectedEnv: githubRepoEnv.env.selectedEnv,
-    variableValues: githubVariableValues,
-    onVariableConfirmed: githubVariables.onConfirmed,
-    onToggle: toggle,
-    onRequirementClick: openCard,
-  });
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <>
-      <Box sx={{ minHeight: "100vh", background: "#f8fafc", color: "#0f172a", fontFamily: "'IBM Plex Sans', sans-serif" }}>
+      <Box sx={{ minHeight: "100vh" }}>
+        <Link className="visually-hidden skip-link" href="#main-content">
+          Skip to main content
+        </Link>
         <Header />
 
-        <Box sx={{ maxWidth: EXPANDED_W, mx: "auto", px: { xs: 2, sm: 4 }, py: { xs: 3, sm: 5 } }}>
+        <Box
+          component="main"
+          id="main-content"
+          tabIndex={-1}
+          sx={{ maxWidth: "var(--card-w-expanded)", mx: "auto", px: { xs: 2, sm: 4 }, py: { xs: 3, sm: 5 } }}
+        >
           {/* Intro */}
           <Box
+            id="installer-intro"
             sx={{
-              background: "#ffffff",
-              borderRadius: "12px",
-              border: "1px solid #e2e8f0",
+              bgcolor: "background.paper",
+              borderRadius: (theme) => theme.palette.card.radius,
+              border: "1px solid",
+              borderColor: "divider",
               px: { xs: 2, sm: 3 },
               py: 2.5,
-              boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
+              boxShadow: (theme) => theme.palette.card.shadow,
             }}
           >
-            <Typography sx={{ color: "#475569", lineHeight: 1.7 }}>
-              ZenInstaller is used to create your organisation configuration on a number of cloud hosting providers of your choosing. Before starting, you will
-              need the following: <br />
-              1. A personal email address, using Google, or any other email hosting provider. <br />
-              2. An organisation name and domain name. We recommend that you register the domain name with Godaddy https://www.godaddy.com/ because we will have
-              automations in place with them. <br />
-              Complete the cards below in any order — each shows what it needs before it can run.
-            </Typography>
+            <CardIntro variant="body1" sx={{ lineHeight: 1.7, mb: 1 }}>
+              ZenInstaller helps you set up cloud resources for your organisation. Before you start, prepare:
+            </CardIntro>
+            <Box component="ol" sx={{ m: 0, pl: 3, color: "text.secondary" }}>
+              <Typography component="li" variant="body2" sx={{ lineHeight: 1.7 }}>
+                A personal email address.
+              </Typography>
+              <Typography component="li" variant="body2" sx={{ lineHeight: 1.7 }}>
+                A GitHub account with permission to create a repository in the account or organisation that will own it.
+              </Typography>
+              <Typography component="li" variant="body2" sx={{ lineHeight: 1.7 }}>
+                An organisation name and domain. You can register the domain with{" "}
+                <ExternalLink href="https://www.godaddy.com/" label="GoDaddy">
+                  GoDaddy
+                </ExternalLink>
+                {" "}or another provider.
+              </Typography>
+            </Box>
+            <CardIntro variant="body1" sx={{ lineHeight: 1.7, mt: 1, mb: 0 }}>
+              Complete the cards below in any order; each shows what it needs before it can run.
+            </CardIntro>
           </Box>
 
           <Box sx={groupSx}>
-            <GithubLoginCard card={cardProps("github_login")} auth={githubLogin} />
+            <Box component="section" aria-label="Deployment setup progress" sx={{ ...groupSx, mt: 3 }}>
+              <Box sx={{ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "1fr", alignItems: "center", gap: 0.5, mb: 1 }}>
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, minWidth: 0 }}>
+                  <Typography component="h2" variant="sectionLabel" sx={{ flexShrink: 0 }}>
+                    {refreshing ? "Refreshing latest state" : "Deployment setup progress"}
+                  </Typography>
+                  {refreshing ? (
+                    <Typography role="status" aria-live="polite" color="text.muted" sx={{ fontWeight: 500, textAlign: "right", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {refreshingCardTitles.length > 0 ? refreshingCardTitles.join(", ") : "Finalising refreshed state"}
+                    </Typography>
+                  ) : (
+                    <Button
+                      size="small"
+                      variant="text"
+                      disabled={!nextStep}
+                      onClick={() => nextStep && openCard(nextStep.id)}
+                      sx={{ flexShrink: 0 }}
+                    >
+                      {nextStep ? `Next step: ${nextStep.title}` : completedCount === progressCards.length ? "All setup tasks complete" : "No available setup tasks"}
+                    </Button>
+                  )}
+                </Box>
+                <LinearProgress
+                  aria-label={refreshing ? `Refreshing latest state for ${refreshingCardTitles.join(", ")}` : "Deployment setup progress"}
+                  variant={refreshing ? "indeterminate" : "determinate"}
+                  value={refreshing ? undefined : (completedCount / progressCards.length) * 100}
+                  sx={{
+                    gridColumn: "1 / -1",
+                    height: 6,
+                    borderRadius: 3,
+                    ...(refreshing && {
+                      backgroundColor: "action.hover",
+                      "& .MuiLinearProgress-bar": { backgroundColor: "text.disabled" },
+                    }),
+                  }}
+                />
+              </Box>
 
-            <RepoCard card={cardProps("repo")} githubRepo={githubRepoEnv} lockedByPR={false} />
+              <GithubLoginV2 appCtx={appCtxStore} />
+              <RepoV2 appCtx={appCtxStore} />
+              <AzureLoginV2 appCtx={appCtxStore} />
+              <AzureSubscriptionCardV2 appCtx={appCtxStore} />
+              <AzureAppRegistrationCardV2 appCtx={appCtxStore} />
+              <CoreInfraV2 appCtx={appCtxStore} />
+              <DnsVerifyV2 appCtx={appCtxStore} />
+              <CreateAdminUsersV2 appCtx={appCtxStore} />
+              <AccessPassV2 appCtx={appCtxStore} />
+              <PrivateZeninstallerV2 appCtx={appCtxStore} />
 
-            <AzureLoginCard card={cardProps("azure_login")} azureLogin={azureLogin} />
+              <AvdGalleryV2 appCtx={appCtxStore} />
+              <PawImageV2 appCtx={appCtxStore} />
+              <PawDeployV2 appCtx={appCtxStore} />
 
-            <AzureSubscriptionCard
-              card={cardProps("azure_subscription")}
-              azure={azureLogin}
-              subscription={azureSubscription}
-              githubAccount={githubRepoEnv.repo.selectedAccount}
-              repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-              selectedEnv={githubRepoEnv.env.selectedEnv}
-              variables={githubVariables}
-              githubUrl={githubRepoEnv.githubEnvUrl}
-              onOpenAzureLogin={() => openCard("azure_login")}
-              onUserInteract={() => urlRestore.cancel(["tenant", "subscription"])}
-            />
+              <AwsSsoV2 appCtx={appCtxStore} />
+              <AwsSsoStackV2 appCtx={appCtxStore} />
 
-            <AzureAppRegistrationCard
-              card={cardProps("azure_app_registration")}
-              appReg={azureAppSetup}
-              githubAccount={githubRepoEnv.repo.selectedAccount}
-              repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-              selectedEnv={githubRepoEnv.env.selectedEnv}
-              subscriptionId={azureSubscription.selectedSubscriptionId}
-              variables={githubVariables}
-              githubUrl={githubRepoEnv.githubEnvUrl}
-            />
+              <GaSubscriptionBudget appCtx={appCtxStore} />
+              <GaCloudFront appCtx={appCtxStore} />
 
-            <CoreInfraCard
-              card={cardProps("core_infra")}
-              infra={infra}
-              azureAccount={azureLogin.account}
-              corpName={corpName}
-              subscriptionId={azureSubscription.selectedSubscriptionId}
-              spClientId={azureAppSetup.spClientId}
-              githubAccount={githubRepoEnv.repo.selectedAccount}
-              repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-              selectedEnv={githubRepoEnv.env.selectedEnv}
-              variables={githubVariables}
-              githubUrl={githubRepoEnv.githubEnvUrl}
-            />
-
-            <CreateDomainCard
-              card={cardProps("create_domain")}
-              createDomain={createDomain}
-              azureAccount={azureLogin.account}
-              corpName={corpName}
-              dnsName={dnsName}
-              subscriptionId={azureSubscription.selectedSubscriptionId}
-              githubAccount={githubRepoEnv.repo.selectedAccount}
-              repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-              selectedEnv={githubRepoEnv.env.selectedEnv}
-              variables={githubVariables}
-              githubUrl={githubRepoEnv.githubEnvUrl}
-            />
-
-            <RemoteTerminalInfraCard
-              card={cardProps("remote_terminal_infra")}
-              infra={remoteTerminalInfra}
-              subscriptionId={azureSubscription.selectedSubscriptionId}
-              tenantId={githubVariableValues.AZURE_TENANT_ID}
-              githubAccount={githubRepoEnv.repo.selectedAccount}
-              repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-              selectedEnv={githubRepoEnv.env.selectedEnv}
-              variables={githubVariables}
-              githubUrl={githubRepoEnv.githubEnvUrl}
-            />
-
-            <BackendDeployCard
-              card={cardProps("backend_deploy")}
-              backend={backendDeploy}
-              repoFullName={
-                githubRepoEnv.repo.selectedAccount && githubRepoEnv.repo.selectedRepo
-                  ? `${githubRepoEnv.repo.selectedAccount.login}/${githubRepoEnv.repo.selectedRepo.name}`
-                  : null
-              }
-            />
-
-            <PrivateFrontendInfraCard
-              card={cardProps("private_frontend_infra")}
-              infra={privateFrontendInfra}
-              subscriptionId={azureSubscription.selectedSubscriptionId}
-              tenantId={githubVariableValues.AZURE_TENANT_ID ?? ""}
-              githubAccount={githubRepoEnv.repo.selectedAccount}
-              repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-              selectedEnv={githubRepoEnv.env.selectedEnv}
-              variables={githubVariables}
-              githubUrl={githubRepoEnv.githubEnvUrl}
-            />
-
-            <WebDeployCard
-              card={cardProps("web_deploy")}
-              web={webDeploy}
-              githubAccount={githubRepoEnv.repo.selectedAccount}
-              repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-              selectedEnv={githubRepoEnv.env.selectedEnv}
-              variables={githubVariables}
-              githubUrl={githubRepoEnv.githubEnvUrl}
-              repoFullName={
-                githubRepoEnv.repo.selectedAccount && githubRepoEnv.repo.selectedRepo
-                  ? `${githubRepoEnv.repo.selectedAccount.login}/${githubRepoEnv.repo.selectedRepo.name}`
-                  : null
-              }
-            />
-            
-            <AwsLoginCard card={cardProps("aws_login")} awsLogin={awsLogin} />
-
-            <AwsSetupCard
-              card={cardProps("aws_setup")}
-              awsSetup={awsSetup}
-              account={githubRepoEnv.repo.selectedAccount}
-              repoName={githubRepoEnv.repo.selectedRepo?.name ?? ""}
-              repoFullName={githubRepoEnv.repo.repoFullName}
-              selectedEnv={githubRepoEnv.env.selectedEnv}
-              variables={githubVariables}
-            />
-
-            {stageCards.map(({ key, ...stageCard }) => (
-              <StageCard key={key} {...stageCard} azureAccount={azureLogin.account} />
-            ))}
-
-            <AccessPassCard card={cardProps("access_pass")} accessPass={azureAccessPass} />
+              {/* ProtoCard: Pass protocard=true in URL to show it at the end of the card list. */}
+              {INITIAL_URL_PARAMS.get("protocard") === "true" && <ProtoCard appCtx={appCtxStore} />}
+            </Box>
           </Box>
-        </Box>
-      </Box>
+        </Box >
+        <Footer />
+      </Box >
 
-      <RestoreToast loading={urlRestore.restoring} warnings={urlRestore.warnings} onDismiss={urlRestore.dismissWarnings} />
     </>
   );
 }

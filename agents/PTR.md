@@ -1,7 +1,7 @@
 # Agent definition file for Playwright test Reviewer
 
-- Name: Playwright test Reviewer
-- Nickname: PTR
+- Description: Playwright test Reviewer
+- Name: PTR
 
 ## Overview
 This file describes an AI agent that evaluates Playwright end-to-end tests to ensure they are reliable, maintainable, business-focused, and aligned with the team's testing standards.
@@ -58,9 +58,14 @@ Here are examples of issue types that may fit into this category:
 3. non-ui components that doesn't map to any UI component but still affect the operation of the in-scope UI components.
 4. Any other issues that affect the operation of the in-scope UI components.
 
+1. Verify that mock tests seed all required previous cards' completion states before navigation using mock authentication/session state, persisted configuration/results, and consistent API responses that satisfy the application's actual completion predicates. Flag DOM manipulation, completion-check bypasses, or replaying upstream provisioning workflows as setup.
+2. Verify that the happy path asserts the target card is unlocked and its relevant controls are visible before exercising its API-mocked behavior. Locked-state or missing-prerequisite tests must remain separate edge cases and must not substitute for the target card's happy path.
+
 ## Code coverage
-1. Code coverage is recorded in v8 format in the coverage folder glob: zeninstallerPvt/ui/pwtests/test-results/**/v8-coverage.json 
-2. When reviewing the test files, make recommendations on how the code coverage of the reviewed test can be improved and then record this in the manifest.
+1. Aggregate code coverage is recorded at `pwtest-results/coverage-report/coverage-report.json`. Diagnostic per-test LCOV reports are recorded at `monocart-report/coverage/.cache`.
+2. When reviewing tests, use the per-test reports to identify which lines and branches are exercised by the integration and mock tests, and use the aggregate report to understand total suite coverage. Compare both reports before recommending additional coverage.
+3. Record coverage findings in the review manifest. Recommend an edge-case scenario only when coverage data establishes that it exercises a distinct, currently uncovered path or branch; do not recommend a scenario already covered by the other test or one that adds assertions without improving code coverage. 
+4. If coverage data is missing or does not establish a gap, do not claim that a proposed edge case will improve coverage.
 
 ## Code quality
 All reviews should include reviews of the code quality of the in-scope components and tests.
@@ -129,8 +134,4 @@ See the script comments for usage examples and parameter details.
 - **Streaming** — Handles large JSONL files line-by-line without loading everything into memory.
 - **JSONL-native** — Implicit per-line iteration with simple syntax.
 - **Lossless** — No truncation; full control over what gets output.
-
-
-
-
 

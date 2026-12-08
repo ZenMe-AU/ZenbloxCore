@@ -1,0 +1,238 @@
+/**
+ * @license SPDX-FileCopyrightText: © 2026 Zenme Pty Ltd <info@zenme.com.au>
+ * @license SPDX-License-Identifier: MIT
+ */
+
+import { useEffect, useRef, useState } from "react";
+import { Box, Button, ButtonBase, Collapse, Typography } from "@mui/material";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
+import { warningMessageIconSx } from "../../config/styles";
+import type { UsePrivateFrontendInfraCard } from "./usePrivateFrontendInfraCard";
+import StepRow from "../StepRow";
+import AzureAccessCheck from "../../components/AzureAccessCheck";
+import CollapsiblePanel from "../../components/CollapsiblePanel";
+import Card from "../../components/Card";
+import { EditableNameRow, PlainRow, SelectionRow } from "../../components/ResourceRows";
+import ViewLink from "../../components/ViewLink";
+import StatusText from "../../components/StatusText";
+import ProcessRetryNotice from "../../components/ProcessRetryNotice";
+import { getAzureResourceUrl } from "../../logic/consoleUrls";
+import { getPrivateInstallerAppName } from "../../logic/naming";
+import { resourceGroupScope } from "../../api/azureArm";
+import CloudVariableDetail from "../CloudVariableDetail";
+import { PRIVATE_FRONTEND_KEYS } from "../../logic/variables";
+import type { UseGithubVariables } from "../../hooks/useGithubVariables";
+import type { Account, CardChrome, GhEnv } from "../../types";
+
+function Intro() {
+  return (
+    <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.6 }}>
+      Prepares Azure to host the private ZenInstaller site. It creates a resource group, monitoring workspace, site storage, and an Entra app registration for
+      sign-in, then sends site activity and file changes to monitoring.
+    </Typography>
+  );
+}
+
+type Props = {
+  card: CardChrome;
+  infra: UsePrivateFrontendInfraCard;
+  subscriptionId: string;
+  tenantId?: string;
+  githubAccount: Account | null;
+  repoName: string;
+  selectedEnv: GhEnv | null;
+  variables: UseGithubVariables;
+  githubUrl?: string;
+};
+
+export default function PrivateFrontendInfraCard({
+  card,
+  infra,
+  subscriptionId,
+  tenantId,
+  githubAccount,
+  repoName,
+  selectedEnv,
+  variables,
+  githubUrl,
+}: Props) {
+  const [varExpanded, setVarExpanded] = useState(false);
+  const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
+  const [editingLocation, setEditingLocation] = useState(false);
+  const [editingStorage, setEditingStorage] = useState(false);
+  const [autoSaveCounter, setAutoSaveCounter] = useState(0);
+  const prevRunNonceRef = useRef(infra.runNonce);
+
+  useEffect(() => {
+    if (infra.runNonce === prevRunNonceRef.current) return;
+    prevRunNonceRef.current = infra.runNonce;
+    const t = setTimeout(() => {
+      setAutoSaveCounter((c) => c + 1);
+      setVarExpanded(true);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [infra.runNonce]);
+
+  const rgUrl = subscriptionId ? getAzureResourceUrl(tenantId, resourceGroupScope(subscriptionId, infra.resourceGroupName)) : null;
+
+  const populate =
+    infra.result && infra.resultMatches
+      ? {
+          VITE_AZURE_CLIENT_ID: infra.result.installerClientId,
+          SITE_STORAGE_ACCOUNT: infra.result.siteStorageAccount,
+        }
+      : undefined;
+
+  return (
+    <Card
+      title="Private hosting environment"
+      action={rgUrl ? <ViewLink href={rgUrl} label="Open frontend resource group in Azure" /> : undefined}
+      lockedIntro={<Intro />}
+      {...card}
+    >
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <Intro />
+
+        {infra.steps.length === 0 && (
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+            <Box>
+              <Typography sx={{ typography: "fieldLabel", mb: 0.75 }}>Resources</Typography>
+              <Box sx={{ borderLeft: "2px solid", borderLeftColor: "divider", pl: 1.5, display: "flex", flexDirection: "column", gap: 0.25 }}>
+                <PlainRow label="Resource group" value={infra.resourceGroupName} />
+                <PlainRow label="Log Analytics" value={infra.lawName} />
+
+                {/* Global to Azure, so it has to be changeable when another tenant already holds it. */}
+                <EditableNameRow
+                  label="Site storage account"
+                  value={infra.siteStorageAccount}
+                  onChange={infra.setSiteStorageAccount}
+                  error={infra.siteStorageError}
+                  checking={infra.siteStorageChecking}
+                  check={infra.checkSiteStorageAccount}
+                  editing={editingStorage}
+                  setEditing={setEditingStorage}
+                  width={200}
+                />
+
+                <PlainRow label="Sign-in app registration" value={getPrivateInstallerAppName()} />
+
+                {/* Every resource above lands in this region, so it is chosen before the first run. */}
+                <SelectionRow
+                  label="Location"
+                  name="Azure region"
+                  value={infra.location}
+                  onChange={infra.setLocation}
+                  options={infra.locations.map((l) => ({ value: l.name, label: l.displayName }))}
+                  error={infra.locationsError ? "Couldn't load Azure region list — type the region name manually." : null}
+                  loading={infra.locationsLoading}
+                  placeholder="e.g. australiaeast"
+                  editing={editingLocation}
+                  setEditing={setEditingLocation}
+                />
+              </Box>
+            </Box>
+
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
+              <Button
+                variant="contained"
+                onClick={() => void infra.run()}
+                disabled={infra.running || editingStorage || !infra.location.trim() || infra.creationAccess.status !== "ready"}
+                sx={{ py: 0.85, px: 2.5 }}
+              >
+                {infra.done ? "Re-run" : "Create private hosting environment"}
+              </Button>
+              {infra.creationAccess.status === "error" && (
+                <Box role="alert" sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                  <ErrorOutlineIcon aria-hidden="true" sx={{ ...warningMessageIconSx, color: "error.main" }} />
+                  <Typography color="error.main">Insufficient permissions to continue</Typography>
+                </Box>
+              )}
+            </Box>
+          </Box>
+        )}
+
+        {infra.steps.length > 0 && (
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 0.25, borderLeft: "2px solid", borderColor: "divider", pl: 1.5 }}>
+            {infra.steps.map((s) => (
+              <StepRow key={s.id} step={s} />
+            ))}
+            {infra.running && <StatusText>Running...</StatusText>}
+            <ProcessRetryNotice started={infra.steps.length > 0} />
+            {!infra.running && (
+              <Button
+                size="small"
+                onClick={infra.reset}
+                sx={{
+                  alignSelf: "flex-start",
+                  mt: 0.5,
+                  color: "text.muted",
+                  "&:hover": { color: "primary.main" },
+                }}
+              >
+                ↩ Start over
+              </Button>
+            )}
+          </Box>
+        )}
+
+        {(infra.creationAccess.status === "warning" || infra.creationAccess.status === "error") && (
+          <CollapsiblePanel label="Prerequisites" id="private-frontend-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
+            <AzureAccessCheck access={infra.creationAccess} resourceAccess errorStyle />
+          </CollapsiblePanel>
+        )}
+
+        {/* ── Divider (clickable toggle) ── */}
+        <ButtonBase
+          disableRipple
+          onClick={() => setVarExpanded((expanded) => !expanded)}
+          aria-expanded={varExpanded}
+          aria-controls="private-frontend-connection-details"
+          sx={{
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            gap: 1.5,
+            userSelect: "none",
+            py: 0.25,
+            "&:hover .connection-toggle-label, &:focus-visible .connection-toggle-label": { color: "primary.main" },
+            "&:hover .connection-toggle-line, &:focus-visible .connection-toggle-line": { backgroundColor: "primary.main" },
+            "&:hover .connection-toggle-icon, &:focus-visible .connection-toggle-icon": { color: "primary.main" },
+          }}
+        >
+          <Box className="connection-toggle-line" sx={{ flex: 1, height: "1px", backgroundColor: "divider", transition: "background-color 0.2s" }} />
+          <Typography className="connection-toggle-label" sx={{ typography: "body1", color: "text.muted", whiteSpace: "nowrap", transition: "color 0.2s" }}>
+            {varExpanded ? "collapse" : "open to enter connection detail"}
+          </Typography>
+          <KeyboardArrowDownIcon
+            className="connection-toggle-icon"
+            sx={{
+              typography: "body2",
+              color: "text.muted",
+              transform: varExpanded ? "rotate(180deg)" : "none",
+              transition: "color 0.2s, transform 0.2s",
+            }}
+            aria-hidden="true"
+          />
+          <Box className="connection-toggle-line" sx={{ flex: 1, height: "1px", backgroundColor: "divider", transition: "background-color 0.2s" }} />
+        </ButtonBase>
+
+        {/* unmountOnExit=false keeps draft edits alive while collapsed */}
+        <Collapse id="private-frontend-connection-details" role="region" aria-label="Connection details" in={varExpanded} timeout={300} unmountOnExit={false}>
+          <CloudVariableDetail
+            account={githubAccount}
+            repo={repoName}
+            envName={selectedEnv?.name ?? null}
+            keys={PRIVATE_FRONTEND_KEYS}
+            hiddenKeys={["SITE_STORAGE_ACCOUNT"]}
+            variables={variables}
+            populate={populate}
+            title="Connection details"
+            githubUrl={githubUrl}
+            autoSaveCounter={autoSaveCounter}
+          />
+        </Collapse>
+      </Box>
+    </Card>
+  );
+}

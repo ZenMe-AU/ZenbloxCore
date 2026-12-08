@@ -37,39 +37,28 @@ Get-Content (Join-Path $PSScriptRoot "..\.env") | ForEach-Object {
     }
 }
 
-$accountName    = "zenwingetpackages"   # globally unique, lowercase, no hyphens
-$container      = "wingetrepo"
-$blobName       = "wingetrepo-packages.zip"
-$zipPath        = Join-Path $env:TEMP 'wingetrepo-packages.zip'
-$resourceGroup  = $TF_VAR_IMAGE_GALLERY_NAME
-$location       = $TF_VAR_PAW_LOCATION
+$subscription = $TF_VAR_SUBSCRIPTION_ID
+$container = "wingetrepo"
+$blobName = "wingetrepo-packages.zip"
+$zipPath = Join-Path ([IO.Path]::GetTempPath()) 'wingetrepo-packages.zip'
+$resourceGroup = $TF_VAR_GALLERY_RG
+$location = $TF_VAR_PAW_LOCATION
 
-if ([string]::IsNullOrWhiteSpace($resourceGroup) -or [string]::IsNullOrWhiteSpace($location)) {
-    throw "TF_VAR_IMAGE_GALLERY_NAME / TF_VAR_PAW_LOCATION missing in .env"
+if ([string]::IsNullOrWhiteSpace($subscription) -or [string]::IsNullOrWhiteSpace($resourceGroup) -or [string]::IsNullOrWhiteSpace($location)) {
+    throw "TF_VAR_SUBSCRIPTION_ID / TF_VAR_GALLERY_RG / TF_VAR_PAW_LOCATION missing in .env"
 }
-
-# Guard: the az CLI on this box drifts between tenants across sessions;
-# an operation against the wrong tenant reads as "resources missing" or
-# fails with confusing auth errors. Fail loudly and name the tenant here.
-if (-not [string]::IsNullOrWhiteSpace($TF_VAR_TENANT_ID)) {
-    $activeTenant = az account show --query tenantId --output tsv
-    if ($LASTEXITCODE -ne 0) {
-        throw "az CLI is not logged in. Run: az login --tenant $TF_VAR_TENANT_ID"
-    }
-    if ("$activeTenant".Trim() -ne "$TF_VAR_TENANT_ID") {
-        throw "az CLI is logged into tenant $activeTenant but .env expects $TF_VAR_TENANT_ID. Run: az login --tenant $TF_VAR_TENANT_ID"
-    }
-}
+$hashBytes = [System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$subscription/$resourceGroup"))
+$accountName = "pawpkg" + ( -join ($hashBytes | ForEach-Object { $_.ToString('x2') })).Substring(0, 18)
 if (-not (Test-Path $zipPath)) {
     throw "Archive not found: $zipPath. Run make-packages-zip.ps1 first."
 }
 
 Write-Host ">> Ensuring storage account $accountName in $resourceGroup ($location)"
-az storage account create --name $accountName --resource-group $resourceGroup --location $location --sku Standard_LRS --kind StorageV2 --only-show-errors
-if ($LASTEXITCODE -ne 0) { throw ("az storage account create failed. Is az logged in with an active PIM role? (az login --tenant {0})" -f $TF_VAR_TENANT_ID) }
+az storage account create --subscription $subscription --name $accountName --resource-group $resourceGroup --location $location --sku Standard_LRS --kind StorageV2 --only-show-errors
+if ($LASTEXITCODE -ne 0) { throw "az storage account create failed. Is az logged in with an active PIM role? (az login --tenant 15fb0613-7977-4551-801b-6aadac824241)" }
 
 Write-Host ">> Getting storage account key"
-$key = az storage account keys list --account-name $accountName --resource-group $resourceGroup --query "[0].value" --output tsv
+$key = az storage account keys list --subscription $subscription --account-name $accountName --resource-group $resourceGroup --query "[0].value" --output tsv
 if ($LASTEXITCODE -ne 0) { throw "az storage account keys list failed" }
 
 Write-Host ">> Ensuring container $container"
@@ -79,7 +68,8 @@ if (@($containers) -notcontains $container) {
     az storage container create --account-name $accountName --account-key $key --name $container
     if ($LASTEXITCODE -ne 0) { throw "az storage container create failed" }
     Write-Host "   Container created: $container"
-} else {
+}
+else {
     Write-Host "   Container already exists: $container"
 }
 
@@ -116,7 +106,8 @@ try {
         if ([double]::TryParse("$rawLen", [ref]$len)) { $sizeNote = ", blob is {0:N1} MB" -f ($len / 1MB) }
     }
     Write-Host ("   HTTP {0} - URL verified{1}" -f $probe.StatusCode, $sizeNote)
-} catch {
+}
+catch {
     throw "SAS URL verification FAILED - the URL written to .env would not download: $_"
 }
 

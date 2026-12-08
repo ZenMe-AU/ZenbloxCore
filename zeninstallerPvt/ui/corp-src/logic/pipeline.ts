@@ -3,23 +3,27 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { PipelineConfig, StageDefinition } from "../types";
+import type { PipelineConfig } from "../types";
 import { GRAPH_PERMISSIONS } from "../config/azureConfig";
 import { AZURE_VARIABLE_KEYS, AWS_VARIABLE_KEYS, C01_KEYS } from "./variables";
 
-type StageSource = Omit<StageDefinition, "workflowId">;
-type PipelineSource = Omit<PipelineConfig, "stages"> & { stages: StageSource[] };
-const DEFINITIONS: Record<string, PipelineSource> = {
+// Plans any one stage; dispatched with the stage's dir.
+const PLAN_STAGE_WORKFLOW = "plan.yml";
+// Applies any one planned stage as the person who signs in; dispatched with the stage's dir.
+const DEPLOY_STAGE_WORKFLOW = "deploy.yml";
+
+export const PIPELINES: Record<string, PipelineConfig> = {
   corpSetup: {
-    workflowId: "planChanges.yml",
-    deployWorkflowId: "remoteLogin.yml",
     label: "ZenInstaller Setup Central Corp Environment",
     templateRepo: "ZenMe-AU/ZenbloxCore",
     validEnvs: ["PROD", "TEST"] as const,
     stages: [
       {
-        dir: "c01subscription",
-        label: "Subscription Budget",
+        dir: "SubscriptionBudget",
+        workflowId: PLAN_STAGE_WORKFLOW,
+        deployWorkflowId: DEPLOY_STAGE_WORKFLOW,
+        label: "Azure subscription budget",
+        description: "Sets a spending budget on the Azure subscription and emails the contacts you list when costs approach it.",
         azurePermissions: [],
         prerequisites: [
           { type: "var", key: "NAME" },
@@ -34,66 +38,71 @@ const DEFINITIONS: Record<string, PipelineSource> = {
           },
         ],
       },
-      {
-        dir: "c02globalGroups",
-        label: "Global groups",
-        azurePermissions: [
-          GRAPH_PERMISSIONS.GroupReadWriteAll,
-          GRAPH_PERMISSIONS.GroupMemberReadWriteAll,
-          // TODO: confirm if PIM-managed group membership is needed (azuread_role_eligibility_schedule in c02 is commented out)
-          // GRAPH_PERMISSIONS.PrivilegedAccessReadWriteAzureADGroup,
-        ],
-        prerequisites: [
-          { type: "var", key: "NAME" },
-          { type: "varGroup", keys: AZURE_VARIABLE_KEYS, label: "Azure variables configured" },
-        ],
-      },
       /*
-       * c05rootrg was replaced by the Corp Domain Setup + Terraform Setup cards,
+       * RootRg was replaced by the Corp Domain Setup + Terraform Setup cards,
        * which create the same resources directly via ARM/Graph from the browser.
        */
+       /*
+       * UserAccount replaced by the create admin user card
+       */
+      // {
+      //   dir: "UserAccounts",
+      //   workflowId: PLAN_STAGE_WORKFLOW,
+      //   deployWorkflowId: DEPLOY_STAGE_WORKFLOW,
+      //   label: "User accounts and sign-in",
+      //   description: "Creates user accounts from your user list, sets up the security groups and memberships you specify, assigns each user's configured directory roles, enables FIDO2 as an authentication method, and verifies and sets your DNS domain as the tenant's primary domain.",
+      //   azurePermissions: [
+      //     GRAPH_PERMISSIONS.GroupReadWriteAll,
+      //     GRAPH_PERMISSIONS.GroupMemberReadWriteAll,
+      //     GRAPH_PERMISSIONS.UserReadWriteAll,
+      //     GRAPH_PERMISSIONS.RoleManagementReadWriteDirectory,
+      //     GRAPH_PERMISSIONS.UserAuthenticationMethodReadWriteAll,
+      //     GRAPH_PERMISSIONS.PolicyReadWriteAuthenticationMethod,
+      //     GRAPH_PERMISSIONS.DomainReadWriteAll,
+      //   ],
+      //   prerequisites: [
+      //     { type: "var", key: "NAME" },
+      //     { type: "var", key: "DNS" },
+      //     { type: "varGroup", keys: AZURE_VARIABLE_KEYS, label: "Azure variables configured" },
+      //   ],
+      // },
+      /*
+       * AwsEntraSso and AwsEntraSsoP2 were replaced by the AWS single sign-on and AWS console
+       * sign-in stack cards, which set up the Entra app from the browser and AWS through CloudFormation.
+       */
+      // {
+      //   dir: "AwsEntraSso",
+      //   workflowId: PLAN_STAGE_WORKFLOW,
+      //   deployWorkflowId: DEPLOY_STAGE_WORKFLOW,
+      //   label: "AWS single sign-on with Entra ID",
+      //   description: "Registers AWS IAM Identity Center as an Entra application so users can sign in to AWS with their organisation account.",
+      //   azurePermissions: [GRAPH_PERMISSIONS.ApplicationReadWriteAll],
+      //   prerequisites: [
+      //     { type: "var", key: "NAME" },
+      //     { type: "var", key: "DNS" },
+      //     { type: "varGroup", keys: AZURE_VARIABLE_KEYS, label: "Azure variables configured" },
+      //   ],
+      // },
+      // {
+      //   dir: "AwsEntraSsoP2",
+      //   workflowId: PLAN_STAGE_WORKFLOW,
+      //   deployWorkflowId: DEPLOY_STAGE_WORKFLOW,
+      //   label: "AWS single sign-on with Microsoft Entra ID P2",
+      //   description: "Assigns groups to the AWS application and applies the claims policy, which needs a Microsoft Entra ID P2 licence.",
+      //   azurePermissions: [GRAPH_PERMISSIONS.AppRoleAssignmentReadWriteAll, GRAPH_PERMISSIONS.PolicyReadWriteApplicationConfiguration],
+      //   prerequisites: [
+      //     { type: "var", key: "NAME" },
+      //     { type: "var", key: "DNS" },
+      //     { type: "varGroup", keys: AZURE_VARIABLE_KEYS, label: "Azure variables configured" },
+      //     { type: "varGroup", keys: AWS_VARIABLE_KEYS, label: "AWS variables configured" },
+      //   ],
+      // },
       {
-        dir: "c07userAccounts",
-        label: "User accounts",
-        azurePermissions: [
-          GRAPH_PERMISSIONS.GroupReadWriteAll,
-          GRAPH_PERMISSIONS.GroupMemberReadWriteAll,
-          GRAPH_PERMISSIONS.UserReadWriteAll,
-          GRAPH_PERMISSIONS.RoleManagementReadWriteDirectory,
-          GRAPH_PERMISSIONS.UserAuthenticationMethodReadWriteAll,
-          GRAPH_PERMISSIONS.PolicyReadWriteAuthenticationMethod,
-          GRAPH_PERMISSIONS.DomainReadWriteAll,
-        ],
-        prerequisites: [
-          { type: "var", key: "NAME" },
-          { type: "var", key: "DNS" },
-          { type: "varGroup", keys: AZURE_VARIABLE_KEYS, label: "Azure variables configured" },
-        ],
-      },
-      {
-        dir: "c20awsentrasso",
-        label: "AWS Entra SSO",
-        azurePermissions: [GRAPH_PERMISSIONS.ApplicationReadWriteAll],
-        prerequisites: [
-          { type: "var", key: "NAME" },
-          { type: "var", key: "DNS" },
-          { type: "varGroup", keys: AZURE_VARIABLE_KEYS, label: "Azure variables configured" },
-        ],
-      },
-      {
-        dir: "c21awsentrassoP2",
-        label: "AWS Entra SSO P2",
-        azurePermissions: [GRAPH_PERMISSIONS.AppRoleAssignmentReadWriteAll, GRAPH_PERMISSIONS.PolicyReadWriteApplicationConfiguration],
-        prerequisites: [
-          { type: "var", key: "NAME" },
-          { type: "var", key: "DNS" },
-          { type: "varGroup", keys: AZURE_VARIABLE_KEYS, label: "Azure variables configured" },
-          { type: "varGroup", keys: AWS_VARIABLE_KEYS, label: "AWS variables configured" },
-        ],
-      },
-      {
-        dir: "c25cloudfront",
-        label: "CloudFront",
+        dir: "CloudFront",
+        workflowId: PLAN_STAGE_WORKFLOW,
+        deployWorkflowId: DEPLOY_STAGE_WORKFLOW,
+        label: "AWS CloudFront distribution",
+        description: "Builds and hosts the corporate login app in S3, then serves it through CloudFront with DNS and HTTPS. Lambda@Edge functions protect requests using Entra sign-in.",
         azurePermissions: [GRAPH_PERMISSIONS.ApplicationReadWriteAll],
         prerequisites: [
           { type: "var", key: "NAME" },
@@ -106,17 +115,6 @@ const DEFINITIONS: Record<string, PipelineSource> = {
   },
   // Add future pipelines here — no other files need to change
 };
-
-function withStageWorkflows(config: PipelineSource): PipelineConfig {
-  return {
-    ...config,
-    stages: config.stages.map((stage) => ({ ...stage, workflowId: `plan-${stage.dir}.yml` })),
-  };
-}
-
-export const PIPELINES: Record<string, PipelineConfig> = Object.fromEntries(
-  Object.entries(DEFINITIONS).map(([name, config]) => [name, withStageWorkflows(config)])
-);
 
 // The only pipeline in use — cards import this directly instead of it being threaded through hooks.
 export const PIPELINE = PIPELINES.corpSetup;

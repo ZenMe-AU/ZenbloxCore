@@ -7,7 +7,11 @@ import { getToken } from "../auth/msal";
 import { azFetch as gFetch, ARM } from "./azureFetch";
 import { ARM_SCOPES, BACKEND_VERSION_KEYS, RBAC_ROLE_IDS } from "../config/azureConfig";
 import { deterministicUuid } from "../logic/crypto";
-import type { AzureAccount } from "../types";
+import { createRandomUuid } from "../logic/randomUuid";
+import { AZURE_PIM_ACTIVATION_URL } from "../logic/consoleUrls";
+import { MissingAccessError } from "../logic/azureAccess";
+import type { AzureAccount, RoleAssignment } from "../types";
+import { findListedResource } from "./azureArmHelper";
 
 // ── Function App code deployment ──────────────────────────────────────────────
 
@@ -51,8 +55,6 @@ export type DeployedBackend = {
 };
 
 const DEPLOY_TIMEOUT_MS = 600_000;
-// Published through ARM, not the app's own scm host, which a site with public access denied never answers.
-const ONEDEPLOY_API = "2026-03-15";
 
 /*
  * The deployment history, which is where the verdict is read from. extensions/onedeploy also answers
@@ -120,11 +122,10 @@ export async function deployZipToFunctionApp(
   onProgress?: (phase: "uploading" | "deploying") => void
 ): Promise<void> {
   const token = await getToken(account, ARM_SCOPES, overrideTenantId);
-  const url = `${ARM}/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.Web/sites/${appName}/extensions/onedeploy?api-version=${ONEDEPLOY_API}`;
 
   onProgress?.("uploading");
-  const res = await fetch(url, {
-    method: "PUT",
+  const res = await fetch(`https://${appName}.scm.azurewebsites.net/api/publish?type=zip`, {
+    method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/zip" },
     body: zip,
   });
@@ -150,6 +151,7 @@ export async function deployZipToFunctionApp(
 
 // ── Shared helpers ─────────────────────────────────────────────────────────────
 
+// ArmResource and armGet can move to azureArmHelper.ts later.
 type ArmResource = {
   id?: string;
   identity?: { principalId?: string };
@@ -212,6 +214,21 @@ export async function registerProvider(account: AzureAccount, subscriptionId: st
   });
 }
 
+// Which of these aren't registered, from one list call instead of one per namespace; one this cloud doesn't offer is skipped, as Terraform skips it.
+export async function listUnregisteredProviders(
+  account: AzureAccount, subscriptionId: string, namespaces: readonly string[], overrideTenantId?: string
+): Promise<string[]> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const states = new Map<string, string | undefined>();
+  for (let path: string | null = `/subscriptions/${subscriptionId}/providers?api-version=${PROVIDER_API}`; path;) {
+    const page: { value: { namespace: string; registrationState?: string }[]; nextLink?: string } = await gFetch(token, ARM, path);
+    page.value.forEach(({ namespace, registrationState }) => states.set(namespace.toLowerCase(), registrationState));
+    const next = page.nextLink ? new URL(page.nextLink) : null;
+    path = next && `${next.pathname}${next.search}`;
+  }
+  return namespaces.filter((namespace) => states.has(namespace.toLowerCase()) && states.get(namespace.toLowerCase()) !== "Registered");
+}
+
 // ── Locations ───────────────────────────────────────────────────────────────────
 
 export type AzureLocation = { name: string; displayName: string };
@@ -252,6 +269,295 @@ export async function resourceGroupExists(account: AzureAccount, subscriptionId:
   const token = await getToken(account, ARM_SCOPES, overrideTenantId);
   return !!(await armGet(token, resourceGroupPath(subscriptionId, name)));
 }
+
+// ── Azure Access Checks ─────────────────────────────────────────────────────────────
+
+// Deprecated: Replaced by CardResourceAccessRequest and ArmRole in types.ts; kept for reference.
+// // One resource a card needs: children sit under it and use its api, alongside sits in the same resource group.
+// export type ResourceAccess = {
+//   type: string;
+//   api: string; // ARM api-version for this type
+//   name: string;
+//   actions: readonly string[];
+//   locate?: boolean; // checked in the group Azure already has it in, else the card's resource group
+//   mustExist?: boolean;
+//   whenCreating?: readonly string[]; // subscription actions needed only while it doesn't exist
+//   children?: readonly { path: string; actions: readonly string[]; probe?: false }[];
+//   alongside?: readonly { type: string; api: string; name: string; actions: readonly string[] }[];
+// };
+
+// Deprecated: Replaced by CardResourceAccessRequest and ArmRole in types.ts; kept for reference.
+// // The card decides what it needs; this layer only works out where each action is checked.
+// export type CardResourceAccessRequest = {
+//   subscription?: readonly string[];
+//   tenantRoot?: readonly string[];
+//   resourceGroup?: string;
+//   createGroup?: { providers: readonly string[]; actions?: readonly string[] }; // actions sit at the group, or the subscription before it exists
+//   resources?: readonly ResourceAccess[];
+// };
+
+// Deprecated: Replaced by CardResourceAccessRequest and ArmRole in types.ts; kept for reference.
+// // Shared state for one card access check: existence probes are cached, requirements accumulate in order.
+// type CardAccessCheck = {
+//   account: AzureAccount;
+//   subscriptionId: string;
+//   overrideTenantId?: string;
+//   group: string;
+//   sub: string;
+//   token: string;
+//   existence: Map<string, boolean>;
+//   requirements: ManagementAccessRequirement[];
+// };
+
+// Deprecated: Moved to hooks/util/useAzureAccessCheck.ts; kept for reference.
+// // Missing resources are checked at their existing parent; missing groups need subscription access.
+// export async function ensureCardResourceAccess(
+//   account: AzureAccount, subscriptionId: string, request: CardAccessRequest, overrideTenantId?: string
+// ): Promise<void> {
+//   const check: AccessCheck = { account, subscriptionId, overrideTenantId, sub: subscriptionScope(subscriptionId), lookups: new Map(), requirements: [] };
+//   // Requirements per principal: "" is the signed-in user, else an Entra object id.
+//   const byPrincipal = new Map([["", check.requirements]]);
+//   await requireProviders(check, request.resourceProviders);
+//   for (const { scope, objectId = "", actions, dataActions, createActions } of request.armRoles.flatMap(withChildren)) {
+//     check.requirements = byPrincipal.get(objectId) ?? [];
+//     byPrincipal.set(objectId, check.requirements);
+//     const at = await resolveScope(check, scope);
+//     check.requirements.push({ scope: at, actions, dataActions });
+//     if (createActions && typeof scope !== "string" && !at.endsWith(`/providers/${scope.resource}`)) check.requirements.push({ scope: check.sub, actions: createActions });
+//   }
+//   for (const [objectId, requirements] of byPrincipal) {
+//     await ensureManagementAccess(account, requirements, overrideTenantId, (scope) => permissionsAt(check, scope, objectId), objectId
+//       ? `Principal ${objectId} needs these. Assign it a role that includes them at the listed scopes in Access control (IAM), then recheck.`
+//       : undefined);
+//   }
+// }
+
+// Deprecated: Moved to hooks/util/useAzureAccessCheck.ts; kept for reference.
+// async function requireProviders(check: AccessCheck, providers: readonly string[]): Promise<void> {
+//   if (!providers.length) return;
+//   check.requirements.push({ scope: check.sub, actions: ["Microsoft.Resources/subscriptions/providers/read"] });
+//   for (const namespace of providers) {
+//     if (await getProviderRegistrationState(check.account, check.subscriptionId, namespace, check.overrideTenantId) !== "Registered") {
+//       check.requirements.push({ scope: check.sub, actions: [`${namespace}/register/action`] });
+//     }
+//   }
+// }
+
+// Checks only the signed-in caller's subscription-level resource-group creation action.
+export async function ensureResourceGroupCreationAccess(account: AzureAccount, subscriptionId: string, overrideTenantId?: string): Promise<void> {
+  const guidance = `You need Contributor access (or equivalent permissions such as Owner) on the selected subscription ${subscriptionId} to create resource groups.
+      Access to an individual resource group is not sufficient. Ask a subscription administrator to grant access in IAM
+      or activate your eligible role in PIM at ${AZURE_PIM_ACTIVATION_URL} then retry.`;
+  try {
+    const permissions = await readPermissionsAtScope(account, subscriptionScope(subscriptionId), overrideTenantId);
+    if (grantsArmAction(permissions, "Microsoft.Resources/subscriptions/resourceGroups/write")) return;
+  } catch (err) {
+    throw new Error(`Could not verify resource-group creation access. ${guidance} Details: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  throw new Error(guidance);
+}
+
+// Replaced by ensureCardResourceAccess with azureSubscriptionAccess; kept for reference.
+// // Checks the configured installer management actions at subscription scope, not literal role names.
+// export async function ensureInstallerSubscriptionAccess(account: AzureAccount, subscriptionId: string, actions: readonly string[], overrideTenantId?: string): Promise<void> {
+//   let permissions: ArmPermission[];
+//   try {
+//     permissions = await readPermissionsAtScope(account, subscriptionScope(subscriptionId), overrideTenantId);
+//   } catch (err) {
+//     throw new Error(`Could not verify installer subscription access. Details: ${err instanceof Error ? err.message : String(err)}`);
+//   }
+//   const missing = actions.filter((action) => !grantsArmAction(permissions, action));
+//   if (missing.length) {
+//     throw new Error(`Missing permissions:\n ${missing.join(", ")}`);
+//   }
+// }
+
+function grantsArmAction(permissions: ArmPermission[], action: string, data = false): boolean {
+  const matches = (pattern: string) =>
+    new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "i").test(action);
+  // NotActions excludes actions from this grant only; another grant can still allow them.
+  return permissions.some((permission) => data
+    ? !!permission.dataActions?.some(matches) && !permission.notDataActions?.some(matches)
+    : permission.actions.some(matches) && !permission.notActions?.some(matches));
+}
+
+export type ArmPermission = { actions: string[]; notActions?: string[]; dataActions?: string[]; notDataActions?: string[] };
+export type ManagementAccessRequirement = { scope: string; actions: readonly string[]; dataActions?: readonly string[] };
+
+// Reads the signed-in caller's management grants at a management group, subscription, group, or resource scope.
+export async function readPermissionsAtScope(account: AzureAccount, scope: string, overrideTenantId?: string): Promise<ArmPermission[]> {
+  if (!/^\/subscriptions\/[^/?#]+(?:\/resourceGroups\/[^/?#]+(?:\/providers\/[^?#]+)?)?$/i.test(scope) &&
+      !/^\/providers\/Microsoft\.Management\/managementGroups\/[^/?#]+$/i.test(scope)) {
+    throw new Error(`Invalid Azure management scope: ${scope}`);
+  }
+  // PIM activation/deactivation can leave the previously cached access token stale.
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId, true);
+  const permissions: ArmPermission[] = [];
+  const visited = new Set<string>();
+  let path: string | null = `${scope}/providers/Microsoft.Authorization/permissions?api-version=2022-04-01`;
+  while (path) {
+    if (visited.has(path)) throw new Error("Azure returned a looping subscription permissions URL");
+    visited.add(path);
+    const page: { value: ArmPermission[]; nextLink?: string } = await gFetch(token, ARM, path, { cache: "no-store" });
+    const strings = (list: unknown) => Array.isArray(list) && list.every((action) => typeof action === "string");
+    if (!page || !Array.isArray(page.value) || page.value.some((permission) =>
+      !permission || !strings(permission.actions) ||
+      [permission.notActions, permission.dataActions, permission.notDataActions].some((list) => list !== undefined && !strings(list))
+    )) throw new Error("Azure returned an invalid subscription permissions response");
+    permissions.push(...page.value);
+    if (page.nextLink) {
+      const next = new URL(page.nextLink, ARM);
+      if (next.origin !== ARM) throw new Error("Azure returned an unexpected subscription permissions URL");
+      path = `${next.pathname}${next.search}`;
+    } else {
+      path = null;
+    }
+  }
+  return permissions;
+}
+
+// Role assignments of a principal (by Entra object id, groups included) that assignedTo returns for a scope: at, above and below it.
+export async function listRoleAssignments(token: string, objectId: string, scope: string): Promise<RoleAssignment[]> {
+  const assignments: RoleAssignment[] = [];
+  for (let path: string | null = `${scope}/providers/Microsoft.Authorization/roleAssignments?api-version=2022-04-01&$filter=assignedTo('${objectId}')`; path;) {
+    const page: { value: { properties: RoleAssignment }[]; nextLink?: string } = await gFetch(token, ARM, path);
+    assignments.push(...page.value.map(({ properties }) => properties));
+    const next = page.nextLink ? new URL(page.nextLink) : null;
+    path = next && `${next.pathname}${next.search}`;
+  }
+  return assignments;
+}
+
+// What a role definition grants.
+export async function readRolePermissions(token: string, roleId: string): Promise<ArmPermission[]> {
+  const role: { properties: { permissions: ArmPermission[] } } = await gFetch(token, ARM, `${roleId}?api-version=2022-04-01`);
+  return role.properties.permissions;
+}
+
+// The group Azure already has a top-level resource in, found by type and name without a per-type api-version.
+export async function findResourceGroupOf(token: string, subscriptionId: string, resource: string): Promise<string | undefined> {
+  const [namespace, type, name] = resource.split("/");
+  const filter = encodeURIComponent(`resourceType eq '${namespace}/${type}' and name eq '${name}'`);
+  const found = await findListedResource(token, `/subscriptions/${subscriptionId}/resources?$filter=${filter}&api-version=2021-04-01`, name);
+  return found?.id?.match(/resourceGroups\/([^/]+)/i)?.[1];
+}
+
+// Whether ARM has anything at this path; a 404 means no.
+export async function armExists(token: string, path: string): Promise<boolean> {
+  return !!await armGet(token, path);
+}
+
+export function formatAzureAccessError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const denied = message.match(/\b(401|403) (\/[^:]+):/);
+  if (!denied) return message;
+  const scope = denied[2].split("?")[0];
+  const action = message.match(/perform action '([^']+)'/)?.[1];
+  return `Azure denied access to ${scope} (HTTP ${denied[1]})\n\n${action ? ` Missing permissions: ${action}`: ""}\n
+Ask an administrator for the required access at this scope or activate your eligible role in PIM at ${AZURE_PIM_ACTIVATION_URL} and recheck.
+Recent role changes may take time to propagate. If prompted, sign in again.`;
+}
+
+// Evaluates the authenticated caller's grants, not another principal's role assignments or data access.
+export async function ensureManagementAccess(account: AzureAccount, requirements: readonly ManagementAccessRequirement[], overrideTenantId?: string,
+  read = (scope: string) => readPermissionsAtScope(account, scope, overrideTenantId),
+  guidance = `Ask an administrator for the required access at the listed scopes or activate eligible roles in PIM at ${AZURE_PIM_ACTIVATION_URL} and recheck.`
+): Promise<void> {
+  const byScope = new Map<string, { actions: Set<string>; dataActions: Set<string> }>();
+  for (const { scope, actions, dataActions = [] } of requirements) {
+    const required = byScope.get(scope) ?? { actions: new Set<string>(), dataActions: new Set<string>() };
+    actions.forEach((action) => required.actions.add(action));
+    dataActions.forEach((action) => required.dataActions.add(action));
+    byScope.set(scope, required);
+  }
+  // Every scope is read at once; the messages keep the requirements' order.
+  const missing = (await Promise.all([...byScope].map(async ([scope, { actions, dataActions }]) => {
+    let permissions: ArmPermission[];
+    try {
+      permissions = await read(scope);
+    } catch (err) {
+      throw new Error(`Could not verify Azure management access at ${scope}. Details: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    }
+    const denied = [...actions].filter((action) => !grantsArmAction(permissions, action));
+    const deniedData = [...dataActions].filter((action) => !grantsArmAction(permissions, action, true));
+    return denied.length || deniedData.length
+      ? { scope, message: `Azure access required at ${scope}${denied.length ? `\n\nMissing permissions: ${denied.join(", ")}` : ""}${deniedData.length ? `\n\nMissing data permissions: ${deniedData.join(", ")}` : ""}` }
+      : null;
+  }))).filter((gap) => gap !== null);
+  if (missing.length) {
+    throw new MissingAccessError(
+      `${missing.map((gap) => gap.message).join("\n\n")}\n\n${guidance}\nRecent role changes may take time to propagate. If prompted, sign in again.`,
+      missing.map((gap) => gap.scope),
+    );
+  }
+}
+
+// Deprecated: Replaced by resolveScope in hooks/util/useAzureAccessCheck.ts; kept for reference.
+// async function scopeExists(check: CardAccessCheck, scope: string, apiVersion: string): Promise<boolean> {
+//   if (!check.existence.has(scope)) check.existence.set(scope, !!await armGet(check.token, `${scope}?api-version=${apiVersion}`));
+//   return check.existence.get(scope)!;
+// }
+
+// Deprecated: Replaced by resolveScope in hooks/util/useAzureAccessCheck.ts; kept for reference.
+// // Requires the actions at the resource itself or at its nearest existing parent when creating it.
+// async function requireAtResource(check: CardAccessCheck, scope: string, api: string, actions: readonly string[], mustExist = false): Promise<void> {
+//   let target = scope;
+//   if (!await scopeExists(check, scope, api)) {
+//     if (mustExist) throw new Error(`Azure resource ${scope} does not exist. Run its environment setup card first.`);
+//     const group = scope.match(/^\/subscriptions\/[^/]+\/resourceGroups\/[^/]+/i)?.[0];
+//     if (!group) throw new Error(`Cannot determine parent resource group for ${scope}`);
+//     target = await scopeExists(check, group, "2021-04-01") ? group : check.sub;
+//     let parent = scope.replace(/\/[^/]+\/[^/]+$/, "");
+//     while ((parent.split("/providers/")[1]?.split("/").length ?? 0) >= 3) {
+//       if (await scopeExists(check, parent, api)) {
+//         target = parent;
+//         break;
+//       }
+//       parent = parent.replace(/\/[^/]+\/[^/]+$/, "");
+//     }
+//     if (target === check.sub) check.requirements.push({ scope: check.sub, actions: ["Microsoft.Resources/subscriptions/resourceGroups/read", "Microsoft.Resources/subscriptions/resourceGroups/write"] });
+//   }
+//   check.requirements.push({ scope: target, actions });
+// }
+
+// Deprecated: Replaced by resolveScope in hooks/util/useAzureAccessCheck.ts; kept for reference.
+// export async function requireGroupAndProviders(check: CardAccessCheck, { providers, actions }: NonNullable<CardResourceAccessRequest["createGroup"]>): Promise<void> {
+//   const { account, subscriptionId, overrideTenantId, group, sub, requirements } = check;
+//   const rg = resourceGroupScope(subscriptionId, group);
+//   const groupExists = await scopeExists(check, rg, "2021-04-01");
+//   if (!groupExists) {
+//     await ensureResourceGroupCreationAccess(account, subscriptionId, overrideTenantId);
+//     requirements.push({ scope: sub, actions: ["Microsoft.Resources/subscriptions/resourceGroups/write"] });
+//   } else {
+//     requirements.push({ scope: rg, actions: ["Microsoft.Resources/subscriptions/resourceGroups/read"] });
+//   }
+//   if (actions) requirements.push({ scope: groupExists ? rg : sub, actions });
+//   requirements.push({ scope: sub, actions: ["Microsoft.Resources/subscriptions/providers/read"] });
+//   for (const namespace of providers) {
+//     if (await getProviderRegistrationState(account, subscriptionId, namespace, overrideTenantId) !== "Registered") {
+//       requirements.push({ scope: sub, actions: [`${namespace}/register/action`] });
+//     }
+//   }
+// }
+
+// Deprecated: Replaced by resolveScope in hooks/util/useAzureAccessCheck.ts; kept for reference.
+// export async function requireResource(check: CardAccessCheck, resource: ResourceAccess): Promise<void> {
+//   const { type, api, name, actions, locate, mustExist, whenCreating, children = [], alongside = [] } = resource;
+//   const { subscriptionId, sub, requirements } = check;
+//   const found = locate ? await findListedResource(check.token, `${sub}/providers/${type}?api-version=${api}`, name) : null;
+//   const group = resourceGroupScope(subscriptionId, found?.id?.match(/resourceGroups\/([^/]+)/i)?.[1] ?? check.group);
+//   const scope = `${group}/providers/${type}/${name}`;
+//   if (whenCreating && !await scopeExists(check, scope, api)) requirements.push({ scope: sub, actions: whenCreating });
+//   await requireAtResource(check, scope, api, actions, mustExist);
+//   for (const child of children) {
+//     // probe: false is for children with no GET, such as POST-only app settings; the parent establishes the scope.
+//     if (child.probe === false) requirements.push({ scope: `${scope}/${child.path}`, actions: child.actions });
+//     else await requireAtResource(check, `${scope}/${child.path}`, api, child.actions);
+//   }
+//   for (const other of alongside) {
+//     await requireAtResource(check, `${group}/providers/${other.type}/${other.name}`, other.api, other.actions);
+//   }
+// }
 
 // ── Log Analytics workspace ────────────────────────────────────────────────────
 
@@ -409,13 +715,50 @@ export async function ensureDnsTxtRecord(
   return "created";
 }
 
+export async function findDnsZone(
+  account: AzureAccount,
+  subscriptionId: string,
+  dnsName: string,
+  overrideTenantId?: string
+): Promise<{ nameServers: string[]; txtValues: string[] } | null> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const list = await armGet(token, `/subscriptions/${subscriptionId}/providers/Microsoft.Network/dnszones?api-version=2018-05-01`);
+  type Zone = { id: string; name: string; properties?: { nameServers?: string[] } };
+  const zone = ((list as { value?: Zone[] } | null)?.value ?? []).find((z) => z.name === dnsName);
+  if (!zone) return null;
+  const txt = await armGet(token, `${zone.id}/TXT/@?api-version=2018-05-01`);
+  const records: { value: string[] }[] = txt?.properties?.TXTRecords ?? [];
+  return { nameServers: zone.properties?.nameServers ?? [], txtValues: records.flatMap((r) => r.value) };
+}
+
 // ── Storage account + container ────────────────────────────────────────────────
 
 type StorageAccountRow = { id?: string; name?: string; properties?: { primaryEndpoints?: { web?: string } } };
 
+// Deprecated: Moved to azureArmHelper.ts; kept for reference.
+// async function findListedResource<T extends { id?: string; name?: string }>(token: string, firstPath: string, name: string): Promise<T | null> {
+//   const visited = new Set<string>();
+//   let path: string | null = firstPath;
+//   while (path) {
+//     if (visited.has(path)) throw new Error("Azure returned a looping resource list URL");
+//     visited.add(path);
+//     const page = await armGet(token, path) as { value?: T[]; nextLink?: string } | null;
+//     if (!page) return null;
+//     if (!Array.isArray(page.value) || page.value.some((resource) =>
+//       typeof resource?.name !== "string" || typeof resource?.id !== "string"
+//     )) throw new Error("Azure returned an invalid resource list response");
+//     const found = page.value.find((resource) => resource.name?.toLowerCase() === name.toLowerCase());
+//     if (found) return found;
+//     if (!page.nextLink) return null;
+//     const next = new URL(page.nextLink, ARM);
+//     if (next.origin !== ARM) throw new Error("Azure returned an unexpected resource list URL");
+//     path = `${next.pathname}${next.search}`;
+//   }
+//   return null;
+// }
+
 async function findStorageAccount(token: string, subscriptionId: string, name: string): Promise<StorageAccountRow | null> {
-  const data = await armGet(token, `/subscriptions/${subscriptionId}/providers/Microsoft.Storage/storageAccounts?api-version=2023-01-01`);
-  return ((data as { value?: StorageAccountRow[] } | null)?.value ?? []).find((a) => a.name === name) ?? null;
+  return findListedResource<StorageAccountRow>(token, `/subscriptions/${subscriptionId}/providers/Microsoft.Storage/storageAccounts?api-version=2023-01-01`, name);
 }
 
 // checkNameAvailability never says who holds a name; this is what tells "ours, elsewhere" apart.
@@ -537,6 +880,22 @@ export async function getStaticWebsiteUrl(account: AzureAccount, subscriptionId:
   return web ? web.replace(/\/+$/, "") : null;
 }
 
+// ARM refuses to delete the resource (and so its group) until the lock is removed. Control plane only:
+// blobs inside can still be deleted, so this guards the account, not the state file.
+export async function ensureDeleteLock(
+  account: AzureAccount,
+  resourceId: string,
+  lockName: string,
+  notes: string,
+  overrideTenantId?: string
+): Promise<EnsureResult> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const path = `${resourceId}/providers/Microsoft.Authorization/locks/${lockName}?api-version=2020-05-01`;
+  if (await armGet(token, path)) return "exists";
+  await gFetch(token, ARM, path, { method: "PUT", body: JSON.stringify({ properties: { level: "CanNotDelete", notes } }) });
+  return "created";
+}
+
 export async function ensureStorageContainer(
   account: AzureAccount,
   subscriptionId: string,
@@ -563,14 +922,23 @@ export async function hasRbacRoleAtScope(
 ): Promise<boolean> {
   const token = await getToken(account, ARM_SCOPES, overrideTenantId);
   const roleId = RBAC_ROLE_IDS[roleName];
-  const existing = await gFetch(
-    token,
-    ARM,
-    `${scope}/providers/Microsoft.Authorization/roleAssignments?api-version=2022-04-01&$filter=assignedTo('${principalId}')`
-  );
-  return !!existing?.value?.some((a: { properties: { roleDefinitionId: string } }) =>
-    a.properties.roleDefinitionId.toLowerCase().endsWith(roleId.toLowerCase())
-  );
+  if (!roleId) throw new Error(`Unknown Azure role: ${roleName}`);
+  const visited = new Set<string>();
+  let path: string | null = `${scope}/providers/Microsoft.Authorization/roleAssignments?api-version=2022-04-01&$filter=assignedTo('${principalId}')`;
+  while (path) {
+    if (visited.has(path)) throw new Error("Azure returned a looping role assignments URL");
+    visited.add(path);
+    const existing: { value: { properties: { roleDefinitionId: string } }[]; nextLink?: string } = await gFetch(token, ARM, path);
+    if (!existing || !Array.isArray(existing.value) || existing.value.some((assignment) =>
+      typeof assignment?.properties?.roleDefinitionId !== "string"
+    )) throw new Error("Azure returned an invalid role assignments response");
+    if (existing.value.some((assignment) => assignment.properties.roleDefinitionId.toLowerCase().endsWith(`/${roleId.toLowerCase()}`))) return true;
+    if (!existing.nextLink) return false;
+    const next = new URL(existing.nextLink, ARM);
+    if (next.origin !== ARM) throw new Error("Azure returned an unexpected role assignments URL");
+    path = `${next.pathname}${next.search}`;
+  }
+  return false;
 }
 
 export async function ensureRbacRoleAtScope(
@@ -599,6 +967,55 @@ export async function ensureRbacRoleAtScope(
   return "created";
 }
 
+// PIM for Azure resources: the principal is eligible and activates the role when needed. Needs Entra ID P2.
+export async function ensureRbacRoleEligibility(
+  account: AzureAccount,
+  scope: string,
+  principalId: string,
+  roleName: string,
+  overrideTenantId?: string
+): Promise<EnsureResult> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const roleId = RBAC_ROLE_IDS[roleName];
+  if (!roleId) throw new Error(`Unknown Azure role: ${roleName}`);
+  type Schedule = { properties: { principalId: string; roleDefinitionId: string } };
+  let path = `${scope}/providers/Microsoft.Authorization/roleEligibilitySchedules?api-version=2020-10-01&$filter=atScope()`;
+  for (;;) {
+    const page: { value?: Schedule[]; nextLink?: string } = await gFetch(token, ARM, path);
+    const found = (page?.value ?? []).some(
+      (s) => s.properties?.principalId === principalId && s.properties?.roleDefinitionId?.toLowerCase().endsWith(`/${roleId.toLowerCase()}`)
+    );
+    if (found) return "exists";
+    if (!page?.nextLink) break;
+    const next = new URL(page.nextLink, ARM);
+    if (next.origin !== ARM) throw new Error("Azure returned an unexpected role eligibility URL");
+    path = `${next.pathname}${next.search}`;
+  }
+  // A fresh name each time: an old request with a fixed name would clash once its eligibility was removed.
+  await gFetch(token, ARM, `${scope}/providers/Microsoft.Authorization/roleEligibilityScheduleRequests/${createRandomUuid()}?api-version=2020-10-01`, {
+    method: "PUT",
+    body: JSON.stringify({
+      properties: {
+        principalId,
+        roleDefinitionId: `${scope}/providers/Microsoft.Authorization/roleDefinitions/${roleId}`,
+        requestType: "AdminAssign",
+        justification: "Set up by ZenInstaller",
+        scheduleInfo: { startDateTime: new Date().toISOString(), expiration: { type: "NoExpiration" } },
+      },
+    }),
+  });
+  return "created";
+}
+
+// Gives the caller, who must be a Global Administrator, User Access Administrator at the root scope "/", over every management group and subscription.
+// Turned off again in Microsoft Entra ID's Properties. Azure answers with an empty body, which azFetch doesn't take.
+export async function elevateAzureAccess(account: AzureAccount, overrideTenantId?: string): Promise<void> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const path = "/providers/Microsoft.Authorization/elevateAccess?api-version=2016-07-01";
+  const res = await fetch(`${ARM}${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error(`${res.status} ${path}: ${await res.text().catch(() => "")}`);
+}
+
 export function storageAccountScope(subscriptionId: string, resourceGroup: string, storageAccountName: string): string {
   return `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.Storage/storageAccounts/${storageAccountName}`;
 }
@@ -609,6 +1026,10 @@ export function dnsZoneScope(subscriptionId: string, resourceGroup: string, dnsN
 export function resourceGroupScope(subscriptionId: string, resourceGroup: string): string {
   return `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}`;
 }
+// Any resource in a group, e.g. type "Microsoft.Web/sites".
+export function armResourceId(subscriptionId: string, resourceGroup: string, type: string, name: string): string {
+  return `${resourceGroupScope(subscriptionId, resourceGroup)}/providers/${type}/${name}`;
+}
 
 export function subscriptionScope(subscriptionId: string): string {
   return `/subscriptions/${subscriptionId}`;
@@ -618,6 +1039,53 @@ export function subscriptionScope(subscriptionId: string): string {
 
 const WEBPUBSUB_API = "2023-02-01";
 const WEB_API = "2023-12-01";
+
+export async function findWebPubSubGroup(account: AzureAccount, subscriptionId: string, name: string, overrideTenantId?: string): Promise<string | null> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  // The resources index, like the Function App lookup, rather than the provider's subscription-wide list.
+  return (await findResourceGroupOf(token, subscriptionId, `Microsoft.SignalRService/webPubSub/${name}`)) ?? null;
+}
+
+export async function webPubSubNameAvailable(
+  account: AzureAccount,
+  subscriptionId: string,
+  location: string,
+  name: string,
+  overrideTenantId?: string
+): Promise<boolean> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const availability = await gFetch(
+    token,
+    ARM,
+    `/subscriptions/${subscriptionId}/providers/Microsoft.SignalRService/locations/${location}/checkNameAvailability?api-version=${WEBPUBSUB_API}`,
+    { method: "POST", body: JSON.stringify({ name, type: "Microsoft.SignalRService/WebPubSub" }) }
+  );
+  return availability?.nameAvailable !== false;
+}
+
+export async function findFunctionAppGroup(account: AzureAccount, subscriptionId: string, name: string, overrideTenantId?: string): Promise<string | null> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  // The resources index, since Microsoft.Web's own subscription-wide site list can fail with a 502 ProviderError.
+  return (await findResourceGroupOf(token, subscriptionId, `Microsoft.Web/sites/${name}`)) ?? null;
+}
+
+// The Function App's system-assigned identity, or null while the app or its identity isn't there.
+export async function getFunctionAppPrincipalId(account: AzureAccount, subscriptionId: string, name: string, overrideTenantId?: string): Promise<string | null> {
+  const group = await findFunctionAppGroup(account, subscriptionId, name, overrideTenantId);
+  if (!group) return null;
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const site = await armGet(token, `/subscriptions/${subscriptionId}/resourceGroups/${group}/providers/Microsoft.Web/sites/${name}?api-version=${WEB_API}`);
+  return site?.identity?.principalId ?? null;
+}
+
+export async function functionAppNameAvailable(account: AzureAccount, subscriptionId: string, name: string, overrideTenantId?: string): Promise<boolean> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const availability = await gFetch(token, ARM, `/subscriptions/${subscriptionId}/providers/Microsoft.Web/checknameavailability?api-version=${WEB_API}`, {
+    method: "POST",
+    body: JSON.stringify({ name, type: "Microsoft.Web/sites" }),
+  });
+  return availability?.nameAvailable !== false;
+}
 
 export async function ensureWebPubSub(
   account: AzureAccount,
@@ -750,7 +1218,7 @@ export async function ensureFlexFunctionApp(
     });
     await pollProvisioning(async () => {
       const t = await getToken(account, ARM_SCOPES, overrideTenantId);
-      return (await armGet(t, path))?.properties?.provisioningState;
+      return (await armGet(t, path))?.identity?.principalId ? "Succeeded" : undefined;
     }, "Function App");
   }
 
