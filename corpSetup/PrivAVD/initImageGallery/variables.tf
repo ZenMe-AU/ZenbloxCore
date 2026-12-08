@@ -14,7 +14,7 @@ variable "PAW_LOCATION" {
   type        = string
 }
 
-variable "GALLERY_RG" {
+variable "IMAGE_GALLERY_NAME" {
   description = "Name used for both the Azure Compute Gallery resource group and gallery."
   type        = string
 }

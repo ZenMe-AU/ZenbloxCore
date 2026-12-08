@@ -1,0 +1,27 @@
+# PAW winget manifest (template). Source: ZenbloxCore deployPaw/user-tools/Manifests.
+# Upload it to the Artifact Keeper repository paw-approved at the same path
+# (Manifests/<App>/<Version>/...). The publish job points InstallerUrl at the
+# private blob copy of the installer, fills in InstallerSha256, and writes the
+# result to P:\Manifests. Installs for the signed-in user only, no admin rights.
+PackageIdentifier: OpenJS.NodeJS.Portable
+PackageVersion: 24.22.3
+PackageLocale: en-US
+Publisher: OpenJS Foundation
+PackageName: Node.js (portable)
+License: MIT
+ShortDescription: Node.js with npm, unpacked for the signed-in user; its folder goes on the user's PATH.
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+- RelativeFilePath: node-v24.22.3-win-x64\node.exe
+  PortableCommandAlias: node
+ArchiveBinariesDependOnPath: true
+Commands:
+- node
+- npm
+- npx
+Installers:
+- Architecture: x64
+  InstallerUrl: node-v24.22.3-win-x64.zip
+ManifestType: singleton
+ManifestVersion: 1.6.0

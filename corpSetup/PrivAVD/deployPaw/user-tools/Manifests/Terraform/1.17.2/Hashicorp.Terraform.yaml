@@ -1,0 +1,24 @@
+# PAW winget manifest (template). Source: ZenbloxCore deployPaw/user-tools/Manifests.
+# Upload it to the Artifact Keeper repository paw-approved at the same path
+# (Manifests/<App>/<Version>/...). The publish job points InstallerUrl at the
+# private blob copy of the installer, fills in InstallerSha256, and writes the
+# result to P:\Manifests. Installs for the signed-in user only, no admin rights.
+PackageIdentifier: Hashicorp.Terraform
+PackageVersion: 1.17.2
+PackageLocale: en-US
+Publisher: HashiCorp
+PackageName: Terraform
+License: BUSL-1.1
+ShortDescription: Infrastructure as code (unpacked for the signed-in user).
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+- RelativeFilePath: terraform.exe
+  PortableCommandAlias: terraform
+Commands:
+- terraform
+Installers:
+- Architecture: x64
+  InstallerUrl: terraform_1.17.2_windows_amd64.zip
+ManifestType: singleton
+ManifestVersion: 1.6.0

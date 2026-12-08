@@ -1,13 +1,13 @@
 # Uploads the offline package archive to Azure Blob Storage and writes the
-# read-only SAS URL into the shared .env (TF_VAR_PACKAGE_URL) so build.ps1
-# can pass it to Packer as the PACKAGE_URL variable.
+# read-only SAS URL into the shared .env (TF_VAR_WINGET_REPO_PACKAGE_URL) so build.ps1
+# can pass it to Packer as the WINGET_REPO_PACKAGE_URL variable.
 #
 # Run AFTER make-packages-zip.ps1 whenever the package set changes:
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File upload-packages.ps1
 #
 # Requires: az CLI logged in
-#   az login --tenant "15fb0613-7977-4551-801b-6aadac824241"
+#   az login --tenant "<TF_VAR_TENANT_ID from the shared .env>"
 # and an active PIM role with Contributor/Owner on the gallery resource
 # group (same activation needed for builds).
 #
@@ -41,11 +41,24 @@ $accountName    = "zenwingetpackages"   # globally unique, lowercase, no hyphens
 $container      = "wingetrepo"
 $blobName       = "wingetrepo-packages.zip"
 $zipPath        = Join-Path $env:TEMP 'wingetrepo-packages.zip'
-$resourceGroup  = $TF_VAR_GALLERY_RG
+$resourceGroup  = $TF_VAR_IMAGE_GALLERY_NAME
 $location       = $TF_VAR_PAW_LOCATION
 
 if ([string]::IsNullOrWhiteSpace($resourceGroup) -or [string]::IsNullOrWhiteSpace($location)) {
-    throw "TF_VAR_GALLERY_RG / TF_VAR_PAW_LOCATION missing in .env"
+    throw "TF_VAR_IMAGE_GALLERY_NAME / TF_VAR_PAW_LOCATION missing in .env"
+}
+
+# Guard: the az CLI on this box drifts between tenants across sessions;
+# an operation against the wrong tenant reads as "resources missing" or
+# fails with confusing auth errors. Fail loudly and name the tenant here.
+if (-not [string]::IsNullOrWhiteSpace($TF_VAR_TENANT_ID)) {
+    $activeTenant = az account show --query tenantId --output tsv
+    if ($LASTEXITCODE -ne 0) {
+        throw "az CLI is not logged in. Run: az login --tenant $TF_VAR_TENANT_ID"
+    }
+    if ("$activeTenant".Trim() -ne "$TF_VAR_TENANT_ID") {
+        throw "az CLI is logged into tenant $activeTenant but .env expects $TF_VAR_TENANT_ID. Run: az login --tenant $TF_VAR_TENANT_ID"
+    }
 }
 if (-not (Test-Path $zipPath)) {
     throw "Archive not found: $zipPath. Run make-packages-zip.ps1 first."
@@ -53,7 +66,7 @@ if (-not (Test-Path $zipPath)) {
 
 Write-Host ">> Ensuring storage account $accountName in $resourceGroup ($location)"
 az storage account create --name $accountName --resource-group $resourceGroup --location $location --sku Standard_LRS --kind StorageV2 --only-show-errors
-if ($LASTEXITCODE -ne 0) { throw "az storage account create failed. Is az logged in with an active PIM role? (az login --tenant 15fb0613-7977-4551-801b-6aadac824241)" }
+if ($LASTEXITCODE -ne 0) { throw ("az storage account create failed. Is az logged in with an active PIM role? (az login --tenant {0})" -f $TF_VAR_TENANT_ID) }
 
 Write-Host ">> Getting storage account key"
 $key = az storage account keys list --account-name $accountName --resource-group $resourceGroup --query "[0].value" --output tsv
@@ -107,21 +120,21 @@ try {
     throw "SAS URL verification FAILED - the URL written to .env would not download: $_"
 }
 
-Write-Host ">> Writing TF_VAR_PACKAGE_URL into the shared .env"
+Write-Host ">> Writing TF_VAR_WINGET_REPO_PACKAGE_URL into the shared .env"
 $envPath = Join-Path $PSScriptRoot "..\.env"
 $lines = @(Get-Content $envPath)
 $updated = $false
 for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -match '^\s*TF_VAR_PACKAGE_URL=') {
-        $lines[$i] = "TF_VAR_PACKAGE_URL=$url"
+    if ($lines[$i] -match '^\s*TF_VAR_WINGET_REPO_PACKAGE_URL=') {
+        $lines[$i] = "TF_VAR_WINGET_REPO_PACKAGE_URL=$url"
         $updated = $true
         break
     }
 }
-if (-not $updated) { $lines += "TF_VAR_PACKAGE_URL=$url" }
+if (-not $updated) { $lines += "TF_VAR_WINGET_REPO_PACKAGE_URL=$url" }
 Set-Content -Path $envPath -Value $lines
 
 Write-Host "UPLOAD COMPLETE" -ForegroundColor Green
 Write-Host "  Blob   : https://$accountName.blob.core.windows.net/$container/$blobName"
-Write-Host "  SAS URL written to .env (TF_VAR_PACKAGE_URL), expires $expiry"
+Write-Host "  SAS URL written to .env (TF_VAR_WINGET_REPO_PACKAGE_URL), expires $expiry"
 Write-Host "  Next   : .\build.ps1"

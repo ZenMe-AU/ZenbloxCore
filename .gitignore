@@ -9,6 +9,9 @@ lerna-debug.log*
 # Config files
 .env
 corp.env
+# Copies and backups of .env carry the same secrets (.env.erv12, .env.before-rename, ...)
+.env.*
+!.env.example
 local.settings.json
 
 node_modules
@@ -39,7 +42,9 @@ zeninstallerPvt/ui/pwtests/test-results/
 
 # Terraform files
 *.tfstate
+*.tfstate.*
 terraform.tfstate.backup
+terraform.tfstate.d/
 .terraform.*
 .terraform/
 *.tfplan

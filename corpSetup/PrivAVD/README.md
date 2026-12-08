@@ -80,7 +80,15 @@ not imported automatically.
 
 This deletes local `terraform.tfstate` and backup files beneath this folder. It
 does not delete Azure or Entra resources. It affects both gallery and PAW local
-state when those files exist.
+state when those files exist, for every PAW workspace at once.
+
+It first copies them with `.\backupLocalTfState.ps1` to
+`<your profile>\ZenbloxTfStateBackups\PrivAVD-<date-time>\` (same folder layout,
+each copy checked by SHA256, `manifest.txt` lists them) and stops if that fails;
+`-NoBackup` skips it. Run `.\backupLocalTfState.ps1` on its own at any time;
+`-Destination <folder>` picks another place, never inside the repository. To
+restore one stack, copy its folder back to the same place here. The backups hold
+secrets: keep them private.
 
 After deleting state, do not apply immediately against resources that still
 exist online. Choose one recovery path first:
@@ -133,9 +141,11 @@ PAW network policy.
 - Image versions are immutable; each build publishes a new version.
 - New PAW deployments are born locked: no default outbound access, an NSG
   egress allow-list of Microsoft service tags, an AVD Private Link connection
-  private endpoint, and a host pool restricted to `EnabledForSessionHostsOnly`.
-  Windows Update still works over the `AzureCloud` tag with Delivery
-  Optimization in HTTP-only mode.
+  private endpoint, and a host pool set to `EnabledForClientsOnly` (session
+  hosts reach AVD only through the private endpoint). Since 2026-12 the
+  allow-list names only what AVD needs (no `AzureCloud`, so no GitHub or other
+  Azure-hosted sites). Windows Update content is not reachable: patch by
+  rebuilding the image (see the restrictions list).
 - Image builds use a Trusted Launch gallery definition; session hosts boot
   with Secure Boot and vTPM enabled.
 - Deallocation is used for cost control and does not mean deletion.

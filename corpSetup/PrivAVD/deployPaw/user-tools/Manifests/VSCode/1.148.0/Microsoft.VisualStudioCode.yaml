@@ -1,0 +1,23 @@
+# PAW winget manifest (template). Source: ZenbloxCore deployPaw/user-tools/Manifests.
+# Upload it to the Artifact Keeper repository paw-approved at the same path
+# (Manifests/<App>/<Version>/...). The publish job points InstallerUrl at the
+# private blob copy of the installer, fills in InstallerSha256, and writes the
+# result to P:\Manifests. Installs for the signed-in user only, no admin rights.
+PackageIdentifier: Microsoft.VisualStudioCode
+PackageVersion: 1.148.0
+PackageLocale: en-US
+Publisher: Microsoft Corporation
+PackageName: Microsoft Visual Studio Code
+License: Microsoft Software License
+ShortDescription: Code editor (user install; updates are switched off by PAW policy).
+InstallerType: inno
+Scope: user
+InstallerSwitches:
+  Custom: /MERGETASKS=!runcode,addcontextmenufiles,addcontextmenufolders,associatewithfiles,addtopath
+Commands:
+- code
+Installers:
+- Architecture: x64
+  InstallerUrl: VSCodeUserSetup-x64-1.148.0.exe
+ManifestType: singleton
+ManifestVersion: 1.6.0
