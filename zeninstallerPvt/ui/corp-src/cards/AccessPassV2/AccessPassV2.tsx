@@ -102,7 +102,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
               </TableHead>
               <TableBody>
                 {pagedUsers.map((user) => {
-                  const pass = privateContext.validationPending ? undefined : passes[user.id];
+                  const pass = passes[user.id];
                   const isCompleted = !!completed[user.id];
                   const confirming = confirmationUserId === user.id;
                   const userSteps = selectedUserId === user.id ? steps : [];

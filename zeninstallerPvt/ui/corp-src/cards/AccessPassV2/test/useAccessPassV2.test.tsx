@@ -97,7 +97,7 @@ describe("useAccessPassV2", () => {
     });
   });
 
-  it("gates creation on photo ID, runs the ordered workflow and persists only V2 state", async () => {
+  it("gates creation on photo ID, runs the ordered workflow and stores only card completion", async () => {
     const store = createAppContext();
     login(store);
     await render(store);
@@ -117,10 +117,22 @@ describe("useAccessPassV2", () => {
     expect(mocks.generateRandomPassword).toHaveBeenCalledWith(30);
     expect(mocks.deleteUserAuthenticationMethod.mock.invocationCallOrder[0]).toBeLessThan(mocks.resetUserPassword.mock.invocationCallOrder[0]);
     expect(mocks.resetUserPassword.mock.invocationCallOrder[0]).toBeLessThan(mocks.createTemporaryAccessPassForUser.mock.invocationCallOrder[0]);
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).passes["user-1"]).toEqual(pass);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual({
+      identityKey: JSON.stringify([account.homeAccountId, account.environment, "tenant-1"]),
+      cardCompleted: false,
+    });
+    expect(localStorage.getItem(STORAGE_KEY)).not.toContain("test-pass");
     expect(localStorage.getItem("zeninstaller_corp_access_pass_result")).toBeNull();
     expect(JSON.stringify(store.getSnapshot())).not.toContain("test-pass");
     expect(Object.keys(store.getSnapshot().cards.access_pass_v2!)).toEqual(["initialised", "title", "currentBaseCardStatus", "currentStatus"]);
+    await act(async () => root.unmount());
+    queryClient.clear();
+    await render(store);
+    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
+    expect(latest.privateContext).toMatchObject({
+      passes: {}, deliveryConfirmed: {}, completed: {}, steps: [], selectedUserId: "",
+      confirmationUserId: null, photoIdConfirmed: false, currentPage: 1, pageInput: "1", cardCompleted: false,
+    });
   });
 
   it("reports the real password-reset 403 and never creates a pass after failure", async () => {
@@ -185,30 +197,28 @@ describe("useAccessPassV2", () => {
     expect(console.error).toHaveBeenCalledWith("accessPassV2WorkflowStepFailed", expect.objectContaining({ message: expect.stringContaining("session changed") }));
   });
 
-  it.each([true, false])("validates restored passes before trusting completion (exists=%s)", async (exists) => {
+  it("discards legacy saved passes and per-user completion on reload", async () => {
     savePass();
-    const validation = deferred<boolean>();
-    mocks.temporaryAccessPassMethodExists.mockReturnValueOnce(validation.promise);
     const store = createAppContext();
     login(store);
     await render(store);
-    expect(latest.baseCardContext.lifecycle).toBe("loading");
-    expect(latest.privateContext.validationPending).toBe(true);
-    await act(async () => validation.resolve(exists));
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
-    expect(latest.privateContext.passes).toEqual(exists ? { "user-1": pass } : {});
+    expect(latest.privateContext.passes).toEqual({});
+    expect(latest.privateContext.deliveryConfirmed).toEqual({});
+    expect(latest.privateContext.completed).toEqual({});
+    expect(localStorage.getItem(STORAGE_KEY)).not.toContain("test-pass");
+    expect(mocks.temporaryAccessPassMethodExists).not.toHaveBeenCalled();
     expect(mocks.resetUserPassword).not.toHaveBeenCalled();
   });
 
-  it("surfaces restored-pass validation failures instead of showing an unverified pass", async () => {
+  it("removes legacy saved pass values even while signed out", async () => {
     savePass();
-    mocks.temporaryAccessPassMethodExists.mockRejectedValueOnce(new Error("403 temporaryAccessPassMethods denied"));
     const store = createAppContext();
-    login(store);
     await render(store);
-    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("error"));
+    expect(latest.baseCardContext.lifecycle).toBe("blocked");
     expect(latest.privateContext.passes).toEqual({});
-    expect(latest.privateContext.error).toContain("Couldn't validate saved access passes");
+    expect(localStorage.getItem(STORAGE_KEY)).not.toContain("test-pass");
+    expect(mocks.temporaryAccessPassMethodExists).not.toHaveBeenCalled();
   });
 
   it("persists manual completion through reloads and list changes until toggled incomplete", async () => {
@@ -230,6 +240,10 @@ describe("useAccessPassV2", () => {
     queryClient.clear();
     await render(store);
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
+    expect(latest.privateContext).toMatchObject({
+      passes: {}, deliveryConfirmed: {}, completed: {}, steps: [], selectedUserId: "",
+      confirmationUserId: null, photoIdConfirmed: false, currentPage: 1, pageInput: "1",
+    });
     mocks.listSecondLevelPrivilegedUsers.mockResolvedValueOnce([
       { id: "user-1", displayName: "Test User" }, { id: "user-2", displayName: "New User" },
     ]);
@@ -265,20 +279,21 @@ describe("useAccessPassV2", () => {
     expect(latest.baseCardContext.done).toBe(true);
   });
 
-  it("retains completed user status when a previously issued pass no longer exists", async () => {
+  it("restores only card completion from legacy saved user results", async () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       identityKey: JSON.stringify([account.homeAccountId, account.environment, "tenant-1"]),
       passes: { "user-1": pass }, deliveryConfirmed: { "user-1": true },
       completed: { "user-1": true }, cardCompleted: true,
     }));
-    mocks.temporaryAccessPassMethodExists.mockResolvedValueOnce(false);
     const store = createAppContext();
     login(store);
     await render(store);
-    await waitFor(() => expect(latest.privateContext.validationPending).toBe(false));
+    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
     expect(latest.baseCardContext.lifecycle).toBe("complete");
     expect(latest.privateContext.passes).toEqual({});
-    expect(latest.privateContext.completed["user-1"]).toBe(true);
+    expect(latest.privateContext.completed).toEqual({});
+    expect(latest.privateContext.deliveryConfirmed).toEqual({});
+    expect(mocks.temporaryAccessPassMethodExists).not.toHaveBeenCalled();
   });
 
   it("does not require a successful user lookup for an internal user to toggle completion", async () => {
@@ -419,7 +434,7 @@ describe("useAccessPassV2", () => {
     expect(latest.privateContext.passes).toEqual({});
     expect(mocks.temporaryAccessPassMethodExists).not.toHaveBeenCalled();
     expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).passes["user-1"]).toEqual(pass);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).not.toHaveProperty("passes");
   });
 
   it("blocks the card while membership is pending, absent or failed and retries verification", async () => {

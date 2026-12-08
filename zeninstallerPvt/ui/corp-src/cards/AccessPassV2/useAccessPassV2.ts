@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AppContext } from "../../appContext";
 import {
   createTemporaryAccessPassForUser, deleteUserAuthenticationMethod, ensureTemporaryAccessPassEnabled,
-  isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listUserAuthenticationMethods, listSecondLevelPrivilegedUsers, resetUserPassword, temporaryAccessPassMethodExists,
+  isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listUserAuthenticationMethods, listSecondLevelPrivilegedUsers, resetUserPassword,
 } from "../../api/azureGraph";
 import { getMsal } from "../../auth/msal";
 import { checkPrerequisites } from "../../components/useBaseCard";
@@ -119,35 +119,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
   });
   const managerUsers = readyIdentity && authorised && !usersQuery.isError ? usersQuery.data ?? [] : [];
   const managerUsersError = readyIdentity && authorised && usersQuery.error ? toTapErrorMessage(usersQuery.error, "users") : null;
-  const validationQuery = useQuery({
-    queryKey: [cardId, "validate-passes", identityKey],
-    enabled: !!readyIdentity && authorised && state.privateContext.validationPending,
-    retry: false,
-    staleTime: 0, // Always check Entra again instead of reusing the last result.
-    gcTime: 0,
-    queryFn: async ({ signal }) => {
-      if (!readyIdentity) throw new Error("Sign in with Azure login 2 before checking saved passes");
-      const passes = state.privateContext.passes;
-      const checked = await Promise.all(Object.entries(passes).map(async ([userId, pass]) => {
-        if (pass.tenantId !== readyIdentity.tenantId || pass.targetUserId !== userId) throw new Error("A saved pass does not match the selected tenant and user");
-        const exists = await temporaryAccessPassMethodExists(readyIdentity.account, userId, pass.tapMethodId, readyIdentity.tenantId);
-        return { userId, pass, exists };
-      }));
-      signal.throwIfAborted();
-      return Object.fromEntries(checked.filter((item) => item.exists).map((item) => [item.userId, item.pass]));
-    },
-  });
-  if (readyIdentity && authorised && state.privateContext.validationPending) {
-    if (validationQuery.isSuccess && !validationQuery.isFetching) dispatch({ type: "validated", passes: validationQuery.data });
-    else if (validationQuery.isError && !validationQuery.isFetching) {
-      dispatch({
-        type: "validation-failed",
-        error: `Couldn't validate saved access passes: ${toTapErrorMessage(validationQuery.error, "tap")}`,
-        consentRequired: isConsentError(validationQuery.error.message),
-      });
-    }
-  }
-  if (readyIdentity && authorised && state.lifecycle === "loading" && !state.privateContext.validationPending && !usersQuery.isPending && !usersQuery.isFetching) {
+  if (readyIdentity && authorised && state.lifecycle === "loading" && !usersQuery.isPending && !usersQuery.isFetching) {
     dispatch({ type: "checked", error: managerUsersError, consentRequired: !!usersQuery.error && isConsentError(usersQuery.error.message) });
   }
 
@@ -166,13 +138,15 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
   useEffect(() => () => { runRef.current = null; }, []);
 
   useEffect(() => {
-    if (!identityKey || !authorised || state.privateContext.identityKey !== identityKey || state.privateContext.validationPending) return;
+    const saved = storage.load();
+    if (saved) storage.save({ identityKey: saved.identityKey, cardCompleted: saved.cardCompleted === true });
+  }, []);
+  useEffect(() => {
+    if (!identityKey || !authorised || state.privateContext.identityKey !== identityKey) return;
     storage.save({
-      identityKey, passes: state.privateContext.passes,
-      deliveryConfirmed: state.privateContext.deliveryConfirmed, completed: state.privateContext.completed, cardCompleted: state.privateContext.cardCompleted,
+      identityKey, cardCompleted: state.privateContext.cardCompleted,
     });
-  }, [identityKey, authorised, state.privateContext.identityKey, state.privateContext.validationPending,
-    state.privateContext.passes, state.privateContext.deliveryConfirmed, state.privateContext.completed, state.privateContext.cardCompleted]);
+  }, [identityKey, authorised, state.privateContext.identityKey, state.privateContext.cardCompleted]);
   useEffect(() => {
     appStore.update(cardId, {
       title: baseCardContext.title, currentBaseCardStatus: baseCardContext.lifecycle,
