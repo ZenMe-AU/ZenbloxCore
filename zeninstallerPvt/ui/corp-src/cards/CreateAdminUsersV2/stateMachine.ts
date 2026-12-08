@@ -9,7 +9,12 @@ import type { SetupStep } from "../../types";
 import { ADMIN_GROUPS } from "./config";
 import { waitingReducer, type CreatedAdmin, type WaitingAdmin } from "./logic";
 
+function assertNever(x: never): never {
+  throw new Error(`Unexpected event: ${JSON.stringify(x)}`);
+}
+
 export const cardId = "create_admin_users_v2" as const;
+export const cardTitle = "Create admin users" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -25,7 +30,7 @@ export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["ca
 
 export const initialCardContext = {
   cardId,
-  title: "Create admin users 2",
+  title: cardTitle,
   prerequisiteIds: [azureLoginCardId, subscriptionCardId],
 } satisfies Omit<BaseCardContext, "lifecycle">;
 
@@ -123,6 +128,8 @@ export function reducer(state: State, event: Event): State {
       return { ...state, created: waitingReducer(state.created, { type: "timedOut" }) };
     case "reset":
       return { ...state, steps: [], runNeedsConsent: false };
+    default:
+      return assertNever(event);
   }
 }
 

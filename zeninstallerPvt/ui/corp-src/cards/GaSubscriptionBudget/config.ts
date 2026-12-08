@@ -19,7 +19,7 @@ export const GA_SUBSCRIPTION_BUDGET_STAGE = {
   cardId: GA_SUBSCRIPTION_BUDGET_CARD_ID,
   prerequisiteIds: ["repo_v2", "core_infra_v2", "azure_subscription_v2", "azure_app_registration_v2"],
   dir: "SubscriptionBudget",
-  label: "GA Azure subscription budget",
+  label: "Azure Subscription Budget GA",
   description: "Sets a spending budget on the Azure subscription and emails the contacts you list when costs approach it.",
   workflowId: "plan.yml",
   deployWorkflowId: "deploy.yml",

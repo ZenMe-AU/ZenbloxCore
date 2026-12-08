@@ -53,7 +53,7 @@ export const PRIVAVD_GALLERY_RESOURCES = [
   },
 ] as const satisfies readonly PrivAvdResource[];
 
-export const AVD_GALLERY_V2_TITLE = "PAW image gallery 2";
+export const AVD_GALLERY_V2_TITLE = "PAW Image Gallery" as const;
 
 // Terraform's azurerm backend, without use_azuread_auth, reads the state storage account's key.
 const tfStateKeyAccess = (resourceGroup: string, storageAccount: string): ArmRole => ({
@@ -63,8 +63,8 @@ const tfStateKeyAccess = (resourceGroup: string, storageAccount: string): ArmRol
 
 // What initImageGallery runs as: the gallery's group, the gallery (named after the group) and its image definition, with Terraform state in Core infra 2's storage.
 export const avdGalleryAccess = (galleryGroup: string, state: { resourceGroup: string; storageAccount: string }): CardResourceAccessRequest => ({
-  resourceProviders: ["Microsoft.Compute"],
-  appConsent: [],
+  resourceProviders: ["Microsoft.Compute"] as const,
+  appConsent: [] as const,
   armRoles: [
     tfStateKeyAccess(state.resourceGroup, state.storageAccount),
     {
@@ -72,5 +72,5 @@ export const avdGalleryAccess = (galleryGroup: string, state: { resourceGroup: s
       actions: readWrite("Microsoft.Resources/subscriptions/resourceGroups", "Microsoft.Compute/galleries", "Microsoft.Compute/galleries/images"),
     },
   ],
-  entraRoles: [],
+  entraRoles: [] as const,
 });

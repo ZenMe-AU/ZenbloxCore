@@ -8,6 +8,10 @@ import type { BaseCardContext, BaseCardState, BaseCardStateGraph, BaseCardStateM
 import type { AccessPassResult } from "../../logic/accessPass";
 import type { SetupStep } from "../../types";
 
+function assertNever(x: never): never {
+  throw new Error(`Unexpected event: ${JSON.stringify(x)}`);
+}
+
 declare module "../../appContext" {
   interface SharedCardDataById {
     access_pass_v2: Record<never, never>;
@@ -15,6 +19,7 @@ declare module "../../appContext" {
 }
 
 export const cardId = "access_pass_v2";
+export const cardTitle = "Access Pass" as const;
 export const PAGE_SIZE = 200;
 export type StepId = "policy" | "removeMethods" | "rotatePassword" | "tap";
 export type Lifecycle = "loading" | "blocked" | "ready" | "confirming" | StepId | "pass-created" | "complete" | "error";
@@ -224,6 +229,8 @@ export function reducer(state: State, event: Event): State {
       return { ...state, privateContext: { ...context, pageInput: event.value.replace(/[^0-9]/g, "") } };
     case "ui-error":
       return { ...state, privateContext: { ...context, error: event.error } };
+    default:
+      return assertNever(event);
   }
 }
 

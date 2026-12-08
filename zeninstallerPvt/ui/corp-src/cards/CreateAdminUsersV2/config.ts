@@ -7,7 +7,7 @@ import type { ArmRole, CardResourceAccessRequest } from "../../types";
 import type { EntraLicence } from "../../api/azureGraph";
 import { AUTH_METHODS_POLICY_SCOPES, GROUPS_SCOPES, ORGANIZATION_SCOPES, ROLE_MANAGEMENT_SCOPES, USER_SCOPES, readWrite } from "../../config/azureConfig";
 
-export const ADMIN_USERS_SCOPES = [...GROUPS_SCOPES, ...USER_SCOPES, ...ROLE_MANAGEMENT_SCOPES, ...ORGANIZATION_SCOPES, ...AUTH_METHODS_POLICY_SCOPES]; // The last turns on passkeys (FIDO2).
+export const ADMIN_USERS_SCOPES = [...GROUPS_SCOPES, ...USER_SCOPES, ...ROLE_MANAGEMENT_SCOPES, ...ORGANIZATION_SCOPES, ...AUTH_METHODS_POLICY_SCOPES] as const; // The last turns on passkeys (FIDO2).
 
 // Azure permissions to assign Owner to the admin groups on the subscription and the tenant root management group.
 const ROLE_ASSIGNMENTS = readWrite("Microsoft.Authorization/roleAssignments");
@@ -45,9 +45,11 @@ export type AdminGroup = {
   roles: GroupRole[];
 };
 
-export const PRIVILEGED_GROUP = "PrivilegedAccounts";
+export const PRIVILEGED_GROUP = "PrivilegedAccounts" as const;
 
-export const ADMIN_GROUPS: AdminGroup[] = [
+type AdminGroupsArray = readonly AdminGroup[];
+
+export const ADMIN_GROUPS: AdminGroupsArray = [
   { name: "PrivilegedAccountApproved", description: "This group indicates that user has been approved to have a privileged account. This approval will be renewed during access review sessions that are run every 6 months.", memberOf: [], roles: [] },
   {
     name: PRIVILEGED_GROUP,
@@ -65,8 +67,11 @@ export const ADMIN_GROUPS: AdminGroup[] = [
   },
 ];
 
-export const USER_ACCOUNT_GROUPS = ["PrivilegedAccountApproved"];
-export const PRIVILEGED_ACCOUNT_GROUPS = [PRIVILEGED_GROUP];
+// Explicitly define the group names for type safety (must match ADMIN_GROUPS names exactly)
+export type AdminGroupName = "PrivilegedAccountApproved" | "PrivilegedAccounts" | "ResourceGroupDeployer";
+
+export const USER_ACCOUNT_GROUPS = ["PrivilegedAccountApproved"] as const;
+export const PRIVILEGED_ACCOUNT_GROUPS = [PRIVILEGED_GROUP] as const;
 
 export function roleLabel(role: GroupRole): string {
   if ("directoryRole" in role) return role.directoryRole;

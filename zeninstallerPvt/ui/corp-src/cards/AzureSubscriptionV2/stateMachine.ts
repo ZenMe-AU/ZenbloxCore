@@ -11,7 +11,7 @@ import type {
 } from "../../components/basecardlifecycle";
 
 export const cardId = "azure_subscription_v2" as const;
-export const cardTitle = "Choose Azure subscription" as const;
+export const cardTitle = "Azure subscription" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
