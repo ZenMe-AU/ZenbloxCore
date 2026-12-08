@@ -148,7 +148,7 @@ function CardContentMain({ privateContext }: UseCreateAdminUsersV2) {
             {admins.length ? "Create groups and admin accounts" : "Create groups"}
           </Button>
           {access.status === "error" && (
-            <WarningNotice message="Insufficient permissions to continue" />
+            <WarningNotice message="Insufficient permissions to continue. You need Global Administrator in Entra, and Owner or User Access Administrator on the subscription and tenant root management group." />
           )}
           {/* Why Create can't run yet; the rows say what's missing. */}
           {incomplete > 0 && (

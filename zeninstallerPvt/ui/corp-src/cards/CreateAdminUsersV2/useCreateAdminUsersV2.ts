@@ -293,8 +293,9 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      permissions: { status: "partial", azure: { resourceAccess: createAdminUsersAccess(usePim) } },
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, usePim]);
 
   return {
     baseCardContext,

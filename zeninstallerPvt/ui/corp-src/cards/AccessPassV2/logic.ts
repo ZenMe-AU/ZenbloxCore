@@ -3,8 +3,8 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { GraphAuthMethod } from "../api/azureGraph";
-import type { SetupStep } from "../types";
+import type { GraphAuthMethod } from "./api";
+import type { SetupStep } from "../../types";
 
 export type AccessPassResult = { accessPassValue: string; tenantId: string; targetUserId: string; tapMethodId: string };
 

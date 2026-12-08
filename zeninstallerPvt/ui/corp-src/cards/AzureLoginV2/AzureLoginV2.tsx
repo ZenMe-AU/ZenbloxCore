@@ -16,7 +16,7 @@ import FieldLabel from "../../components/FieldLabel";
 import StatusText from "../../components/StatusText";
 import type { UseAzureLoginV2 } from "./useAzureLoginV2";
 import { useAzureLoginV2 } from "./useAzureLoginV2";
-import { tenantDisplayName } from "../../logic/tenant";
+import { tenantDisplayName } from "./tenant";
 
 // The same links as AzureLogin's config, kept here so this card does not depend on that folder.
 const CREATE_ACCOUNT_URL = `${import.meta.env.VITE_DOCS_URL ?? ""}/Creating_AZURE_account`;
@@ -25,7 +25,7 @@ const TENANT_ID_URL = "https://portal.azure.com/#view/Microsoft_AAD_IAM/ActiveDi
 
 function Intro() {
   return (
-    <Typography component="p" variant="body1" color="text.secondary" sx={{ lineHeight: 1.7 }}>
+    <Typography component="p" variant="intro">
       Sign in with a Microsoft account that can access the Entra tenant you want to configure. Choose the tenant here, then select an Azure subscription on the
       next card. ZenInstaller uses your sign-in to create the app registrations and cloud resources you request. Microsoft handles your password; your
       authentication token stays in this browser session and is not stored on ZenInstaller's servers.
@@ -54,6 +54,12 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
     logout,
     setManualTenantId,
     selectTenant,
+    consentScopes,
+    consentResults,
+    consentChecking,
+    consentError,
+    consentBusy,
+    requestConsent,
   } = privateContext;
   const currentState = baseCardContext.stateMachine?.currentState;
   const redirecting = currentState === "signing-in";
@@ -86,30 +92,30 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
             {redirecting ? "Connecting..." : "Sign in with Azure"}
           </Button>
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexWrap: "wrap" }}>
-            <Typography variant="body1" color="text.muted">To create a new Azure account, follow this guide:</Typography>
+            <Typography variant="body1">To create a new Azure account, follow this guide:</Typography>
             <ExternalLink href={CREATE_ACCOUNT_URL} label="How to create a free Azure account">
               <>
                 How to create a free Azure account <OpenInNewIcon fontSize="inherit" />
               </>
             </ExternalLink>
-            <Typography variant="body1" color="text.muted">A payment method is required for verification; you are not charged unless you upgrade to Pay As You Go.</Typography>
+            <Typography variant="body1">A payment method is required for verification; you are not charged unless you upgrade to Pay As You Go.</Typography>
           </Box>
           {loginError && <ErrorText>{loginError}</ErrorText>}
         </Box>
       ) : (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
           <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2">
               Signed in as{" "}
-              <Box component="span" data-sensitive="true" sx={{ color: "success.main", fontWeight: 600 }}>
-                {signedInUsername}
+              <Box component="span" data-sensitive="true" sx={{ color: "success.main" }}>
+                <strong>{signedInUsername}</strong>
               </Box>
             </Typography>
             {/* A confirmation still in flight would put the account back after signing out. */}
             <Button
               size="small"
               onClick={logout}
-              disabled={confirming}
+              disabled={confirming || consentBusy}
               variant="contained"
               color="error"
               sx={{ minWidth: 0, py: 0.25 }}
@@ -140,7 +146,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
               </Box>
             ) : tenants.length > 0 ? (
               <Select
-                disabled={tenantPinned || confirming}
+                disabled={tenantPinned || confirming || consentBusy}
                 id="azure-tenant-v2-select"
                 labelId="azure-tenant-v2-label"
                 data-sensitive="true"
@@ -149,7 +155,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
                 onChange={(event) => selectTenant(event.target.value)}
                 displayEmpty
                 renderValue={(value) => {
-                  if (!value) return <Typography variant="body1" color="text.muted">Select a tenant</Typography>;
+                  if (!value) return <Typography variant="body1">Select a tenant</Typography>;
                   return <Typography variant="body1">{tenantDisplayName(tenants, value)}</Typography>;
                 }}
                 sx={{ minWidth: { xs: 0, sm: 380 }, width: "100%" }}
@@ -158,7 +164,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
                   <MenuItem key={tenant.tenantId} value={tenant.tenantId} sx={{ py: 0.75 }}>
                     <Box>
                       <Typography variant="body1">{tenant.displayName}</Typography>
-                      <Typography variant="body1" data-sensitive="true" color="text.muted">
+                      <Typography variant="body1" data-sensitive="true">
                         {tenant.tenantId}
                       </Typography>
                     </Box>
@@ -186,7 +192,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
                   sx={{ minWidth: { xs: 0, sm: 320 }, width: "100%" }}
                   className="corpTechnicalInput"
                 />
-                <Button variant="contained" size="small" type="submit" disabled={!manualTenantId.trim() || confirming}>
+                <Button variant="contained" size="small" type="submit" disabled={!manualTenantId.trim() || confirming || consentBusy}>
                   Confirm tenant
                 </Button>
               </Box>
@@ -197,6 +203,26 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
               </Box>
             )}
           </Box>
+          {currentState === "tenant-confirmed" && (
+            <Box component="section" aria-label="Azure app consent" sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+              <Typography variant="sectionLabel">Azure app consent</Typography>
+              <Typography>
+                Please provide consent on behalf of your organisation by clicking the button below. This allow the app to request the needed delegated permissions when required.
+              </Typography>
+
+              {consentChecking && <StatusText>Checking consent...</StatusText>}
+              {consentError && <ErrorText>{consentError}</ErrorText>}
+              {!consentChecking && !consentError && consentResults.length > 0 && consentResults.every((r) => r.organisation === "granted") && (
+                <StatusText>✓ Organisation consent already granted</StatusText>
+              )}
+
+              <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+                <Button variant="contained" size="small" onClick={() => void requestConsent()} disabled={consentBusy || consentChecking || consentScopes.length === 0 || (consentResults.length > 0 && consentResults.every((r) => r.organisation === "granted"))}>
+                  Grant consent
+                </Button>
+              </Box>
+            </Box>
+          )}
         </Box>
       )}
     </Box>

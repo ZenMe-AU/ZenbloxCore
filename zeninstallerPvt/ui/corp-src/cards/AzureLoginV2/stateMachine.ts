@@ -9,7 +9,7 @@ import type {
   BaseCardStateGraph,
   BaseCardStateMachine,
 } from "../../components/basecardlifecycle";
-import { tenantDisplayName } from "../../logic/tenant";
+import { tenantDisplayName } from "./tenant";
 import type { AzureAccount, AzureTenant } from "../../types";
 
 function assertNever(x: never): never {

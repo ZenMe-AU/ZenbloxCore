@@ -21,6 +21,22 @@ import {
 import { initialState as initialRepoState, reducer as repoReducer, toBaseCardLifecycle as repoLifecycle, stateGraph as repoStateGraph } from "../cards/RepoV2/stateMachine";
 import theme from "../theme";
 
+it("publishes declared permissions and distinguishes an undeclared listing", () => {
+  const store = createAppContext();
+  const card = { title: "ProtoCard", currentBaseCardStatus: "ready" as const, currentStatus: "ready" };
+  store.update("proto_card", card);
+  expect(store.getSnapshot().cards.proto_card).toMatchObject({ permissions: { status: "not-declared" } });
+
+  const permissions = { status: "partial" as const, azure: { tokenScopes: ["scope-a"] }, aws: { iamActions: ["iam:ListRoles"] } };
+  store.update("proto_card", { ...card, permissions });
+  const snapshot = store.getSnapshot();
+  expect(snapshot.cards.proto_card).toMatchObject({ permissions });
+  store.update("proto_card", { ...card, permissions: { ...permissions, azure: { tokenScopes: ["scope-a"] } } });
+  expect(store.getSnapshot()).toBe(snapshot);
+  store.update("proto_card", { ...card, permissions: { ...permissions, azure: { tokenScopes: ["scope-b"] } } });
+  expect(store.getSnapshot().cards.proto_card).toMatchObject({ permissions: { azure: { tokenScopes: ["scope-b"] } } });
+});
+
 it("owns title expansion and the state-diagram context menu without App controls", async () => {
   const container = document.createElement("div");
   document.body.appendChild(container);

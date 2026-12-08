@@ -3,9 +3,9 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { PipelineConfig } from "../types";
-import { GRAPH_PERMISSIONS } from "../config/azureConfig";
-import { AZURE_VARIABLE_KEYS, AWS_VARIABLE_KEYS, C01_KEYS } from "./variables";
+import type { PipelineConfig } from "../../types";
+import { GRAPH_PERMISSIONS } from "../../config/azureConfig";
+import { AZURE_VARIABLE_KEYS, AWS_VARIABLE_KEYS, C01_KEYS } from "../../logic/variables";
 
 // Plans any one stage; dispatched with the stage's dir.
 const PLAN_STAGE_WORKFLOW = "plan.yml";

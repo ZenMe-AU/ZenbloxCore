@@ -12,7 +12,7 @@ import { useCardAppContext, type BaseCardContext } from "../../components/useBas
 import { AWS_SSO_APP_NAME, isAwsAccountId } from "../../config/awsConfig";
 import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { getFederatedSubject } from "../../logic/naming";
-import { PIPELINE } from "../../logic/pipeline";
+import { PIPELINE } from "./pipeline";
 import {
   cardId,
   deriveLifecycle,

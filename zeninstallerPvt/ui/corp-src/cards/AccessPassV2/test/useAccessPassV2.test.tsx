@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, type AppContext } from "../../../appContext";
 import { STORAGE_KEY, useAccessPassV2, type UseAccessPassV2 } from "../useAccessPassV2";
+import { ACCESS_PASS_SCOPES, SIGNED_IN_USER_SCOPES } from "../config";
 
 const mocks = vi.hoisted(() => ({
   listSecondLevelPrivilegedUsers: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
@@ -16,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   temporaryAccessPassMethodExists: vi.fn(), getMsal: vi.fn(), generateRandomPassword: vi.fn(),
   isSignedInUserInAccessPassGroup: vi.fn(), isSignedInUserInternalMember: vi.fn(),
 }));
-vi.mock("../../../api/azureGraph", () => mocks);
+vi.mock("../api", () => mocks);
 vi.mock("../../../auth/msal", () => ({ getMsal: mocks.getMsal }));
 vi.mock("../../../logic/password", () => ({ generateRandomPassword: mocks.generateRandomPassword }));
 
@@ -88,12 +89,16 @@ describe("useAccessPassV2", () => {
     expect(Object.keys(latest)).toEqual(["baseCardContext", "privateContext"]);
     expect(latest.baseCardContext.lifecycle).toBe("blocked");
     expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
+    expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({
+      permissions: { status: "partial", azure: { tokenScopes: [...SIGNED_IN_USER_SCOPES, ...ACCESS_PASS_SCOPES] } },
+    });
     await act(async () => login(store));
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
     expect(latest.privateContext.managerUsers).toHaveLength(1);
     expect(mocks.listSecondLevelPrivilegedUsers).toHaveBeenCalledWith(account, "PrivilegedAccounts", "tenant-1", expect.any(AbortSignal));
     expect(store.getSnapshot().cards.access_pass_v2).toEqual({
-      initialised: true, title: "Access pass 2", currentBaseCardStatus: "ready", currentStatus: "ready",
+      initialised: true, title: "Access Pass", currentBaseCardStatus: "ready", currentStatus: "ready",
+      permissions: { status: "partial", azure: { tokenScopes: [...SIGNED_IN_USER_SCOPES, ...ACCESS_PASS_SCOPES] } },
     });
   });
 
@@ -120,7 +125,7 @@ describe("useAccessPassV2", () => {
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).passes["user-1"]).toEqual(pass);
     expect(localStorage.getItem("zeninstaller_corp_access_pass_result")).toBeNull();
     expect(JSON.stringify(store.getSnapshot())).not.toContain("test-pass");
-    expect(Object.keys(store.getSnapshot().cards.access_pass_v2!)).toEqual(["initialised", "title", "currentBaseCardStatus", "currentStatus"]);
+    expect(Object.keys(store.getSnapshot().cards.access_pass_v2!)).toEqual(["initialised", "title", "currentBaseCardStatus", "currentStatus", "permissions"]);
   });
 
   it("reports the real password-reset 403 and never creates a pass after failure", async () => {

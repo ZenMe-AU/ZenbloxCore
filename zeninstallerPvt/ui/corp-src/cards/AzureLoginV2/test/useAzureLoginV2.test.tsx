@@ -12,9 +12,10 @@ import { checkPrerequisites } from "../../../components/useBaseCard";
 import type { Lifecycle } from "../stateMachine";
 import { useAzureLoginV2, type UseAzureLoginV2 } from "../useAzureLoginV2";
 import type { AzureAccount } from "../../../types";
+import { CONSENT_READ_SCOPE } from "../consent";
 
 const { msalMocks } = vi.hoisted(() => ({
-  msalMocks: { getMsal: vi.fn(), getToken: vi.fn(), listTenants: vi.fn() },
+  msalMocks: { getMsal: vi.fn(), getToken: vi.fn(), listTenants: vi.fn(), checkConsent: vi.fn() },
 }));
 
 vi.mock("../../../auth/msal", () => ({
@@ -31,6 +32,10 @@ vi.mock("../../../auth/msal", () => ({
 }));
 
 vi.mock("../../../api/azureGraph", () => ({ listTenants: msalMocks.listTenants }));
+vi.mock("../consent", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../consent")>(),
+  checkConsent: msalMocks.checkConsent,
+}));
 
 vi.mock("../../../config/azureConfig", () => ({
   AZURE_CLIENT_ID: "client-id",
@@ -39,6 +44,7 @@ vi.mock("../../../config/azureConfig", () => ({
 }));
 
 const V2_TENANT_KEY = "zeninstaller_arm_tenant_v2";
+const CONSENT_REDIRECT_KEY = "zeninstaller_consent_redirect_v2";
 const V1_TENANT_KEY = "zeninstaller_arm_tenant";
 
 const homeAccount = {
@@ -95,6 +101,7 @@ describe("useAzureLoginV2", () => {
     vi.clearAllMocks();
     sessionStorage.clear();
     msalMocks.getToken.mockResolvedValue("arm-token");
+    msalMocks.checkConsent.mockResolvedValue([]);
     msalMocks.listTenants.mockResolvedValue([
       { tenantId: "tenant-1", displayName: "Tenant One" },
       { tenantId: "tenant-2", displayName: "Tenant Two" },
@@ -104,6 +111,85 @@ describe("useAzureLoginV2", () => {
   afterEach(async () => {
     await act(async () => root?.unmount());
     root = undefined;
+  });
+
+  it("publishes its declared sign-in and management scopes", async () => {
+    msalMocks.getMsal.mockResolvedValue(createMsal([]));
+    const store = createAppContext();
+    const card = await renderCard(store);
+    root = card.root;
+    expect(store.getSnapshot().cards.azure_login_v2).toMatchObject({
+      permissions: { status: "partial", azure: { tokenScopes: ["login.scope", "arm.scope", CONSENT_READ_SCOPE] } },
+    });
+  });
+
+  it("requests the combined declared scopes for the selected tenant without mixing resource tokens", async () => {
+    const msal = createMsal([homeAccount]);
+    msalMocks.getMsal.mockResolvedValue(msal);
+    const store = createAppContext();
+    store.update("access_pass_v2", {
+      title: "Access Pass", currentBaseCardStatus: "ready", currentStatus: "ready",
+      permissions: { status: "partial", azure: { tokenScopes: ["User.Read", "https://graph.microsoft.com/User.Read", "https://storage.azure.com/user_impersonation"] } },
+    });
+    const card = await renderCard(store);
+    root = card.root;
+    await act(async () => card.latest.privateContext.selectTenant("tenant-1"));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(async () => card.latest.privateContext.requestConsent());
+
+    expect(msal.acquireTokenRedirect).toHaveBeenCalledWith(expect.objectContaining({
+      account: homeAccount, authority: "https://login.microsoftonline.com/tenant-1", prompt: "consent",
+      scopes: expect.arrayContaining(["https://graph.microsoft.com/User.Read", CONSENT_READ_SCOPE]),
+      extraScopesToConsent: ["https://storage.azure.com/user_impersonation"],
+    }));
+    const request = msal.acquireTokenRedirect.mock.calls[0][0];
+    expect(request.scopes.filter((scope: string) => scope === "https://graph.microsoft.com/User.Read")).toHaveLength(1);
+    expect(sessionStorage.getItem(V2_TENANT_KEY)).toBe("tenant-1");
+    expect(sessionStorage.getItem(CONSENT_REDIRECT_KEY)).toBe("true");
+  });
+
+  it("checks permissions published after tenant confirmation and reports redirect failures", async () => {
+    const msal = createMsal([homeAccount]);
+    msalMocks.getMsal.mockResolvedValue(msal);
+    const store = createAppContext();
+    const card = await renderCard(store);
+    root = card.root;
+    await act(async () => card.latest.privateContext.selectTenant("tenant-1"));
+    await act(async () => {
+      store.update("access_pass_v2", {
+        title: "Access Pass", currentBaseCardStatus: "ready", currentStatus: "ready",
+        permissions: { status: "partial", azure: { tokenScopes: ["https://graph.microsoft.com/Group.Read.All"] } },
+      });
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(card.latest.privateContext.consentScopes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ scope: "https://graph.microsoft.com/Group.Read.All" }),
+    ]));
+    expect(msalMocks.checkConsent).toHaveBeenLastCalledWith(homeAccount, "tenant-1", "client-id", expect.arrayContaining([
+      expect.objectContaining({ scope: "https://graph.microsoft.com/Group.Read.All" }),
+    ]));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    msal.acquireTokenRedirect.mockRejectedValueOnce(new Error("redirect failed"));
+    await act(async () => card.latest.privateContext.requestConsent());
+    expect(card.latest.privateContext.consentError).toMatch(/Couldn't start the consent request/);
+    expect(sessionStorage.getItem(V2_TENANT_KEY)).toBeNull();
+    expect(sessionStorage.getItem(CONSENT_REDIRECT_KEY)).toBeNull();
+    error.mockRestore();
+  });
+
+  it("restores the selected tenant when Microsoft rejects a consent redirect", async () => {
+    sessionStorage.setItem(V2_TENANT_KEY, "tenant-1");
+    sessionStorage.setItem(CONSENT_REDIRECT_KEY, "true");
+    const msal = createMsal([homeAccount]);
+    msal.handleRedirectPromise.mockRejectedValueOnce(new Error("access_denied"));
+    msalMocks.getMsal.mockResolvedValue(msal);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const card = await renderCard(createAppContext());
+    root = card.root;
+    expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("tenant-confirmed");
+    expect(card.latest.privateContext.consentError).toMatch(/couldn't complete the consent request/);
+    expect(sessionStorage.getItem(CONSENT_REDIRECT_KEY)).toBeNull();
+    error.mockRestore();
   });
 
   it("restores a session, confirms the picked tenant and shares it through AppContext", async () => {
@@ -117,7 +203,8 @@ describe("useAzureLoginV2", () => {
     expect(Object.keys(card.latest.privateContext)).toEqual([
       "appContext", "signedInUsername", "loginError", "tenants", "tenantsLoaded", "tenantsRefreshing", "tenantsError",
       "tenantPinned", "manualTenantId", "tenantIdError", "expiredUsername", "renewing", "renewError", "signInAgain",
-      "login", "logout", "refresh", "setManualTenantId", "selectTenant",
+      "login", "logout", "refresh", "setManualTenantId", "selectTenant", "consentScopes", "consentResults", "consentChecking", "consentError",
+      "consentBusy", "requestConsent", "recheckConsent",
     ]);
     expect(card.latest.privateContext.appContext.cards.azure_login_v2).toMatchObject({ initialised: true });
     expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("selecting-tenant");
@@ -126,8 +213,9 @@ describe("useAzureLoginV2", () => {
     expect(card.latest.baseCardContext).not.toHaveProperty("tenants");
     expect(msalMocks.listTenants).toHaveBeenCalledTimes(1);
     expect(store.getSnapshot().cards.azure_login_v2).toEqual({
-      initialised: true, title: "Azure login 2", currentBaseCardStatus: "action", currentStatus: "selecting-tenant", azureTenantId: null,
+      initialised: true, title: "Azure Login", currentBaseCardStatus: "action", currentStatus: "selecting-tenant", azureTenantId: null,
       azureAccount: { homeAccountId: "home", environment: "login.microsoftonline.com", tenantId: "tenant-home", localAccountId: "local", username: "org@example.com" },
+      permissions: { status: "partial", azure: { tokenScopes: ["login.scope", "arm.scope", CONSENT_READ_SCOPE] } },
     });
     expect(checkPrerequisites(store.getSnapshot(), downstream)).toEqual(["azure_login_v2"]);
 

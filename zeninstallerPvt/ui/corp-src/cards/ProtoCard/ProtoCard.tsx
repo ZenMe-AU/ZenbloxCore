@@ -37,10 +37,12 @@
  *    - Examples: Deployment logs, created resource IDs, error details
  */
 
-import { useRef, useState, type ReactElement } from "react";
-import { stringify } from "yaml";
+import { useState, type ReactElement } from "react";
+import JsonView from "@uiw/react-json-view";
+import { darkTheme } from "@uiw/react-json-view/dark";
+import { lightTheme } from "@uiw/react-json-view/light";
 import { Box, Button, TextField, Typography } from "@mui/material";
-import type { AppContext } from "../../appContext";
+import { useColorScheme } from "@mui/material/styles";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import type { BaseCardContext, Lifecycle } from "../../components/useBaseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel";
@@ -254,12 +256,15 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseProtoCard) {
  * - User can toggle open/close manually; preference resets with new lifecycle
  *
  * OUTPUT CONTENT:
- * - Format: Show context objects (baseCardContext, variables, results)
+ * - Format: Stack privateContext and baseCardContext beside appContext in collapsible JSON viewers.
+ * - Private JSON excludes dispatch and the separately displayed AppContext snapshot.
+ *   ProtoCard has no card-local data yet, so its private JSON is an empty object.
  * - Example: baseCardContext, appContext, privateContext.results
  * - NEVER log sensitive data (secrets, tokens) even if privateContext contains them
  */
 function ResultsPanel({ baseCardContext, privateContext }: UseProtoCard) {
   const { appContext } = privateContext;
+  const { mode, systemMode } = useColorScheme();
   const lifecycle = baseCardContext.lifecycle;
   const defaultOpen = lifecycle === "commit" || lifecycle === "complete" || lifecycle === "error";
   const [panel, setPanel] = useState({ lifecycle, open: defaultOpen });
@@ -268,6 +273,7 @@ function ResultsPanel({ baseCardContext, privateContext }: UseProtoCard) {
   }
 
   const contexts = [
+    { name: "privateContext", value: Object.fromEntries(Object.entries(privateContext).filter(([key]) => key !== "appContext" && key !== "dispatch")) },
     { name: "baseCardContext", value: baseCardContext },
     { name: "appContext", value: appContext },
   ];
@@ -277,15 +283,39 @@ function ResultsPanel({ baseCardContext, privateContext }: UseProtoCard) {
       {/* ============================================================
           START RESULTS PANEL CONTENT HERE
           ============================================================ */}
-      <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        {contexts.map(({ name, value }) => (
-          <Box key={name}>
-            <Typography component="h4" sx={{ fontWeight: 600, mb: 1 }}>{name}</Typography>
-            <Box component="pre" sx={{ m: 0, p: 1, border: 1, borderColor: "divider", borderRadius: 1, overflow: "auto", fontSize: "0.75rem" }}>
-              {stringify(value, { lineWidth: 0 })}
+      <Box sx={{ overflowX: "auto" }}>
+        <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", minWidth: 540, gap: 2 }}>
+          {[contexts.slice(0, 2), contexts.slice(2)].map((column, index) => (
+            <Box key={index} sx={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+              {column.map(({ name, value }) => (
+                <Box key={name} role="region" aria-label={`${name} JSON`} sx={{ minWidth: 0 }}>
+                  <Typography component="h4" sx={{ fontWeight: 600, mb: 1 }}>{name}</Typography>
+                  <Box sx={{ p: 1, border: 1, borderColor: "divider", borderRadius: 1, overflow: "auto", typography: "caption" }}>
+                    <JsonView
+                      value={JSON.parse(JSON.stringify(value))}
+                      collapsed={1}
+                      displayDataTypes={false}
+                      shortenTextAfterLength={0}
+                      style={{ ...((mode === "system" ? systemMode : mode) === "light" ? lightTheme : darkTheme), backgroundColor: "transparent" }}
+                    >
+                      <JsonView.Arrow
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Toggle JSON node"
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            event.currentTarget.click();
+                          }
+                        }}
+                      />
+                    </JsonView>
+                  </Box>
+                </Box>
+              ))}
             </Box>
-          </Box>
-        ))}
+          ))}
+        </Box>
       </Box>
       {/* ============================================================
           END RESULTS PANEL CONTENT HERE

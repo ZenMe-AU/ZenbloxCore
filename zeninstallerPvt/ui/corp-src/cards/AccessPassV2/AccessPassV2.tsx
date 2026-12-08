@@ -12,9 +12,9 @@ import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CopyRow from "../../components/CopyRow";
 import ErrorText from "../../components/ErrorText";
 import ExternalLink from "../../components/ExternalLink";
+import InsufficientAccess from "../../components/InsufficientAccess";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
 import ViewLink from "../../components/ViewLink";
-import WarningNotice from "../../components/WarningNotice";
 import { borderTint } from "../../config/styles";
 import { getEntraUsersUrl } from "../../logic/consoleUrls";
 import StepRow from "../StepRow";
@@ -41,25 +41,19 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
   } = privateContext;
   const pagedUsers = managerUsers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   if (membership !== "member") {
+    const isConsentNeeded = membershipError?.toLowerCase().includes("consent");
     return (
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <Intro />
         {membership === "checking" ? (
           <Typography role="status">Checking internal user status and PrivilegedAccounts membership...</Typography>
         ) : (
-          <Box sx={{ "& .MuiTypography-root": { overflowWrap: "anywhere" } }}>
-            <WarningNotice message={membership === "non-member"
-              ? "The signed-in user must belong to PrivilegedAccounts to use this card."
-              : membership === "external" ? "The signed-in user must be an internal tenant member to use this card."
-              : `Could not verify user access. ${membershipError ?? ""}`}>
-              <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, pl: 3 }}>
-                <Button size="small" variant="outlined" onClick={retryMembershipCheck}>Retry membership check</Button>
-                {membershipError?.toLowerCase().includes("consent") && (
-                  <Button size="small" variant="outlined" onClick={() => void requestAccessPassConsent()}>Grant consent</Button>
-                )}
-              </Box>
-            </WarningNotice>
-          </Box>
+          <InsufficientAccess
+            membership={membership}
+            membershipError={membershipError}
+            onRetry={retryMembershipCheck}
+            onGrantConsent={isConsentNeeded ? () => void requestAccessPassConsent() : undefined}
+          />
         )}
         <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
           <Button variant="contained" disabled>Mark Card Complete</Button>
@@ -74,7 +68,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
       <Box sx={{ display: "flex", gap: 1 }}>
         <Button variant="text" onClick={refresh} disabled={running || !privateContext.identityKey}>Refresh users</Button>
         {(consentRequired || managerUsersError?.toLowerCase().includes("consent")) && (
-          <Button variant="outlined" onClick={() => void requestAccessPassConsent()} disabled={running}>Grant consent</Button>
+          <Button variant="text" onClick={() => void requestAccessPassConsent()} disabled={running}>Grant consent</Button>
         )}
         {baseCardContext.lifecycle === "error" && <Button onClick={() => dispatch({ type: "reset" })}>Try again</Button>}
       </Box>

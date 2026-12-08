@@ -107,7 +107,6 @@ vi.mock("../api/azureArm", async (importOriginal) => ({
 vi.mock("../config/azureConfig", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config/azureConfig")>()),
   AZURE_CLIENT_ID: "client-id",
-  ACCESS_PASS_SCOPES: ["access.pass"],
   APP_SCOPES: ["app.scope"],
   DOMAIN_SCOPES: ["domain.scope"],
   GRANT_CONSENT_SCOPES: ["grant.scope"],

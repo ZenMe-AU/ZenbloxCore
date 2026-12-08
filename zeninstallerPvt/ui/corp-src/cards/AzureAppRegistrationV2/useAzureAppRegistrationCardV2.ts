@@ -404,6 +404,7 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      permissions: { status: "partial", azure: { resourceAccess: azureAppRegistrationAccess() } },
       azureClientId: done ? savedClientId : null,
       planClientId: done ? savedPlanClientId : null,
     } satisfies SharedCard<typeof cardId>);

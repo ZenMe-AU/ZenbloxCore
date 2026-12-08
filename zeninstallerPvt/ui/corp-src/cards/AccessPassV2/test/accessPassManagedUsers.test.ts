@@ -5,9 +5,10 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AccountInfo } from "@azure/msal-browser";
-import { isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listSecondLevelPrivilegedUsers } from "../api/azureGraph";
+import { getToken } from "../../../auth/msal";
+import { isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listSecondLevelPrivilegedUsers } from "../api";
 
-vi.mock("../auth/msal", () => ({ getToken: vi.fn(async () => "token") }));
+vi.mock("../../../auth/msal", () => ({ getToken: vi.fn(async () => "token") }));
 
 const account = { tenantId: "tenant" } as AccountInfo;
 const user = (id: string, upn: string) => ({ id, displayName: id, userPrincipalName: upn });
@@ -29,6 +30,12 @@ describe("isSignedInUserInternalMember", () => {
   it("rejects an incomplete user profile", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ userType: "Member" })));
     await expect(isSignedInUserInternalMember(account, "tenant")).rejects.toThrow("did not return");
+  });
+
+  it("checks external users with only the signed-in user scope", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ userType: "Guest", userPrincipalName: "guest@example.com" })));
+    await expect(isSignedInUserInternalMember(account, "tenant")).resolves.toBe(false);
+    expect(getToken).toHaveBeenLastCalledWith(account, ["https://graph.microsoft.com/User.Read"], "tenant");
   });
 });
 

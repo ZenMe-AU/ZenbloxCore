@@ -124,8 +124,9 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
+      permissions: { status: "partial", azure: { resourceAccess: pawImageAccess(galleryGroup, imageName) } },
     });
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle, galleryGroup, imageName]);
 
   // Deploy is offered only where the graph lets the card move to action, once its Azure access check passed.
   const deployAllowed = canTransition(state, "action") && access.status === "ready";

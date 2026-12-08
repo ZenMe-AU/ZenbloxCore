@@ -9,11 +9,11 @@ import type { AppContext } from "../../appContext";
 import {
   createTemporaryAccessPassForUser, deleteUserAuthenticationMethod, ensureTemporaryAccessPassEnabled,
   isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listUserAuthenticationMethods, listSecondLevelPrivilegedUsers, resetUserPassword, temporaryAccessPassMethodExists,
-} from "../../api/azureGraph";
+} from "./api";
 import { getMsal } from "../../auth/msal";
 import { checkPrerequisites } from "../../components/useBaseCard";
-import { ACCESS_PASS_SCOPES } from "../../config/azureConfig";
-import { getAuthMethodDeletePath, toTapErrorMessage, type AccessPassResult } from "../../logic/accessPass";
+import { ACCESS_PASS_SCOPES, SIGNED_IN_USER_SCOPES } from "./config";
+import { getAuthMethodDeletePath, toTapErrorMessage, type AccessPassResult } from "./logic";
 import { isConsentError } from "../../logic/consent";
 import { generateRandomPassword } from "../../logic/password";
 import { createResultStorage } from "../../logic/resultStorage";
@@ -92,7 +92,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     enabled: !!readyIdentity,
     retry: false,
     queryFn: async ({ signal }) => {
-      if (!readyIdentity) throw new Error("Sign in with Azure login 2 before checking membership");
+      if (!readyIdentity) throw new Error("Sign in to Azure before checking membership");
       return checkAccess(readyIdentity.account, readyIdentity.tenantId, signal);
     },
   });
@@ -111,7 +111,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     enabled: !!readyIdentity && authorised,
     retry: false,
     queryFn: async ({ signal }) => {
-      if (!readyIdentity) throw new Error("Sign in with Azure login 2 before loading managed users");
+      if (!readyIdentity) throw new Error("Sign in to Azure before loading managed users");
       const users = await listSecondLevelPrivilegedUsers(readyIdentity.account, PRIVILEGED_GROUP, readyIdentity.tenantId, signal);
       signal.throwIfAborted();
       return users;
@@ -126,7 +126,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     staleTime: 0, // Always check Entra again instead of reusing the last result.
     gcTime: 0,
     queryFn: async ({ signal }) => {
-      if (!readyIdentity) throw new Error("Sign in with Azure login 2 before checking saved passes");
+      if (!readyIdentity) throw new Error("Sign in to Azure before checking saved passes");
       const passes = state.privateContext.passes;
       const checked = await Promise.all(Object.entries(passes).map(async ([userId, pass]) => {
         if (pass.tenantId !== readyIdentity.tenantId || pass.targetUserId !== userId) throw new Error("A saved pass does not match the selected tenant and user");
@@ -177,6 +177,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     appStore.update(cardId, {
       title: baseCardContext.title, currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
+      permissions: { status: "partial", azure: { tokenScopes: [...SIGNED_IN_USER_SCOPES, ...ACCESS_PASS_SCOPES] } },
     });
   }, [appStore, baseCardContext.title, baseCardContext.lifecycle, state.lifecycle]);
 
@@ -187,7 +188,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
   };
   const confirmUser = (userId: string) => {
     if (!authorised || !canTransition(state, "confirming") || managerUsersError || usersQuery.isFetching || !managerUsers.some((user) => user.id === userId)) {
-      reportUiError(new Error("Complete Azure login 2 and select a managed user before creating an access pass"));
+      reportUiError(new Error("Complete Azure login and select a managed user before creating an access pass"));
       return;
     }
     dispatch({ type: "confirm-user", userId });

@@ -59,10 +59,11 @@ it("publishes added before initialised, and only publishes real changes", () => 
 
   const initial = store.getSnapshot();
   const repoEntry = { title: "Repository & environment", currentBaseCardStatus: "loading" as const, currentStatus: "loading", githubRepository: null };
+  const permissions = { status: "not-declared" };
   store.update("repo_v2", repoEntry);
   expect(events).toEqual([
     { event: { type: "added", cardId: "repo_v2" }, entry: { initialised: false } },
-    { event: { type: "initialised", cardId: "repo_v2" }, entry: { initialised: true, ...repoEntry } },
+    { event: { type: "initialised", cardId: "repo_v2" }, entry: { initialised: true, ...repoEntry, permissions } },
   ]);
   expect(initial.cards.repo_v2).toBeUndefined();
   const current = store.getSnapshot();
@@ -71,7 +72,7 @@ it("publishes added before initialised, and only publishes real changes", () => 
   store.update("repo_v2", { ...repoEntry, currentBaseCardStatus: "complete", currentStatus: "complete" });
   expect(events.at(-1)).toEqual({
     event: { type: "updated", cardId: "repo_v2" },
-    entry: { initialised: true, ...repoEntry, currentBaseCardStatus: "complete", currentStatus: "complete" },
+    entry: { initialised: true, ...repoEntry, currentBaseCardStatus: "complete", currentStatus: "complete", permissions },
   });
   unsubscribe();
   store.update("repo_v2", { ...repoEntry, title: "Renamed", currentBaseCardStatus: "complete", currentStatus: "complete" });
@@ -164,6 +165,7 @@ it("publishes typed GitHub snapshots and detects structural changes", async () =
       githubAccount: { login: "first" },
       githubToken: shared.githubToken,
       githubMode: "direct",
+      permissions: { status: "not-declared" },
     });
     expect(JSON.stringify(store.getSnapshot())).not.toContain("test-secret");
 

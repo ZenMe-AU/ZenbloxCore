@@ -221,6 +221,7 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      permissions: { status: "partial", azure: { tokenScopes: AWS_SSO_SCOPES } },
     } satisfies SharedCard<typeof cardId>);
   }, [appStore, baseCardContext.lifecycle, baseCardContext.prerequisiteIds, baseCardContext.title, lifecycle]);
 

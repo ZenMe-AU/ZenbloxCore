@@ -34,6 +34,7 @@ declare module "@mui/material/styles" {
   interface TypographyVariants {
     fieldLabel: CSSProperties;
     sectionLabel: CSSProperties;
+    intro: CSSProperties;
     technical: CSSProperties;
     technicalBody: CSSProperties;
   }
@@ -41,6 +42,7 @@ declare module "@mui/material/styles" {
   interface TypographyVariantsOptions {
     fieldLabel?: CSSProperties;
     sectionLabel?: CSSProperties;
+    intro?: CSSProperties;
     technical?: CSSProperties;
     technicalBody?: CSSProperties;
   }
@@ -62,6 +64,7 @@ declare module "@mui/material/Typography" {
   interface TypographyPropsVariantOverrides {
     fieldLabel: true;
     sectionLabel: true;
+    intro: true;
     technical: true;
     technicalBody: true;
   }
@@ -110,7 +113,8 @@ const theme = createTheme({
           contrastText: "#ffffff",
         },
         text: {
-          primary: "#0f172a",
+          heading: "#0f172a",
+          primary: "#475569",
           secondary: "#475569",
           muted: "#64748b",
           disabled: "#64748b",
@@ -205,7 +209,8 @@ const theme = createTheme({
           contrastText: "#101820",
         },
         text: {
-          primary: "#e7edef",
+          heading: "#e7edef",
+          primary: "#b3c0c3",
           secondary: "#b3c0c3",
           muted: "#9aa9ac",
           disabled: "#819195",
@@ -270,23 +275,26 @@ const theme = createTheme({
       fontSize: "1rem",
       fontWeight: 600,
       lineHeight: 1.3,
+      color: "var(--mui-palette-text-heading)",
     },
     h2: {
       fontSize: "0.875rem",
       fontWeight: 600,
       lineHeight: 1.35,
+      color: "var(--mui-palette-text-heading)",
     },
     h3: {
       fontSize: "0.75rem",
       fontWeight: 600,
       lineHeight: 1.4,
+      color: "var(--mui-palette-text-heading)",
     },
     body1: {
       fontSize: "1rem",
       lineHeight: 1.55,
     },
     body2: {
-      fontSize: "0.875rem",
+      fontSize: "1rem",
       lineHeight: 1.5,
     },
     caption: {
@@ -305,11 +313,16 @@ const theme = createTheme({
       lineHeight: 1.4,
       color: "var(--mui-palette-text-secondary)",
     },
+    intro: {
+      fontSize: "1rem",
+      lineHeight: 1.7,
+      color: "var(--mui-palette-text-secondary)",
+    },
     sectionLabel: {
       fontSize: "1rem",
       fontWeight: 700,
       lineHeight: 1.4,
-      color: "var(--mui-palette-text-primary)",
+      color: "var(--mui-palette-text-heading)",
     },
     technical: {
       fontFamily: "monospace",

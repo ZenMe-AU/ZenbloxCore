@@ -141,6 +141,30 @@ describe("AvdGalleryV2", () => {
     await act(async () => root.unmount());
   });
 
+  it("publishes the declared resource requirements when settings change", async () => {
+    function Harness() { useAvdGalleryV2(appStore); return null; }
+    const root = createRoot(document.createElement("div"));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const render = () => act(async () => root.render(withQueryClient(<Harness />, client)));
+    await render();
+    expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({
+      permissions: { status: "partial", azure: { resourceAccess: { armRoles: expect.arrayContaining([
+        expect.objectContaining({ scope: { resourceGroup: "paw_gallery" } }),
+      ]) } } },
+    });
+    variablesHook.mockReturnValue({
+      values: { TF_VAR_GALLERY_RG: "new-gallery" }, loading: false, refreshing: false, error: false,
+      onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null,
+    });
+    await render();
+    expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({
+      permissions: { azure: { resourceAccess: { armRoles: expect.arrayContaining([
+        expect.objectContaining({ scope: { resourceGroup: "new-gallery" } }),
+      ]) } } },
+    });
+    await act(async () => root.unmount());
+  });
+
   it("shows action lifecycle while a re-deploy is running", async () => {
     deploymentHook.mockReturnValue({
       done: false,

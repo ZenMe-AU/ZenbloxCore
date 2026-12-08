@@ -4,6 +4,7 @@
  */
 
 import type { Lifecycle } from "./components/basecardlifecycle";
+import type { CardResourceAccessRequest } from "./types";
 
 export class SensitiveToken {
   readonly #value: string;
@@ -24,14 +25,26 @@ export type AppContextCardId = Extract<keyof SharedCardDataById, string>;
 
 type SharedData<Card extends AppContextCardId> = SharedCardDataById[Card];
 
+export type CardPermissions = Readonly<{
+  status: "not-declared" | "partial";
+  azure?: Readonly<{
+    tokenScopes?: readonly string[];
+    resourceAccess?: CardResourceAccessRequest;
+    planApplicationGraphPermissions?: readonly string[];
+  }>;
+  github?: Readonly<{ oauthScopes: readonly string[] }>;
+  aws?: Readonly<{ iamActions: readonly string[] }>;
+}>;
+
 export type SharedCard<Card extends AppContextCardId> = Readonly<{
   title: string;
   currentBaseCardStatus: Lifecycle;
   currentStatus: string;
+  permissions?: CardPermissions;
   prerequisiteIds?: readonly (AppContextCardId | "")[]; // The card's own direct prerequisites, so checkPrerequisites can walk the whole tree; omitted means none.
 } & SharedData<Card>>;
 
-type CardEntry<Card extends AppContextCardId> = Readonly<{ initialised: false }> | (Readonly<{ initialised: true }> & SharedCard<Card>);
+type CardEntry<Card extends AppContextCardId> = Readonly<{ initialised: false }> | (Readonly<{ initialised: true; permissions: CardPermissions }> & SharedCard<Card>);
 type CardEntryMap = { [Card in AppContextCardId]?: CardEntry<Card> };
 type SharedSnapshot = Readonly<{
   cards: Readonly<CardEntryMap>;
@@ -107,6 +120,7 @@ export function createAppContext(urlParams: Readonly<Record<string, string>> = {
       const entry: CardEntry<Card> = {
         initialised: true,
         ...shared,
+        permissions: shared.permissions ?? { status: "not-declared" },
       };
       if (!current) {
         publish({ type: "added", cardId }, { initialised: false });

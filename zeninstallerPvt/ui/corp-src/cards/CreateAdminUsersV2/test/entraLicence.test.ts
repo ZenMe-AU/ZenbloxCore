@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { entraLicenceFromPlans } from "../api/azureGraph";
+import { entraLicenceFromPlans } from "../../../api/azureGraph";
 
 const P1 = "41781fb2-bc02-4b7c-bd55-b576c07bb09d";
 const P2 = "eec0eb4f-6444-4f95-aba0-50c24d67f998";

@@ -13,6 +13,7 @@ import type { AppContext, SharedCard } from "../../appContext";
 import { useCardAppContext } from "../../components/useBaseCard";
 import type { AzureAccount, AzureTenant } from "../../types";
 import { findIgnoreCase } from "../../logic/search";
+import { checkConsent, collectConsentScopes, CONSENT_READ_SCOPE, type ConsentResult, type ConsentScope } from "./consent";
 import {
   cardId,
   getBaseCardContext,
@@ -24,6 +25,7 @@ import {
 
 // Its own key, so a tenant consent redirect started here is not confirmed by the original Azure login card on the way back.
 const SESSION_KEY = "zeninstaller_arm_tenant_v2";
+const CONSENT_REDIRECT_KEY = "zeninstaller_consent_redirect_v2";
 
 type RedirectClient = { handleRedirectPromise: () => Promise<AuthenticationResult | null> };
 const redirectInFlight = new WeakMap<object, Promise<AuthenticationResult | null>>();
@@ -33,7 +35,10 @@ function handleRedirectOnce(msal: RedirectClient): Promise<AuthenticationResult 
   if (existing) return existing;
   const pending = msal.handleRedirectPromise();
   redirectInFlight.set(msal, pending);
-  void pending.finally(() => setTimeout(() => redirectInFlight.delete(msal), 0));
+  void pending.then(
+    () => setTimeout(() => redirectInFlight.delete(msal), 0),
+    () => setTimeout(() => redirectInFlight.delete(msal), 0),
+  );
   return pending;
 }
 
@@ -61,6 +66,13 @@ export interface UseAzureLoginV2 {
     refresh: () => void;
     setManualTenantId: (id: string) => void;
     selectTenant: (tenantId: string) => void;
+    consentScopes: readonly ConsentScope[];
+    consentResults: readonly ConsentResult[];
+    consentChecking: boolean;
+    consentError: string | null;
+    consentBusy: boolean;
+    requestConsent: () => Promise<void>;
+    recheckConsent: () => void;
   };
 }
 
@@ -86,6 +98,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   const [initialTenantId] = useState(() => appContext.urlParams.tenant);
   const initialTenantApplied = useRef(false);
   const hasActiveUrlSession = useRef(false);
+  const [consentRequestError, setConsentRequestError] = useState<string | null>(null);
 
   const tenantsQuery = useQuery({
     queryKey: [cardId, "tenants", account?.homeAccountId, account?.tenantId],
@@ -122,7 +135,18 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
           if (!cancelled) dispatch({ type: "session-empty" });
           return;
         }
-        const result = await handleRedirectOnce(msal);
+        const consentRedirect = sessionStorage.getItem(CONSENT_REDIRECT_KEY) === "true";
+        let result: AuthenticationResult | null;
+        try {
+          result = await handleRedirectOnce(msal);
+        } catch (error) {
+          if (!consentRedirect || msal.getAllAccounts().length === 0) throw error;
+          console.error("Azure consent redirect failed:", error);
+          if (!cancelled) setConsentRequestError("Microsoft couldn't complete the consent request. You can try again.");
+          result = null;
+        } finally {
+          if (consentRedirect) sessionStorage.removeItem(CONSENT_REDIRECT_KEY);
+        }
         if (cancelled) return;
 
         const savedTenant = cleanTenantId(sessionStorage.getItem(SESSION_KEY));
@@ -304,6 +328,73 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   const tenantId = PINNED_TENANT_ID ?? confirmedTenantId;
   const baseCardContext = getBaseCardContext(state, tenants);
   const done = state.lifecycle === "tenant-confirmed";
+  const consentListing = useMemo(() => {
+    try {
+      return { scopes: collectConsentScopes(appContext), error: null };
+    } catch (error) {
+      console.error("Azure consent permissions could not be collected:", error);
+      return { scopes: [], error: "Couldn't read the cards' Azure permissions. Check their configuration." };
+    }
+  }, [appContext]);
+  const consentScopes = consentListing.scopes;
+  const scopesKey = JSON.stringify(consentScopes);
+  const consentQuery = useQuery({
+    queryKey: [cardId, "consent", account?.homeAccountId, account?.localAccountId, account?.environment, tenantId, scopesKey],
+    enabled: done && !!account && !!tenantId && !!AZURE_CLIENT_ID && consentScopes.length > 0,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      try {
+        return await checkConsent(account!, tenantId!, AZURE_CLIENT_ID!, consentScopes);
+      } catch (error) {
+        console.error("Azure consent check failed:", error);
+        throw error;
+      }
+    },
+  });
+  const [consentBusy, setConsentBusy] = useState(false);
+  const consentPending = useRef(false);
+  const requestConsent = async () => {
+    if (!done || !account || !tenantId || consentPending.current || consentListing.error) return;
+    consentPending.current = true;
+    setConsentBusy(true);
+    setConsentRequestError(null);
+    let savedTenant = false;
+    let previousTenant: string | null = null;
+    try {
+      const msal = await getMsal();
+      if (!msal) throw new Error("Microsoft authentication is not configured");
+      const login = appStore.getSnapshot().cards[cardId];
+      if (!login?.initialised || login.azureTenantId !== tenantId || login.azureAccount?.homeAccountId !== account.homeAccountId
+        || login.azureAccount.localAccountId !== account.localAccountId
+        || login.azureAccount.environment !== account.environment) throw new Error("Azure identity changed before consent");
+      const currentScopes = collectConsentScopes(appStore.getSnapshot());
+      const firstResource = currentScopes[0]?.resource;
+      if (!firstResource) throw new Error("No Azure delegated permissions have been declared");
+      previousTenant = sessionStorage.getItem(SESSION_KEY);
+      sessionStorage.setItem(SESSION_KEY, tenantId);
+      savedTenant = true;
+      sessionStorage.setItem(CONSENT_REDIRECT_KEY, "true");
+      await msal.acquireTokenRedirect({
+        account,
+        authority: `https://login.microsoftonline.com/${tenantId}`,
+        scopes: currentScopes.filter((scope) => scope.resource === firstResource).map((scope) => scope.scope),
+        extraScopesToConsent: currentScopes.filter((scope) => scope.resource !== firstResource).map((scope) => scope.scope),
+        prompt: "consent",
+      });
+    } catch (error) {
+      console.error("Azure consent request failed:", error);
+      if (savedTenant) {
+        sessionStorage.removeItem(CONSENT_REDIRECT_KEY);
+        if (previousTenant === null) sessionStorage.removeItem(SESSION_KEY);
+        else sessionStorage.setItem(SESSION_KEY, previousTenant);
+      }
+      setConsentRequestError("Couldn't start the consent request. Check your Azure sign-in and try again.");
+    } finally {
+      consentPending.current = false;
+      setConsentBusy(false);
+    }
+  };
   const initialTenantMatch = initialTenantId
     ? tenants.find((tenant) => tenant.tenantId.toLowerCase() === initialTenantId.toLowerCase())
       ?? findIgnoreCase(tenants, (tenant) => tenant.displayName, initialTenantId)
@@ -322,6 +413,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       title: baseCardContext.title,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
+      permissions: { status: "partial", azure: { tokenScopes: [...LOGIN_SCOPES, ...ARM_SCOPES, CONSENT_READ_SCOPE] } },
       azureAccount: account ? {
         homeAccountId: account.homeAccountId,
         environment: account.environment,
@@ -371,6 +463,13 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       refresh,
       setManualTenantId: (tenantIdValue) => dispatch({ type: "manual-tenant-changed", tenantId: tenantIdValue }),
       selectTenant,
+      consentScopes,
+      consentResults: consentQuery.isError ? [] : consentQuery.data ?? [],
+      consentChecking: consentQuery.isFetching,
+      consentError: consentListing.error ?? consentRequestError ?? (consentQuery.isError ? "Couldn't check Azure consent. Check your sign-in and try again." : null),
+      consentBusy,
+      requestConsent,
+      recheckConsent: () => { void consentQuery.refetch(); },
     },
   };
 }

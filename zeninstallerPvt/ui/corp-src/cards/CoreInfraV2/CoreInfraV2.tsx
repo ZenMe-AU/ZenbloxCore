@@ -100,7 +100,7 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
 
       {grantsMissing && (
         <>
-          <WarningNotice>Some of the setup is missing — re-run to recreate it and grant its roles.</WarningNotice>
+          <WarningNotice>Some of the setup is missing — re-run to recreate it and grant its roles. Ensure you have Owner or User Access Administrator permissions on the subscription and tenant root management group.</WarningNotice>
           <AzureAccessCheck access={grantedAccess} resourceAccess />
         </>
       )}
@@ -108,7 +108,7 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
 
       {/* Whether the domain is already set up shows on its rows in the resource list, not here: saving only saves. */}
       {creationAccess.status === "error" && (
-        <WarningNotice>Insufficient permissions to continue</WarningNotice>
+        <WarningNotice>Insufficient permissions to continue. You need Owner or User Access Administrator role on the selected subscription and tenant root management group.</WarningNotice>
       )}
       {accessBlocked && (
         <CollapsiblePanel label="Prerequisites" id="core-infra-v2-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>

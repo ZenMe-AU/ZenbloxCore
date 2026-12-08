@@ -94,8 +94,9 @@ export function usePrivateZeninstallerV2(appStore: AppContext): UsePrivateZenins
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      permissions: { status: "partial", azure: { resourceAccess: zeninstallerPvtAccess(storageAccountName, appName) } },
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, storageAccountName, appName]);
 
   return {
     baseCardContext,

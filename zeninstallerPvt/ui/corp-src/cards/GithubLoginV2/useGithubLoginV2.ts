@@ -383,6 +383,7 @@ export function useGithubLoginV2(appStore: AppContext) {
       title: initialCardContext.title,
       currentBaseCardStatus: toBaseCardLifecycle(lifecycle),
       currentStatus: lifecycle,
+      permissions: { status: "partial", github: { oauthScopes: GITHUB_SCOPES.split(" ") } },
       githubAccount: account,
       githubToken: session?.token ?? null,
       githubMode: session?.mode ?? null,

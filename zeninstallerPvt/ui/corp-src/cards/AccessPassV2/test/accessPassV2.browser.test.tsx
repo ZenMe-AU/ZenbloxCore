@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   temporaryAccessPassMethodExists: vi.fn(), getMsal: vi.fn(),
   isSignedInUserInAccessPassGroup: vi.fn(), isSignedInUserInternalMember: vi.fn(),
 }));
-vi.mock("../../../api/azureGraph", () => mocks);
+vi.mock("../api", () => mocks);
 vi.mock("../../../auth/msal", () => ({ getMsal: mocks.getMsal }));
 
 const account = { homeAccountId: "home", environment: "login.microsoftonline.com", tenantId: "tenant-1", localAccountId: "local", username: "manager@example.com" };
@@ -64,11 +64,11 @@ describe("AccessPassV2 UI", () => {
     flushSync(() => root.render(
       <QueryClientProvider client={queryClient}>
         <ThemeProvider theme={theme} defaultMode={mode} modeStorageKey={modeKey}>
-          <AccessPassV2 appCtxStore={store} />
+          <AccessPassV2 appCtx={store} />
         </ThemeProvider>
       </QueryClientProvider>
     ));
-    await userEvent.click(page.getByRole("button", { name: /^Access pass 2/ }));
+    await userEvent.click(page.getByRole("button", { name: /^Access Pass/ }));
     await expect.poll(() => document.documentElement.getAttribute("data-mui-color-scheme")).toBe(mode);
   }
 
@@ -188,12 +188,13 @@ describe("AccessPassV2 UI", () => {
     const store = createAppContext();
     login(store);
     await render(store);
-    const warning = "The signed-in user must belong to PrivilegedAccounts to use this card.";
+    const warning = "PrivilegedAccounts membership required";
     await expect.poll(() => container.textContent).toContain(warning);
     expect(container.textContent).not.toContain(readyMessage);
     const button = page.getByRole("button", { name: "Mark Card Complete" }).element();
     expect(button.hasAttribute("disabled")).toBe(true);
-    const retry = page.getByRole("button", { name: "Retry membership check" }).element();
+    const retry = page.getByRole("button", { name: "Retry Access Check" }).element();
+    expect(container.textContent).not.toContain("Grant Consent");
     expect(retry.getBoundingClientRect().width).toBeLessThan(retry.parentElement!.getBoundingClientRect().width);
     expect(container.querySelector("table")).toBeNull();
     expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
@@ -206,9 +207,9 @@ describe("AccessPassV2 UI", () => {
     login(store);
     container.style.width = "320px";
     await render(store);
-    await expect.poll(() => container.textContent).toContain("Could not verify user access.");
-    const retry = page.getByRole("button", { name: "Retry membership check" }).element();
-    const consent = page.getByRole("button", { name: "Grant consent" }).element();
+    await expect.poll(() => container.textContent).toContain("Could not verify user access");
+    const retry = page.getByRole("button", { name: "Retry Access Check" }).element();
+    const consent = page.getByRole("button", { name: "Grant Consent" }).element();
     const bounds = container.getBoundingClientRect();
     for (const action of [retry, consent]) {
       const rect = action.getBoundingClientRect();
@@ -224,7 +225,7 @@ describe("AccessPassV2 UI", () => {
     const store = createAppContext();
     login(store);
     await render(store);
-    await expect.poll(() => container.textContent).toContain("The signed-in user must be an internal tenant member");
+    await expect.poll(() => container.textContent).toContain("Internal user required");
     expect(page.getByRole("button", { name: "Mark Card Complete" }).element().hasAttribute("disabled")).toBe(true);
     expect(container.querySelector("table")).toBeNull();
   });
@@ -234,13 +235,13 @@ describe("AccessPassV2 UI", () => {
     const store = createAppContext();
     login(store);
     await render(store);
-    await expect.poll(() => container.textContent).toContain("Could not verify user access.");
+    await expect.poll(() => container.textContent).toContain("Could not verify user access");
     expect(container.textContent).not.toContain(readyMessage);
     const button = () => page.getByRole("button", { name: "Mark Card Complete" }).element();
     expect(button().hasAttribute("disabled")).toBe(true);
-    await userEvent.click(page.getByRole("button", { name: "Retry membership check" }));
+    await userEvent.click(page.getByRole("button", { name: "Retry Access Check" }));
     await expect.poll(() => button().hasAttribute("disabled")).toBe(false);
-    expect(container.textContent).not.toContain("Could not verify user access.");
+    expect(container.textContent).not.toContain("Could not verify user access");
     expect(container.textContent).toContain(readyMessage);
     await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
     await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });

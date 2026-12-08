@@ -5,7 +5,7 @@
 
 import type { AppContextCardId } from "../../appContext";
 import type { BaseCardContext, BaseCardState, BaseCardStateGraph, BaseCardStateMachine } from "../../components/basecardlifecycle";
-import type { AccessPassResult } from "../../logic/accessPass";
+import type { AccessPassResult } from "./logic";
 import type { SetupStep } from "../../types";
 
 function assertNever(x: never): never {

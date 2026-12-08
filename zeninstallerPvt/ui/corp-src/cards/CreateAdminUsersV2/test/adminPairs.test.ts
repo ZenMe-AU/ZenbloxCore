@@ -5,9 +5,9 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AccountInfo } from "@azure/msal-browser";
-import { listAdminPairs } from "../api/azureGraph";
+import { listAdminPairs } from "../../../api/azureGraph";
 
-vi.mock("../auth/msal", () => ({ getToken: async () => "token" }));
+vi.mock("../../../auth/msal", () => ({ getToken: async () => "token" }));
 
 // manager is the manager's UPN.
 const user = (upn: string, employeeId?: string, manager?: string) => ({

@@ -25,6 +25,8 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 
 - **Card registry and static card IDs:** `SharedCardDataById` is the source of truth for registered card IDs. Derive `AppContextCardId` from this registry; do not maintain a parallel ID union for new cards.
 - **Cross-card data:** Cards publish only the smallest typed projection another card needs. Prerequisite consumers read the registry's titles, lifecycle/status, and shared data.
+- **Permissions:** Each initialised card exposes `permissions`. Publish existing card declarations without changing access checks; `partial` means the listing has not been audited for completeness, and `not-declared` means no listing has been published, not that no permissions are required. Azure token scopes, resource access and plan-application Graph permissions are distinct; GitHub OAuth scopes apply to OAuth sign-in, not necessarily a supplied PAT. Resource-dependent listings can change with card settings. They are not evidence of consent or authority.
+- **Azure consent:** Azure Login combines published delegated token scopes and `appConsent` scopes for the signed-in app, not the pipeline app's Graph permissions. It checks user token availability separately from tenant-wide grants; organisation verification requires `Directory.Read.All` and a supported Entra role, and may be unavailable. Consent is optional and the partial listings may change later.
 - **Private data:** Keep callbacks, dispatch, local workflow state, and card-only UI data out of AppContext.
 
 ### Card state machine
@@ -70,6 +72,8 @@ export type State = BaseCardState<Lifecycle> & {
 The `lifecycle` omission is intentional: the reducer stores the workflow lifecycle once, then `getBaseCardContext` projects it into the public context. Prerequisite IDs remain the shared `BaseCardContext` field; do not omit and redeclare them with a card-specific copy.
 
 `privateContext` is private by visibility, not by serialization. It may contain serializable card-internal UI/query data as well as callbacks and runtime services. Other cards must never depend on it. When another card needs a value, publish an intentional, typed projection through AppContext instead of moving that value into `baseCardContext`.
+
+ProtoCard's diagnostic Results panel stacks `privateContext` and `baseCardContext` in the left column with `appContext` in the right column, with horizontal scrolling on narrow screens. Each uses `@uiw/react-json-view` with collapsible JSON nodes. The private JSON excludes `dispatch` and the separately displayed AppContext snapshot. Values are JSON-serialized before display so sensitive tokens keep their redacted representation. ProtoCard currently has no card-local data, so its private viewer shows `{}`; the hook still needs `privateContext` for its runtime wiring.
 
 TanStack Query owns server-state caching, deduplication, cancellation, and refresh status. The hook projects the query result needed by its own UI into `privateContext`; it publishes only stable cross-card output to AppContext after the card's workflow confirms that output.
 
@@ -194,6 +198,15 @@ cards/<CardName>/
 ```
 
 Use `.tsx` for the hook file only if it contains JSX; otherwise use `.ts`. For example, <CardName> is organized as `cards/<CardName>/<CardName>.tsx` and `cards/<CardName>/Use<CardName>.ts`, and its hook result type is `Use<CardName>`. Do not use a different shortened or legacy name for the folder or paired files.
+
+## Styling and Theme
+
+**The MUI theme is the single source of truth for colour, typography, and shape; `sx` is for layout and dynamic values only.** All typography formatting, colours, and styling must come from the theme, never hardcoded in component props or inline styles.
+
+- **Typography variants:** Use predefined theme variants such as `sectionLabel`, `fieldLabel`, `body1`, `body2`, `subtitle1`, etc. Never hardcode `fontFamily`, `fontSize`, `fontWeight`, or colors within `sx`. For example, use `<Typography variant="sectionLabel">Section Title</Typography>` instead of `<Typography sx={{ fontSize: "1rem", fontWeight: 600 }}>Section Title</Typography>`.
+- **Colours:** Use theme palette tokens such as `primary.main`, `success.main`, `text.secondary`, `divider`, never hex literals or raw `rgb()` values in `sx`.
+- **Custom overrides:** When a component needs styling that doesn't match a theme variant, add the variant to `theme.ts`, never hardcode it in `sx`.
+- **Layout and dynamic values:** Use `sx` only for layout (`display`, `flexDirection`, `gap`, `padding`, `margin`) and dynamic conditional styles. ESLint enforces this rule by blocking `hex` colors, `fontFamily`, and `fontSize` inside `sx` attributes in cards and components.
 
 ## Component Pattern
 

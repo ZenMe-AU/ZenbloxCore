@@ -238,6 +238,12 @@ describe("GA stage cards", () => {
     await act(async () => root!.render(<Providers><Probe /></Providers>));
 
     expect(Object.keys(onCard.mock.lastCall![0])).toEqual(["baseCardContext", "privateContext"]);
+    expect(appCtx.getSnapshot().cards[GA_SUBSCRIPTION_BUDGET_CARD_ID]).toMatchObject({
+      permissions: { status: "partial", azure: {
+        planApplicationGraphPermissions: GA_SUBSCRIPTION_BUDGET_STAGE.planAccess.graphPermissions,
+        resourceAccess: GA_SUBSCRIPTION_BUDGET_STAGE.deployAccess(mocks.variables),
+      } },
+    });
   });
 
   it("keeps concrete card anchors and remote-terminal dispatch identities distinct", async () => {

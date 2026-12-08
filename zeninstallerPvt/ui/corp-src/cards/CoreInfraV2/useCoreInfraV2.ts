@@ -454,13 +454,15 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     githubEnvName: githubRepository?.environment.name ?? null,
   });
   const parts = [infra, createDomain, frontend, backend];
-  const creationAccess = useCardResourceAccessV2({ azureAccount, subscriptionId, tenantId }, coreInfraAccess(
+  const creationRequirements = useMemo(() => coreInfraAccess(
     corpName && dnsName ? { resourceGroup: infra.resourceGroupName, workspace: infra.lawName, storageAccount: infra.storage.name, dnsZone: dnsName } : null,
     {
       resourceGroup: frontend.resourceGroupName, workspace: frontend.lawName, siteStorage: frontend.siteStorage.name, apiStorage: backend.storage.name,
       appInsights: backend.appInsightsName, webPubSub: backend.webPubSub.name, functionApp: backend.functionApp.name, servicePlan: backend.planName,
     }
-  ));
+  ), [corpName, dnsName, infra.resourceGroupName, infra.lawName, infra.storage.name, frontend.resourceGroupName, frontend.lawName,
+    frontend.siteStorage.name, backend.storage.name, backend.appInsightsName, backend.webPubSub.name, backend.functionApp.name, backend.planName]);
+  const creationAccess = useCardResourceAccessV2({ azureAccount, subscriptionId, tenantId }, creationRequirements);
   const onTaskError = onForbidden(creationAccess.reportFailure);
   // Shared groups and workspaces are one task each, so they are created once.
   const provisioning = useProvisioning(parts.map((part) => ({ ...part.provisioning, onTaskError })));
@@ -592,11 +594,12 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      permissions: { status: "partial", azure: { resourceAccess: creationRequirements } },
       corpName: corpName || null,
       dnsName: dnsName || null,
       location: location || null,
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, corpName, dnsName, location]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, corpName, dnsName, location, creationRequirements]);
 
   return {
     baseCardContext,
