@@ -20,9 +20,11 @@ const mocks = vi.hoisted(() => ({
   resetUserPassword: vi.fn(), deleteUserAuthenticationMethod: vi.fn(), createTemporaryAccessPassForUser: vi.fn(),
   temporaryAccessPassMethodExists: vi.fn(), getMsal: vi.fn(),
   isSignedInUserInAccessPassGroup: vi.fn(), isSignedInUserInternalMember: vi.fn(),
+  logEvent: vi.fn(),
 }));
 vi.mock("../../../api/azureGraph", () => mocks);
 vi.mock("../../../auth/msal", () => ({ getMsal: mocks.getMsal }));
+vi.mock("../../../monitor/telemetry", () => ({ logEvent: mocks.logEvent }));
 
 const account = { homeAccountId: "home", environment: "login.microsoftonline.com", tenantId: "tenant-1", localAccountId: "local", username: "manager@example.com" };
 const readyMessage = "Access to backup administrators have been verified, we are ready to lock down the environment.";
@@ -64,7 +66,7 @@ describe("AccessPassV2 UI", () => {
     flushSync(() => root.render(
       <QueryClientProvider client={queryClient}>
         <ThemeProvider theme={theme} defaultMode={mode} modeStorageKey={modeKey}>
-          <AccessPassV2 appCtxStore={store} />
+          <AccessPassV2 appCtx={store} />
         </ThemeProvider>
       </QueryClientProvider>
     ));
@@ -114,6 +116,29 @@ describe("AccessPassV2 UI", () => {
     await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
     expect(container.textContent).toContain("Test User");
     expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
+  });
+
+  it("logs each photo ID checkbox toggle with the signed-in and selected users", async () => {
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
+    const checkbox = page.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID." });
+    await userEvent.click(page.getByRole("button", { name: "Access Pass", exact: true }));
+    await userEvent.click(checkbox);
+    expect(mocks.logEvent).toHaveBeenNthCalledWith(1, "accessPassPhotoIdCheckboxToggled", {
+      actorUserPrincipalName: "manager@example.com",
+      targetUserId: "user-1",
+      targetUserPrincipalName: "adm_test@example.com",
+      checked: true,
+    });
+    await userEvent.click(checkbox);
+    expect(mocks.logEvent).toHaveBeenNthCalledWith(2, "accessPassPhotoIdCheckboxToggled", {
+      actorUserPrincipalName: "manager@example.com",
+      targetUserId: "user-1",
+      targetUserPrincipalName: "adm_test@example.com",
+      checked: false,
+    });
   });
 
   for (const mode of ["light", "dark"] as const) {

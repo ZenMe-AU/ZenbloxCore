@@ -17,6 +17,7 @@ import ViewLink from "../../components/ViewLink";
 import WarningNotice from "../../components/WarningNotice";
 import { borderTint } from "../../config/styles";
 import { getEntraUsersUrl } from "../../logic/consoleUrls";
+import { logEvent } from "../../monitor/telemetry";
 import StepRow from "../StepRow";
 import { PAGE_SIZE } from "./stateMachine";
 import { useAccessPassV2, type UseAccessPassV2 } from "./useAccessPassV2";
@@ -39,6 +40,8 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
     membership, membershipError, retryMembershipCheck,
     dispatch, canCreate, canConfirmUser, canMarkCardComplete, markCardComplete, confirmUser, createPass, requestAccessPassConsent, refresh, goToPage,
   } = privateContext;
+  const loginCard = privateContext.appContext.cards.azure_login_v2;
+  const actorUserPrincipalName = loginCard?.initialised ? loginCard.azureAccount?.username : undefined;
   const pagedUsers = managerUsers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   if (membership !== "member") {
     return (
@@ -51,7 +54,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
             <WarningNotice message={membership === "non-member"
               ? "The signed-in user must belong to PrivilegedAccounts to use this card."
               : membership === "external" ? "The signed-in user must be an internal tenant member to use this card."
-              : `Could not verify user access. ${membershipError ?? ""}`}>
+                : `Could not verify user access. ${membershipError ?? ""}`}>
               <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, pl: 3 }}>
                 <Button size="small" variant="outlined" onClick={retryMembershipCheck}>Retry membership check</Button>
                 {membershipError?.toLowerCase().includes("consent") && (
@@ -122,8 +125,8 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
                         </TableCell>
                         <TableCell align="right" sx={showDetails ? { borderBottom: "none" } : undefined}>
                           {!confirming && (
-                            <Button variant="contained" disabled={!canConfirmUser || running} onClick={() => confirmUser(user.id)}>
-                              {running && selectedUserId === user.id ? "Creating..." : pass ? "Create Again" : "Create Access Pass"}
+                            <Button variant="contained" color="secondary" disabled={!canConfirmUser || running} onClick={() => confirmUser(user.id)}>
+                              {running && selectedUserId === user.id ? "Creating..." : pass ? "Create Again" : "Access Pass"}
                             </Button>
                           )}
                         </TableCell>
@@ -139,7 +142,16 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
                                   </Typography>
                                   <FormControlLabel
                                     control={<Checkbox id={`access-pass-v2-photo-id-${user.id}`} checked={photoIdConfirmed}
-                                      onChange={(event) => dispatch({ type: "photo-id", confirmed: event.target.checked })} />}
+                                      onChange={(event) => {
+                                        const checked = event.target.checked;
+                                        dispatch({ type: "photo-id", confirmed: checked });
+                                        logEvent("accessPassPhotoIdCheckboxToggled", {
+                                          actorUserPrincipalName,
+                                          targetUserId: user.id,
+                                          targetUserPrincipalName: user.userPrincipalName,
+                                          checked,
+                                        });
+                                      }} />}
                                     label="I verified the selected user's identity against their photo ID."
                                   />
                                   <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1 }}>
