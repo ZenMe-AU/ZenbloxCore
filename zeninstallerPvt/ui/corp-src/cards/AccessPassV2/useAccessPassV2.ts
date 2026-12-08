@@ -103,7 +103,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     ? toTapErrorMessage(membershipQuery.error, "users") : null;
   const authorised = membership === "member";
   const baseCardContext = membership === "non-member" || membership === "external" || membership === "error"
-    ? { ...stateCardContext, lifecycle: "error" as const, done: false, summary: membership === "non-member" ? "PrivilegedAccounts membership required" : membership === "external" ? "Internal user required" : "Could not verify user access" }
+    ? { ...stateCardContext, lifecycle: "ready" as const, done: false, summary: membership === "non-member" ? "PrivilegedAccounts membership required" : membership === "external" ? "Internal user required" : "Could not verify user access" }
     : stateCardContext;
 
   const usersQuery = useQuery({

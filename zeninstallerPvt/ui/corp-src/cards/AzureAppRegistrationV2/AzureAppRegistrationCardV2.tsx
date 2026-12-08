@@ -5,7 +5,6 @@
 
 import { useState, type ReactNode } from "react";
 import { Box, Button, TextField, Typography } from "@mui/material";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { warningMessageIconSx } from "../../config/styles";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
@@ -16,6 +15,7 @@ import FieldLabel from "../../components/FieldLabel";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
 import StatusText from "../../components/StatusText";
 import ViewLink from "../../components/ViewLink";
+import WarningNotice from "../../components/WarningNotice";
 import { AZURE_APP_KEYS } from "../../logic/variables";
 import type { AppContext } from "../../appContext";
 import { AZURE_APP_REGISTRATIONS_URL, getAppRegistrationUrl } from "./consoleUrls";
@@ -190,10 +190,7 @@ function ActionContent({ baseCardContext, privateContext }: UseAzureAppRegistrat
             {rbacMissing ? "Re-run to assign Reader access on this subscription" : done ? "Re-run app registration" : "Create app registration"}
           </Button>
           {managementAccess.status === "error" && (
-            <Box role="alert" sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-              <ErrorOutlineIcon aria-hidden="true" sx={{ ...warningMessageIconSx, color: "error.main" }} />
-              <Typography color="error.main">Insufficient permissions to continue</Typography>
-            </Box>
+            <WarningNotice message="Insufficient permissions to continue" />
           )}
           {varHasAny && !done && !rbacMissing && !spNotFound && (
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>

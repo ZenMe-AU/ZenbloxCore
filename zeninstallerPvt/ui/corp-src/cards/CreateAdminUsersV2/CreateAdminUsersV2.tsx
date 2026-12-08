@@ -14,6 +14,7 @@ import CollapsiblePanel from "../../components/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
 import StatusText from "../../components/StatusText";
+import WarningNotice from "../../components/WarningNotice";
 import { warningMessageIconSx } from "../../config/styles";
 import StepRow from "../StepRow";
 import AdminUserRow from "./AdminUserRow";
@@ -147,10 +148,7 @@ function CardContentMain({ privateContext }: UseCreateAdminUsersV2) {
             {admins.length ? "Create groups and admin accounts" : "Create groups"}
           </Button>
           {access.status === "error" && (
-            <Box role="alert" sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-              <ErrorOutlineIcon aria-hidden="true" sx={{ ...warningMessageIconSx, color: "error.main" }} />
-              <Typography color="error.main">Insufficient permissions to continue</Typography>
-            </Box>
+            <WarningNotice message="Insufficient permissions to continue" />
           )}
           {/* Why Create can't run yet; the rows say what's missing. */}
           {incomplete > 0 && (

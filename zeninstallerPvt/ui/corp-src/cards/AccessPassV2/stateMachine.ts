@@ -74,7 +74,7 @@ export function isRunning(lifecycle: Lifecycle): lifecycle is StepId {
 
 export const initialState: State = {
   lifecycle: "loading",
-  baseCardContext: { cardId, title: "Access pass 2", prerequisiteIds: ["azure_login_v2"], unmetCardPrerequisites: ["azure_login_v2"] },
+  baseCardContext: { cardId, title: cardTitle, prerequisiteIds: ["azure_login_v2"], unmetCardPrerequisites: ["azure_login_v2"] },
   privateContext: {
     identityKey: null, selectedUserId: "", confirmationUserId: null, photoIdConfirmed: false, steps: [],
     passes: {}, deliveryConfirmed: {}, completed: {}, cardCompleted: false, membership: "checking", validationPending: false,
