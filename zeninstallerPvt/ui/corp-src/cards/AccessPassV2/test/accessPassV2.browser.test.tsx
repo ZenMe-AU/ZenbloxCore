@@ -141,6 +141,32 @@ describe("AccessPassV2 UI", () => {
     });
   });
 
+  it("logs confirmed creation and recreation clicks with the actor and target", async () => {
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
+    await userEvent.click(page.getByRole("button", { name: "Access Pass", exact: true }));
+    expect(mocks.logEvent).not.toHaveBeenCalled();
+    expect(page.getByRole("button", { name: "Create Access Pass", exact: true }).element().hasAttribute("disabled")).toBe(true);
+    const checkbox = page.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID." });
+    const properties = {
+      actorUserPrincipalName: "manager@example.com",
+      targetUserId: "user-1",
+      targetUserPrincipalName: "adm_test@example.com",
+    };
+    await userEvent.click(checkbox);
+    await userEvent.click(page.getByRole("button", { name: "Create Access Pass", exact: true }));
+    expect(mocks.logEvent).toHaveBeenNthCalledWith(2, "accessPassCreateButtonClicked", properties);
+    await expect.poll(() => container.textContent).toContain("New Temporary Access Pass:");
+    await userEvent.click(page.getByRole("button", { name: "Create Again", exact: true }));
+    expect(mocks.logEvent).toHaveBeenCalledTimes(2);
+    await userEvent.click(checkbox);
+    await userEvent.click(page.getByRole("button", { name: "Create Again", exact: true }));
+    expect(mocks.logEvent).toHaveBeenNthCalledWith(4, "accessPassCreateButtonClicked", properties);
+    await expect.poll(() => mocks.createTemporaryAccessPassForUser.mock.calls.length).toBe(2);
+  });
+
   for (const mode of ["light", "dark"] as const) {
     it(`preserves creation, masking, delivery gates and subtle accessible colours in ${mode}`, async () => {
       const store = createAppContext();

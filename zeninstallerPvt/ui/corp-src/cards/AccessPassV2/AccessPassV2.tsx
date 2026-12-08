@@ -156,7 +156,14 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
                                   />
                                   <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1 }}>
                                     <Button onClick={() => dispatch({ type: "reset" })}>Cancel</Button>
-                                    <Button variant="contained" disabled={!canCreate || running} onClick={() => void createPass()}>
+                                    <Button variant="contained" disabled={!canCreate || running} onClick={() => {
+                                      logEvent("accessPassCreateButtonClicked", {
+                                        actorUserPrincipalName,
+                                        targetUserId: user.id,
+                                        targetUserPrincipalName: user.userPrincipalName,
+                                      });
+                                      void createPass();
+                                    }}>
                                       {pass ? "Create Again" : "Create Access Pass"}
                                     </Button>
                                   </Box>
