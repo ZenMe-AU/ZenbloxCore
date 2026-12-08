@@ -3,10 +3,10 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useState } from "react";
 import { Autocomplete, TextField } from "@mui/material";
 import type { AdminPair, EntraUser } from "../../api/azureGraph";
 import { managerLoop, resolveAdmin, type AdminRow, type ManagerChoice } from "./logic";
+import { useUserSearch } from "./useUserSearch";
 
 function managerLabel(m: ManagerChoice, admins: AdminRow[], privileged: boolean): string {
   if (m.kind === "entra") return m.displayName;
@@ -39,18 +39,7 @@ export default function ManagerPicker({ label, self, privileged, value, fallback
   onChange: (manager: ManagerChoice | null) => void;
   disabled: boolean;
 }) {
-  const [query, setQuery] = useState("");
-  const [found, setFound] = useState<{ query: string; users: EntraUser[] }>({ query: "", users: [] });
-  const q = query.trim();
-  useEffect(() => {
-    if (q.length < 2) return;
-    let cancelled = false;
-    const timer = setTimeout(() => search(q).then((users) => !cancelled && setFound({ query: q, users }), () => !cancelled && setFound({ query: q, users: [] })), 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [q, search]);
+  const { setQuery, foundUsers } = useUserSearch(search);
   // An existing admin's account of the same kind.
   const listed = existing.map((x) => (privileged ? x.privileged : x.user)).filter((u) => u.id !== fallback?.id);
   const listedIds = new Set([...listed.map((u) => u.id), ...(fallback?.id ? [fallback.id] : [])]);
@@ -64,7 +53,7 @@ export default function ManagerPicker({ label, self, privileged, value, fallback
     // ...above.map((o) => ({ kind: "row" as const, key: o.key })), // Deprecated: the run makes managers first, whatever the order; kept for reference.
     ...others.map((other) => ({ kind: "row" as const, key: other.key })),
     ...listed.map(({ id, displayName, userPrincipalName }) => ({ kind: "entra" as const, id, displayName, userPrincipalName })),
-    ...(q.length >= 2 && found.query === q ? found.users : [])
+    ...foundUsers
       .filter((u) => /^adm_/i.test(u.userPrincipalName) === privileged && !listedIds.has(u.id))
       .map((u) => ({ kind: "entra" as const, ...u })),
   ];
