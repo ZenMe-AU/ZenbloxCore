@@ -133,25 +133,6 @@ Write-Host "  WindowsAzureGuestAgent: $((Get-Service WindowsAzureGuestAgent -Err
 # --- Phase 3: Stop any services that could block sysprep ---
 Write-Phase 'Pre-sysprep cleanup (stop services that could block generalization)'
 
-# Stop the WingetRepo scheduled task if still registered
-$task = Get-ScheduledTask -TaskName 'WingetRepo' -ErrorAction SilentlyContinue
-if ($task -and $task.State -eq 'Running') {
-    Write-Host '  Stopping WingetRepo task...'
-    Stop-ScheduledTask -TaskName 'WingetRepo' -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 5
-}
-if ($task) {
-    Write-Host "  WingetRepo task state: $($task.State)"
-}
-
-# Kill any lingering python processes (they can block sysprep)
-$pythonProcs = Get-Process -Name python -ErrorAction SilentlyContinue
-if ($pythonProcs) {
-    Write-Host "  Killing $($pythonProcs.Count) python process(es)..."
-    $pythonProcs | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 3
-}
-
 Disable-BitLockerForSysprep
 
 # Check for pending reboot (a pending reboot can also block sysprep)

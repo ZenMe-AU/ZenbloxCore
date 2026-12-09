@@ -78,7 +78,7 @@ not imported automatically.
 State is remote, in the storage account from `TF_STATE_*` (see
 `tfBackend.ps1`), so runs from different machines and GitHub runners share it:
 
-- Gallery: blob `privavd-gallery-<TF_VAR_GALLERY_RG>.tfstate`
+- Gallery: blob `privavd-gallery-<TF_VAR_IMAGE_GALLERY_NAME>.tfstate`
 - PAW: blob `privavd-paw.tfstate`, one Terraform workspace per PAW resource
   group (stored as `privavd-paw.tfstateenv:<resource group>`)
 
@@ -89,7 +89,7 @@ each command from its folder and answer `yes` when Terraform asks to copy:
 
 ```powershell
 cd initImageGallery
-terraform init -migrate-state @(& ..\tfBackend.ps1 -Key "privavd-gallery-<TF_VAR_GALLERY_RG>.tfstate")
+terraform init -migrate-state @(& ..\tfBackend.ps1 -Key "privavd-gallery-<TF_VAR_IMAGE_GALLERY_NAME>.tfstate")
 cd ..\deployPaw
 terraform init -migrate-state @(& ..\tfBackend.ps1 -Key privavd-paw.tfstate)
 ```

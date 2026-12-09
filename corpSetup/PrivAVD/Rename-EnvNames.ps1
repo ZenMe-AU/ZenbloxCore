@@ -31,7 +31,6 @@ $renames = [ordered]@{
     PAW_USER_TOOLS                  = 'PAW_DEV_TOOLS_SHORTCUT'
     PAW_WINGET_APPS                 = 'PAW_WINGET_SHORTCUT'
     GALLERY_RG                      = 'IMAGE_GALLERY_NAME'
-    PACKAGE_URL                     = 'WINGET_REPO_PACKAGE_URL'
 }
 
 if (-not (Test-Path -LiteralPath $Path)) { throw "$Path not found." }

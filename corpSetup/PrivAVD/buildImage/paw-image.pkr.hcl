@@ -48,18 +48,6 @@ variable "IMAGE_VERSION" {
   default     = "1.0.0"
 }
 
-variable "WINGET_REPO_PACKAGE_URL" {
-  description = "Read-only SAS URL of the wingetrepo-packages.zip blob in Azure Storage (maintained by upload-packages.ps1, stored as TF_VAR_WINGET_REPO_PACKAGE_URL in the shared .env). Only used when INSTALL_WINGET_REPO = true. The build VM downloads the archive from this URL - bulk WinRM transfer was abandoned after two hangs."
-  type        = string
-  default     = ""
-}
-
-variable "INSTALL_WINGET_REPO" {
-  description = "Include the localhost Winget-Repo service in the image (TF_VAR_INSTALL_WINGET_REPO in the shared .env; build.ps1 passes it). Default false: PAW software comes from the image and Artifact Keeper instead. true restores the Winget-Repo install and needs WINGET_REPO_PACKAGE_URL."
-  type        = bool
-  default     = false
-}
-
 variable "INSTALL_DEV_TOOLS" {
   description = "Install the developer tools for all users: VS Code, Git, Node.js with npm, pnpm and Terraform, at the versions and checksums pinned in img-install-devtools.ps1 (TF_VAR_INSTALL_DEV_TOOLS in the shared .env; build.ps1 passes it). Default true; false leaves them out of the image."
   type        = bool
@@ -161,40 +149,6 @@ build {
     update_limit = 25
   }
 
-  provisioner "windows-restart" {
-    restart_timeout = "15m"
-  }
-
-  # The Winget-Repo provisioner downloads the offline package archive from
-  # Azure Blob Storage (WINGET_REPO_PACKAGE_URL variable, maintained by
-  # upload-packages.ps1 into the shared .env). Bulk WinRM transfer was tried
-  # twice and hung both times - a directory walk AND a single 53 MB zip -
-  # because WinRM chunks every upload into hundreds of tiny PowerShell
-  # commands with no progress output. The blob download runs on the build VM
-  # over Azure's intra-Azure path (seconds, with progress output).
-
-  # Winget-Repo: installs the private winget repository into the image as a
-  # localhost-only service (Task Scheduler, AtStartup, SYSTEM, ssl=true).
-  # Installs from the blob-downloaded package set in C:\packages - the
-  # provisioner itself uses no PyPI/internet for the Winget-Repo software
-  # (pip runs with --no-index). Every deployed PAW gets Python 3.12 +
-  # Winget-Repo V2.9.2 + a 10-year localhost TLS cert + a winget source
-  # pointing at the local repo. Default winget/msstore sources are removed.
-  # The service is stopped at the end of this provisioner (before sysprep)
-  # and re-starts on first boot.
-  # OFF by default since 2026-11-27 (INSTALL_WINGET_REPO = false): the script
-  # then exits at once and the restart below costs one extra reboot. Set
-  # TF_VAR_INSTALL_WINGET_REPO=true in the shared .env to include it again.
-  provisioner "powershell" {
-    script = "img-install-wingetrepo.ps1"
-    environment_vars = ["WINGET_REPO_PACKAGE_URL=${var.WINGET_REPO_PACKAGE_URL}", "INSTALL_WINGET_REPO=${var.INSTALL_WINGET_REPO}"]
-  }
-
-  # Restart after the Winget-Repo install: the Python installer and pip can
-  # set pending-reboot flags (VC++ redistributables, service registrations)
-  # that silently hang sysprep if not cleared. This restart clears them,
-  # and the AtStartup trigger fires the WingetRepo service so the generalize
-  # script can verify it starts correctly before stopping it for sysprep.
   provisioner "windows-restart" {
     restart_timeout = "15m"
   }
