@@ -4,7 +4,7 @@
  */
 
 import { getToken } from "../auth/msal";
-import { azFetch as gFetch, ARM } from "./azureFetch";
+import { AzureHttpError, azFetch as gFetch, ARM } from "./azureFetch";
 import { ARM_SCOPES, BACKEND_VERSION_KEYS, RBAC_ROLE_IDS } from "../config/azureConfig";
 import { deterministicUuid } from "../logic/crypto";
 import { createRandomUuid } from "../logic/randomUuid";
@@ -968,13 +968,15 @@ export async function ensureRbacRoleAtScope(
 }
 
 // PIM for Azure resources: the principal is eligible and activates the role when needed. Needs Entra ID P2.
+// Permanent unless a duration is given. "permanentRefused" is the role's PIM policy not allowing a permanent one: nothing was made, and the caller decides what to ask for instead.
 export async function ensureRbacRoleEligibility(
   account: AzureAccount,
   scope: string,
   principalId: string,
   roleName: string,
-  overrideTenantId?: string
-): Promise<EnsureResult> {
+  overrideTenantId?: string,
+  duration?: string // ISO 8601, e.g. P365D.
+): Promise<EnsureResult | "permanentRefused"> {
   const token = await getToken(account, ARM_SCOPES, overrideTenantId);
   const roleId = RBAC_ROLE_IDS[roleName];
   if (!roleId) throw new Error(`Unknown Azure role: ${roleName}`);
@@ -992,19 +994,24 @@ export async function ensureRbacRoleEligibility(
     path = `${next.pathname}${next.search}`;
   }
   // A fresh name each time: an old request with a fixed name would clash once its eligibility was removed.
-  await gFetch(token, ARM, `${scope}/providers/Microsoft.Authorization/roleEligibilityScheduleRequests/${createRandomUuid()}?api-version=2020-10-01`, {
-    method: "PUT",
-    body: JSON.stringify({
-      properties: {
-        principalId,
-        roleDefinitionId: `${scope}/providers/Microsoft.Authorization/roleDefinitions/${roleId}`,
-        requestType: "AdminAssign",
-        justification: "Set up by ZenInstaller",
-        scheduleInfo: { startDateTime: new Date().toISOString(), expiration: { type: "NoExpiration" } },
-      },
-    }),
-  });
-  return "created";
+  try {
+    await gFetch(token, ARM, `${scope}/providers/Microsoft.Authorization/roleEligibilityScheduleRequests/${createRandomUuid()}?api-version=2020-10-01`, {
+      method: "PUT",
+      body: JSON.stringify({
+        properties: {
+          principalId,
+          roleDefinitionId: `${scope}/providers/Microsoft.Authorization/roleDefinitions/${roleId}`,
+          requestType: "AdminAssign",
+          justification: "Set up by ZenInstaller",
+          scheduleInfo: { startDateTime: new Date().toISOString(), expiration: duration ? { type: "AfterDuration", duration } : { type: "NoExpiration" } },
+        },
+      }),
+    });
+    return "created";
+  } catch (error) {
+    if (!duration && error instanceof AzureHttpError && error.status === 400 && error.message.includes("ExpirationRule")) return "permanentRefused";
+    throw error;
+  }
 }
 
 // Gives the caller, who must be a Global Administrator, User Access Administrator at the root scope "/", over every management group and subscription.

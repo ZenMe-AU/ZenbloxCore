@@ -18,9 +18,10 @@ import WarningNotice from "../../components/WarningNotice";
 import { warningMessageIconSx } from "../../config/styles";
 import StepRow from "../StepRow/StepRow";
 import AdminUserRow from "./AdminUserRow";
-import { ADMIN_GROUPS, PIM_OPTION } from "./config";
+import { ADMIN_GROUPS, BREAK_GLASS_GROUP, PIM_OPTION } from "./config";
 import ExistingAdminRow from "./ExistingAdminRow";
 import LicenceOption from "./LicenceOption";
+import { MemberPicker } from "./ManagerPicker";
 import SecurityGroupRow from "./SecurityGroupRow";
 import { box, circle, header } from "./styles";
 import { useCreateAdminUsersV2, type UseCreateAdminUsersV2 } from "./useCreateAdminUsersV2";
@@ -30,6 +31,7 @@ const INTRO_POINTS = [
   "Creates the security groups and their roles.",
   "Each admin gets a cloud-only user account and a privileged adm_ account.",
   "The manager of each user account is added to the PrivilegedAccounts group.",
+  "The BreakGlassUsers group holds the emergency accounts: you choose its members, and the account you are signed in with is added by default.",
   "Needs Global Administrator in Entra, and Owner or User Access Administrator on the subscription and the tenant root management group.",
 ];
 
@@ -51,19 +53,39 @@ function Intro() {
 }
 
 function CardContentMain({ privateContext }: UseCreateAdminUsersV2) {
-  const { admins, rowErrors, rowIssues, addAdmin, missingGroups, existingAdmins, waitingAdmins, checking, recheck, entraLicence, roleTarget, usePim, setUsePim, access, steps, running, canRun, run, reset, error } = privateContext;
+  const { admins, rowErrors, rowIssues, addAdmin, missingGroups, existingAdmins, waitingAdmins, checking, recheck, entraLicence, roleTarget, usePim, setUsePim, pimSaveError, breakGlassUsers, breakGlassChanges, setBreakGlassUsers, searchUsers, signedInUser, access, steps, running, canRun, run, reset, error } = privateContext;
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(() => admins[0]?.key ?? null);
   const [editKey, setEditKey] = useState<string | null>(null);
-  const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
+  const [prerequisitesOpen, setPrerequisitesOpen] = useState(true);
+  // Reopens when the access check's result changes.
+  const [checkedStatus, setCheckedStatus] = useState(access.status);
+  if (checkedStatus !== access.status) {
+    setCheckedStatus(access.status);
+    setPrerequisitesOpen(true);
+  }
   const incomplete = admins.filter((admin) => rowErrors[admin.key]).length;
   const clashing = admins.some((admin) => rowIssues[admin.key]?.some((issue) => issue.kind === "conflict")); // Red only then; an empty field is unfinished, so amber.
-  const groupSummary = error ? "Couldn't read Entra" : !missingGroups ? "Checking..." : `${missingGroups.length} to create · ${ADMIN_GROUPS.length - missingGroups.length} existing`;
   const toggle = (key: string) => setOpenKey(openKey === key ? null : key);
+  const upns = (users: { userPrincipalName: string }[]) => users.map((user) => user.userPrincipalName).join(", ");
+  const memberChanges = [
+    ...(breakGlassChanges.add.length ? [{ short: `${breakGlassChanges.add.length} to add`, full: `Adds ${upns(breakGlassChanges.add)}.` }] : []),
+    ...(breakGlassChanges.remove.length ? [{ short: `${breakGlassChanges.remove.length} to remove`, full: `Removes ${upns(breakGlassChanges.remove)}.` }] : []),
+  ];
+  const noMembers = !!missingGroups && breakGlassUsers.length === 0;
+  const memberSummary = [...(noMembers ? [] : [`${breakGlassUsers.length} member${breakGlassUsers.length === 1 ? "" : "s"}`]), ...memberChanges.map((change) => change.short)].join(" · ");
+  const toUpdate = !!missingGroups && !missingGroups.includes(BREAK_GLASS_GROUP) && memberChanges.length > 0;
+  const groupSummary = error ? "Couldn't read Entra" : !missingGroups ? "Checking..."
+    : `${missingGroups.length} to create · ${toUpdate ? "1 to update · " : ""}${ADMIN_GROUPS.length - missingGroups.length - Number(toUpdate)} existing`;
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
       <Intro />
+      {(access.status === "warning" || access.status === "error") && (
+        <CollapsiblePanel label="Prerequisites" id="create-admin-users-v2-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
+          <AzureAccessCheck access={access} resourceAccess errorStyle />
+        </CollapsiblePanel>
+      )}
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
         <Typography color="text.muted">Is Entra Privileged Identity Management (PIM) available?</Typography>
         <LicenceOption
@@ -73,6 +95,7 @@ function CardContentMain({ privateContext }: UseCreateAdminUsersV2) {
           selected={usePim}
           running={running}
         />
+        {pimSaveError && <ErrorText>Couldn't save this choice to GitHub: {pimSaveError}</ErrorText>}
       </Box>
 
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
@@ -89,7 +112,18 @@ function CardContentMain({ privateContext }: UseCreateAdminUsersV2) {
             usePim={usePim}
             open={openGroup === group.name}
             onToggle={() => setOpenGroup(openGroup === group.name ? null : group.name)}
-          />
+            memberSummary={group.name === BREAK_GLASS_GROUP && missingGroups ? memberSummary : undefined}
+            toUpdate={group.name === BREAK_GLASS_GROUP && toUpdate}
+            warning={group.name === BREAK_GLASS_GROUP && noMembers ? "No members" : undefined}
+          >
+            {group.name === BREAK_GLASS_GROUP && (
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
+                <MemberPicker label={`Members of ${BREAK_GLASS_GROUP}`} value={breakGlassUsers} signedInUser={signedInUser} search={searchUsers} onChange={setBreakGlassUsers} disabled={running} />
+                {memberChanges.length > 0 && <Typography color="text.muted">{memberChanges.map((change) => change.full).join(" ")}</Typography>}
+                {noMembers && <Typography color="warning.dark">With no members, no emergency account is left out of the Conditional Access policies.</Typography>}
+              </Box>
+            )}
+          </SecurityGroupRow>
         ))}
       </Box>
 
@@ -177,11 +211,6 @@ function CardContentMain({ privateContext }: UseCreateAdminUsersV2) {
             </Button>
           )}
         </Box>
-      )}
-      {(access.status === "warning" || access.status === "error") && (
-        <CollapsiblePanel label="Prerequisites" id="create-admin-users-v2-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
-          <AzureAccessCheck access={access} resourceAccess errorStyle />
-        </CollapsiblePanel>
       )}
     </Box>
   );

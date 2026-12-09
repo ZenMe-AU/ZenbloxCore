@@ -17,6 +17,8 @@ const { mocks, githubVariables } = vi.hoisted(() => ({
     createGroup: vi.fn(),
     isGroupMember: vi.fn(),
     addGroupMember: vi.fn(),
+    removeGroupMember: vi.fn(),
+    listGroupUsers: vi.fn(),
     ensureDirectoryRoleAssignment: vi.fn(),
     ensureDirectoryRoleEligibility: vi.fn(),
     ensureFido2Enabled: vi.fn(),
@@ -35,7 +37,7 @@ const { mocks, githubVariables } = vi.hoisted(() => ({
     ensureCardResourceAccess: vi.fn(),
   },
   // The corp domain comes from the GitHub environment's variables.
-  githubVariables: { values: {} as Record<string, string> },
+  githubVariables: { values: {} as Record<string, string>, api: { createVariable: vi.fn(), updateVariable: vi.fn() } },
 }));
 
 vi.mock("../../../api/azureGraph", () => ({ ...mocks, searchUsers: vi.fn() }));
@@ -48,7 +50,13 @@ vi.mock("../../../api/azureArm", async (importOriginal) => ({
 vi.mock("../../../config/azureConfig", async (importOriginal) => ({ ...await importOriginal<object>(), AZURE_CLIENT_ID: "this-app" }));
 vi.mock("../../../logic/password", () => ({ generateRandomPassword: () => "pw" }));
 vi.mock("../../../hooks/useGithubVariablesV2", () => ({
-  useGithubVariablesV2: () => ({ values: githubVariables.values, loading: false, target: null }),
+  useGithubVariablesV2: () => ({
+    values: githubVariables.values,
+    loading: false,
+    api: githubVariables.api,
+    target: { account: { login: "org", id: 1 }, repository: { name: "repo" }, environment: { name: "dev" } },
+    onConfirmed: (key: string, value: string) => { githubVariables.values = { ...githubVariables.values, [key]: value }; },
+  }),
 }));
 
 async function render(store: ReturnType<typeof createAppContext>) {
@@ -79,9 +87,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   warn = vi.spyOn(console, "warn");
   githubVariables.values = {};
+  githubVariables.api.createVariable.mockResolvedValue(undefined);
+  githubVariables.api.updateVariable.mockResolvedValue(undefined);
   mocks.ensureCardResourceAccess.mockResolvedValue(undefined);
   // Only PrivilegedAccounts is missing; created groups exist from then on.
-  const existing = new Set(["PrivilegedAccountApproved", "ResourceGroupDeployer"]);
+  const existing = new Set(["PrivilegedAccountApproved", "ResourceGroupDeployer", "BreakGlassUsers"]);
   mocks.getGroupByName.mockImplementation(async (_account, name: string) => (existing.has(name) ? { id: `id-${name}`, displayName: name, description: "" } : null));
   mocks.createGroup.mockImplementation(async (_account, params: { displayName: string }) => {
     existing.add(params.displayName);
@@ -89,6 +99,8 @@ beforeEach(() => {
   });
   mocks.isGroupMember.mockResolvedValue(false);
   mocks.addGroupMember.mockResolvedValue(undefined);
+  mocks.removeGroupMember.mockResolvedValue(undefined);
+  mocks.listGroupUsers.mockResolvedValue([]);
   mocks.ensureDirectoryRoleAssignment.mockResolvedValue("created");
   mocks.ensureRbacRoleAtScope.mockResolvedValue("exists");
   mocks.ensureFido2Enabled.mockResolvedValue(true);
@@ -130,7 +142,7 @@ it("checks Entra, creates the missing group and an admin, then is complete", asy
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "1 of 3 groups missing" }));
+    await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "1 of 4 groups missing" }));
     // No DNS variable: new accounts use the tenant's primary domain.
     expect(card().privateContext.defaultDomain).toBe("corp.onmicrosoft.com");
     act(() => card().privateContext.updateAdmin(card().privateContext.admins[0].key, ann));
@@ -141,6 +153,9 @@ it("checks Entra, creates the missing group and an admin, then is complete", asy
     expect(mocks.createGroup).toHaveBeenCalledTimes(1);
     expect(mocks.createUser.mock.calls.map((call) => call[1].userPrincipalName)).toEqual(["Ann.Lee@corp.onmicrosoft.com", "adm_Ann.Lee@corp.onmicrosoft.com"]);
     expect(mocks.addGroupMember).toHaveBeenCalledWith(expect.anything(), "id-PrivilegedAccounts", "me", "tenant-1");
+    // Adds the signed-in user by default.
+    expect(mocks.addGroupMember).toHaveBeenCalledWith(expect.anything(), "id-BreakGlassUsers", "me", "tenant-1");
+    expect(card().privateContext.steps.find((step) => step.id === "break-glass")).toMatchObject({ label: "Add max@corp.com to BreakGlassUsers", status: "done" });
     expect(card().privateContext.steps.find((step) => step.label === "Create Ann.Lee@corp.onmicrosoft.com")?.detail)
       .toContain("added Max Ng to PrivilegedAccounts");
     expect(card().privateContext.steps.find((step) => step.label === "Create adm_Ann.Lee@corp.onmicrosoft.com")?.detail)
@@ -174,6 +189,28 @@ it("reports when the selected manager is already in PrivilegedAccounts", async (
   }
 });
 
+it("asks for a year when a role's PIM policy refuses a permanent eligibility", async () => {
+  mocks.getEntraLicence.mockResolvedValue("p2");
+  mocks.ensureDirectoryRoleEligibility.mockResolvedValue("created");
+  mocks.ensureRbacRoleEligibility.mockImplementation(async (...args: unknown[]) => (args[5] ? "created" : "permanentRefused"));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.usePim).toBe(true));
+    act(() => card().privateContext.removeAdmin(card().privateContext.admins[0].key));
+    await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
+    await act(async () => card().privateContext.run());
+    const yearLong = mocks.ensureRbacRoleEligibility.mock.calls.filter((call) => call[5] === "P365D");
+    expect(yearLong.length).toBeGreaterThan(0);
+    expect(mocks.ensureRbacRoleEligibility).toHaveBeenCalledTimes(yearLong.length * 2);
+    expect(card().privateContext.steps.filter((step) => step.detail?.startsWith("Eligible for one year"))).toHaveLength(yearLong.length);
+    expect(card().privateContext.steps.filter((step) => step.status === "error")).toEqual([]);
+  } finally {
+    await unmount();
+  }
+});
+
 it("uses the corp domain from GitHub once Entra lists it as verified", async () => {
   githubVariables.values = { DNS: "corp.com" };
   const store = createAppContext();
@@ -183,6 +220,61 @@ it("uses the corp domain from GitHub once Entra lists it as verified", async () 
   const { card, unmount } = await render(store);
   try {
     await vi.waitFor(() => expect(card().privateContext.defaultDomain).toBe("corp.com"));
+  } finally {
+    await unmount();
+  }
+});
+
+it("reads the PIM choice from the GitHub environment and saves a change back to it when the card runs", async () => {
+  githubVariables.values = { TF_VAR_ENABLE_PIM: "false" };
+  mocks.getEntraLicence.mockResolvedValue("p2");
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.entraLicence).toBe("p2"));
+    expect(card().privateContext.usePim).toBe(false);
+    await act(async () => card().privateContext.setUsePim(true));
+    expect(card().privateContext.usePim).toBe(true);
+    expect(githubVariables.api.updateVariable).not.toHaveBeenCalled();
+    act(() => card().privateContext.removeAdmin(card().privateContext.admins[0].key));
+    await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
+    await act(async () => card().privateContext.run());
+    expect(githubVariables.api.updateVariable).toHaveBeenCalledWith({ login: "org", id: 1 }, "repo", "TF_VAR_ENABLE_PIM", "true", "dev");
+    expect(githubVariables.api.createVariable).not.toHaveBeenCalled();
+  } finally {
+    await unmount();
+  }
+});
+
+it("shows BreakGlassUsers' members with the signed-in user added, and the run makes only the changes picked", async () => {
+  const other = { id: "other", displayName: "Other Admin", userPrincipalName: "other@corp.com" };
+  const kept = { id: "kept", displayName: "Kept Admin", userPrincipalName: "kept@corp.com" };
+  const old = { id: "old", displayName: "Old Admin", userPrincipalName: "old@corp.com" };
+  mocks.listGroupUsers.mockResolvedValue([kept, old]);
+  mocks.isGroupMember.mockImplementation(async (_account, _groupId: string, memberId: string) => memberId === "kept" || memberId === "old");
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.breakGlassUsers.map((user) => user.id)).toEqual(["kept", "old", "me"]));
+    expect(card().privateContext.breakGlassChanges).toMatchObject({ add: [{ id: "me" }], remove: [] });
+    act(() => card().privateContext.removeAdmin(card().privateContext.admins[0].key));
+    act(() => card().privateContext.setBreakGlassUsers([kept, other]));
+    await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
+    await act(async () => card().privateContext.run());
+    expect(card().privateContext.steps.find((step) => step.id === "break-glass")).toMatchObject({ label: "Add other@corp.com to BreakGlassUsers", status: "done" });
+    expect(card().privateContext.steps.find((step) => step.id === "break-glass-remove")).toMatchObject({ label: "Remove old@corp.com from BreakGlassUsers", status: "done" });
+    expect(mocks.addGroupMember.mock.calls.filter((call) => call[1] === "id-BreakGlassUsers").map((call) => call[2])).toEqual(["other"]);
+    expect(mocks.removeGroupMember.mock.calls.map((call) => [call[1], call[2]])).toEqual([["id-BreakGlassUsers", "old"]]);
+
+    // No changes picked, no steps.
+    act(() => card().privateContext.reset());
+    act(() => card().privateContext.setBreakGlassUsers([kept, old]));
+    await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
+    await act(async () => card().privateContext.run());
+    expect(card().privateContext.steps.some((step) => step.id.startsWith("break-glass"))).toBe(false);
+    expect(mocks.removeGroupMember).toHaveBeenCalledTimes(1);
   } finally {
     await unmount();
   }

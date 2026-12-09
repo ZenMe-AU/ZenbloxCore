@@ -40,16 +40,18 @@ export type GroupRole = { directoryRole: "Global Administrator" } | { azureRole:
 export type AdminGroup = {
   name: string;
   description: string;
-  memberOf: string[]; // Parent groups.
+  memberOf: readonly string[]; // Parent groups.
   roleAssignable?: boolean; // Fixed at creation, and needed to hold a directory role.
-  roles: GroupRole[];
+  roles: readonly GroupRole[];
 };
 
 export const PRIVILEGED_GROUP = "PrivilegedAccounts" as const;
+export const BREAK_GLASS_GROUP = "BreakGlassUsers" as const;
 
 type AdminGroupsArray = readonly AdminGroup[];
 
-export const ADMIN_GROUPS: AdminGroupsArray = [
+// Kept literal so the names can be read off it.
+const GROUPS = [
   { name: "PrivilegedAccountApproved", description: "This group indicates that user has been approved to have a privileged account. This approval will be renewed during access review sessions that are run every 6 months.", memberOf: [], roles: [] },
   {
     name: PRIVILEGED_GROUP,
@@ -65,10 +67,11 @@ export const ADMIN_GROUPS: AdminGroupsArray = [
     memberOf: [],
     roles: [{ azureRole: "Owner", scope: "subscription" }],
   },
-];
+  { name: BREAK_GLASS_GROUP, description: "Emergency access (break glass) accounts", memberOf: [], roles: [] },
+] as const satisfies AdminGroupsArray;
 
-// Explicitly define the group names for type safety (must match ADMIN_GROUPS names exactly)
-export type AdminGroupName = "PrivilegedAccountApproved" | "PrivilegedAccounts" | "ResourceGroupDeployer";
+export const ADMIN_GROUPS: AdminGroupsArray = GROUPS;
+export type AdminGroupName = (typeof GROUPS)[number]["name"];
 
 export const USER_ACCOUNT_GROUPS = ["PrivilegedAccountApproved"] as const;
 export const PRIVILEGED_ACCOUNT_GROUPS = [PRIVILEGED_GROUP] as const;
@@ -81,6 +84,9 @@ export function roleLabel(role: GroupRole): string {
 // Who holds PrivilegedAccounts' Global Administrator: each adm_ account, or the group itself (role-assignable, so P1).
 export type RoleTarget = "users" | "group";
 export type LicenceState = EntraLicence | "unknown" | null; // Null while checking; "unknown" when it couldn't be read.
+
+// deployPaw reads this variable too.
+export const PIM_VARIABLE = "TF_VAR_ENABLE_PIM";
 
 export const PIM_OPTION = {
   label: "Require PIM for all privileged accounts",

@@ -25,7 +25,6 @@ import { createVariable, updateVariable } from "./api";
 import type { GithubSession } from "./api";
 import { useAzurePermissions } from "../../hooks/util/useAzurePermissions";
 import WarningNotice from "../WarningNotice";
-import Caption from "../Caption";
 // import { getApiStorageAccountName, getWebPubSubName } from "../../logic/naming"; // Deprecated: the terminal backend now only needs a sign-in to its tenant; kept for reference.
 import { useRemoteTerminal } from "../RemoteTerminal/useRemoteTerminal";
 import { useGaArtifacts } from "./useGaArtifacts";
@@ -521,11 +520,13 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
       {planAppError && <ErrorText>{planAppError}</ErrorText>}
       {planAccess && <AzureAccessCheck access={planAccess} resourceAccess errorStyle />}
       {providers && (providers.status === "unregistered" || providers.status === "error") && !managementAccess?.unregisteredProviders.length && (
-        <WarningNotice message={providers.error ?? "These Azure resource providers aren't registered yet. Terraform registers them when every plan starts, and the plan app can't, so planning is blocked until they are registered."}>
-          {!!providers.unregistered.length && <Caption>{providers.unregistered.join(", ")}</Caption>}
+        <WarningNotice
+          tone={!providers.error && providers.unregistered.length ? "info" : "warning"}
+          message={providers.error ?? "Planning needs some Azure services turned on in this subscription. To continue, click Register providers."}
+        >
           <Button
             size="small"
-            variant="outlined"
+            variant={providers.unregistered.length ? "contained" : "outlined"}
             onClick={() => void (providers.unregistered.length ? providers.register() : providers.retry())}
             disabled={providers.registering}
             aria-busy={providers.registering}
