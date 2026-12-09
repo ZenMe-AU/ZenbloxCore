@@ -35,7 +35,7 @@ import {
   repoCardId,
   type Lifecycle,
 } from "./stateMachine";
-import { AWS_SSO_ADMIN_GROUPS, AWS_SSO_SCOPES, awsRoleClaim } from "./config";
+import { AWS_SSO_ADMIN_GROUPS, AWS_SSO_SCOPES, awsRoleClaim, cardAccess } from "./config";
 
 type Precheck = "checking" | "needs-consent" | "needs-group" | "ready";
 
@@ -221,7 +221,7 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
-      permissions: { status: "partial", azure: { tokenScopes: AWS_SSO_SCOPES } },
+      permissions: { status: "partial", azure: { resourceAccess: cardAccess } },
     } satisfies SharedCard<typeof cardId>);
   }, [appStore, baseCardContext.lifecycle, baseCardContext.prerequisiteIds, baseCardContext.title, lifecycle]);
 

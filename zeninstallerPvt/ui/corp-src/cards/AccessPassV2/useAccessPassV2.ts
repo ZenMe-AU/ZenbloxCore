@@ -12,7 +12,7 @@ import {
 } from "./api";
 import { getMsal } from "../../auth/msal";
 import { checkPrerequisites } from "../../components/useBaseCard";
-import { ACCESS_PASS_SCOPES, SIGNED_IN_USER_SCOPES } from "./config";
+import { ACCESS_PASS_SCOPES, cardAccess } from "./config";
 import { getAuthMethodDeletePath, toTapErrorMessage, type AccessPassResult } from "./logic";
 import { isConsentError } from "../../logic/consent";
 import { generateRandomPassword } from "../../logic/password";
@@ -166,7 +166,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     appStore.update(cardId, {
       title: baseCardContext.title, currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
-      permissions: { status: "partial", azure: { tokenScopes: [...SIGNED_IN_USER_SCOPES, ...ACCESS_PASS_SCOPES] } },
+      permissions: { status: "partial", azure: { resourceAccess: cardAccess } },
     });
   }, [appStore, baseCardContext.title, baseCardContext.lifecycle, state.lifecycle]);
 

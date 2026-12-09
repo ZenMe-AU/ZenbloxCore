@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, type AppContext } from "../../../appContext";
 import { STORAGE_KEY, useAccessPassV2, type UseAccessPassV2 } from "../useAccessPassV2";
-import { ACCESS_PASS_SCOPES, SIGNED_IN_USER_SCOPES } from "../config";
+import { cardAccess } from "../config";
 
 const mocks = vi.hoisted(() => ({
   listAccessPassUsers: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
@@ -110,7 +110,7 @@ describe("useAccessPassV2", () => {
     expect(latest.baseCardContext.lifecycle).toBe("blocked");
     expect(mocks.listAccessPassUsers).not.toHaveBeenCalled();
     expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({
-      permissions: { status: "partial", azure: { tokenScopes: [...SIGNED_IN_USER_SCOPES, ...ACCESS_PASS_SCOPES] } },
+      permissions: { status: "partial", azure: { resourceAccess: cardAccess } },
     });
     await act(async () => login(store));
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
@@ -118,7 +118,7 @@ describe("useAccessPassV2", () => {
     expect(mocks.listAccessPassUsers).toHaveBeenCalledWith(account, "tenant-1", expect.any(AbortSignal));
     expect(store.getSnapshot().cards.access_pass_v2).toEqual({
       initialised: true, title: "Access Pass", currentBaseCardStatus: "ready", currentStatus: "ready",
-      permissions: { status: "partial", azure: { tokenScopes: [...SIGNED_IN_USER_SCOPES, ...ACCESS_PASS_SCOPES] } },
+      permissions: { status: "partial", azure: { resourceAccess: cardAccess } },
     });
   });
 
