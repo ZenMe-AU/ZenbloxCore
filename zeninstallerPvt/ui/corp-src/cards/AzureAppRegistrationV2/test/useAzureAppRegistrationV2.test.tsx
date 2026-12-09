@@ -12,6 +12,7 @@ import { azureAppRegistrationAccess } from "../config";
 import { ensureScopeConsent } from "../../../auth/msal";
 import { ROLE_READ_SCOPES } from "../../../config/azureConfig";
 import { MissingAccessError } from "../../../logic/azureAccess";
+import { collectConsentScopes } from "../../AzureLoginV2/consent";
 import { useRbacCheck } from "../useRbacCheck";
 import {
   runAppRegistration,
@@ -70,6 +71,13 @@ it("keeps the card out of loading while the name is typed, and looks it up once 
     await wait(10);
     expect(latest?.baseCardContext.lifecycle).toBe("ready");
     expect(graph.getExistingApp).toHaveBeenCalledTimes(1);
+
+    const snapshot = store.getSnapshot();
+    const published = snapshot.cards.azure_app_registration_v2;
+    expect(published?.initialised && published.permissions.azure?.resourceAccess?.appConsent)
+      .toEqual(expect.arrayContaining(ROLE_READ_SCOPES));
+    expect(collectConsentScopes(snapshot).map(({ scope }) => scope))
+      .toEqual(expect.arrayContaining(ROLE_READ_SCOPES));
 
     lifecycles.length = 0;
     for (const name of ["a", "ab", "abc"]) await act(async () => latest!.privateContext.setAppName(name));

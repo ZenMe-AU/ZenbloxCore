@@ -177,6 +177,21 @@ it("opens access prerequisites on a new gap, permits manual toggling, and collap
   expect(panelToggle("prerequisites").getAttribute("aria-expanded")).toBe("false");
 });
 
+it("distinguishes the app's Reader role from the operator's subscription access", async () => {
+  card.privateContext.rbacStatus = "missing-role";
+  card.privateContext.rbacMissingRoles = ["Reader"];
+  card.privateContext.managementAccess.status = "error";
+  card.privateContext.managementAccess.error = "Access check failed";
+  await openCard();
+  const results = container.querySelector("#azure-app-registration-v2-results")!;
+  expect(results.textContent).toContain("The app is missing");
+  expect(results.textContent).toContain("Reader");
+  expect(results.textContent).toContain("Access control (IAM)");
+  expect(results.textContent).not.toContain("Assign the roles in Microsoft Entra ID");
+  expect(container.textContent).toContain("Global Administrator and organisation consent do not grant Azure subscription access");
+  expect(container.textContent).not.toContain("Contributor or higher");
+});
+
 it("keeps unsaved results expanded and reports a real auto-save failure after a run", async () => {
   const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
   vi.mocked(card.privateContext.variables.api!.createVariable).mockRejectedValue(new Error("GitHub unavailable"));

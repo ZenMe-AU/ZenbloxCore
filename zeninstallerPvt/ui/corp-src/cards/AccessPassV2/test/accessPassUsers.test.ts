@@ -6,7 +6,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AccountInfo } from "@azure/msal-browser";
 import { getToken } from "../../../auth/msal";
-import { isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listAccessPassManagedUsers } from "../api";
+import { isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listAccessPassUsers } from "../api";
+import { ACCESS_PASS_SCOPES } from "../config";
 
 vi.mock("../../../auth/msal", () => ({ getToken: vi.fn(async () => "token") }));
 
@@ -58,68 +59,64 @@ describe("isSignedInUserInAccessPassGroup", () => {
   });
 });
 
-describe("listAccessPassManagedUsers", () => {
-  it("returns only unique second-level adm_ users who belong to the group, across pages", async () => {
-    const calls: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      const path = new URL(url).pathname;
-      const query = new URL(url).searchParams;
-      calls.push(`${path}?${query}`);
-      if (path === "/v1.0/groups") return json({ value: [{ id: "privileged" }] });
-      if (path === "/v1.0/me/directReports/microsoft.graph.user") {
-        return query.has("$skiptoken")
-          ? json({ value: [user("manager2", "manager2@example.com")] })
-          : json({ value: [user("manager1", "manager1@example.com")], "@odata.nextLink": `${graph}/me/directReports/microsoft.graph.user?$skiptoken=next` });
-      }
-      if (path === "/v1.0/users/manager1/directReports/microsoft.graph.user") {
-        return query.has("$skiptoken")
-          ? json({ value: [user("not-member", "adm_denied@example.com")] })
-          : json({
-            value: [user("z-member", "ADM_z@example.com"), user("normal", "normal@example.com")],
-            "@odata.nextLink": `${graph}/users/manager1/directReports/microsoft.graph.user?$skiptoken=next`,
-          });
-      }
-      if (path === "/v1.0/users/manager2/directReports/microsoft.graph.user") {
-        return json({ value: [user("a-member", "adm_a@example.com"), user("z-member", "ADM_z@example.com")] });
-      }
-      if (path.endsWith("/checkMemberGroups")) {
-        expect(JSON.parse(String(init?.body))).toEqual({ groupIds: ["privileged"] });
-        return json({ value: /\/users\/(a-member|z-member)\//.test(path) ? ["privileged"] : [] });
-      }
-      throw new Error(`Unexpected request ${url}`);
-    }));
-
-    await expect(listAccessPassManagedUsers(account, "PrivilegedAccounts", "tenant")).resolves.toEqual([
-      user("a-member", "adm_a@example.com"),
-      user("z-member", "ADM_z@example.com"),
-    ]);
-    expect(calls.filter((path) => path.includes("checkMemberGroups"))).toHaveLength(3);
-    expect(calls.some((path) => path.includes("/users/normal/"))).toBe(false);
-    expect(calls.some((path) => path.includes("/users/z-member/directReports"))).toBe(false);
-  });
-
+describe("Access Pass operator group lookup", () => {
   it.each([
     [{ value: [] }, "not found"],
     [{ value: [{ id: "one" }, { id: "two" }] }, "More than one"],
   ])("reports missing or ambiguous groups", async (response, message) => {
     vi.stubGlobal("fetch", vi.fn(async () => json(response)));
-    await expect(listAccessPassManagedUsers(account, "PrivilegedAccounts", "tenant")).rejects.toThrow(message);
+    await expect(isSignedInUserInAccessPassGroup(account, "PrivilegedAccounts", "tenant")).rejects.toThrow(message);
+  });
+});
+
+describe("listAccessPassUsers", () => {
+  it("lists all tenant users across pages without manager or target membership checks", async () => {
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(init?.signal).toBe(signal);
+      if (url === `${graph}/users?$select=id,displayName,userPrincipalName`) return json({
+        value: [user("z-normal", "normal@example.com"), user("a-admin", "adm_admin@example.com")],
+        "@odata.nextLink": `${graph}/users?$skiptoken=next`,
+      });
+      if (url === `${graph}/users?$skiptoken=next`) return json({
+        value: [
+          user("g-guest", "guest#EXT#@example.com"),
+          user("z-normal", "normal@example.com"),
+          { id: "fallback", userPrincipalName: "fallback@example.com" },
+        ],
+      });
+      throw new Error(`Unexpected request ${url}`);
+    });
+    const signal = new AbortController().signal;
+    vi.stubGlobal("fetch", fetch);
+    await expect(listAccessPassUsers(account, "selected-tenant", signal)).resolves.toEqual([
+      user("a-admin", "adm_admin@example.com"),
+      { id: "fallback", displayName: "fallback@example.com", userPrincipalName: "fallback@example.com" },
+      user("g-guest", "guest#EXT#@example.com"),
+      user("z-normal", "normal@example.com"),
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(getToken).toHaveBeenLastCalledWith(account, ACCESS_PASS_SCOPES, "selected-tenant");
   });
 
-  it("fails rather than returning partial results when membership cannot be checked", async () => {
+  it("fails rather than returning partial results when a later page fails", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (url.includes("/groups?")) return json({ value: [{ id: "privileged" }] });
-      if (url.includes("/me/directReports/")) return json({ value: [user("manager", "normal@example.com")] });
-      if (url.includes("/users/manager/directReports/")) return json({ value: [user("member", "adm_member@example.com")] });
+      if (!url.includes("$skiptoken")) return json({ value: [user("normal", "normal@example.com")], "@odata.nextLink": `${graph}/users?$skiptoken=next` });
       return json({ error: "denied" }, 403);
     }));
-    await expect(listAccessPassManagedUsers(account, "PrivilegedAccounts", "tenant")).rejects.toThrow("403");
+    await expect(listAccessPassUsers(account, "tenant")).rejects.toThrow("403");
   });
 
   it("rejects pagination links outside Graph", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.includes("/groups?")
-      ? json({ value: [{ id: "privileged" }] })
-      : json({ value: [], "@odata.nextLink": "https://example.com/steal-token" })));
-    await expect(listAccessPassManagedUsers(account, "PrivilegedAccounts", "tenant")).rejects.toThrow("unexpected direct reports URL");
+    const fetch = vi.fn(async () => json({ value: [], "@odata.nextLink": "https://example.com/steal-token" }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(listAccessPassUsers(account, "tenant")).rejects.toThrow("unexpected user list URL");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("distinguishes an empty tenant from an invalid user list", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(json({ value: [] })).mockResolvedValueOnce(json({}));
+    vi.stubGlobal("fetch", fetch);
+    await expect(listAccessPassUsers(account, "tenant")).resolves.toEqual([]);
+    await expect(listAccessPassUsers(account, "tenant")).rejects.toThrow("invalid user list");
   });
 });

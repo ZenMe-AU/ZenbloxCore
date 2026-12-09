@@ -4,10 +4,10 @@
  */
 
 import type { ArmRole, CardResourceAccessRequest } from "../../types";
-import { APP_SCOPES, readWrite } from "../../config/azureConfig";
+import { APP_SCOPES, ROLE_READ_SCOPES, readWrite } from "../../config/azureConfig";
 
 const RESOURCE_PROVIDERS = [] as const;
-const APP_CONSENT = APP_SCOPES;
+const APP_CONSENT = [...APP_SCOPES, ...ROLE_READ_SCOPES];
 const ARM_ROLES = [
   {
     scope: "subscription" as const,

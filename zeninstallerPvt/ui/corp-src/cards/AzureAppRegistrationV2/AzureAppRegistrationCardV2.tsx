@@ -71,7 +71,7 @@ function useActionState(baseCardContext: UseAzureAppRegistrationV2["baseCardCont
   const spNotFound = rbacStatus === "sp-not-found";
   const rbacMissing = rbacStatus === "missing-role";
   const varHasAny = AZURE_APP_KEYS.some((key) => !!variables.values[key]);
-  
+
   return {
     done,
     spNotFound,
@@ -141,7 +141,7 @@ function ResultsPanel({ baseCardContext, privateContext }: UseAzureAppRegistrati
     <CollapsiblePanel label="Results" id="azure-app-registration-v2-results" open={panel.open} onToggle={() => setPanel((value) => ({ ...value, open: !value.open }))}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         {spNotFound && <Warning>This app registration doesn't exist in the selected tenant — create a new one.</Warning>}
-        {rbacMissing && <Warning>Missing on the selected subscription: <b>{rbacMissingRoles.join(", ") || "access"}</b>. Assign the roles in Microsoft Entra ID or activate them in PIM, then re-run to grant the app these permissions.</Warning>}
+        {rbacMissing && <Warning>The app is missing <b>{rbacMissingRoles.join(", ") || "access"}</b> on the selected subscription. Re-run this card to assign it.</Warning>}
         {planClientIdMismatch && <Warning>AZURE_PLAN_CLIENT_ID doesn't match AZURE_CLIENT_ID — re-run to bring it back in sync.</Warning>}
         {!privateContext.running && rbacError && <ErrorText>Failed to verify access roles — check your permissions and try again.</ErrorText>}
         {variables.error && <ErrorText>Couldn't load the saved GitHub variables. Refresh to try again.</ErrorText>}
@@ -190,7 +190,7 @@ function ActionContent({ baseCardContext, privateContext }: UseAzureAppRegistrat
             {rbacMissing ? "Re-run to assign Reader access on this subscription" : done ? "Re-run app registration" : "Create app registration"}
           </Button>
           {managementAccess.status === "error" && (
-            <WarningNotice message="Insufficient permissions to continue. You need Contributor or higher role on the selected subscription to create app registrations." />
+            <WarningNotice message="Couldn't verify the required access. Assigning Reader to the app requires permission to manage role assignments on the selected subscription, such as Owner, User Access Administrator or Role Based Access Control Administrator. Global Administrator and organisation consent do not grant Azure subscription access. Check the prerequisites above, then recheck." />
           )}
           {varHasAny && !done && !rbacMissing && !spNotFound && (
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>

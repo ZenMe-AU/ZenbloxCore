@@ -13,7 +13,7 @@ import type { AppContext, SharedCard } from "../../appContext";
 import { useCardAppContext } from "../../components/useBaseCard";
 import type { AzureAccount, AzureTenant } from "../../types";
 import { findIgnoreCase } from "../../logic/search";
-import { checkConsent, collectConsentScopes, CONSENT_READ_SCOPE, type ConsentResult, type ConsentScope } from "./consent";
+import { checkConsent, collectConsentScopes, type ConsentResult, type ConsentScope } from "./consent";
 import {
   cardId,
   getBaseCardContext,
@@ -345,7 +345,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
     retry: false,
     queryFn: async () => {
       try {
-        return await checkConsent(account!, tenantId!, AZURE_CLIENT_ID!, consentScopes);
+        return await checkConsent(account!, tenantId!, consentScopes);
       } catch (error) {
         console.error("Azure consent check failed:", error);
         throw error;
@@ -356,7 +356,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   const consentError = consentListing.error ?? consentRequestError ?? (consentQuery.isError ? "Couldn't check Azure consent. Check your sign-in and try again." : null);
   const consentGranted = !!tenantId && !consentQuery.isFetching && !consentError
     && consentScopes.length > 0 && consentResults.length === consentScopes.length
-    && consentResults.every((result, index) => result.scope.scope === consentScopes[index].scope && result.organisation === "granted");
+    && consentResults.every((result, index) => result.scope.scope === consentScopes[index].scope && result.user === "available");
   // Project immediately so stale consent never unlocks dependent cards while the reducer catches up.
   const projectedState = tenantId && consentGranted !== (state.lifecycle === "consent-granted")
     ? reducer(state, { type: consentGranted ? "consent-granted" : "consent-unconfirmed" })
@@ -428,7 +428,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       title: baseCardContext.title,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: projectedState.lifecycle,
-      permissions: { status: "partial", azure: { tokenScopes: [...LOGIN_SCOPES, ...ARM_SCOPES, CONSENT_READ_SCOPE] } },
+      permissions: { status: "partial", azure: { tokenScopes: [...LOGIN_SCOPES, ...ARM_SCOPES] } },
       azureAccount: account ? {
         homeAccountId: account.homeAccountId,
         environment: account.environment,

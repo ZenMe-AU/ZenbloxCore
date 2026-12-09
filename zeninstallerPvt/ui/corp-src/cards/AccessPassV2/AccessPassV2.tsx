@@ -33,14 +33,14 @@ function Intro() {
 
 export function CardContentMain({ baseCardContext, privateContext }: UseAccessPassV2) {
   const {
-    managerUsers, managerUsersError, currentPage, pageInput, totalPages, visiblePages, selectedUserId, confirmationUserId,
+    users, usersError, currentPage, pageInput, totalPages, visiblePages, selectedUserId, confirmationUserId,
     photoIdConfirmed, passes, completed, cardCompleted, steps, running, error, consentRequired,
     membership, membershipError, retryMembershipCheck,
     dispatch, canCreate, canConfirmUser, canMarkCardComplete, markCardComplete, confirmUser, createPass, requestAccessPassConsent, refresh, goToPage,
   } = privateContext;
   const loginCard = privateContext.appContext.cards.azure_login_v2;
   const actorUserPrincipalName = loginCard?.initialised ? loginCard.azureAccount?.username : undefined;
-  const pagedUsers = managerUsers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pagedUsers = users.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   if (membership !== "member") {
     const isConsentNeeded = membershipError?.toLowerCase().includes("consent");
     return (
@@ -65,10 +65,10 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
       <Intro />
-      {(error || managerUsersError) && <ErrorText>{error || managerUsersError}</ErrorText>}
+      {(error || usersError) && <ErrorText>{error || usersError}</ErrorText>}
       <Box sx={{ display: "flex", gap: 1 }}>
         <Button variant="text" onClick={refresh} disabled={running || !privateContext.identityKey}>Refresh users</Button>
-        {(consentRequired || managerUsersError?.toLowerCase().includes("consent")) && (
+        {(consentRequired || usersError?.toLowerCase().includes("consent")) && (
           <Button variant="text" onClick={() => void requestAccessPassConsent()} disabled={running}>Grant consent</Button>
         )}
         {baseCardContext.lifecycle === "error" && <Button onClick={() => dispatch({ type: "reset" })}>Try again</Button>}
@@ -78,12 +78,12 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
         px: 2, py: 1.5, display: "flex", flexDirection: "column", gap: 1.25,
       }}>
         <Typography variant="sectionLabel">Select Entra account</Typography>
-        {managerUsers.length === 0 && !managerUsersError && (
+        {users.length === 0 && !usersError && (
           <Typography color="text.secondary" role="status">
-            No eligible accounts were found: normal accounts must be internal members one management level below you, and adm_ accounts two levels below and in PrivilegedAccounts. Check the tenant, management relationships, and admin group membership.
+            No users were found in the selected tenant.
           </Typography>
         )}
-        {managerUsers.length > 0 && (
+        {users.length > 0 && (
           <TableContainer sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, backgroundColor: "background.paper", overflowX: "auto" }}>
             <Table size="small" sx={{ minWidth: 640 }}>
               <TableHead>

@@ -206,19 +206,19 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
           </Box>
           {(currentState === "tenant-confirmed" || currentState === "consent-granted") && (
             currentState === "consent-granted" ? (
-              <StatusText>✓ Organisation consent granted</StatusText>
+              <StatusText>✓ Consent granted</StatusText>
             ) : (
               <Box component="section" aria-label="Azure app consent" sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
                 <Typography variant="sectionLabel">Azure app consent</Typography>
                 <Typography>
-                  Please provide consent on behalf of your organisation by clicking the button below. This allow the app to request the needed delegated permissions when required.
+                  Grant the app the permissions it needs for your signed-in account. Consent for your account is sufficient; you do not need to grant consent on behalf of your organisation. Microsoft may still require administrator approval for some permissions.
                 </Typography>
 
                 {consentChecking && <StatusText>Checking consent...</StatusText>}
                 {consentError && <ErrorText>{consentError}</ErrorText>}
 
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-                  <Button variant="contained" size="small" onClick={() => void requestConsent()} disabled={consentBusy || consentChecking || consentScopes.length === 0 || (consentResults.length > 0 && consentResults.every((r) => r.organisation === "granted"))}>
+                  <Button variant="contained" size="small" onClick={() => void requestConsent()} disabled={consentBusy || consentChecking || consentScopes.length === 0 || (consentResults.length > 0 && consentResults.every((r) => r.user === "available"))}>
                     Grant consent
                   </Button>
                 </Box>

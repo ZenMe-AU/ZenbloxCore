@@ -12,7 +12,7 @@ import { checkPrerequisites } from "../../../components/useBaseCard";
 import type { Lifecycle } from "../stateMachine";
 import { useAzureLoginV2, type UseAzureLoginV2 } from "../useAzureLoginV2";
 import type { AzureAccount } from "../../../types";
-import { CONSENT_READ_SCOPE, type ConsentScope } from "../consent";
+import type { ConsentResult, ConsentScope } from "../consent";
 
 const { msalMocks } = vi.hoisted(() => ({
   msalMocks: { getMsal: vi.fn(), getToken: vi.fn(), listTenants: vi.fn(), checkConsent: vi.fn() },
@@ -127,13 +127,13 @@ describe("useAzureLoginV2", () => {
     await act(async () => card.latest.privateContext.selectTenant("tenant-1"));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(store.getSnapshot().cards.azure_login_v2).toMatchObject({
-      permissions: { status: "partial", azure: { tokenScopes: ["login.scope", "arm.scope", CONSENT_READ_SCOPE] } },
+      permissions: { status: "partial", azure: { tokenScopes: ["login.scope", "arm.scope"] } },
     });
     expect(card.latest.privateContext.consentScopes).toEqual(expect.arrayContaining([
       expect.objectContaining({ scope: "https://graph.microsoft.com/User.Read" }),
       expect.objectContaining({ scope: "https://storage.azure.com/user_impersonation" }),
     ]));
-    expect(msalMocks.checkConsent).toHaveBeenLastCalledWith(homeAccount, "tenant-1", "client-id", expect.arrayContaining([
+    expect(msalMocks.checkConsent).toHaveBeenLastCalledWith(homeAccount, "tenant-1", expect.arrayContaining([
       expect.objectContaining({ scope: "https://graph.microsoft.com/User.Read" }),
     ]));
 
@@ -150,7 +150,7 @@ describe("useAzureLoginV2", () => {
     expect(card.latest.privateContext.consentScopes).toEqual(expect.arrayContaining([
       expect.objectContaining({ scope: "https://graph.microsoft.com/Group.Read.All" }),
     ]));
-    expect(msalMocks.checkConsent).toHaveBeenLastCalledWith(homeAccount, "tenant-1", "client-id", expect.arrayContaining([
+    expect(msalMocks.checkConsent).toHaveBeenLastCalledWith(homeAccount, "tenant-1", expect.arrayContaining([
       expect.objectContaining({ scope: "https://graph.microsoft.com/Group.Read.All" }),
     ]));
 
@@ -164,7 +164,7 @@ describe("useAzureLoginV2", () => {
     await act(async () => card.latest.privateContext.requestConsent());
     expect(msal.acquireTokenRedirect).toHaveBeenLastCalledWith(expect.objectContaining({
       account: homeAccount, authority: "https://login.microsoftonline.com/tenant-1", prompt: "consent",
-      scopes: expect.arrayContaining(["https://graph.microsoft.com/User.Read", "https://graph.microsoft.com/Group.Read.All", CONSENT_READ_SCOPE]),
+      scopes: expect.arrayContaining(["https://graph.microsoft.com/User.Read", "https://graph.microsoft.com/Group.Read.All"]),
       extraScopesToConsent: ["https://storage.azure.com/user_impersonation"],
     }));
     const request = msal.acquireTokenRedirect.mock.calls.at(-1)?.[0];
@@ -203,7 +203,7 @@ describe("useAzureLoginV2", () => {
     expect(store.getSnapshot().cards.azure_login_v2).toEqual({
       initialised: true, title: "Azure Login", currentBaseCardStatus: "action", currentStatus: "selecting-tenant", azureTenantId: null,
       azureAccount: { homeAccountId: "home", environment: "login.microsoftonline.com", tenantId: "tenant-home", localAccountId: "local", username: "org@example.com" },
-      permissions: { status: "partial", azure: { tokenScopes: ["login.scope", "arm.scope", CONSENT_READ_SCOPE] } },
+      permissions: { status: "partial", azure: { tokenScopes: ["login.scope", "arm.scope"] } },
     });
     expect(checkPrerequisites(store.getSnapshot(), downstream)).toEqual(["azure_login_v2"]);
 
@@ -229,12 +229,12 @@ describe("useAzureLoginV2", () => {
     expect(card.history).toEqual(["loading", "selecting-tenant", "confirming-tenant", "tenant-confirmed", "signed-out"]);
   });
 
-  it("completes only while all current tenant scopes have verified organisation consent", async () => {
+  it("accepts user-specific consent only while every current tenant scope is available", async () => {
     const msal = createMsal([homeAccount]);
     msalMocks.getMsal.mockResolvedValue(msal);
-    let organisation: "missing" | "unverified" | "granted" = "missing";
-    msalMocks.checkConsent.mockImplementation(async (_account: AzureAccount, _tenant: string, _client: string, scopes: ConsentScope[]) =>
-      scopes.map((scope) => ({ scope, user: "available", organisation })),
+    let user: ConsentResult["user"] = "consent-required";
+    msalMocks.checkConsent.mockImplementation(async (_account: AzureAccount, _tenant: string, scopes: ConsentScope[]) =>
+      scopes.map((scope, index) => ({ scope, user: index === scopes.length - 1 ? user : "available" })),
     );
     const store = createAppContext();
     const card = await renderCard(store);
@@ -244,17 +244,17 @@ describe("useAzureLoginV2", () => {
     expect(card.latest.baseCardContext.lifecycle).toBe("action");
     expect(checkPrerequisites(store.getSnapshot(), downstream)).toEqual(["azure_login_v2"]);
 
-    organisation = "granted";
+    user = "available";
     await act(async () => card.latest.privateContext.recheckConsent());
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(card.latest.baseCardContext).toMatchObject({ lifecycle: "complete", stateMachine: { currentState: "consent-granted" } });
     expect(checkPrerequisites(store.getSnapshot(), downstream)).toEqual([]);
 
-    organisation = "unverified";
+    user = "interaction-required";
     const pending = deferred();
-    msalMocks.checkConsent.mockImplementationOnce(async (_account: AzureAccount, _tenant: string, _client: string, scopes: ConsentScope[]) => {
+    msalMocks.checkConsent.mockImplementationOnce(async (_account: AzureAccount, _tenant: string, scopes: ConsentScope[]) => {
       await pending.promise;
-      return scopes.map((scope) => ({ scope, user: "available", organisation }));
+      return scopes.map((scope) => ({ scope, user }));
     });
     await act(async () => card.latest.privateContext.recheckConsent());
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -264,12 +264,12 @@ describe("useAzureLoginV2", () => {
     expect(card.latest.baseCardContext.lifecycle).toBe("action");
     expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("tenant-confirmed");
 
-    organisation = "granted";
+    user = "available";
     await act(async () => card.latest.privateContext.recheckConsent());
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(card.latest.baseCardContext.lifecycle).toBe("complete");
 
-    organisation = "missing";
+    user = "consent-required";
     await act(async () => store.update("access_pass_v2", {
       title: "Access Pass", currentBaseCardStatus: "ready", currentStatus: "ready",
       permissions: { status: "partial", azure: { tokenScopes: ["https://graph.microsoft.com/Group.Read.All"] } },
@@ -281,14 +281,14 @@ describe("useAzureLoginV2", () => {
     await act(async () => card.latest.privateContext.selectTenant("tenant-2"));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(card.latest.baseCardContext.lifecycle).toBe("action");
-    expect(msalMocks.checkConsent).toHaveBeenLastCalledWith(homeAccount, "tenant-2", "client-id", expect.any(Array));
+    expect(msalMocks.checkConsent).toHaveBeenLastCalledWith(homeAccount, "tenant-2", expect.any(Array));
   });
 
   it("rechecks consent after each tenant confirmation, even for the same tenant", async () => {
     const msal = createMsal([homeAccount]);
     msalMocks.getMsal.mockResolvedValue(msal);
-    msalMocks.checkConsent.mockImplementation(async (_account: AzureAccount, _tenant: string, _client: string, scopes: ConsentScope[]) =>
-      scopes.map((scope) => ({ scope, user: "available", organisation: "granted" })),
+    msalMocks.checkConsent.mockImplementation(async (_account: AzureAccount, _tenant: string, scopes: ConsentScope[]) =>
+      scopes.map((scope) => ({ scope, user: "available" })),
     );
     const store = createAppContext();
     const card = await renderCard(store);
@@ -301,9 +301,9 @@ describe("useAzureLoginV2", () => {
     const confirmation = deferred();
     const consentCheck = deferred();
     msal.acquireTokenSilent.mockReturnValueOnce(confirmation.promise);
-    msalMocks.checkConsent.mockImplementationOnce(async (_account: AzureAccount, _tenant: string, _client: string, scopes: ConsentScope[]) => {
+    msalMocks.checkConsent.mockImplementationOnce(async (_account: AzureAccount, _tenant: string, scopes: ConsentScope[]) => {
       await consentCheck.promise;
-      return scopes.map((scope) => ({ scope, user: "available", organisation: "missing" }));
+      return scopes.map((scope) => ({ scope, user: "consent-required" }));
     });
     await act(async () => card.latest.privateContext.selectTenant("tenant-1"));
     expect(card.latest.baseCardContext.lifecycle).toBe("commit");

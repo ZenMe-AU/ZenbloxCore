@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AppContext } from "../../appContext";
 import {
   createTemporaryAccessPassForUser, deleteUserAuthenticationMethod, ensureTemporaryAccessPassEnabled,
-  isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listUserAuthenticationMethods, listAccessPassManagedUsers, resetUserPassword,
+  isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listUserAuthenticationMethods, listAccessPassUsers, resetUserPassword,
 } from "./api";
 import { getMsal } from "../../auth/msal";
 import { checkPrerequisites } from "../../components/useBaseCard";
@@ -71,9 +71,9 @@ export interface UseAccessPassV2 {
   privateContext: typeof initialState.privateContext & {
     appContext: ReturnType<AppContext["getSnapshot"]>;
     dispatch: Dispatch<Event>;
-    managerUsers: Awaited<ReturnType<typeof listAccessPassManagedUsers>>;
-    managerUsersLoading: boolean;
-    managerUsersError: string | null;
+    users: Awaited<ReturnType<typeof listAccessPassUsers>>;
+    usersLoading: boolean;
+    usersError: string | null;
     running: boolean;
     canCreate: boolean;
     canConfirmUser: boolean;
@@ -128,23 +128,23 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     : stateCardContext;
 
   const usersQuery = useQuery({
-    queryKey: [cardId, "managed-users", identityKey],
+    queryKey: [cardId, "users", identityKey],
     enabled: !!readyIdentity && authorised,
     retry: false,
     queryFn: async ({ signal }) => {
-      if (!readyIdentity) throw new Error("Sign in to Azure before loading managed users");
-      const users = await listAccessPassManagedUsers(readyIdentity.account, PRIVILEGED_GROUP, readyIdentity.tenantId, signal);
+      if (!readyIdentity) throw new Error("Sign in to Azure before loading users");
+      const users = await listAccessPassUsers(readyIdentity.account, readyIdentity.tenantId, signal);
       signal.throwIfAborted();
       return users;
     },
   });
-  const managerUsers = readyIdentity && authorised && !usersQuery.isError ? usersQuery.data ?? [] : [];
-  const managerUsersError = readyIdentity && authorised && usersQuery.error ? toTapErrorMessage(usersQuery.error, "users") : null;
+  const users = readyIdentity && authorised && !usersQuery.isError ? usersQuery.data ?? [] : [];
+  const usersError = readyIdentity && authorised && usersQuery.error ? toTapErrorMessage(usersQuery.error, "users") : null;
   if (readyIdentity && authorised && state.lifecycle === "loading" && !usersQuery.isPending && !usersQuery.isFetching) {
-    dispatch({ type: "checked", error: managerUsersError, consentRequired: !!usersQuery.error && isConsentError(usersQuery.error.message) });
+    dispatch({ type: "checked", error: usersError, consentRequired: !!usersQuery.error && isConsentError(usersQuery.error.message) });
   }
 
-  const totalPages = Math.max(1, Math.ceil(managerUsers.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(users.length / PAGE_SIZE));
   if (state.privateContext.currentPage > totalPages) dispatch({ type: "page", page: totalPages, totalPages });
   const startPage = Math.max(1, Math.min(state.privateContext.currentPage - 2, totalPages - 4));
   const visiblePages = Array.from({ length: Math.min(5, totalPages) }, (_, index) => startPage + index);
@@ -176,16 +176,16 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     dispatch({ type: "ui-error", error: message });
   };
   const confirmUser = (userId: string) => {
-    if (!authorised || !canTransition(state, "confirming") || managerUsersError || usersQuery.isFetching || !managerUsers.some((user) => user.id === userId)) {
-      reportUiError(new Error("Complete Azure login and select a managed user before creating an access pass"));
+    if (!authorised || !canTransition(state, "confirming") || usersError || usersQuery.isFetching || !users.some((user) => user.id === userId)) {
+      reportUiError(new Error("Complete Azure login and select a user before creating an access pass"));
       return;
     }
     dispatch({ type: "confirm-user", userId });
   };
   const createPass = async () => {
-    if (runRef.current || completionRef.current || !readyIdentity || !authorised || managerUsersError || usersQuery.isFetching || !canTransition(state, "policy")
-      || !managerUsers.some((user) => user.id === state.privateContext.selectedUserId)) {
-      reportUiError(new Error("Verify the selected managed user's photo ID before creating an access pass"));
+    if (runRef.current || completionRef.current || !readyIdentity || !authorised || usersError || usersQuery.isFetching || !canTransition(state, "policy")
+      || !users.some((user) => user.id === state.privateContext.selectedUserId)) {
+      reportUiError(new Error("Verify the selected user's photo ID before creating an access pass"));
       return;
     }
     const run = { identityKey: readyIdentity.key };
@@ -306,10 +306,10 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
   return {
     baseCardContext,
     privateContext: {
-      ...state.privateContext, passes: authorised ? state.privateContext.passes : {}, appContext, dispatch, managerUsers,
-      managerUsersLoading: !!readyIdentity && usersQuery.isPending, managerUsersError,
-      running: isRunning(state.lifecycle), canCreate: authorised && canTransition(state, "policy") && managerUsers.length > 0 && !managerUsersError && !usersQuery.isFetching,
-      canConfirmUser: authorised && canTransition(state, "confirming") && managerUsers.length > 0 && !managerUsersError && !usersQuery.isFetching,
+      ...state.privateContext, passes: authorised ? state.privateContext.passes : {}, appContext, dispatch, users,
+      usersLoading: !!readyIdentity && usersQuery.isPending, usersError,
+      running: isRunning(state.lifecycle), canCreate: authorised && canTransition(state, "policy") && users.length > 0 && !usersError && !usersQuery.isFetching,
+      canConfirmUser: authorised && canTransition(state, "confirming") && users.length > 0 && !usersError && !usersQuery.isFetching,
       canMarkCardComplete, markCardComplete, membershipError,
       retryMembershipCheck: () => {
         if (!readyIdentity) { reportUiError(new Error("Sign in with Azure login 2 before checking membership")); return; }

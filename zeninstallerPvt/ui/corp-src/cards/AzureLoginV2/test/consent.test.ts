@@ -5,10 +5,9 @@
 
 import { InteractionRequiredAuthError } from "@azure/msal-browser";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AzureHttpError } from "../../../api/azureFetch";
 import { createAppContext } from "../../../appContext";
 import type { AzureAccount } from "../../../types";
-import { checkConsent, collectConsentScopes, CONSENT_READ_SCOPE } from "../consent";
+import { checkConsent, collectConsentScopes } from "../consent";
 
 const mocks = vi.hoisted(() => ({ getToken: vi.fn(), azFetch: vi.fn() }));
 vi.mock("../../../auth/msal", () => ({ getToken: mocks.getToken }));
@@ -18,7 +17,6 @@ vi.mock("../../../api/azureFetch", async (importOriginal) => ({
 }));
 
 const account = { homeAccountId: "home", tenantId: "tenant", environment: "login.microsoftonline.com", localAccountId: "local", username: "test@example.com" } as AzureAccount;
-const clientId = "11111111-1111-1111-1111-111111111111";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -47,69 +45,32 @@ it("collects and deduplicates delegated scopes without including OIDC or pipelin
   ]);
 });
 
-it("checks each user scope and only counts tenant-wide grants for the matching resource, including later pages", async () => {
+it("checks each requested scope for the selected user and tenant without inspecting organisation grants", async () => {
   const scopes = [
     { resource: "https://graph.microsoft.com", name: "User.Read", scope: "https://graph.microsoft.com/User.Read" },
     { resource: "https://storage.azure.com", name: "user_impersonation", scope: "https://storage.azure.com/user_impersonation" },
   ];
-  mocks.getToken.mockImplementation(async (_account, requested: string[]) => {
-    if (requested[0] === scopes[1].scope) throw new InteractionRequiredAuthError("consent_required", "consent required");
-    return "token";
-  });
-  mocks.azFetch.mockImplementation(async (_token, _base, path: string) => {
-    if (path.includes("00000003-0000")) return { id: "graph" };
-    if (path.includes("e406a681")) return { id: "storage" };
-    if (path.includes("skiptoken")) return { value: [{ consentType: "AllPrincipals", resourceId: "storage", scope: "different" }] };
-    return {
-      value: [
-        { consentType: "Principal", resourceId: "storage", scope: "user_impersonation" },
-        { consentType: "AllPrincipals", resourceId: "graph", scope: "User.Read" },
-      ],
-      "@odata.nextLink": "https://graph.microsoft.com/v1.0/servicePrincipals/test/oauth2PermissionGrants?$skiptoken=next",
-    };
-  });
-  expect(await checkConsent(account, "tenant", clientId, scopes)).toEqual([
-    { scope: scopes[0], user: "available", organisation: "granted" },
-    { scope: scopes[1], user: "consent-required", organisation: "missing" },
+  expect(await checkConsent(account, "selected-tenant", scopes)).toEqual([
+    { scope: scopes[0], user: "available" },
+    { scope: scopes[1], user: "available" },
   ]);
-  expect(mocks.getToken).toHaveBeenCalledWith(account, [CONSENT_READ_SCOPE], "tenant");
-});
-
-it("marks unavailable organisation consent as unverified and surfaces unexpected Graph errors", async () => {
-  const scope = { resource: "https://graph.microsoft.com", name: "User.Read", scope: "https://graph.microsoft.com/User.Read" };
-  mocks.getToken.mockImplementation(async (_account, requested: string[]) => {
-    if (requested[0] === CONSENT_READ_SCOPE) throw new InteractionRequiredAuthError("consent_required", "consent required");
-    return "token";
-  });
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-  expect(await checkConsent(account, "tenant", clientId, [scope])).toEqual([{ scope, user: "available", organisation: "unverified" }]);
+  expect(mocks.getToken.mock.calls).toEqual(scopes.map(({ scope }) => [account, [scope], "selected-tenant"]));
   expect(mocks.azFetch).not.toHaveBeenCalled();
-  mocks.getToken.mockResolvedValue("token");
-  mocks.azFetch.mockRejectedValueOnce(new AzureHttpError(403, "denied"));
-  expect(await checkConsent(account, "tenant", clientId, [scope])).toEqual([{ scope, user: "available", organisation: "unverified" }]);
-  mocks.azFetch.mockRejectedValueOnce(new AzureHttpError(500, "server error"));
-  await expect(checkConsent(account, "tenant", clientId, [scope])).rejects.toThrow("server error");
 });
 
-it("rejects untrusted pagination and malformed grant responses", async () => {
+it.each([
+  [new InteractionRequiredAuthError("consent_required", "consent required"), "consent-required"],
+  [new InteractionRequiredAuthError("invalid_grant", undefined, "AADSTS65001", "consent_required"), "consent-required"],
+  [new InteractionRequiredAuthError("interaction_required", "interaction required"), "interaction-required"],
+])("distinguishes missing consent from other interaction requirements (%s)", async (error, expected) => {
   const scope = { resource: "https://graph.microsoft.com", name: "User.Read", scope: "https://graph.microsoft.com/User.Read" };
-  mocks.azFetch.mockResolvedValueOnce({ id: "graph" }).mockResolvedValueOnce({
-    value: [], "@odata.nextLink": "https://example.com/v1.0/next",
-  });
-  await expect(checkConsent(account, "tenant", clientId, [scope])).rejects.toThrow("Invalid delegated consent pagination URL");
-  mocks.azFetch.mockResolvedValueOnce({ id: "graph" }).mockResolvedValueOnce({ value: [{ consentType: "AllPrincipals" }] });
-  await expect(checkConsent(account, "tenant", clientId, [scope])).rejects.toThrow("Invalid delegated consent grant");
+  mocks.getToken.mockRejectedValue(error);
+  expect(await checkConsent(account, "tenant", [scope])).toEqual([{ scope, user: expected }]);
+  expect(mocks.azFetch).not.toHaveBeenCalled();
 });
 
-it("keeps other interaction requirements and unsupported resources distinct from missing consent", async () => {
-  const scope = { resource: "https://example.com", name: "read", scope: "https://example.com/read" };
-  mocks.getToken.mockImplementation(async (_account, requested: string[]) => {
-    if (requested[0] === scope.scope) throw new InteractionRequiredAuthError("interaction_required", "interaction required");
-    return "token";
-  });
-  mocks.azFetch.mockResolvedValue({ value: [] });
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-  expect(await checkConsent(account, "tenant", clientId, [scope])).toEqual([
-    { scope, user: "interaction-required", organisation: "unverified" },
-  ]);
+it("surfaces unexpected token errors instead of treating them as consent", async () => {
+  const scope = { resource: "https://graph.microsoft.com", name: "User.Read", scope: "https://graph.microsoft.com/User.Read" };
+  mocks.getToken.mockRejectedValueOnce(new Error("network unavailable"));
+  await expect(checkConsent(account, "tenant", [scope])).rejects.toThrow("network unavailable");
 });
