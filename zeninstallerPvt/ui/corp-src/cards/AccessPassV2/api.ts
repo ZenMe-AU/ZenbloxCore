@@ -77,7 +77,7 @@ export async function isSignedInUserInAccessPassGroup(account: AzureAccount, gro
 }
 
 // Access Pass V2 lists privileged accounts managed by the signed-in user's direct reports.
-export async function listSecondLevelPrivilegedUsers(account: AzureAccount, groupName: string, overrideTenantId?: string, signal?: AbortSignal): Promise<EntraUser[]> {
+export async function listAccessPassManagedUsers(account: AzureAccount, groupName: string, overrideTenantId?: string, signal?: AbortSignal): Promise<EntraUser[]> {
   const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
   signal?.throwIfAborted();
   const groupId = await getUniqueAccessPassGroupId(token, groupName, signal);

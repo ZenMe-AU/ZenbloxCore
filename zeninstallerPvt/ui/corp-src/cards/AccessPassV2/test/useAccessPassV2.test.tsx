@@ -12,7 +12,7 @@ import { STORAGE_KEY, useAccessPassV2, type UseAccessPassV2 } from "../useAccess
 import { ACCESS_PASS_SCOPES, SIGNED_IN_USER_SCOPES } from "../config";
 
 const mocks = vi.hoisted(() => ({
-  listSecondLevelPrivilegedUsers: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
+  listAccessPassManagedUsers: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
   resetUserPassword: vi.fn(), deleteUserAuthenticationMethod: vi.fn(), createTemporaryAccessPassForUser: vi.fn(),
   temporaryAccessPassMethodExists: vi.fn(), getMsal: vi.fn(), generateRandomPassword: vi.fn(),
   isSignedInUserInAccessPassGroup: vi.fn(), isSignedInUserInternalMember: vi.fn(),
@@ -33,7 +33,7 @@ function deferred<T>() {
 }
 async function waitFor(assertion: () => void) {
   const start = Date.now();
-  for (;;) {
+  for (; ;) {
     try { assertion(); return; } catch (error) {
       if (Date.now() - start > 3000) throw error;
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -48,8 +48,8 @@ describe("useAccessPassV2", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     localStorage.clear();
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    mocks.listSecondLevelPrivilegedUsers.mockResolvedValue([{ id: "user-1", displayName: "Test User", userPrincipalName: "adm_test@example.com" }]);
+    vi.spyOn(console, "error").mockImplementation(() => { });
+    mocks.listAccessPassManagedUsers.mockResolvedValue([{ id: "user-1", displayName: "Test User", userPrincipalName: "adm_test@example.com" }]);
     mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(true);
     mocks.isSignedInUserInternalMember.mockResolvedValue(true);
     mocks.ensureTemporaryAccessPassEnabled.mockResolvedValue(false);
@@ -88,21 +88,21 @@ describe("useAccessPassV2", () => {
     await render(store);
     expect(Object.keys(latest)).toEqual(["baseCardContext", "privateContext"]);
     expect(latest.baseCardContext.lifecycle).toBe("blocked");
-    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
+    expect(mocks.listAccessPassManagedUsers).not.toHaveBeenCalled();
     expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({
       permissions: { status: "partial", azure: { tokenScopes: [...SIGNED_IN_USER_SCOPES, ...ACCESS_PASS_SCOPES] } },
     });
     await act(async () => login(store));
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
     expect(latest.privateContext.managerUsers).toHaveLength(1);
-    expect(mocks.listSecondLevelPrivilegedUsers).toHaveBeenCalledWith(account, "PrivilegedAccounts", "tenant-1", expect.any(AbortSignal));
+    expect(mocks.listAccessPassManagedUsers).toHaveBeenCalledWith(account, "PrivilegedAccounts", "tenant-1", expect.any(AbortSignal));
     expect(store.getSnapshot().cards.access_pass_v2).toEqual({
       initialised: true, title: "Access Pass", currentBaseCardStatus: "ready", currentStatus: "ready",
       permissions: { status: "partial", azure: { tokenScopes: [...SIGNED_IN_USER_SCOPES, ...ACCESS_PASS_SCOPES] } },
     });
   });
 
-  it("gates creation on photo ID, runs the ordered workflow and persists only V2 state", async () => {
+  it("gates creation on photo ID, runs the ordered workflow and stores only card completion", async () => {
     const store = createAppContext();
     login(store);
     await render(store);
@@ -122,10 +122,22 @@ describe("useAccessPassV2", () => {
     expect(mocks.generateRandomPassword).toHaveBeenCalledWith(30);
     expect(mocks.deleteUserAuthenticationMethod.mock.invocationCallOrder[0]).toBeLessThan(mocks.resetUserPassword.mock.invocationCallOrder[0]);
     expect(mocks.resetUserPassword.mock.invocationCallOrder[0]).toBeLessThan(mocks.createTemporaryAccessPassForUser.mock.invocationCallOrder[0]);
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).passes["user-1"]).toEqual(pass);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual({
+      identityKey: JSON.stringify([account.homeAccountId, account.environment, "tenant-1"]),
+      cardCompleted: false,
+    });
+    expect(localStorage.getItem(STORAGE_KEY)).not.toContain("test-pass");
     expect(localStorage.getItem("zeninstaller_corp_access_pass_result")).toBeNull();
     expect(JSON.stringify(store.getSnapshot())).not.toContain("test-pass");
-    expect(Object.keys(store.getSnapshot().cards.access_pass_v2!)).toEqual(["initialised", "title", "currentBaseCardStatus", "currentStatus", "permissions"]);
+    expect(Object.keys(store.getSnapshot().cards.access_pass_v2!)).toEqual(["initialised", "title", "currentBaseCardStatus", "currentStatus"]);
+    await act(async () => root.unmount());
+    queryClient.clear();
+    await render(store);
+    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
+    expect(latest.privateContext).toMatchObject({
+      passes: {}, deliveryConfirmed: {}, completed: {}, steps: [], selectedUserId: "",
+      confirmationUserId: null, photoIdConfirmed: false, currentPage: 1, pageInput: "1", cardCompleted: false,
+    });
   });
 
   it("reports the real password-reset 403 and never creates a pass after failure", async () => {
@@ -157,11 +169,11 @@ describe("useAccessPassV2", () => {
 
   it("discards late managed-user responses after the tenant changes", async () => {
     const first = deferred<Array<{ id: string; displayName: string }>>();
-    mocks.listSecondLevelPrivilegedUsers.mockReturnValueOnce(first.promise);
+    mocks.listAccessPassManagedUsers.mockReturnValueOnce(first.promise);
     const store = createAppContext();
     login(store);
     await render(store);
-    await waitFor(() => expect(mocks.listSecondLevelPrivilegedUsers).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.listAccessPassManagedUsers).toHaveBeenCalledTimes(1));
     await act(async () => login(store, "tenant-2"));
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
     await act(async () => first.resolve([{ id: "old-user", displayName: "Old tenant" }]));
@@ -190,30 +202,28 @@ describe("useAccessPassV2", () => {
     expect(console.error).toHaveBeenCalledWith("accessPassV2WorkflowStepFailed", expect.objectContaining({ message: expect.stringContaining("session changed") }));
   });
 
-  it.each([true, false])("validates restored passes before trusting completion (exists=%s)", async (exists) => {
+  it("discards legacy saved passes and per-user completion on reload", async () => {
     savePass();
-    const validation = deferred<boolean>();
-    mocks.temporaryAccessPassMethodExists.mockReturnValueOnce(validation.promise);
     const store = createAppContext();
     login(store);
     await render(store);
-    expect(latest.baseCardContext.lifecycle).toBe("loading");
-    expect(latest.privateContext.validationPending).toBe(true);
-    await act(async () => validation.resolve(exists));
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
-    expect(latest.privateContext.passes).toEqual(exists ? { "user-1": pass } : {});
+    expect(latest.privateContext.passes).toEqual({});
+    expect(latest.privateContext.deliveryConfirmed).toEqual({});
+    expect(latest.privateContext.completed).toEqual({});
+    expect(localStorage.getItem(STORAGE_KEY)).not.toContain("test-pass");
+    expect(mocks.temporaryAccessPassMethodExists).not.toHaveBeenCalled();
     expect(mocks.resetUserPassword).not.toHaveBeenCalled();
   });
 
-  it("surfaces restored-pass validation failures instead of showing an unverified pass", async () => {
+  it("removes legacy saved pass values even while signed out", async () => {
     savePass();
-    mocks.temporaryAccessPassMethodExists.mockRejectedValueOnce(new Error("403 temporaryAccessPassMethods denied"));
     const store = createAppContext();
-    login(store);
     await render(store);
-    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("error"));
+    expect(latest.baseCardContext.lifecycle).toBe("blocked");
     expect(latest.privateContext.passes).toEqual({});
-    expect(latest.privateContext.error).toContain("Couldn't validate saved access passes");
+    expect(localStorage.getItem(STORAGE_KEY)).not.toContain("test-pass");
+    expect(mocks.temporaryAccessPassMethodExists).not.toHaveBeenCalled();
   });
 
   it("persists manual completion through reloads and list changes until toggled incomplete", async () => {
@@ -235,7 +245,11 @@ describe("useAccessPassV2", () => {
     queryClient.clear();
     await render(store);
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
-    mocks.listSecondLevelPrivilegedUsers.mockResolvedValueOnce([
+    expect(latest.privateContext).toMatchObject({
+      passes: {}, deliveryConfirmed: {}, completed: {}, steps: [], selectedUserId: "",
+      confirmationUserId: null, photoIdConfirmed: false, currentPage: 1, pageInput: "1",
+    });
+    mocks.listAccessPassManagedUsers.mockResolvedValueOnce([
       { id: "user-1", displayName: "Test User" }, { id: "user-2", displayName: "New User" },
     ]);
     await act(async () => latest.privateContext.refresh());
@@ -250,13 +264,13 @@ describe("useAccessPassV2", () => {
   it("permits manual completion with no users or incomplete users on other pages", async () => {
     const store = createAppContext();
     login(store);
-    mocks.listSecondLevelPrivilegedUsers.mockResolvedValueOnce([]);
+    mocks.listAccessPassManagedUsers.mockResolvedValueOnce([]);
     await render(store);
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
     expect(latest.privateContext.canMarkCardComplete).toBe(true);
     await act(async () => latest.privateContext.markCardComplete());
     expect(latest.baseCardContext.done).toBe(true);
-    mocks.listSecondLevelPrivilegedUsers.mockResolvedValueOnce(Array.from({ length: 201 }, (_, index) => ({
+    mocks.listAccessPassManagedUsers.mockResolvedValueOnce(Array.from({ length: 201 }, (_, index) => ({
       id: `user-${index + 1}`, displayName: `User ${index + 1}`,
     })));
     await act(async () => latest.privateContext.refresh());
@@ -270,24 +284,25 @@ describe("useAccessPassV2", () => {
     expect(latest.baseCardContext.done).toBe(true);
   });
 
-  it("retains completed user status when a previously issued pass no longer exists", async () => {
+  it("restores only card completion from legacy saved user results", async () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       identityKey: JSON.stringify([account.homeAccountId, account.environment, "tenant-1"]),
       passes: { "user-1": pass }, deliveryConfirmed: { "user-1": true },
       completed: { "user-1": true }, cardCompleted: true,
     }));
-    mocks.temporaryAccessPassMethodExists.mockResolvedValueOnce(false);
     const store = createAppContext();
     login(store);
     await render(store);
-    await waitFor(() => expect(latest.privateContext.validationPending).toBe(false));
+    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
     expect(latest.baseCardContext.lifecycle).toBe("complete");
     expect(latest.privateContext.passes).toEqual({});
-    expect(latest.privateContext.completed["user-1"]).toBe(true);
+    expect(latest.privateContext.completed).toEqual({});
+    expect(latest.privateContext.deliveryConfirmed).toEqual({});
+    expect(mocks.temporaryAccessPassMethodExists).not.toHaveBeenCalled();
   });
 
   it("does not require a successful user lookup for an internal user to toggle completion", async () => {
-    mocks.listSecondLevelPrivilegedUsers.mockRejectedValueOnce(new Error("Graph unavailable"));
+    mocks.listAccessPassManagedUsers.mockRejectedValueOnce(new Error("Graph unavailable"));
     const store = createAppContext();
     login(store);
     await render(store);
@@ -304,7 +319,7 @@ describe("useAccessPassV2", () => {
     login(store);
     await render(store);
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
-    mocks.listSecondLevelPrivilegedUsers.mockRejectedValueOnce(new Error("Group lookup failed"));
+    mocks.listAccessPassManagedUsers.mockRejectedValueOnce(new Error("Group lookup failed"));
     await act(async () => latest.privateContext.refresh());
     await waitFor(() => expect(latest.privateContext.managerUsersError).toContain("Group lookup failed"));
     expect(latest.privateContext.managerUsers).toEqual([]);
@@ -337,7 +352,7 @@ describe("useAccessPassV2", () => {
     await waitFor(() => expect(latest.privateContext.membership).toBe("external"));
     expect(latest.privateContext.canConfirmUser).toBe(false);
     expect(latest.privateContext.canMarkCardComplete).toBe(false);
-    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
+    expect(mocks.listAccessPassManagedUsers).not.toHaveBeenCalled();
     await act(async () => latest.privateContext.markCardComplete());
     await act(async () => latest.privateContext.createPass());
     expect(latest.baseCardContext.done).toBe(false);
@@ -366,7 +381,7 @@ describe("useAccessPassV2", () => {
     await waitFor(() => expect(latest.privateContext.membership).toBe("error"));
     expect(latest.privateContext.membershipError).toContain("Cannot read user type");
     expect(latest.privateContext.canMarkCardComplete).toBe(false);
-    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
+    expect(mocks.listAccessPassManagedUsers).not.toHaveBeenCalled();
   });
 
   it("rechecks membership before marking the card complete", async () => {
@@ -423,8 +438,8 @@ describe("useAccessPassV2", () => {
     await waitFor(() => expect(latest.privateContext.membership).toBe("non-member"));
     expect(latest.privateContext.passes).toEqual({});
     expect(mocks.temporaryAccessPassMethodExists).not.toHaveBeenCalled();
-    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).passes["user-1"]).toEqual(pass);
+    expect(mocks.listAccessPassManagedUsers).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).not.toHaveProperty("passes");
   });
 
   it("blocks the card while membership is pending, absent or failed and retries verification", async () => {
@@ -436,14 +451,14 @@ describe("useAccessPassV2", () => {
     expect(latest.baseCardContext.lifecycle).toBe("loading");
     expect(latest.privateContext.membership).toBe("checking");
     expect(latest.privateContext.canMarkCardComplete).toBe(false);
-    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
+    expect(mocks.listAccessPassManagedUsers).not.toHaveBeenCalled();
     await act(async () => latest.privateContext.markCardComplete());
     expect(latest.privateContext.cardCompleted).toBe(false);
     await act(async () => membership.resolve(false));
     await waitFor(() => expect(latest.privateContext.membership).toBe("non-member"));
     expect(latest.privateContext.canMarkCardComplete).toBe(false);
     expect(latest.privateContext.canConfirmUser).toBe(false);
-    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
+    expect(mocks.listAccessPassManagedUsers).not.toHaveBeenCalled();
     await act(async () => latest.privateContext.markCardComplete());
     expect(latest.baseCardContext.done).toBe(false);
     mocks.isSignedInUserInAccessPassGroup.mockRejectedValueOnce(new Error("Graph unavailable"));

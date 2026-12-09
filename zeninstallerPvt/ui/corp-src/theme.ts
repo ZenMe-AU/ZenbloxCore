@@ -48,6 +48,7 @@ declare module "@mui/material/styles" {
   }
 
   interface TypeText {
+    heading: string;
     muted: string;
   }
 
@@ -369,6 +370,21 @@ const theme = createTheme({
         }),
       },
       variants: [
+        {
+          props: { color: "warning", variant: "contained" },
+          style: ({ theme }) => ({
+            color: theme.vars.palette.warning.contrastText,
+            backgroundImage: `linear-gradient(135deg, ${theme.vars.palette.warning.light}, ${theme.vars.palette.warning.main})`,
+            "&:hover": {
+              backgroundImage: `linear-gradient(135deg, ${theme.vars.palette.warning.main}, ${theme.vars.palette.warning.dark})`,
+            },
+            "&.Mui-disabled": {
+              backgroundImage: "none",
+              backgroundColor: theme.vars.palette.action.disabledBackground,
+              color: theme.vars.palette.text.disabled,
+            },
+          }),
+        },
         {
           props: { color: "error", variant: "contained" },
           style: ({ theme }) => ({

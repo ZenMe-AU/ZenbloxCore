@@ -17,6 +17,7 @@ import ProcessRetryNotice from "../../components/ProcessRetryNotice";
 import ViewLink from "../../components/ViewLink";
 import { borderTint } from "../../config/styles";
 import { getEntraUsersUrl } from "../../logic/consoleUrls";
+import { logEvent } from "../../monitor/telemetry";
 import StepRow from "../StepRow";
 import { PAGE_SIZE } from "./stateMachine";
 import { useAccessPassV2, type UseAccessPassV2 } from "./useAccessPassV2";
@@ -24,10 +25,8 @@ import { useAccessPassV2, type UseAccessPassV2 } from "./useAccessPassV2";
 function Intro() {
   return (
     <Typography color="text.secondary" sx={{ lineHeight: 1.7 }}>
-      Create a one-hour Temporary Access Pass for a privileged adm_ account two management levels below you in Microsoft Entra, in the PrivilegedAccounts group.
-      ZenInstaller removes the user's existing sign-in methods and resets
-      their password to a random value before issuing the pass. They may be unable to sign in until they use it, so confirm the user's identity and arrange to
-      deliver the pass securely.
+      Create a one-hour Temporary Access Pass in Microsoft Entra. 
+      Existing Passwords and sign-in methods are removed so that the user must user the new access pass to authenticate.
     </Typography>
   );
 }
@@ -35,10 +34,12 @@ function Intro() {
 export function CardContentMain({ baseCardContext, privateContext }: UseAccessPassV2) {
   const {
     managerUsers, managerUsersError, currentPage, pageInput, totalPages, visiblePages, selectedUserId, confirmationUserId,
-    photoIdConfirmed, passes, deliveryConfirmed, completed, cardCompleted, steps, running, error, consentRequired,
+    photoIdConfirmed, passes, completed, cardCompleted, steps, running, error, consentRequired,
     membership, membershipError, retryMembershipCheck,
     dispatch, canCreate, canConfirmUser, canMarkCardComplete, markCardComplete, confirmUser, createPass, requestAccessPassConsent, refresh, goToPage,
   } = privateContext;
+  const loginCard = privateContext.appContext.cards.azure_login_v2;
+  const actorUserPrincipalName = loginCard?.initialised ? loginCard.azureAccount?.username : undefined;
   const pagedUsers = managerUsers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   if (membership !== "member") {
     const isConsentNeeded = membershipError?.toLowerCase().includes("consent");
@@ -76,10 +77,10 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
         backgroundColor: "background.default", border: "1px solid", borderColor: "divider", borderRadius: 1,
         px: 2, py: 1.5, display: "flex", flexDirection: "column", gap: 1.25,
       }}>
-        <Typography variant="sectionLabel">Select privileged Entra account</Typography>
+        <Typography variant="sectionLabel">Select Entra account</Typography>
         {managerUsers.length === 0 && !managerUsersError && (
           <Typography color="text.secondary" role="status">
-            No privileged accounts were found two management levels below your signed-in account in PrivilegedAccounts. Check the tenant, management relationships, and group membership.
+            No eligible accounts were found: normal accounts must be internal members one management level below you, and adm_ accounts two levels below and in PrivilegedAccounts. Check the tenant, management relationships, and admin group membership.
           </Typography>
         )}
         {managerUsers.length > 0 && (
@@ -94,7 +95,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
               </TableHead>
               <TableBody>
                 {pagedUsers.map((user) => {
-                  const pass = privateContext.validationPending ? undefined : passes[user.id];
+                  const pass = passes[user.id];
                   const isCompleted = !!completed[user.id];
                   const confirming = confirmationUserId === user.id;
                   const userSteps = selectedUserId === user.id ? steps : [];
@@ -116,8 +117,8 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
                         </TableCell>
                         <TableCell align="right" sx={showDetails ? { borderBottom: "none" } : undefined}>
                           {!confirming && (
-                            <Button variant="contained" disabled={!canConfirmUser || running} onClick={() => confirmUser(user.id)}>
-                              {running && selectedUserId === user.id ? "Creating..." : pass ? "Create Again" : "Create Access Pass"}
+                            <Button variant="contained" color="secondary" disabled={!canConfirmUser || running} onClick={() => confirmUser(user.id)}>
+                              {running && selectedUserId === user.id ? "Creating..." : pass ? "Create Again" : "Access Pass"}
                             </Button>
                           )}
                         </TableCell>
@@ -133,12 +134,28 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
                                   </Typography>
                                   <FormControlLabel
                                     control={<Checkbox id={`access-pass-v2-photo-id-${user.id}`} checked={photoIdConfirmed}
-                                      onChange={(event) => dispatch({ type: "photo-id", confirmed: event.target.checked })} />}
+                                      onChange={(event) => {
+                                        const checked = event.target.checked;
+                                        dispatch({ type: "photo-id", confirmed: checked });
+                                        logEvent("accessPassPhotoIdCheckboxToggled", {
+                                          actorUserPrincipalName,
+                                          targetUserId: user.id,
+                                          targetUserPrincipalName: user.userPrincipalName,
+                                          checked,
+                                        });
+                                      }} />}
                                     label="I verified the selected user's identity against their photo ID."
                                   />
                                   <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1 }}>
                                     <Button onClick={() => dispatch({ type: "reset" })}>Cancel</Button>
-                                    <Button variant="contained" disabled={!canCreate || running} onClick={() => void createPass()}>
+                                    <Button variant="contained" color="warning" disabled={!canCreate || running} onClick={() => {
+                                      logEvent("accessPassCreateButtonClicked", {
+                                        actorUserPrincipalName,
+                                        targetUserId: user.id,
+                                        targetUserPrincipalName: user.userPrincipalName,
+                                      });
+                                      void createPass();
+                                    }}>
                                       {pass ? "Create Again" : "Create Access Pass"}
                                     </Button>
                                   </Box>
@@ -155,25 +172,6 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAccessPa
                                   {userSteps.length === 0 && <StepRow step={{ id: "tap", label: "Create Temporary Access Pass", status: "done" }} />}
                                   <Box sx={{ "& .MuiButton-root": { color: "text.secondary" } }}>
                                     <CopyRow label="New Temporary Access Pass:" value={pass.accessPassValue} masked />
-                                  </Box>
-                                  <Box sx={{ borderLeft: "2px solid", borderColor: "primary.light", pl: 1.25 }}>
-                                    <FormControlLabel
-                                      control={<Checkbox
-                                        id={`access-pass-v2-delivery-${user.id}`} data-id="chkDeliveryConfirmV2"
-                                        checked={!!deliveryConfirmed[user.id]} disabled={running}
-                                        onChange={(event) => dispatch({ type: "delivery-confirmed", userId: user.id, confirmed: event.target.checked })}
-                                      />}
-                                      label={<Box>
-                                        <Typography component="span" color="text.primary">Confirm that the person has signed in and set up their own sign-in method at: </Typography>
-                                        <ExternalLink href="https://mysignins.microsoft.com/" label="Microsoft My Sign-ins">https://mysignins.microsoft.com/</ExternalLink>
-                                      </Box>}
-                                    />
-                                    <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-                                      {isCompleted ? <Typography sx={{ color: "primary.main", fontWeight: 600 }}>Completed</Typography> : (
-                                        <Button variant="contained" disabled={running || !deliveryConfirmed[user.id]}
-                                          onClick={() => dispatch({ type: "mark-complete", userId: user.id })}>Mark Complete</Button>
-                                      )}
-                                    </Box>
                                   </Box>
                                 </>
                               )}

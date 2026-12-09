@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AppContext } from "../../appContext";
 import {
   createTemporaryAccessPassForUser, deleteUserAuthenticationMethod, ensureTemporaryAccessPassEnabled,
-  isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listUserAuthenticationMethods, listSecondLevelPrivilegedUsers, resetUserPassword, temporaryAccessPassMethodExists,
+  isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listUserAuthenticationMethods, listAccessPassManagedUsers, resetUserPassword, temporaryAccessPassMethodExists,
 } from "./api";
 import { getMsal } from "../../auth/msal";
 import { checkPrerequisites } from "../../components/useBaseCard";
@@ -50,7 +50,7 @@ export interface UseAccessPassV2 {
   privateContext: typeof initialState.privateContext & {
     appContext: ReturnType<AppContext["getSnapshot"]>;
     dispatch: Dispatch<Event>;
-    managerUsers: Awaited<ReturnType<typeof listSecondLevelPrivilegedUsers>>;
+    managerUsers: Awaited<ReturnType<typeof listAccessPassManagedUsers>>;
     managerUsersLoading: boolean;
     managerUsersError: string | null;
     running: boolean;
@@ -112,7 +112,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     retry: false,
     queryFn: async ({ signal }) => {
       if (!readyIdentity) throw new Error("Sign in to Azure before loading managed users");
-      const users = await listSecondLevelPrivilegedUsers(readyIdentity.account, PRIVILEGED_GROUP, readyIdentity.tenantId, signal);
+      const users = await listAccessPassManagedUsers(readyIdentity.account, PRIVILEGED_GROUP, readyIdentity.tenantId, signal);
       signal.throwIfAborted();
       return users;
     },

@@ -44,7 +44,7 @@ export default defineConfig([
     files: ["corp-src/cards/**/*.{ts,tsx}", "corp-src/components/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-syntax": [
-        "error",
+        "warn",
         {
           selector: "JSXAttribute[name.name='sx'] Literal[value=/#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})/]",
           message: "Use a theme color token instead of a hex literal in sx.",

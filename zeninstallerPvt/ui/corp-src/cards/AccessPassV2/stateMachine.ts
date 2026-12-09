@@ -55,8 +55,8 @@ export type State = BaseCardState<Lifecycle> & {
 };
 
 export const stateGraph = {
-  loading: { label: "Loading users and checking saved passes", baseCardLifecycle: "loading", transitions: ["blocked", "ready", "pass-created", "complete", "error"] },
-  blocked: { label: "Waiting for Azure login 2", baseCardLifecycle: "blocked", transitions: ["loading"] },
+  loading: { label: "Loading users", baseCardLifecycle: "loading", transitions: ["blocked", "ready", "pass-created", "complete", "error"] },
+  blocked: { label: "Waiting for Azure login", baseCardLifecycle: "blocked", transitions: ["loading"] },
   ready: { label: "Select a user", baseCardLifecycle: "ready", transitions: ["confirming", "complete", "error", "loading", "blocked"] },
   confirming: { label: "Verify photo ID", baseCardLifecycle: "action", transitions: ["confirming", "policy", "ready", "pass-created", "complete", "loading", "blocked", "error"] },
   policy: { label: "Ensure TAP policy", baseCardLifecycle: "action", transitions: ["removeMethods", "error", "loading", "blocked"] },

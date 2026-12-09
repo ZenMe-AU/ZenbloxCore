@@ -16,13 +16,15 @@ import { createAppContext, type AppContext } from "../../../appContext";
 import theme from "../../../theme";
 
 const mocks = vi.hoisted(() => ({
-  listSecondLevelPrivilegedUsers: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
+  listAccessPassManagedUsers: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
   resetUserPassword: vi.fn(), deleteUserAuthenticationMethod: vi.fn(), createTemporaryAccessPassForUser: vi.fn(),
   temporaryAccessPassMethodExists: vi.fn(), getMsal: vi.fn(),
   isSignedInUserInAccessPassGroup: vi.fn(), isSignedInUserInternalMember: vi.fn(),
+  logEvent: vi.fn(),
 }));
 vi.mock("../api", () => mocks);
 vi.mock("../../../auth/msal", () => ({ getMsal: mocks.getMsal }));
+vi.mock("../../../monitor/telemetry", () => ({ logEvent: mocks.logEvent }));
 
 const account = { homeAccountId: "home", environment: "login.microsoftonline.com", tenantId: "tenant-1", localAccountId: "local", username: "manager@example.com" };
 const readyMessage = "Access to backup administrators have been verified, we are ready to lock down the environment.";
@@ -39,7 +41,7 @@ describe("AccessPassV2 UI", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     localStorage.removeItem(STORAGE_KEY);
-    mocks.listSecondLevelPrivilegedUsers.mockResolvedValue([{ id: "user-1", displayName: "Test User", userPrincipalName: "adm_test@example.com" }]);
+    mocks.listAccessPassManagedUsers.mockResolvedValue([{ id: "user-1", displayName: "Test User", userPrincipalName: "adm_test@example.com" }]);
     mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(true);
     mocks.isSignedInUserInternalMember.mockResolvedValue(true);
     mocks.ensureTemporaryAccessPassEnabled.mockResolvedValue(false);
@@ -73,7 +75,7 @@ describe("AccessPassV2 UI", () => {
   }
 
   it("shows the static message and toggles completion before any listed user is complete", async () => {
-      mocks.listSecondLevelPrivilegedUsers.mockResolvedValue([
+      mocks.listAccessPassManagedUsers.mockResolvedValue([
         { id: "user-1", displayName: "First User", userPrincipalName: "first@example.com" },
         { id: "user-2", displayName: "Second User", userPrincipalName: "second@example.com" },
       ]);
@@ -106,7 +108,7 @@ describe("AccessPassV2 UI", () => {
     expect(container.textContent).toContain("Checking internal user status and PrivilegedAccounts membership");
     expect(page.getByRole("button", { name: "Mark Card Complete" }).element().hasAttribute("disabled")).toBe(true);
     expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "blocked", currentStatus: "blocked" });
-    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
+    expect(mocks.listAccessPassManagedUsers).not.toHaveBeenCalled();
     expect(mocks.resetUserPassword).not.toHaveBeenCalled();
     await userEvent.click(page.getByRole("button", { name: /This card is force-unlocked/ }));
     expect(container.textContent).toContain("The following prerequisites are incomplete");
@@ -116,18 +118,73 @@ describe("AccessPassV2 UI", () => {
     expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
   });
 
+  it("logs each photo ID checkbox toggle with the signed-in and selected users", async () => {
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
+    const checkbox = page.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID." });
+    await userEvent.click(page.getByRole("button", { name: "Access Pass", exact: true }));
+    await userEvent.click(checkbox);
+    expect(mocks.logEvent).toHaveBeenNthCalledWith(1, "accessPassPhotoIdCheckboxToggled", {
+      actorUserPrincipalName: "manager@example.com",
+      targetUserId: "user-1",
+      targetUserPrincipalName: "adm_test@example.com",
+      checked: true,
+    });
+    await userEvent.click(checkbox);
+    expect(mocks.logEvent).toHaveBeenNthCalledWith(2, "accessPassPhotoIdCheckboxToggled", {
+      actorUserPrincipalName: "manager@example.com",
+      targetUserId: "user-1",
+      targetUserPrincipalName: "adm_test@example.com",
+      checked: false,
+    });
+  });
+
+  it.each(["adm_test@example.com", "test@example.com"])("logs confirmed creation and recreation for %s", async (targetUserPrincipalName) => {
+    mocks.listAccessPassManagedUsers.mockResolvedValue([{ id: "user-1", displayName: "Test User", userPrincipalName: targetUserPrincipalName }]);
+    const store = createAppContext();
+    login(store);
+    await render(store);
+    await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
+    await userEvent.click(page.getByRole("button", { name: "Access Pass", exact: true }));
+    expect(mocks.logEvent).not.toHaveBeenCalled();
+    expect(page.getByRole("button", { name: "Create Access Pass", exact: true }).element().hasAttribute("disabled")).toBe(true);
+    const checkbox = page.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID." });
+    const properties = {
+      actorUserPrincipalName: "manager@example.com",
+      targetUserId: "user-1",
+      targetUserPrincipalName,
+    };
+    await userEvent.click(checkbox);
+    await userEvent.click(page.getByRole("button", { name: "Create Access Pass", exact: true }));
+    expect(mocks.logEvent).toHaveBeenNthCalledWith(2, "accessPassCreateButtonClicked", properties);
+    await expect.poll(() => container.textContent).toContain("New Temporary Access Pass:");
+    await userEvent.click(page.getByRole("button", { name: "Create Again", exact: true }));
+    expect(mocks.logEvent).toHaveBeenCalledTimes(2);
+    await userEvent.click(checkbox);
+    await userEvent.click(page.getByRole("button", { name: "Create Again", exact: true }));
+    expect(mocks.logEvent).toHaveBeenNthCalledWith(4, "accessPassCreateButtonClicked", properties);
+    await expect.poll(() => mocks.createTemporaryAccessPassForUser.mock.calls.length).toBe(2);
+  });
+
   for (const mode of ["light", "dark"] as const) {
-    it(`preserves creation, masking, delivery gates and subtle accessible colours in ${mode}`, async () => {
+    it(`preserves creation, masking, card completion and subtle accessible colours in ${mode}`, async () => {
       const store = createAppContext();
       login(store);
       await render(store, mode);
       await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
-      await userEvent.click(page.getByRole("button", { name: "Create Access Pass", exact: true }));
+      await userEvent.click(page.getByRole("button", { name: "Access Pass", exact: true }));
       const createButton = () => Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Create Access Pass")!;
       expect(createButton().disabled).toBe(true);
+      expect(getComputedStyle(createButton()).backgroundImage).toBe("none");
       expect(mocks.resetUserPassword).not.toHaveBeenCalled();
       await userEvent.click(page.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID." }));
       expect(createButton().disabled).toBe(false);
+      const warning = theme.colorSchemes[mode]!.palette.warning;
+      const expectedStyle = document.createElement("div").style;
+      expectedStyle.backgroundImage = `linear-gradient(135deg, ${warning.light}, ${warning.main})`;
+      expect(getComputedStyle(createButton()).backgroundImage).toBe(expectedStyle.backgroundImage);
       await userEvent.click(page.getByRole("button", { name: "Create Access Pass", exact: true }));
       await expect.poll(() => container.textContent).toContain("New Temporary Access Pass:");
       expect(container.textContent).not.toContain("test-pass-secret");
@@ -158,21 +215,15 @@ describe("AccessPassV2 UI", () => {
         }
         return background;
       };
-      const greenBackground = checkContrast();
-      const markButton = () => Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Mark Complete")!;
-      expect(markButton().disabled).toBe(true);
-      await userEvent.click(page.getByRole("checkbox", { name: /Confirm that the person has signed in/ }));
-      expect(markButton().disabled).toBe(false);
-      await userEvent.click(page.getByRole("button", { name: "Mark Complete" }));
-      expect(container.textContent).toContain("Completed");
-      expect(checkContrast()).not.toBe(greenBackground);
+      checkContrast();
+      expect(container.textContent).not.toContain("Confirm that the person has signed in");
+      expect(container.querySelector("#access-pass-v2-delivery-user-1")).toBeNull();
+      expect(Array.from(container.querySelectorAll("button")).some((button) => button.textContent === "Mark Complete")).toBe(false);
       await expect.poll(() => cardCompleteButton().disabled).toBe(false);
       expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
       await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
       await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
       expect(page.getByRole("button", { name: "Mark Card Incomplete" }).element().hasAttribute("disabled")).toBe(false);
-      await userEvent.click(page.getByRole("checkbox", { name: /Confirm that the person has signed in/ }));
-      expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
       await userEvent.click(page.getByRole("button", { name: "Mark Card Incomplete" }));
       await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "ready" });
       expect(cardCompleteButton().disabled).toBe(false);
@@ -197,7 +248,7 @@ describe("AccessPassV2 UI", () => {
     expect(container.textContent).not.toContain("Grant Consent");
     expect(retry.getBoundingClientRect().width).toBeLessThan(retry.parentElement!.getBoundingClientRect().width);
     expect(container.querySelector("table")).toBeNull();
-    expect(mocks.listSecondLevelPrivilegedUsers).not.toHaveBeenCalled();
+    expect(mocks.listAccessPassManagedUsers).not.toHaveBeenCalled();
     expect(store.getSnapshot().cards.access_pass_v2).not.toMatchObject({ currentBaseCardStatus: "complete" });
   });
 
@@ -248,11 +299,11 @@ describe("AccessPassV2 UI", () => {
   });
 
   it("shows the message and allows completion with an empty managed-user list", async () => {
-    mocks.listSecondLevelPrivilegedUsers.mockResolvedValue([]);
+    mocks.listAccessPassManagedUsers.mockResolvedValue([]);
     const store = createAppContext();
     login(store);
     await render(store);
-    await expect.poll(() => container.textContent).toContain("No privileged accounts were found two management levels");
+    await expect.poll(() => container.textContent).toContain("No eligible accounts were found:");
     expect(container.textContent).toContain(readyMessage);
     await userEvent.click(page.getByRole("button", { name: "Mark Card Complete" }));
     await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
