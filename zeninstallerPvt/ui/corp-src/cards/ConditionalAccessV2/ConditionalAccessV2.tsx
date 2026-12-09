@@ -18,6 +18,7 @@ import { DeploymentDetails, ProvisioningProgress } from "../../components/Resour
 import ViewLink from "../../components/ViewLink";
 import WarningNotice from "../../components/WarningNotice";
 import { BREAK_GLASS_GROUP, CARD_DESCRIPTION, CONDITIONAL_ACCESS_LICENCE_DOCS_URL, ENTRA_CONDITIONAL_ACCESS_INSIGHTS_URL, ENTRA_CONDITIONAL_ACCESS_URL, ENTRA_LICENCES_URL, getConditionalAccessPolicyUrl, POLICIES, POLICY_KEYS, type PolicyKey, PRIVILEGED_GROUP } from "./config";
+import type { EntraUser } from "./api";
 import { accountLabel, needsWrite, type PolicyStatus } from "./logic";
 import { useConditionalAccessV2, type UseConditionalAccessV2 } from "./useConditionalAccessV2";
 
@@ -124,6 +125,25 @@ function Excluded({ status, names, groupMembers }: { status: PolicyStatus } & Pi
 // Names repeat, so options show the device ID.
 const deviceLabel = (device: PolicyRowProps["devices"][number]) => `${device.displayName} (${device.deviceId})`;
 
+function WithoutPasskey({ users }: { users: readonly EntraUser[] }) {
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? users : users.slice(0, 3);
+  return (
+    <WarningNotice message="These accounts have no passkey or other phishing-resistant method yet. Once this policy is on, they can't connect to the PAW.">
+      <Box component="ul" sx={{ m: 0, pl: 3, color: "text.secondary" }}>
+        {shown.map((user) => (
+          <Typography key={user.id} component="li" variant="body1">{user.userPrincipalName}</Typography>
+        ))}
+      </Box>
+      {users.length > 3 && (
+        <Button size="small" variant="text" onClick={() => setShowAll(!showAll)} sx={{ alignSelf: "flex-start", minWidth: 0, px: 1 }}>
+          {showAll ? "Show less" : `Show ${users.length - 3} more`}
+        </Button>
+      )}
+    </WarningNotice>
+  );
+}
+
 // A null status means Entra wasn't read.
 function PolicyRow({ policyKey: key, status, names, groupMembers, checking, pawDeviceName, pawDevice, devices, selectedDevices, devicePicked, devicesFromPolicy, pickDevices, running, withoutPasskey }: PolicyRowProps) {
   const policy = status?.policy ?? null;
@@ -146,6 +166,9 @@ function PolicyRow({ policyKey: key, status, names, groupMembers, checking, pawD
         {policy && <ViewLink href={getConditionalAccessPolicyUrl(policy.id)} label={`Open ${POLICIES[key].name} in Entra`} />}
       </Box>
       <Typography color="text.secondary">{POLICIES[key].description}</Typography>
+      {key === "phishingResistantMfa" && !!withoutPasskey?.length && (
+        <WithoutPasskey users={withoutPasskey} />
+      )}
       {status?.drift.map((difference) => (
         <Typography key={difference} color="warning.dark">Needs an update: {difference}</Typography>
       ))}
@@ -166,18 +189,13 @@ function PolicyRow({ policyKey: key, status, names, groupMembers, checking, pawD
             disabled={running}
             renderInput={(params) => <TextField {...params} placeholder={selectedDevices.length ? undefined : "No device"} inputProps={{ ...params.inputProps, "aria-label": "Allowed devices" }} />}
           />
-          {deviceHint && <Typography color={devicePicked ? "warning.dark" : "text.muted"}>{deviceHint}</Typography>}
-          {devicesFromPolicy && pawDevice && !selectedDevices.includes(pawDevice) && (
+          {pawDevice && !selectedDevices.includes(pawDevice) && (
             <WarningNotice message="Newest PAW device is not in the allowed list">
               <Typography color="text.secondary">{deviceLabel(pawDevice)} isn't among the allowed devices. Add it if the PAW was rebuilt.</Typography>
             </WarningNotice>
           )}
+          {deviceHint && <Typography color={devicePicked ? "warning.dark" : "text.muted"}>{deviceHint}</Typography>}
         </Box>
-      )}
-      {key === "phishingResistantMfa" && !!withoutPasskey?.length && (
-        <Typography color="warning.dark">
-          No passkey or other phishing-resistant method yet: {withoutPasskey.map((user) => user.userPrincipalName).join(", ")}. Once this policy is on, these accounts can't connect to the PAW.
-        </Typography>
       )}
     </Box>
   );
