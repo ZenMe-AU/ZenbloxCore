@@ -34,8 +34,8 @@ beforeEach(() => {
   });
 });
 
-it("uses the canonical two-context contract and publishes the saved subscription", async () => {
-  const store = createAppContext();
+function createReadyAppStore(subscription?: string) {
+  const store = createAppContext(subscription ? { subscription } : undefined);
   store.update("azure_login_v2", {
     title: "Azure login 2",
     currentBaseCardStatus: "complete",
@@ -67,27 +67,34 @@ it("uses the canonical two-context contract and publishes the saved subscription
       environment: { id: 3, name: "PROD", settingsUrl: "https://github.com/owner/repo/settings/environments/3/edit" },
     },
   });
+  return store;
+}
 
+async function renderHook(store: ReturnType<typeof createReadyAppStore>) {
   let latest: UseAzureSubscriptionV2 | undefined;
   function Harness() { latest = useAzureSubscriptionV2(store); return null; }
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const root = createRoot(document.createElement("div"));
-  try {
-    await act(async () => root.render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await act(async () => root.render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  return { getLatest: () => latest, unmount: () => act(async () => root.unmount()) };
+}
 
-    expect(Object.keys(latest ?? {})).toEqual(["baseCardContext", "privateContext"]);
-    expect(latest?.baseCardContext).toMatchObject({ lifecycle: "complete" });
-    expect(latest?.baseCardContext).not.toHaveProperty("done");
-    expect(latest?.baseCardContext).not.toHaveProperty("subscriptions");
-    expect(latest?.baseCardContext).not.toHaveProperty("selectedSubscriptionId");
-    expect(latest?.privateContext.subscriptions).toEqual([
+it("publishes the saved subscription and preserves it when refresh fails", async () => {
+  const store = createReadyAppStore();
+  const hook = await renderHook(store);
+  try {
+    expect(Object.keys(hook.getLatest() ?? {})).toEqual(["baseCardContext", "privateContext"]);
+    expect(hook.getLatest()?.baseCardContext).toMatchObject({ lifecycle: "complete" });
+    expect(hook.getLatest()?.privateContext.subscriptions).toEqual([
       { id: "subscription-1", displayName: "Production", tenantId: "tenant-1" },
     ]);
-    expect(latest?.privateContext).toMatchObject({ subscriptionsLoaded: true, subscriptionsRefreshing: false });
+    expect(hook.getLatest()?.privateContext).toMatchObject({ subscriptionsLoaded: true, subscriptionsRefreshing: false });
     expect(listSubscriptions).toHaveBeenCalledTimes(1);
-    expect(latest?.privateContext).not.toHaveProperty("currentState");
-    expect(latest?.privateContext.appContext.cards.azure_subscription_v2).toMatchObject({
+    expect(hook.getLatest()?.privateContext.appContext.cards.azure_subscription_v2).toMatchObject({
       initialised: true,
       currentBaseCardStatus: "complete",
       currentStatus: "saved",
@@ -96,17 +103,17 @@ it("uses the canonical two-context contract and publishes the saved subscription
 
     listSubscriptions.mockRejectedValueOnce(new Error("network unavailable"));
     await act(async () => {
-      await latest?.privateContext.refreshSubscriptions();
+      await hook.getLatest()?.privateContext.refreshSubscriptions();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(listSubscriptions).toHaveBeenCalledTimes(2);
-    expect(latest?.privateContext.subscriptions).toEqual([
+    expect(hook.getLatest()?.privateContext.subscriptions).toEqual([
       { id: "subscription-1", displayName: "Production", tenantId: "tenant-1" },
     ]);
-    expect(latest?.privateContext.subscriptionsRefreshError).toMatch(/Couldn't load subscriptions/);
-    expect(latest?.baseCardContext.stateMachine?.currentState).toBe("saved");
+    expect(hook.getLatest()?.privateContext.subscriptionsRefreshError).toMatch(/Couldn't load subscriptions/);
+    expect(hook.getLatest()?.baseCardContext.stateMachine?.currentState).toBe("saved");
   } finally {
-    await act(async () => root.unmount());
+    await hook.unmount();
   }
 });
 
@@ -115,54 +122,13 @@ it("restores the V2 subscription from the initial URL params", async () => {
     { id: "subscription-1", displayName: "Production", tenantId: "tenant-1" },
     { id: "subscription-2", displayName: "Testing", tenantId: "tenant-1" },
   ]);
-  const store = createAppContext({ subscription: "Testing" });
-  store.update("azure_login_v2", {
-    title: "Azure login 2",
-    currentBaseCardStatus: "complete",
-    currentStatus: "tenant-confirmed",
-    azureAccount: {
-      homeAccountId: "home",
-      environment: "login.microsoftonline.com",
-      tenantId: "tenant-1",
-      localAccountId: "local",
-      username: "org@example.com",
-    },
-    azureTenantId: "tenant-1",
-  });
-  store.update("github_login_v2", {
-    title: "GitHub login 2",
-    currentBaseCardStatus: "complete",
-    currentStatus: "signed-in",
-    githubAccount: { login: "owner" },
-    githubToken: new SensitiveToken("token"),
-    githubMode: "direct",
-  });
-  store.update("repo_v2", {
-    title: "Repository & environment 2",
-    currentBaseCardStatus: "complete",
-    currentStatus: "complete",
-    githubRepository: {
-      account: { id: 1, login: "owner", type: "User", htmlUrl: "https://github.com/owner" },
-      repository: { id: 2, name: "repo", htmlUrl: "https://github.com/owner/repo" },
-      environment: { id: 3, name: "PROD", settingsUrl: "https://github.com/owner/repo/settings/environments/3/edit" },
-    },
-  });
-
-  let latest: UseAzureSubscriptionV2 | undefined;
-  function Harness() { latest = useAzureSubscriptionV2(store); return null; }
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const root = createRoot(document.createElement("div"));
+  const store = createReadyAppStore("Testing");
+  const hook = await renderHook(store);
   try {
-    await act(async () => root.render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
-    expect(latest?.privateContext.selectedSubscriptionId).toBe("subscription-2");
+    expect(hook.getLatest()?.privateContext.selectedSubscriptionId).toBe("subscription-2");
     expect(store.getSnapshot().urlParams.subscription).toBe("subscription-2");
   } finally {
-    await act(async () => root.unmount());
+    await hook.unmount();
   }
 });
 

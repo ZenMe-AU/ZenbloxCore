@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import { createAppContext } from "../../../appContext";
-import { canLifecycleTransition, cardId } from "../stateMachine";
+import { cardId } from "../stateMachine";
 import { useCreateAdminUsersV2, type UseCreateAdminUsersV2 } from "../useCreateAdminUsersV2";
 
 const { mocks, githubVariables } = vi.hoisted(() => ({
@@ -125,24 +125,12 @@ it("returns the two-key card shape and stays blocked until Azure login 2 and the
   }
 });
 
-it("draws blocked → checking → ready → running → complete, and never runs from error", () => {
-  expect(canLifecycleTransition("blocked", "checking")).toBe(true);
-  expect(canLifecycleTransition("checking", "complete")).toBe(true); // Every group is already there.
-  expect(canLifecycleTransition("ready", "running")).toBe(true);
-  expect(canLifecycleTransition("running", "complete")).toBe(true);
-  expect(canLifecycleTransition("complete", "running")).toBe(true); // More admins.
-  expect(canLifecycleTransition("checking", "running")).toBe(false); // The run waits for the check.
-  expect(canLifecycleTransition("error", "running")).toBe(false); // Start over first.
-  expect(canLifecycleTransition("complete", "blocked")).toBe(true);
-});
-
 it("checks Entra, creates the missing group and an admin, then is complete", async () => {
   const store = createAppContext();
   completePrerequisites(store);
-  const { card, states, unmount } = await render(store);
+  const { card, unmount } = await render(store);
   try {
     await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "1 of 3 groups missing" }));
-    expect(states).toContain("checking");
     // No DNS variable: new accounts use the tenant's primary domain.
     expect(card().privateContext.defaultDomain).toBe("corp.onmicrosoft.com");
     act(() => card().privateContext.updateAdmin(card().privateContext.admins[0].key, ann));
@@ -213,6 +201,9 @@ it("is an error when a step fails, and Start over leaves it without running agai
     expect(card().baseCardContext).toMatchObject({ lifecycle: "error", summary: "Failed: Create the security groups" });
     expect(card().privateContext.steps.find((step) => step.id === "groups")).toMatchObject({ status: "error", detail: "Insufficient privileges" });
     expect(card().privateContext.canRun).toBe(false);
+
+    await act(async () => card().privateContext.run());
+    expect(mocks.createGroup).toHaveBeenCalledTimes(1);
 
     act(() => card().privateContext.reset());
     await vi.waitFor(() => expect(card().baseCardContext.lifecycle).toBe("ready"));

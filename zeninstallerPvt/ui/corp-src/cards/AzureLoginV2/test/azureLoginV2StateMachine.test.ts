@@ -42,9 +42,12 @@ it("owns tenant selection, confirmation, errors and logout", () => {
   const confirming = reducer(restored, { type: "tenant-confirmation-started", tenantId: "tenant-1" });
   expect(getBaseCardContext(confirming).lifecycle).toBe("commit");
   const confirmed = reducer(confirming, { type: "tenant-confirmed", tenantId: "tenant-1", account });
-  expect(getBaseCardContext(confirmed, tenants)).toMatchObject({ lifecycle: "complete", summary: "org@example.com · Tenant One" });
+  expect(getBaseCardContext(confirmed, tenants)).toMatchObject({ lifecycle: "action", summary: "org@example.com · Tenant One" });
+  const consented = reducer(confirmed, { type: "consent-granted" });
+  expect(getBaseCardContext(consented, tenants)).toMatchObject({ lifecycle: "complete", summary: "org@example.com · Tenant One" });
+  expect(reducer(consented, { type: "consent-unconfirmed" }).lifecycle).toBe("tenant-confirmed");
 
-  const retrying = reducer(confirmed, { type: "tenant-confirmation-started", tenantId: "tenant-2" });
+  const retrying = reducer(consented, { type: "tenant-confirmation-started", tenantId: "tenant-2" });
   const failed = reducer(retrying, { type: "tenant-confirmation-failed", error: "No access" });
   expect(getBaseCardContext(failed)).toMatchObject({ lifecycle: "error", summary: "No access" });
   expect(reducer(failed, { type: "logout-completed" })).toMatchObject({
@@ -62,7 +65,8 @@ it("maps every workflow state to BaseCard and rejects invalid events", () => {
     "signing-in": "action",
     "selecting-tenant": "action",
     "confirming-tenant": "commit",
-    "tenant-confirmed": "complete",
+    "tenant-confirmed": "action",
+    "consent-granted": "complete",
     error: "error",
   });
   expect(canTransition(reducer(initialState, { type: "session-empty" }), "tenant-confirmed")).toBe(false);

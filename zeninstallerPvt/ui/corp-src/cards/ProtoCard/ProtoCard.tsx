@@ -45,7 +45,7 @@ import { Box, Button, TextField, Typography } from "@mui/material";
 import { useColorScheme } from "@mui/material/styles";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import type { BaseCardContext, Lifecycle } from "../../components/useBaseCard";
-import CollapsiblePanel from "../../components/CollapsiblePanel";
+import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import ViewLink from "../../components/ViewLink";
 import { canTransition } from "./stateMachine";
 import type { UseProtoCard } from "./useProtoCard";

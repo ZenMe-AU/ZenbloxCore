@@ -251,8 +251,8 @@ it.each(["step", "discovery", "result"] as const)("reveals the section owning a 
     expect(results.textContent).not.toContain("Creation failed");
     expect(prerequisites.textContent).not.toContain("Creation failed");
   } else if (source === "discovery") {
-    expect(prerequisites.textContent).toContain("App lookup failed");
+    expect(prerequisites.textContent).toContain("Failed to verify app registration");
   } else {
-    expect(results.textContent).toContain("Result verification failed");
+    expect(results.textContent).toContain("Failed to verify access roles");
   }
 });

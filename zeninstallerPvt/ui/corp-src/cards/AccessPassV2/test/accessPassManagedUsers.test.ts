@@ -59,7 +59,7 @@ describe("isSignedInUserInAccessPassGroup", () => {
 });
 
 describe("listAccessPassManagedUsers", () => {
-  it("returns normal direct reports without group checks and only second-level adm_ group members, across pages", async () => {
+  it("returns only unique second-level adm_ users who belong to the group, across pages", async () => {
     const calls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       const path = new URL(url).pathname;
@@ -68,63 +68,34 @@ describe("listAccessPassManagedUsers", () => {
       if (path === "/v1.0/groups") return json({ value: [{ id: "privileged" }] });
       if (path === "/v1.0/me/directReports/microsoft.graph.user") {
         return query.has("$skiptoken")
-          ? json({ value: [
-            { ...user("manager2", "normal2@example.com"), userType: "Member" },
-            { ...user("not-member-direct", "normal3@example.com"), userType: "Member" },
-            user("no-upn-direct", ""),
-          ] })
-          : json({ value: [user("manager1", "adm_direct@example.com")], "@odata.nextLink": `${graph}/me/directReports/microsoft.graph.user?$skiptoken=next` });
+          ? json({ value: [user("manager2", "manager2@example.com")] })
+          : json({ value: [user("manager1", "manager1@example.com")], "@odata.nextLink": `${graph}/me/directReports/microsoft.graph.user?$skiptoken=next` });
       }
       if (path === "/v1.0/users/manager1/directReports/microsoft.graph.user") {
         return query.has("$skiptoken")
-          ? json({ value: [user("not-member", "adm_not-member@example.com")] })
+          ? json({ value: [user("not-member", "adm_denied@example.com")] })
           : json({
-            value: [user("member", "ADM_member@example.com"), user("normal", "normal@example.com")],
+            value: [user("z-member", "ADM_z@example.com"), user("normal", "normal@example.com")],
             "@odata.nextLink": `${graph}/users/manager1/directReports/microsoft.graph.user?$skiptoken=next`,
           });
       }
       if (path === "/v1.0/users/manager2/directReports/microsoft.graph.user") {
-        return json({ value: [user("member", "ADM_member@example.com"), user("no-upn", "")] });
+        return json({ value: [user("a-member", "adm_a@example.com"), user("z-member", "ADM_z@example.com")] });
       }
-      if (path === "/v1.0/users/not-member-direct/directReports/microsoft.graph.user"
-        || path === "/v1.0/users/no-upn-direct/directReports/microsoft.graph.user") return json({ value: [] });
       if (path.endsWith("/checkMemberGroups")) {
-        expect(path).not.toContain("/manager2/");
-        expect(path).not.toContain("/not-member-direct/");
         expect(JSON.parse(String(init?.body))).toEqual({ groupIds: ["privileged"] });
-        return json({ value: path.includes("/member/") ? ["privileged"] : [] });
+        return json({ value: /\/users\/(a-member|z-member)\//.test(path) ? ["privileged"] : [] });
       }
       throw new Error(`Unexpected request ${url}`);
     }));
 
     await expect(listAccessPassManagedUsers(account, "PrivilegedAccounts", "tenant")).resolves.toEqual([
-      user("manager2", "normal2@example.com"),
-      user("member", "ADM_member@example.com"),
-      user("not-member-direct", "normal3@example.com"),
+      user("a-member", "adm_a@example.com"),
+      user("z-member", "ADM_z@example.com"),
     ]);
-    expect(calls.filter((path) => path.includes("checkMemberGroups"))).toHaveLength(2);
-    expect(calls.some((path) => path.includes("/users/member/directReports"))).toBe(false);
-  });
-
-  it.each([
-    ["Member", "staff@example.com", true],
-    ["Guest", "guest@example.com", false],
-    ["Member", "guest#EXT#@example.com", false],
-    ["Member", "guest#ext#@example.com", false],
-    [undefined, "unknown@example.com", false],
-    ["Member", "", false],
-  ])("requires internal normal targets (type=%s, UPN=%s)", async (userType, upn, included) => {
-    const target = user("normal-target", upn);
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (url.includes("/groups?")) return json({ value: [{ id: "privileged" }] });
-      if (url.includes("/me/directReports/")) {
-        expect(new URL(url).searchParams.get("$select")).toContain("userType");
-        return json({ value: [{ ...target, userType }] });
-      }
-      if (url.includes("/users/normal-target/directReports/")) return json({ value: [] });
-      throw new Error(`Unexpected request ${url}`);
-    }));
-    await expect(listAccessPassManagedUsers(account, "PrivilegedAccounts", "tenant")).resolves.toEqual(included ? [target] : []);
+    expect(calls.filter((path) => path.includes("checkMemberGroups"))).toHaveLength(3);
+    expect(calls.some((path) => path.includes("/users/normal/"))).toBe(false);
+    expect(calls.some((path) => path.includes("/users/z-member/directReports"))).toBe(false);
   });
 
   it.each([

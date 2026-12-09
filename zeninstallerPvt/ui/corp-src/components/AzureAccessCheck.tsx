@@ -5,7 +5,7 @@
 
 import { Fragment, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
-import StepRow from "../cards/StepRow";
+import StepRow from "../cards/StepRow/StepRow";
 import Caption from "./Caption";
 import ExternalLink from "./ExternalLink";
 import WarningNotice from "./WarningNotice";

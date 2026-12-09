@@ -124,7 +124,7 @@ stateDiagram-v2
   Idle --> Skipped: optional stage, pending
 ```
 
-### 3.3 Anatomy of one card ([Card.tsx](corp-src/components/Card.tsx))
+### 3.3 Anatomy of one card ([Card.tsx](corp-src/components/Card/Card.tsx))
 
 ```mermaid
 flowchart LR
@@ -545,7 +545,7 @@ Source reviewed 2026-11-16; none of these have been confirmed with assistive tec
 
 | Concern | Where |
 |---|---|
-| Card behaviour (hooks) | `corp-src/cards/*/test/*.test.tsx` and `corp-src/test/*.test.tsx` (Vitest) |
+| Card behaviour (hooks) | `corp-src/cards/*/test/*.test.tsx` and `corp-src/integration/test/*.test.tsx` (Vitest) |
 | Shared component semantics | `SharedBuildingBlocks.browser.test.tsx` |
 | Visual and flow regression (mocked backends) | [pwtests/corp-src/mock-tests](pwtests/corp-src/mock-tests) with snapshots under `pwtests/corp-src/snapshots/mock-tests` |
 | Accessibility sweeps | [CardAccessibility.spec.mts](pwtests/corp-src/mock-tests/CardAccessibility.spec.mts) |

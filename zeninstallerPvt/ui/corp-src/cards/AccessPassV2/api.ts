@@ -234,16 +234,3 @@ export async function createTemporaryAccessPassForUser(account: AzureAccount, us
   };
 }
 
-// Checks whether a previously-created Temporary Access Pass method still exists for a user.
-export async function temporaryAccessPassMethodExists(account: AzureAccount, userId: string, methodId: string, overrideTenantId?: string): Promise<boolean> {
-  try {
-    const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-    await gFetch(token, GRAPH, `/users/${userId}/authentication/temporaryAccessPassMethods/${methodId}?$select=id`);
-    return true;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "";
-    if (msg.includes("404")) return false;
-    throw err;
-  }
-}
-

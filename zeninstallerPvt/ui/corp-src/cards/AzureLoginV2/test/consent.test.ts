@@ -4,7 +4,7 @@
  */
 
 import { InteractionRequiredAuthError } from "@azure/msal-browser";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AzureHttpError } from "../../../api/azureFetch";
 import { createAppContext } from "../../../appContext";
 import type { AzureAccount } from "../../../types";
@@ -24,6 +24,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.getToken.mockResolvedValue("token");
 });
+
+afterEach(() => vi.restoreAllMocks());
 
 it("collects and deduplicates delegated scopes without including OIDC or pipeline application roles", () => {
   const store = createAppContext();
@@ -73,26 +75,20 @@ it("checks each user scope and only counts tenant-wide grants for the matching r
   expect(mocks.getToken).toHaveBeenCalledWith(account, [CONSENT_READ_SCOPE], "tenant");
 });
 
-it("does not mistake personal consent or missing directory read access for organisation consent", async () => {
+it("marks unavailable organisation consent as unverified and surfaces unexpected Graph errors", async () => {
   const scope = { resource: "https://graph.microsoft.com", name: "User.Read", scope: "https://graph.microsoft.com/User.Read" };
   mocks.getToken.mockImplementation(async (_account, requested: string[]) => {
     if (requested[0] === CONSENT_READ_SCOPE) throw new InteractionRequiredAuthError("consent_required", "consent required");
     return "token";
   });
-  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   expect(await checkConsent(account, "tenant", clientId, [scope])).toEqual([{ scope, user: "available", organisation: "unverified" }]);
   expect(mocks.azFetch).not.toHaveBeenCalled();
-  warning.mockRestore();
-});
-
-it("reports insufficient directory role as unverified, but surfaces other Graph errors", async () => {
-  const scope = { resource: "https://graph.microsoft.com", name: "User.Read", scope: "https://graph.microsoft.com/User.Read" };
-  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  mocks.getToken.mockResolvedValue("token");
   mocks.azFetch.mockRejectedValueOnce(new AzureHttpError(403, "denied"));
   expect(await checkConsent(account, "tenant", clientId, [scope])).toEqual([{ scope, user: "available", organisation: "unverified" }]);
   mocks.azFetch.mockRejectedValueOnce(new AzureHttpError(500, "server error"));
   await expect(checkConsent(account, "tenant", clientId, [scope])).rejects.toThrow("server error");
-  warning.mockRestore();
 });
 
 it("rejects untrusted pagination and malformed grant responses", async () => {
@@ -112,9 +108,8 @@ it("keeps other interaction requirements and unsupported resources distinct from
     return "token";
   });
   mocks.azFetch.mockResolvedValue({ value: [] });
-  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   expect(await checkConsent(account, "tenant", clientId, [scope])).toEqual([
     { scope, user: "interaction-required", organisation: "unverified" },
   ]);
-  warning.mockRestore();
 });

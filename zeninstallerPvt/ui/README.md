@@ -33,6 +33,10 @@ Current UI behaviour, styling and accessibility guidance, verification results a
 27. Deployment-card severity reflects the failure cause: known authentication or permission blockers are actionable warnings, inability to verify access is an error, and failed build/deploy attempts remain errors. A saved app-registration result is complete only when its variables and access checks are valid for the current target; activity takes precedence over saved completion.
 28. The UI has two base card designs: [BaseCard](corp-src/components/BaseCard.tsx) is the primary design, and [BaseGithubActions](corp-src/components/baseGithubActions/BaseGithubActions.tsx) is the specialised design for GitHub Actions deployment stages and uses BaseCard for its card presentation. Prefer the [ProtoCard](corp-src/cards/ProtoCard/ProtoCard.tsx) pattern with BaseCard for new cards; its implementation and the [card design rules](corp-src/cards/card_design_rules.md) describe the standard. Use BaseGithubActions for the specialised GitHub Actions stage workflow.
 
+## Entra access rechecks
+
+**Recheck Entra roles** and **Recheck resource access** only repeat silent access checks; they never initiate a consent redirect. If `RoleManagement.Read.Directory` has not been admin-consented for the installer app, roles cannot be verified. The card explains that a tenant administrator must grant the permission before rechecking, rather than claiming the user lacks an Entra role or sending them to "Need admin approval". Consent authority must be confirmed before any consent request; see the [card design rules](corp-src/cards/card_design_rules.md#appcontext).
+
 ## Access Pass password-reset authorization
 
 The Access Pass card requests delegated Microsoft Graph `User-PasswordProfile.ReadWrite.All` to randomize the target user's password. Grant tenant admin consent to this permission on the UI app identified by `VITE_AZURE_CLIENT_ID`, not the GitHub deployment app identified by `AZURE_CLIENT_ID`. Reload the updated UI and reconnect Azure after changing consent.
@@ -60,7 +64,7 @@ Card completion is saved for the selected account and tenant. Its saved flag rem
 Focused validation:
 
 ```powershell
-pnpm exec vitest run --project unit corp-src\cards\AccessPassV2\test\accessPassV2StateMachine.test.ts corp-src\cards\AccessPassV2\test\useAccessPassV2.test.tsx corp-src\cards\AccessPass\test\useAccessPassCard.test.tsx corp-src\test\basecardlifecycle.test.ts
+pnpm exec vitest run --project unit corp-src\cards\AccessPassV2\test\accessPassV2StateMachine.test.ts corp-src\cards\AccessPassV2\test\useAccessPassV2.test.tsx corp-src\cards\AccessPass\test\useAccessPassCard.test.tsx corp-src\integration\test\basecardlifecycle.test.ts
 pnpm exec vitest run --project web corp-src\cards\AccessPassV2\test\accessPassV2.browser.test.tsx
 ```
 
@@ -68,7 +72,7 @@ pnpm exec vitest run --project web corp-src\cards\AccessPassV2\test\accessPassV2
 
 - Stable UI test hooks and the muted-title-only axe exception above remain part of the test contract; no axe rules are disabled.
 - Vitest uses the `unit` (jsdom) and `web` (Chromium) projects. The root Playwright configuration retains the existing Chromium project; setting `UX_BROWSERS=1` enables `ux-firefox` and `ux-webkit`, restricted to tagged `@ux-smoke` cases in the accessibility spec. Existing Chromium snapshot baselines are not shared across engines.
-- Card-specific Vitest tests live in each card's `test` folder; shared and cross-card tests remain in `corp-src/test`. Neither is included in the TypeScript build.
+- Card and component unit tests live in their owner's `test` folder; subsystem unit tests live in the subsystem's `test` folder and cross-cutting unit tests in `corp-src/integration/test`. Browser tests and snapshots may remain in `corp-src/test`. Tests are not included in the TypeScript build.
 - `BASE_URL` overrides the Playwright test URL and web-server readiness URL/port consistently. Responsive smoke screenshots are retained artifacts, not replacement snapshot baselines. Capture expanded cards after their collapse transition has completed.
 - Scheme-sensitive browser assertions wait for observable computed styles to settle rather than relying on fixed sleeps.
 - See [UI_UX.md verification](UI_UX.md#10-verification-map) for dated results, reproducible opt-in commands and known test/lint limitations. Automated checks do not replace manual platform or assistive-technology validation.

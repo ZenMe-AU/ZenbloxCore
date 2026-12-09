@@ -9,7 +9,9 @@ import {
 } from "../stateMachine";
 
 const pass = { accessPassValue: "test-pass", tenantId: "tenant-1", targetUserId: "user-1", tapMethodId: "tap-1" };
-const saved: StoredResults = { identityKey: "identity-1", cardCompleted: true };
+const saved: StoredResults = {
+  identityKey: "identity-1", passes: {}, deliveryConfirmed: {}, completed: {}, cardCompleted: true,
+};
 const ready = () => reducer(reducer(reducer(createInitialState("identity-1", null), {
   type: "sync-prerequisites", identityKey: "identity-1", unmet: [], saved: null,
 }), { type: "membership-checked", membership: "member" }), { type: "checked", error: null, consentRequired: false });
@@ -72,7 +74,9 @@ describe("AccessPassV2 state machine", () => {
     expect(changed.privateContext.passes).toEqual({});
     expect(changed.privateContext.steps).toEqual([]);
     expect(changed.privateContext.photoIdConfirmed).toBe(false);
-    expect(createInitialState("identity-1", saved).privateContext).toMatchObject({ passes: {}, cardCompleted: true });
+    expect(createInitialState("identity-1", saved).privateContext).toMatchObject({
+      passes: {}, deliveryConfirmed: {}, completed: {}, cardCompleted: true,
+    });
     const unmet = ["azure_login_v2"] as const;
     const blocked = reducer(state, { type: "sync-prerequisites", identityKey: null, unmet: [...unmet], saved: null });
     expect(getBaseCardContext(blocked)).toMatchObject({ lifecycle: "blocked", done: false, unmetCardPrerequisites: unmet });

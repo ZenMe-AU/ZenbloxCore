@@ -25,10 +25,7 @@ export type StepId = "policy" | "removeMethods" | "rotatePassword" | "tap";
 export type Lifecycle = "loading" | "blocked" | "ready" | "confirming" | StepId | "pass-created" | "complete" | "error";
 export type StoredResults = {
   identityKey: string;
-  passes: Record<string, AccessPassResult>;
-  deliveryConfirmed: Record<string, boolean>;
-  completed: Record<string, boolean>;
-  cardCompleted?: boolean;
+  cardCompleted: boolean;
 };
 
 type PrivateContext = {
@@ -42,7 +39,6 @@ type PrivateContext = {
   completed: Record<string, boolean>;
   cardCompleted: boolean;
   membership: "checking" | "member" | "non-member" | "external" | "error";
-  validationPending: boolean;
   currentPage: number;
   pageInput: string;
   error: string | null;
@@ -77,7 +73,7 @@ export const initialState: State = {
   baseCardContext: { cardId, title: cardTitle, prerequisiteIds: ["azure_login_v2"], unmetCardPrerequisites: ["azure_login_v2"] },
   privateContext: {
     identityKey: null, selectedUserId: "", confirmationUserId: null, photoIdConfirmed: false, steps: [],
-    passes: {}, deliveryConfirmed: {}, completed: {}, cardCompleted: false, membership: "checking", validationPending: false,
+    passes: {}, deliveryConfirmed: {}, completed: {}, cardCompleted: false, membership: "checking",
     currentPage: 1, pageInput: "1", error: null, consentRequired: false,
   },
 };
@@ -89,9 +85,7 @@ export function createInitialState(identityKey: string | null, saved: StoredResu
     lifecycle: identityKey ? "loading" : "blocked",
     privateContext: {
       ...initialState.privateContext, identityKey,
-      passes: restore?.passes ?? {}, deliveryConfirmed: restore?.deliveryConfirmed ?? {}, completed: restore?.completed ?? {},
       cardCompleted: restore?.cardCompleted === true,
-      validationPending: !!restore && Object.keys(restore.passes).length > 0,
     },
   };
 }
@@ -122,8 +116,6 @@ export type Event =
   | { type: "sync-prerequisites"; identityKey: string | null; unmet: AppContextCardId[]; saved: StoredResults | null }
   | { type: "checked"; error: string | null; consentRequired: boolean }
   | { type: "membership-checked"; membership: PrivateContext["membership"] }
-  | { type: "validated"; passes: Record<string, AccessPassResult> }
-  | { type: "validation-failed"; error: string; consentRequired: boolean }
   | { type: "confirm-user"; userId: string }
   | { type: "photo-id"; confirmed: boolean }
   | { type: "start" }
@@ -163,12 +155,6 @@ export function reducer(state: State, event: Event): State {
       return transition(state, event.error ? "error" : context.cardCompleted && context.membership === "member" ? "complete"
         : Object.keys(context.passes).length > 0 ? "pass-created" : "ready",
         { error: event.error, consentRequired: event.consentRequired });
-    case "validated":
-      return { ...state, privateContext: { ...context, passes: event.passes, validationPending: false } };
-    case "validation-failed":
-      return transition(state, "error", {
-        passes: {}, deliveryConfirmed: {}, completed: {}, validationPending: false, error: event.error, consentRequired: event.consentRequired,
-      });
     case "confirm-user":
       if (!event.userId) throw new Error("Select a managed user before creating an access pass");
       return transition(state, "confirming", {
@@ -254,7 +240,7 @@ export function getBaseCardContext(state: State) {
     ? "complete" : state.lifecycle === "complete" ? "ready" : toBaseCardLifecycle(state.lifecycle);
   const summary = lifecycle === "complete" ? "Card marked complete"
     : state.lifecycle === "blocked" ? "Sign in with Azure login 2"
-    : state.lifecycle === "loading" ? "Loading users and checking saved access passes..."
+    : state.lifecycle === "loading" ? "Loading users..."
     : state.lifecycle === "error" ? state.privateContext.error ?? "Access pass creation failed"
     : state.lifecycle === "confirming" ? "Verify the selected user's photo ID"
     : isRunning(state.lifecycle) ? stateGraph[state.lifecycle].label

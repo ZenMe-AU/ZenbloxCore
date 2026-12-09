@@ -93,6 +93,17 @@ beforeEach(() => {
   warn = vi.spyOn(console, "warn");
 });
 afterEach(() => {
+  githubValues.current = {};
+  accessChecks.roles = 0;
+  vi.mocked(resourceGroupExists).mockResolvedValue(false);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue(null);
+  vi.mocked(findWebPubSubGroup).mockResolvedValue(null);
+  vi.mocked(findFunctionAppGroup).mockResolvedValue(null);
+  vi.mocked(findDnsZone).mockResolvedValue(null);
+  vi.mocked(getFunctionAppPrincipalId).mockResolvedValue(null);
+  vi.mocked(armExists).mockResolvedValue(false);
+  vi.mocked(storageAccountNameAvailable).mockResolvedValue(true);
+  vi.mocked(getEntraDomain).mockResolvedValue(null);
   const offGraph = warn.mock.calls.filter(([message]) => String(message).includes("is not in stateGraph"));
   warn.mockRestore();
   expect(offGraph).toEqual([]);
@@ -108,7 +119,6 @@ it("draws the main line and a few ways back; skips, error and blocked are rules"
   expect(canLifecycleTransition("checking", "configure")).toBe(true);
   // Skipping a step that is already satisfied, along the main line only.
   expect(canLifecycleTransition("checking", "complete")).toBe(true);
-  expect(canLifecycleTransition("checking", "configure")).toBe(true); // Nothing missing to grant.
   expect(canLifecycleTransition("running", "configure")).toBe(false); // Only forward, and only drawn ways back.
   // A check that couldn't run, and back to the step once it is fixed.
   expect(canLifecycleTransition("configure", "error")).toBe(true);
@@ -175,7 +185,6 @@ it("isn't complete while Azure lacks some of a saved setup's resources", async (
   vi.mocked(findStorageAccountGroup).mockResolvedValue("group");
   vi.mocked(getFunctionAppPrincipalId).mockResolvedValue("function-app-id");
   vi.mocked(getEntraDomain).mockResolvedValue({ isVerified: true } as never);
-  accessChecks.roles = 0;
   const store = createAppContext();
   completePrerequisites(store);
   const { card, lifecycles, unmount } = await render(store);
@@ -206,10 +215,6 @@ it("isn't complete while Azure lacks some of a saved setup's resources", async (
     }));
     expect(lifecycles).toContain("loading");
   } finally {
-    vi.mocked(resourceGroupExists).mockResolvedValue(false);
-    vi.mocked(findStorageAccountGroup).mockResolvedValue(null);
-    vi.mocked(getFunctionAppPrincipalId).mockResolvedValue(null);
-    vi.mocked(getEntraDomain).mockResolvedValue(null);
     await unmount();
   }
 });
@@ -332,14 +337,6 @@ it("leaves complete for the step a changed domain or a removed company code need
     expect(card().baseCardContext.stateMachine?.currentState).toBe("configure");
     expect(card().baseCardContext.summary).toMatch(/^Set /);
   } finally {
-    vi.mocked(resourceGroupExists).mockResolvedValue(false);
-    vi.mocked(armExists).mockResolvedValue(false);
-    vi.mocked(findStorageAccountGroup).mockResolvedValue(null);
-    vi.mocked(findWebPubSubGroup).mockResolvedValue(null);
-    vi.mocked(findFunctionAppGroup).mockResolvedValue(null);
-    vi.mocked(findDnsZone).mockResolvedValue(null);
-    vi.mocked(getEntraDomain).mockResolvedValue(null);
-    vi.mocked(getFunctionAppPrincipalId).mockResolvedValue(null);
     await unmount();
   }
 });
@@ -356,7 +353,6 @@ it("checks a name built from the company code for a duplicate and holds the run 
     expect(card().baseCardContext.stateMachine?.currentState).toBe("configure");
     expect(card().privateContext).toMatchObject({ runAllowed: false, buttonMessage: "Fix the resource name first" });
   } finally {
-    vi.mocked(storageAccountNameAvailable).mockResolvedValue(true);
     await unmount();
   }
 });

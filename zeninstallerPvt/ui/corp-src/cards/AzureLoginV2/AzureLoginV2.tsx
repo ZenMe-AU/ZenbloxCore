@@ -203,25 +203,26 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
               </Box>
             )}
           </Box>
-          {currentState === "tenant-confirmed" && (
-            <Box component="section" aria-label="Azure app consent" sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-              <Typography variant="sectionLabel">Azure app consent</Typography>
-              <Typography>
-                Please provide consent on behalf of your organisation by clicking the button below. This allow the app to request the needed delegated permissions when required.
-              </Typography>
+          {(currentState === "tenant-confirmed" || currentState === "consent-granted") && (
+            currentState === "consent-granted" ? (
+              <StatusText>✓ Organisation consent granted</StatusText>
+            ) : (
+              <Box component="section" aria-label="Azure app consent" sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                <Typography variant="sectionLabel">Azure app consent</Typography>
+                <Typography>
+                  Please provide consent on behalf of your organisation by clicking the button below. This allow the app to request the needed delegated permissions when required.
+                </Typography>
 
-              {consentChecking && <StatusText>Checking consent...</StatusText>}
-              {consentError && <ErrorText>{consentError}</ErrorText>}
-              {!consentChecking && !consentError && consentResults.length > 0 && consentResults.every((r) => r.organisation === "granted") && (
-                <StatusText>✓ Organisation consent already granted</StatusText>
-              )}
+                {consentChecking && <StatusText>Checking consent...</StatusText>}
+                {consentError && <ErrorText>{consentError}</ErrorText>}
 
-              <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-                <Button variant="contained" size="small" onClick={() => void requestConsent()} disabled={consentBusy || consentChecking || consentScopes.length === 0 || (consentResults.length > 0 && consentResults.every((r) => r.organisation === "granted"))}>
-                  Grant consent
-                </Button>
+                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+                  <Button variant="contained" size="small" onClick={() => void requestConsent()} disabled={consentBusy || consentChecking || consentScopes.length === 0 || (consentResults.length > 0 && consentResults.every((r) => r.organisation === "granted"))}>
+                    Grant consent
+                  </Button>
+                </Box>
               </Box>
-            </Box>
+            )
           )}
         </Box>
       )}

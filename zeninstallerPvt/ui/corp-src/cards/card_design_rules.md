@@ -26,7 +26,8 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 - **Card registry and static card IDs:** `SharedCardDataById` is the source of truth for registered card IDs. Derive `AppContextCardId` from this registry; do not maintain a parallel ID union for new cards.
 - **Cross-card data:** Cards publish only the smallest typed projection another card needs. Prerequisite consumers read the registry's titles, lifecycle/status, and shared data.
 - **Permissions:** Each initialised card exposes `permissions`. Publish existing card declarations without changing access checks; `partial` means the listing has not been audited for completeness, and `not-declared` means no listing has been published, not that no permissions are required. Azure token scopes, resource access and plan-application Graph permissions are distinct; GitHub OAuth scopes apply to OAuth sign-in, not necessarily a supplied PAT. Resource-dependent listings can change with card settings. They are not evidence of consent or authority.
-- **Azure consent:** Azure Login combines published delegated token scopes and `appConsent` scopes for the signed-in app, not the pipeline app's Graph permissions. It checks user token availability separately from tenant-wide grants; organisation verification requires `Directory.Read.All` and a supported Entra role, and may be unavailable. Consent is optional and the partial listings may change later.
+- **Azure consent:** Azure Login combines published delegated token scopes and `appConsent` scopes for the signed-in app, not the pipeline app's Graph permissions. It checks user token availability separately from tenant-wide grants; organisation verification requires `Directory.Read.All` and a supported Entra role, and may be unavailable. Azure Login V2 completes only when organisation consent is verified for all currently published scopes; partial listings may change later.
+- **Access before consent:** Every consent request must be preceded by an access confirmation that the selected user, in the selected tenant and for the exact requested permissions, can provide that consent. Signing in, clicking an action, or holding an Azure subscription role is not confirmation of Entra consent authority. If authority is missing or cannot be verified without ungranted permissions, do not open a consent prompt; explain the required administrator action or PIM activation and allow a silent recheck. Recheck actions must not initiate consent. Confirming consent authority does not replace checking access to the operation itself.
 - **Private data:** Keep callbacks, dispatch, local workflow state, and card-only UI data out of AppContext.
 
 ### Card state machine
@@ -310,7 +311,7 @@ From `zeninstallerPvt/ui`, run the shared focused suites and type/lint checks:
 ```powershell
 pnpm exec tsc -b
 pnpm exec eslint corp-src/cards/<CardName> corp-src/components/BaseCard.tsx
-pnpm exec vitest run corp-src/test/basecardlifecycle.test.ts
+pnpm exec vitest run corp-src/integration/test/basecardlifecycle.test.ts
 pnpm exec vitest run corp-src/cards/<CardName>/test
 ```
 
@@ -320,7 +321,7 @@ pnpm exec vitest run corp-src/cards/<CardName>/test
 pnpm exec vitest run --config corp-src/cards/<CardName>/vitest.config.ts
 ```
 
-Keep card-specific tests in the card's `test` folder so the normal UI Vitest configuration discovers them. Cross-card tests remain in `corp-src/test`.
+Keep card and component unit tests in the owning card or component's `test` folder. Keep subsystem unit tests in that subsystem's `test` folder and cross-cutting unit tests in `corp-src/integration/test`. Browser tests and their snapshots may remain in `corp-src/test`.
 
 ## BaseGithubActions: Deployment Stage Cards
 

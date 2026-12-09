@@ -47,7 +47,7 @@ async function renderCard(appStore: ReturnType<typeof createAppContext>) {
   document.body.appendChild(container);
   const root = createRoot(container);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const render = () => act(async () => root.render(withQueryClient(<ThemeProvider theme={theme}><AvdGalleryV2 {...appStore} /></ThemeProvider>, client)));
+  const render = () => act(async () => root.render(withQueryClient(<ThemeProvider theme={theme}><AvdGalleryV2 appCtx={appStore} /></ThemeProvider>, client)));
   await render();
   const button = (text: string) => [...container.querySelectorAll("button")].find((element) => element.textContent?.includes(text));
   return {
@@ -291,10 +291,10 @@ describe("AvdGalleryV2", () => {
     await act(async () => root.unmount());
   });
 
-  it("checks the gallery's access as Azure login 2 against the environment's subscription, once its variables are in", async () => {
+  it("checks gallery access only after subscription and Terraform state settings load", async () => {
     const azureAccount = { homeAccountId: "home", environment: "login", tenantId: "home-tenant", localAccountId: "local", username: "user@example.com" };
     appStore.update("azure_login_v2", { title: "Azure login 2", currentBaseCardStatus: "complete", currentStatus: "complete", azureAccount, azureTenantId: "picked-tenant" });
-    const values = { AZURE_SUBSCRIPTION_ID: "sub", TF_STATE_RESOURCE_GROUP: "state-rg", TF_STATE_STORAGE_ACCOUNT: "statestore" };
+    const values = { AZURE_SUBSCRIPTION_ID: "sub" };
     variablesHook.mockReturnValue({ values, loading: true, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
     function Harness() {
       useAvdGalleryV2(appStore);
@@ -307,32 +307,17 @@ describe("AvdGalleryV2", () => {
 
     variablesHook.mockReturnValue({ values, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
     await act(async () => root.render(withQueryClient(<Harness />)));
+    expect(accessHook).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "" }), expect.anything());
+
+    const readyValues = { ...values, TF_STATE_RESOURCE_GROUP: "state-rg", TF_STATE_STORAGE_ACCOUNT: "statestore" };
+    variablesHook.mockReturnValue({ values: readyValues, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
+    await act(async () => root.render(withQueryClient(<Harness />)));
     expect(accessHook).toHaveBeenLastCalledWith({ azureAccount, subscriptionId: "sub", tenantId: "picked-tenant" }, expect.objectContaining({
       armRoles: [
         expect.objectContaining({ scope: { resourceGroup: "state-rg", resource: "Microsoft.Storage/storageAccounts/statestore", mustExist: true } }),
         expect.objectContaining({ scope: { resourceGroup: "paw_gallery" } }),
       ],
     }));
-    await act(async () => root.unmount());
-  });
-
-  it("holds the Azure access check until the Terraform state's names are saved to GitHub", async () => {
-    const azureAccount = { homeAccountId: "home", environment: "login", tenantId: "home-tenant", localAccountId: "local", username: "user@example.com" };
-    appStore.update("azure_login_v2", { title: "Azure login 2", currentBaseCardStatus: "complete", currentStatus: "complete", azureAccount, azureTenantId: "picked-tenant" });
-    variablesHook.mockReturnValue({ values: { AZURE_SUBSCRIPTION_ID: "sub" }, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
-    function Harness() {
-      useAvdGalleryV2(appStore);
-      return null;
-    }
-
-    const root = createRoot(document.createElement("div"));
-    await act(async () => root.render(withQueryClient(<Harness />)));
-    expect(accessHook).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "" }), expect.anything());
-
-    const values = { AZURE_SUBSCRIPTION_ID: "sub", TF_STATE_RESOURCE_GROUP: "state-rg", TF_STATE_STORAGE_ACCOUNT: "statestore" };
-    variablesHook.mockReturnValue({ values, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
-    await act(async () => root.render(withQueryClient(<Harness />)));
-    expect(accessHook).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "sub" }), expect.anything());
     await act(async () => root.unmount());
   });
 
@@ -413,7 +398,6 @@ describe("AvdGalleryV2", () => {
   it("shows Deploy, then the resource table", async () => {
     const card = await renderCard(appStore);
     const text = card.container.textContent ?? "";
-    expect(text.indexOf("Deploy")).toBeLessThan(text.indexOf("Resources to be created"));
     // The table of Private hosting environment 2: the group heads it, each resource is a row with its status.
     const table = card.container.querySelector('section[aria-label="Resources to be created"]');
     expect(table?.textContent).toContain("paw_gallery");

@@ -20,7 +20,7 @@ import {
 } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
 import { ensureScopeConsent, hasScopeConsent } from "../../../auth/msal";
-import { cardId, initialState, reducer } from "../stateMachine";
+import { cardId } from "../stateMachine";
 import { useAwsSsoV2 } from "../useAwsSsoV2";
 
 const variables = vi.hoisted(() => ({
@@ -113,6 +113,7 @@ async function render(store: ReturnType<typeof createAppContext>) {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   variables.values = {};
   variables.loading = false;
   variables.error = false;
@@ -124,16 +125,22 @@ beforeEach(() => {
   vi.mocked(hasAwsSsoRoleClaim).mockResolvedValue(false);
 });
 
-it("returns the exact card shape and stays blocked until v2 prerequisites are complete", async () => {
-  const rendered = await render(createAppContext());
+it("returns the exact card shape and waits for the final prerequisite before checking groups", async () => {
+  variables.values = { AWS_ACCOUNT_ID: "123456789012" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  store.update("create_admin_users_v2", { title: "Create admin users 2", currentBaseCardStatus: "ready", currentStatus: "ready" });
+  const rendered = await render(store);
   try {
     expect(Object.keys(rendered.card())).toEqual(["baseCardContext", "privateContext"]);
     expect(rendered.card().baseCardContext).toMatchObject({
-      cardId,
       lifecycle: "blocked",
-      unmetCardPrerequisites: ["azure_login_v2", "repo_v2", "create_admin_users_v2"],
+      unmetCardPrerequisites: ["create_admin_users_v2"],
       done: false,
     });
+    expect(getGroupByName).not.toHaveBeenCalled();
+    await act(async () => store.update("create_admin_users_v2", { title: "Create admin users 2", currentBaseCardStatus: "complete", currentStatus: "complete" }));
+    await vi.waitFor(() => expect(getGroupByName).toHaveBeenCalledWith(expect.anything(), "PrivilegedAccounts", "tenant"));
   } finally {
     await rendered.unmount();
   }
@@ -214,31 +221,6 @@ it("runs the card-owned setup steps and publishes completion", async () => {
       "done", "done", "done", "done", "done",
     ]);
     expect(rendered.card().baseCardContext.lifecycle).toBe("complete");
-  } finally {
-    await rendered.unmount();
-  }
-});
-
-it("syncs prerequisites without replacing the public card context", () => {
-  const ready = reducer(initialState, {
-    type: "sync",
-    lifecycle: "configure",
-    unmetCardPrerequisites: [],
-  });
-  expect(ready.baseCardContext.prerequisiteIds).toEqual(["azure_login_v2", "repo_v2", "create_admin_users_v2"]);
-  expect(ready.baseCardContext.unmetCardPrerequisites).toEqual([]);
-});
-
-it("stays blocked until Create admin users 2 completes, then looks up PrivilegedAccounts", async () => {
-  variables.values = { AWS_ACCOUNT_ID: "123456789012" };
-  const store = createAppContext();
-  completePrerequisites(store);
-  store.update("create_admin_users_v2", { title: "Create admin users 2", currentBaseCardStatus: "ready", currentStatus: "ready" });
-  const rendered = await render(store);
-  try {
-    expect(rendered.card().baseCardContext).toMatchObject({ lifecycle: "blocked", unmetCardPrerequisites: ["create_admin_users_v2"] });
-    await act(async () => store.update("create_admin_users_v2", { title: "Create admin users 2", currentBaseCardStatus: "complete", currentStatus: "complete" }));
-    await vi.waitFor(() => expect(getGroupByName).toHaveBeenCalledWith(expect.anything(), "PrivilegedAccounts", "tenant"));
   } finally {
     await rendered.unmount();
   }

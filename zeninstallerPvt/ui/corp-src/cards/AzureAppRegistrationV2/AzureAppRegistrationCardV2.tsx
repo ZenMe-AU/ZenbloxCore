@@ -9,10 +9,10 @@ import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { warningMessageIconSx } from "../../config/styles";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import CollapsiblePanel from "../../components/CollapsiblePanel";
+import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
 import FieldLabel from "../../components/FieldLabel";
-import ProcessRetryNotice from "../../components/ProcessRetryNotice";
+import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
 import StatusText from "../../components/StatusText";
 import ViewLink from "../../components/ViewLink";
 import WarningNotice from "../../components/WarningNotice";
@@ -20,7 +20,7 @@ import { AZURE_APP_KEYS } from "../../logic/variables";
 import type { AppContext } from "../../appContext";
 import { AZURE_APP_REGISTRATIONS_URL, getAppRegistrationUrl } from "./consoleUrls";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
-import StepRow from "../StepRow";
+import StepRow from "../StepRow/StepRow";
 import { useAzureAppRegistrationV2, type UseAzureAppRegistrationV2 } from "./useAzureAppRegistrationCardV2";
 
 function Intro() {

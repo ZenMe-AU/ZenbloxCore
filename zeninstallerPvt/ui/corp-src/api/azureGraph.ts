@@ -937,7 +937,7 @@ const coversEntraAction = (granted: string, needed: string) =>
 export async function ensureEntraActions(account: AzureAccount, actions: readonly string[], overrideTenantId?: string): Promise<void> {
   if (!actions.length) return;
   if (!(await hasScopeConsent(account, ROLE_READ_SCOPES, overrideTenantId))) {
-    throw new MissingAccessError("Missing required Microsoft Entra permissions.", ROLE_READ_SCOPES);
+    throw new MissingAccessError("Microsoft Entra roles couldn't be checked because the installer is missing admin consent for RoleManagement.Read.Directory. Ask your tenant administrator to grant this permission to the installer app, then recheck. This does not mean your Entra role is missing.", ROLE_READ_SCOPES);
   }
   const token = await getToken(account, ROLE_READ_SCOPES, overrideTenantId);
   const roles: { value?: { roleTemplateId: string }[] } = await gFetch(token, GRAPH, "/me/transitiveMemberOf/microsoft.graph.directoryRole?$select=roleTemplateId");

@@ -14,7 +14,7 @@ import { ACCESS_PASS_SCOPES, SIGNED_IN_USER_SCOPES } from "../config";
 const mocks = vi.hoisted(() => ({
   listAccessPassManagedUsers: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
   resetUserPassword: vi.fn(), deleteUserAuthenticationMethod: vi.fn(), createTemporaryAccessPassForUser: vi.fn(),
-  temporaryAccessPassMethodExists: vi.fn(), getMsal: vi.fn(), generateRandomPassword: vi.fn(),
+  getMsal: vi.fn(), generateRandomPassword: vi.fn(),
   isSignedInUserInAccessPassGroup: vi.fn(), isSignedInUserInternalMember: vi.fn(),
 }));
 vi.mock("../api", () => mocks);
@@ -57,7 +57,6 @@ describe("useAccessPassV2", () => {
     mocks.resetUserPassword.mockResolvedValue(undefined);
     mocks.deleteUserAuthenticationMethod.mockResolvedValue(undefined);
     mocks.createTemporaryAccessPassForUser.mockResolvedValue({ id: "tap-1", temporaryAccessPass: "test-pass" });
-    mocks.temporaryAccessPassMethodExists.mockResolvedValue(true);
     mocks.generateRandomPassword.mockReturnValue("random-password");
     mocks.getMsal.mockResolvedValue({ acquireTokenRedirect: vi.fn().mockResolvedValue(undefined) });
   });
@@ -79,9 +78,30 @@ describe("useAccessPassV2", () => {
   function savePass() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       identityKey: JSON.stringify([account.homeAccountId, account.environment, "tenant-1"]),
-      passes: { "user-1": pass }, deliveryConfirmed: {}, completed: {},
+      passes: { "user-1": pass }, deliveryConfirmed: { "user-1": true },
+      completed: { "user-1": true }, cardCompleted: true,
     }));
   }
+
+  it("strips legacy per-user results from storage while signed out", async () => {
+    savePass();
+    const store = createAppContext();
+    await render(store);
+    expect(latest.baseCardContext.lifecycle).toBe("blocked");
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual({
+      identityKey: JSON.stringify([account.homeAccountId, account.environment, "tenant-1"]),
+      cardCompleted: true,
+    });
+    expect(mocks.listAccessPassManagedUsers).not.toHaveBeenCalled();
+  });
+
+  it("removes malformed stored results while signed out", async () => {
+    localStorage.setItem(STORAGE_KEY, '{"accessPassValue":"test-pass"');
+    const store = createAppContext();
+    await render(store);
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(mocks.listAccessPassManagedUsers).not.toHaveBeenCalled();
+  });
 
   it("returns only the two contexts and responds to live Azure login publication", async () => {
     const store = createAppContext();
@@ -129,7 +149,9 @@ describe("useAccessPassV2", () => {
     expect(localStorage.getItem(STORAGE_KEY)).not.toContain("test-pass");
     expect(localStorage.getItem("zeninstaller_corp_access_pass_result")).toBeNull();
     expect(JSON.stringify(store.getSnapshot())).not.toContain("test-pass");
-    expect(Object.keys(store.getSnapshot().cards.access_pass_v2!)).toEqual(["initialised", "title", "currentBaseCardStatus", "currentStatus"]);
+    expect(Object.keys(store.getSnapshot().cards.access_pass_v2!)).toEqual([
+      "initialised", "title", "currentBaseCardStatus", "currentStatus", "permissions",
+    ]);
     await act(async () => root.unmount());
     queryClient.clear();
     await render(store);
@@ -202,30 +224,6 @@ describe("useAccessPassV2", () => {
     expect(console.error).toHaveBeenCalledWith("accessPassV2WorkflowStepFailed", expect.objectContaining({ message: expect.stringContaining("session changed") }));
   });
 
-  it("discards legacy saved passes and per-user completion on reload", async () => {
-    savePass();
-    const store = createAppContext();
-    login(store);
-    await render(store);
-    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("ready"));
-    expect(latest.privateContext.passes).toEqual({});
-    expect(latest.privateContext.deliveryConfirmed).toEqual({});
-    expect(latest.privateContext.completed).toEqual({});
-    expect(localStorage.getItem(STORAGE_KEY)).not.toContain("test-pass");
-    expect(mocks.temporaryAccessPassMethodExists).not.toHaveBeenCalled();
-    expect(mocks.resetUserPassword).not.toHaveBeenCalled();
-  });
-
-  it("removes legacy saved pass values even while signed out", async () => {
-    savePass();
-    const store = createAppContext();
-    await render(store);
-    expect(latest.baseCardContext.lifecycle).toBe("blocked");
-    expect(latest.privateContext.passes).toEqual({});
-    expect(localStorage.getItem(STORAGE_KEY)).not.toContain("test-pass");
-    expect(mocks.temporaryAccessPassMethodExists).not.toHaveBeenCalled();
-  });
-
   it("persists manual completion through reloads and list changes until toggled incomplete", async () => {
     const store = createAppContext();
     login(store);
@@ -282,23 +280,6 @@ describe("useAccessPassV2", () => {
     expect(latest.privateContext.totalPages).toBe(2);
     expect(latest.privateContext.canMarkCardComplete).toBe(true);
     expect(latest.baseCardContext.done).toBe(true);
-  });
-
-  it("restores only card completion from legacy saved user results", async () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      identityKey: JSON.stringify([account.homeAccountId, account.environment, "tenant-1"]),
-      passes: { "user-1": pass }, deliveryConfirmed: { "user-1": true },
-      completed: { "user-1": true }, cardCompleted: true,
-    }));
-    const store = createAppContext();
-    login(store);
-    await render(store);
-    await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
-    expect(latest.baseCardContext.lifecycle).toBe("complete");
-    expect(latest.privateContext.passes).toEqual({});
-    expect(latest.privateContext.completed).toEqual({});
-    expect(latest.privateContext.deliveryConfirmed).toEqual({});
-    expect(mocks.temporaryAccessPassMethodExists).not.toHaveBeenCalled();
   });
 
   it("does not require a successful user lookup for an internal user to toggle completion", async () => {
@@ -429,7 +410,7 @@ describe("useAccessPassV2", () => {
     expect(mocks.resetUserPassword).not.toHaveBeenCalled();
   });
 
-  it("does not load saved passes or users when the signed-in user is not a group member", async () => {
+  it("does not expose saved passes or load users for a non-member", async () => {
     savePass();
     mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(false);
     const store = createAppContext();
@@ -437,9 +418,14 @@ describe("useAccessPassV2", () => {
     await render(store);
     await waitFor(() => expect(latest.privateContext.membership).toBe("non-member"));
     expect(latest.privateContext.passes).toEqual({});
-    expect(mocks.temporaryAccessPassMethodExists).not.toHaveBeenCalled();
     expect(mocks.listAccessPassManagedUsers).not.toHaveBeenCalled();
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).not.toHaveProperty("passes");
+    expect(latest.baseCardContext.done).toBe(false);
+    expect(store.getSnapshot().cards.access_pass_v2).not.toMatchObject({ currentBaseCardStatus: "complete" });
+    expect(latest.privateContext.cardCompleted).toBe(true);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual({
+      identityKey: JSON.stringify([account.homeAccountId, account.environment, "tenant-1"]),
+      cardCompleted: true,
+    });
   });
 
   it("blocks the card while membership is pending, absent or failed and retries verification", async () => {
@@ -470,23 +456,6 @@ describe("useAccessPassV2", () => {
     await waitFor(() => expect(latest.privateContext.canMarkCardComplete).toBe(true));
     await act(async () => latest.privateContext.markCardComplete());
     expect(latest.baseCardContext.done).toBe(true);
-  });
-
-  it("does not restore or change completion for a non-member", async () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      identityKey: JSON.stringify([account.homeAccountId, account.environment, "tenant-1"]),
-      passes: {}, deliveryConfirmed: {}, completed: {}, cardCompleted: true,
-    }));
-    mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(false);
-    const store = createAppContext();
-    login(store);
-    await render(store);
-    await waitFor(() => expect(latest.privateContext.membership).toBe("non-member"));
-    expect(latest.baseCardContext.done).toBe(false);
-    expect(store.getSnapshot().cards.access_pass_v2).not.toMatchObject({ currentBaseCardStatus: "complete" });
-    expect(latest.privateContext.cardCompleted).toBe(true);
-    await act(async () => latest.privateContext.markCardComplete());
-    expect(latest.privateContext.cardCompleted).toBe(true);
   });
 
   it.each(["tenant", "account"])("ignores a late membership response after a %s change", async (change) => {

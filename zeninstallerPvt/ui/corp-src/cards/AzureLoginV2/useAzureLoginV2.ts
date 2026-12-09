@@ -94,7 +94,7 @@ function friendlyTenantError(err: unknown): string {
 export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   const [state, dispatch] = useReducer(reducer, initialState);
   const { appContext } = useCardAppContext(appStore, initialCardContext);
-  const { account, manualTenantId, confirmedTenantId, loginError, tenantIdError } = state.privateContext;
+  const { account, manualTenantId, confirmedTenantId, tenantConfirmationVersion, loginError, tenantIdError } = state.privateContext;
   const [initialTenantId] = useState(() => appContext.urlParams.tenant);
   const initialTenantApplied = useRef(false);
   const hasActiveUrlSession = useRef(false);
@@ -290,6 +290,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   // Pick a tenant from the dropdown → point at it and confirm ARM access.
   const selectTenant = useCallback(
     (tid: string) => {
+      setConsentRequestError(null);
       if (!account?.tenantProfiles?.has(tid)) {
         (async () => {
           const msal = await getMsal();
@@ -325,9 +326,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   const refresh = useCallback(() => { void tenantsQuery.refetch(); }, [tenantsQuery.refetch]);
 
   // ── Projection ────────────────────────────────────────────────────────────
-  const tenantId = PINNED_TENANT_ID ?? confirmedTenantId;
-  const baseCardContext = getBaseCardContext(state, tenants);
-  const done = state.lifecycle === "tenant-confirmed";
+  const tenantId = confirmedTenantId ? PINNED_TENANT_ID ?? confirmedTenantId : null;
   const consentListing = useMemo(() => {
     try {
       return { scopes: collectConsentScopes(appContext), error: null };
@@ -339,8 +338,9 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   const consentScopes = consentListing.scopes;
   const scopesKey = JSON.stringify(consentScopes);
   const consentQuery = useQuery({
-    queryKey: [cardId, "consent", account?.homeAccountId, account?.localAccountId, account?.environment, tenantId, scopesKey],
-    enabled: done && !!account && !!tenantId && !!AZURE_CLIENT_ID && consentScopes.length > 0,
+    // A new confirmation must recheck even when the tenant and scopes are unchanged.
+    queryKey: [cardId, "consent", account?.homeAccountId, account?.localAccountId, account?.environment, tenantId, tenantConfirmationVersion, scopesKey],
+    enabled: !!account && !!tenantId && !!AZURE_CLIENT_ID && consentScopes.length > 0,
     staleTime: Infinity,
     retry: false,
     queryFn: async () => {
@@ -352,10 +352,25 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       }
     },
   });
+  const consentResults = consentQuery.isError ? [] : consentQuery.data ?? [];
+  const consentError = consentListing.error ?? consentRequestError ?? (consentQuery.isError ? "Couldn't check Azure consent. Check your sign-in and try again." : null);
+  const consentGranted = !!tenantId && !consentQuery.isFetching && !consentError
+    && consentScopes.length > 0 && consentResults.length === consentScopes.length
+    && consentResults.every((result, index) => result.scope.scope === consentScopes[index].scope && result.organisation === "granted");
+  // Project immediately so stale consent never unlocks dependent cards while the reducer catches up.
+  const projectedState = tenantId && consentGranted !== (state.lifecycle === "consent-granted")
+    ? reducer(state, { type: consentGranted ? "consent-granted" : "consent-unconfirmed" })
+    : state;
+  const baseCardContext = getBaseCardContext(projectedState, tenants);
+  useEffect(() => {
+    if (tenantId && consentGranted !== (state.lifecycle === "consent-granted")) {
+      dispatch({ type: consentGranted ? "consent-granted" : "consent-unconfirmed" });
+    }
+  }, [tenantId, consentGranted, state.lifecycle]);
   const [consentBusy, setConsentBusy] = useState(false);
   const consentPending = useRef(false);
   const requestConsent = async () => {
-    if (!done || !account || !tenantId || consentPending.current || consentListing.error) return;
+    if (!account || !tenantId || consentPending.current || consentListing.error) return;
     consentPending.current = true;
     setConsentBusy(true);
     setConsentRequestError(null);
@@ -400,19 +415,19 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       ?? findIgnoreCase(tenants, (tenant) => tenant.displayName, initialTenantId)
     : undefined;
   const urlInitialised = !initialTenantId || (tenantsLoaded && (
-    !initialTenantMatch || state.lifecycle === "confirming-tenant" || state.lifecycle === "tenant-confirmed" || state.lifecycle === "error"
+    !initialTenantMatch || state.lifecycle === "confirming-tenant" || !!tenantId || state.lifecycle === "error"
   ));
   useEffect(() => {
     if (!urlInitialised || state.lifecycle === "confirming-tenant") return;
     if (account) hasActiveUrlSession.current = true;
     else if (!hasActiveUrlSession.current) return;
-    appStore.updateUrl({ tenant: done ? tenantId : undefined });
-  }, [appStore, account, urlInitialised, state.lifecycle, done, tenantId]);
+    appStore.updateUrl({ tenant: tenantId ?? undefined });
+  }, [appStore, account, urlInitialised, state.lifecycle, tenantId]);
   useEffect(() => {
     appStore.update(cardId, {
       title: baseCardContext.title,
       currentBaseCardStatus: baseCardContext.lifecycle,
-      currentStatus: state.lifecycle,
+      currentStatus: projectedState.lifecycle,
       permissions: { status: "partial", azure: { tokenScopes: [...LOGIN_SCOPES, ...ARM_SCOPES, CONSENT_READ_SCOPE] } },
       azureAccount: account ? {
         homeAccountId: account.homeAccountId,
@@ -421,9 +436,9 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
         localAccountId: account.localAccountId,
         username: account.username,
       } : null,
-      azureTenantId: done ? tenantId : null,
+      azureTenantId: tenantId,
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.lifecycle, state.lifecycle, account, done, tenantId]);
+  }, [appStore, baseCardContext.title, baseCardContext.lifecycle, projectedState.lifecycle, account, tenantId]);
 
   // Signing in again leaves the page, so it waits for the user's click rather than interrupting their work.
   const expiredSession = useSyncExternalStore(sessionExpiry.subscribe, sessionExpiry.getSnapshot);
@@ -464,9 +479,9 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       setManualTenantId: (tenantIdValue) => dispatch({ type: "manual-tenant-changed", tenantId: tenantIdValue }),
       selectTenant,
       consentScopes,
-      consentResults: consentQuery.isError ? [] : consentQuery.data ?? [],
+      consentResults,
       consentChecking: consentQuery.isFetching,
-      consentError: consentListing.error ?? consentRequestError ?? (consentQuery.isError ? "Couldn't check Azure consent. Check your sign-in and try again." : null),
+      consentError,
       consentBusy,
       requestConsent,
       recheckConsent: () => { void consentQuery.refetch(); },

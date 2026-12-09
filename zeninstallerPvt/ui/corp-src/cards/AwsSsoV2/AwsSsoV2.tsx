@@ -8,13 +8,13 @@ import { Box, Button, Typography } from "@mui/material";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import Caption from "../../components/Caption";
 import ErrorText from "../../components/ErrorText";
-import ProcessRetryNotice from "../../components/ProcessRetryNotice";
+import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
 import StatusText from "../../components/StatusText";
 import WarningNotice from "../../components/WarningNotice";
 import { AWS_SSO_APP_NAME, isAwsAccountId } from "../../config/awsConfig";
 import { AWS_SSO_KEYS } from "../../logic/variables";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
-import StepRow from "../StepRow";
+import StepRow from "../StepRow/StepRow";
 import { AWS_SSO_ADMIN_GROUPS, AWS_SSO_SCOPES } from "./config";
 import { useAwsSsoV2, type UseAwsSsoV2 } from "./useAwsSsoV2";
 

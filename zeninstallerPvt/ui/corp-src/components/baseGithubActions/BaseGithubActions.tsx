@@ -41,7 +41,7 @@ import ErrorText from "../ErrorText";
 import GaPlanDetail from "./GaPlanDetail";
 import RemoteTerminal from "../RemoteTerminal/RemoteTerminal";
 import AzureAccessCheck from "../AzureAccessCheck";
-import CollapsiblePanel from "../CollapsiblePanel";
+import CollapsiblePanel from "../CollapsiblePanel/CollapsiblePanel";
 import FailureLog from "./FailureLog";
 import type { AppContext } from "../../appContext";
 import { useBaseGithubActionsMachine, type UseBaseGithubActions } from "./useBaseGithubActionsMachine";

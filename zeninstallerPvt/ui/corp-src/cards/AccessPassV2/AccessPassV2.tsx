@@ -12,13 +12,13 @@ import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CopyRow from "../../components/CopyRow";
 import ErrorText from "../../components/ErrorText";
 import ExternalLink from "../../components/ExternalLink";
-import InsufficientAccess from "../../components/InsufficientAccess";
-import ProcessRetryNotice from "../../components/ProcessRetryNotice";
+import InsufficientAccess from "../../components/InsufficientAccess/InsufficientAccess";
+import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
 import ViewLink from "../../components/ViewLink";
 import { borderTint } from "../../config/styles";
 import { getEntraUsersUrl } from "../../logic/consoleUrls";
 import { logEvent } from "../../monitor/telemetry";
-import StepRow from "../StepRow";
+import StepRow from "../StepRow/StepRow";
 import { PAGE_SIZE } from "./stateMachine";
 import { useAccessPassV2, type UseAccessPassV2 } from "./useAccessPassV2";
 

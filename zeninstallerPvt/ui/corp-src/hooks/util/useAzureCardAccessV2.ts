@@ -25,6 +25,9 @@ function formatGraphAccessError(error: unknown): string {
 
 function formatMissingEntraRolesError(error: MissingAccessError): string {
   console.error("[Missing Entra Roles Access Error]", error);
+  if (error.permissions.some((permission) => ROLE_READ_SCOPES.includes(permission))) {
+    return "Microsoft Entra roles couldn't be checked because the installer is missing admin consent for RoleManagement.Read.Directory. Ask your tenant administrator to grant this permission to the installer app, then recheck. This does not mean your Entra role is missing.";
+  }
   
   const permissionsList = error.permissions?.length
     ? `Required permissions:\n${error.permissions.map((p) => `• ${p}`).join("\n")}`
@@ -170,17 +173,12 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
     const scopes = missingConsent.filter((scope) => scopeResource(scope) === scopeResource(missingConsent[0]));
     void ensureScopeConsent(azureAccount, scopes, tenantId).then((redirecting) => redirecting || rerun(), reportFailure);
   };
-  // Recheck is a click, so it may redirect to grant the Entra role read scope; the automatic check stays silent.
-  const retry = () => {
-    if (!request.entraRoles.length || !azureAccount) return rerun();
-    void ensureScopeConsent(azureAccount, ROLE_READ_SCOPES, tenantId).then((redirecting) => redirecting || rerun(), reportFailure);
-  };
   const warning = current ? gapsMessage(current) : "";
   return {
     ...access,
     // A gap is a warning: the card stays blocked until it's fixed, but nothing failed. A check that couldn't run is an error.
     ...(currentFailure ? { status: "error" as const, error: currentFailure } : warning ? { status: "warning" as const, error: warning } : {}),
-    retry,
+    retry: rerun,
     check,
     reportFailure,
     missingRoles,

@@ -9,7 +9,7 @@ import GaSubscriptionBudget from "../GaSubscriptionBudget";
 import { GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE } from "../config";
 
 describe("GaSubscriptionBudget", () => {
-  it("defines its own stage, card prerequisites and budget inputs", () => {
+  it("satisfies the stage contract and forwards exactly the shared context", () => {
     expect(GA_SUBSCRIPTION_BUDGET_CARD_ID).toBe("stage_GA_SubscriptionBudget");
     expect(GA_SUBSCRIPTION_BUDGET_STAGE).toMatchObject({
       cardId: GA_SUBSCRIPTION_BUDGET_CARD_ID,
@@ -26,9 +26,7 @@ describe("GaSubscriptionBudget", () => {
     expect(GA_SUBSCRIPTION_BUDGET_STAGE.deployAccess({})).toMatchObject({
       armRoles: [expect.objectContaining({ scope: "subscription", actions: expect.arrayContaining(["Microsoft.Consumption/budgets/delete"]) })],
     });
-  });
 
-  it("enters through appCtx like every other card", () => {
     const appCtx = createAppContext();
     const element = GaSubscriptionBudget({ appCtx });
     expect(element.props).toEqual({ appCtx, stageDef: GA_SUBSCRIPTION_BUDGET_STAGE });
