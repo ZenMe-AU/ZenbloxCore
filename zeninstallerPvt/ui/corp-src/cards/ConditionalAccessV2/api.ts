@@ -3,14 +3,61 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-// The Graph calls only this card makes.
+// The Graph calls this card makes.
 
 import { azFetch as gFetch, GRAPH } from "../../api/azureFetch";
 import { getToken } from "../../auth/msal";
 import type { AzureAccount } from "../../types";
 import { CONDITIONAL_ACCESS_SCOPES, DEVICE_READ_SCOPES } from "./config";
-import { accountLabel } from "./logic";
-import { GROUPS_SCOPES } from "../../config/azureConfig";
+import { GROUPS_SCOPES, ORGANIZATION_SCOPES } from "../../config/azureConfig";
+
+export { AzureHttpError } from "../../api/azureFetch";
+
+export type EntraUser = { id: string; displayName: string; userPrincipalName: string };
+export type GraphAuthMethod = { id: string; "@odata.type"?: string };
+export type EntraLicence = "none" | "p1" | "p2";
+
+export const accountLabel = ({ displayName, userPrincipalName }: Pick<EntraUser, "displayName" | "userPrincipalName">) =>
+  displayName && displayName !== userPrincipalName ? `${displayName} (${userPrincipalName})` : userPrincipalName;
+
+const AUTHENTICATION_METHOD_SCOPES = [
+  "https://graph.microsoft.com/User.ReadWrite.All",
+  "https://graph.microsoft.com/User-PasswordProfile.ReadWrite.All",
+  "https://graph.microsoft.com/UserAuthenticationMethod.ReadWrite.All",
+  "https://graph.microsoft.com/Policy.ReadWrite.AuthenticationMethod",
+  "https://graph.microsoft.com/GroupMember.Read.All",
+];
+
+export async function getGroupByName(account: AzureAccount, displayName: string, overrideTenantId?: string): Promise<{ id: string; displayName: string; description: string } | null> {
+  const token = await getToken(account, GROUPS_SCOPES, overrideTenantId);
+  const data = await gFetch(token, GRAPH, `/groups?$filter=displayName eq '${displayName}'&$select=id,displayName,description`);
+  const group = data.value?.[0];
+  return group ? { id: group.id, displayName: group.displayName, description: group.description ?? "" } : null;
+}
+
+export async function listGroupUsers(account: AzureAccount, groupId: string, overrideTenantId?: string): Promise<EntraUser[]> {
+  const token = await getToken(account, GROUPS_SCOPES, overrideTenantId);
+  const data = await gFetch(token, GRAPH, `/groups/${groupId}/members/microsoft.graph.user?$select=id,displayName,userPrincipalName&$top=999`);
+  return (data?.value ?? []).map((user: { id: string; displayName?: string; userPrincipalName: string }) => ({
+    id: user.id,
+    displayName: user.displayName ?? user.userPrincipalName,
+    userPrincipalName: user.userPrincipalName,
+  }));
+}
+
+export async function listUserAuthenticationMethods(account: AzureAccount, userId: string, overrideTenantId?: string): Promise<GraphAuthMethod[]> {
+  const token = await getToken(account, AUTHENTICATION_METHOD_SCOPES, overrideTenantId);
+  const data = await gFetch(token, GRAPH, `/users/${userId}/authentication/methods`);
+  return (data?.value ?? []) as GraphAuthMethod[];
+}
+
+export async function getEntraLicence(account: AzureAccount, overrideTenantId?: string): Promise<EntraLicence> {
+  const token = await getToken(account, ORGANIZATION_SCOPES, overrideTenantId);
+  const data = await gFetch(token, GRAPH, "/organization?$select=assignedPlans");
+  const plans: { servicePlanId: string; capabilityStatus: string }[] = data?.value?.[0]?.assignedPlans ?? [];
+  const active = new Set(plans.filter((plan) => plan.capabilityStatus === "Enabled" || plan.capabilityStatus === "Warning").map((plan) => plan.servicePlanId));
+  return active.has("eec0eb4f-6444-4f95-aba0-50c24d67f998") ? "p2" : active.has("41781fb2-bc02-4b7c-bd55-b576c07bb09d") ? "p1" : "none";
+}
 
 export type ConditionalAccessState = "enabled" | "disabled" | "enabledForReportingButNotEnforced";
 // Only the conditions the installer sets.

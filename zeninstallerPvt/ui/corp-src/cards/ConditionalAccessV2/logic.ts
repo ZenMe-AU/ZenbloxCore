@@ -5,9 +5,7 @@
 
 // The wanted policies and their drift. No React.
 
-import type { EntraUser, GraphAuthMethod } from "../../api/azureGraph";
-import type { ConditionalAccessGrant, ConditionalAccessPolicy, ConditionalAccessPolicyBody, EntraDevice } from "./api";
-import { AzureHttpError } from "../../api/azureFetch";
+import { AzureHttpError, type ConditionalAccessGrant, type ConditionalAccessPolicy, type ConditionalAccessPolicyBody, type EntraDevice, type EntraUser, type GraphAuthMethod } from "./api";
 import { AVD_APP_IDS, BREAK_GLASS_GROUP, PHISHING_RESISTANT_STRENGTH_ID, POLICIES, POLICY_KEYS, PRIVILEGED_GROUP, type PolicyKey } from "./config";
 
 // What Entra holds for the policies.
@@ -47,9 +45,7 @@ export function directoryProblem(directory: Directory): string | null {
     : `The ${missing[0]} group isn't in Entra yet. Create it on the Create admin users card first.`;
 }
 
-// listGroupUsers falls back to the UPN.
-export const accountLabel = ({ displayName, userPrincipalName }: Pick<EntraUser, "displayName" | "userPrincipalName">) =>
-  displayName && displayName !== userPrincipalName ? `${displayName} (${userPrincipalName})` : userPrincipalName;
+export { accountLabel } from "./api";
 
 export const findPolicy = (policies: readonly ConditionalAccessPolicy[], key: PolicyKey) =>
   policies.find((candidate) => candidate.displayName.toLowerCase() === POLICIES[key].name.toLowerCase()) ?? null;

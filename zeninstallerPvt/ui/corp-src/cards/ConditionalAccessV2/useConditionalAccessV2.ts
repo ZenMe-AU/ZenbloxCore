@@ -5,14 +5,13 @@
 
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getEntraLicence, type EntraLicence, type EntraUser } from "../../api/azureGraph";
 import type { AppContext, SharedCard } from "../../appContext";
 import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
 import { useGithubTargetV2, useGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { useProvisioning, type UseProvisioning } from "../../hooks/util/useProvisioning";
 import { isConsentError } from "../../logic/consent";
-import type { EntraDevice } from "./api";
+import { getEntraLicence, type EntraDevice, type EntraLicence, type EntraUser } from "./api";
 import { HOST_POOL_DEFAULT, cardAccess, pawDeviceName } from "./config";
 import { currentPawDevice, directoryProblem, errorText, needsWrite, policyDeviceIds, policyInput, policyStatuses, type PolicyStatus } from "./logic";
 import { listAccountsWithoutPasskey, policyModule, readDirectory } from "./steps";

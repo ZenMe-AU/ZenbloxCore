@@ -32,7 +32,10 @@ const { mocks, githubVariables } = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../api/azureGraph", () => mocks);
-vi.mock("../api", () => mocks);
+vi.mock("../api", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../api")>(),
+  ...mocks,
+}));
 vi.mock("../../../hooks/util/useAzureAccessCheck", async (importOriginal) => ({ ...await importOriginal<object>(), ensureCardResourceAccess: mocks.ensureCardResourceAccess }));
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), hasScopeConsent: mocks.hasScopeConsent }));
 vi.mock("../../../hooks/useGithubVariablesV2", async (importOriginal) => ({

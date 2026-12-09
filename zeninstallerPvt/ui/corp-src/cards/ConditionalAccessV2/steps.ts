@@ -5,10 +5,9 @@
 
 // The reads and the run. No React.
 
-import { getGroupByName, listGroupUsers, listUserAuthenticationMethods, type EntraUser } from "../../api/azureGraph";
 import type { ProvisionModule, ProvisionTaskDef } from "../../logic/provisioning";
 import type { AzureAccount } from "../../types";
-import { createConditionalAccessPolicy, getDirectoryNames, listConditionalAccessPolicies, listDevices, updateConditionalAccessPolicy } from "./api";
+import { createConditionalAccessPolicy, getDirectoryNames, getGroupByName, listConditionalAccessPolicies, listDevices, listGroupUsers, listUserAuthenticationMethods, updateConditionalAccessPolicy, type EntraUser } from "./api";
 import { BREAK_GLASS_GROUP, POLICIES, POLICY_KEYS, PRIVILEGED_GROUP, pawDeviceName } from "./config";
 import { accountLabel, desiredPolicy, directoryProblem, findPolicy, hasPhishingResistantMethod, policyInput, policyPatch, policyStatuses, type Directory, type PolicyInput, type PolicyStatus } from "./logic";
 
