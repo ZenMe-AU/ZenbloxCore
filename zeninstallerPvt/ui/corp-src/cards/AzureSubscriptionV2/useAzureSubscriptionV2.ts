@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { listSubscriptions, type Subscription } from "../../api/azureGraph";
+import { ARM_SCOPES } from "../../config/azureConfig";
 import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
 import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
@@ -174,6 +175,7 @@ export function useAzureSubscriptionV2(appStore: AppContext): UseAzureSubscripti
         : null,
       tenantId: done && selectedSubscription ? selectedSubscription.tenantId : null,
       subscriptionId: done && selectedSubscription ? selectedSubscription.id : null,
+      permissions: { status: "partial", azure: { tokenScopes: ARM_SCOPES } },
     } satisfies SharedCard<typeof cardId>);
   }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, done, selectedSubscription]);
 

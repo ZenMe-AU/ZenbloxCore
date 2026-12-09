@@ -20,7 +20,7 @@ export type EntraLicence = "none" | "p1" | "p2";
 export const accountLabel = ({ displayName, userPrincipalName }: Pick<EntraUser, "displayName" | "userPrincipalName">) =>
   displayName && displayName !== userPrincipalName ? `${displayName} (${userPrincipalName})` : userPrincipalName;
 
-const AUTHENTICATION_METHOD_SCOPES = [
+export const AUTHENTICATION_METHOD_SCOPES = [
   "https://graph.microsoft.com/User.ReadWrite.All",
   "https://graph.microsoft.com/User-PasswordProfile.ReadWrite.All",
   "https://graph.microsoft.com/UserAuthenticationMethod.ReadWrite.All",

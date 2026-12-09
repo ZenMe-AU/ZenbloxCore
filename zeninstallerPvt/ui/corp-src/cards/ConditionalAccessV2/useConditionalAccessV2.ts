@@ -11,7 +11,8 @@ import { useGithubTargetV2, useGithubVariablesV2 } from "../../hooks/useGithubVa
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { useProvisioning, type UseProvisioning } from "../../hooks/util/useProvisioning";
 import { isConsentError } from "../../logic/consent";
-import { getEntraLicence, type EntraDevice, type EntraLicence, type EntraUser } from "./api";
+import { ORGANIZATION_SCOPES } from "../../config/azureConfig";
+import { AUTHENTICATION_METHOD_SCOPES, getEntraLicence, type EntraDevice, type EntraLicence, type EntraUser } from "./api";
 import { HOST_POOL_DEFAULT, cardAccess, pawDeviceName } from "./config";
 import { currentPawDevice, directoryProblem, errorText, needsWrite, policyDeviceIds, policyInput, policyStatuses, type PolicyStatus } from "./logic";
 import { listAccountsWithoutPasskey, policyModule, readDirectory } from "./steps";
@@ -174,6 +175,7 @@ export function useConditionalAccessV2(appStore: AppContext): UseConditionalAcce
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      permissions: { status: "partial", azure: { tokenScopes: [...ORGANIZATION_SCOPES, ...AUTHENTICATION_METHOD_SCOPES], resourceAccess: cardAccess } },
     } satisfies SharedCard<typeof cardId>);
   }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle]);
 
