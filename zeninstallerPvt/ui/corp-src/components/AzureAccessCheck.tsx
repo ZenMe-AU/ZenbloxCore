@@ -63,6 +63,8 @@ export default function AzureAccessCheck({ access, resourceAccess = false, error
     missingRoles, missingEntra, unregisteredProviders = [], registeringProviders = false, registerProviders, missingConsent = [], grantConsent,
     needsElevation = false, elevated = false, elevating = false, elevateAccess,
   } = access;
+  // Elevating is the one fix a button gives.
+  const canElevate = needsElevation && !!elevateAccess;
   switch (access.status) {
     // Nothing to show when every check passed — the enabled card action is the signal.
     case "idle":
@@ -79,15 +81,13 @@ export default function AzureAccessCheck({ access, resourceAccess = false, error
       return (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0, overflowWrap: "anywhere" }}>
           {!!missingConsent.length && grantConsent && (
-            <WarningNotice message="This card needs your consent for these permissions.">
-              <Caption>{missingConsent.join(", ")}</Caption>
-              <Button size="small" variant="outlined" onClick={grantConsent} sx={noticeButtonSx}>Grant consent</Button>
+            <WarningNotice tone="info" message="This card needs your permission to continue. Click Grant consent to allow it.">
+              <Button size="small" variant="contained" onClick={grantConsent} sx={noticeButtonSx}>Grant consent</Button>
             </WarningNotice>
           )}
           {!!unregisteredProviders.length && registerProviders && (
-            <WarningNotice message="These Azure resource providers aren't registered in this subscription yet.">
-              <Caption>{unregisteredProviders.join(", ")}</Caption>
-              <Button size="small" variant="outlined" onClick={() => void registerProviders()} disabled={registeringProviders}
+            <WarningNotice tone="info" message="Some Azure services this card uses aren't turned on in this subscription yet. To continue, click Register providers.">
+              <Button size="small" variant="contained" onClick={() => void registerProviders()} disabled={registeringProviders}
                 aria-busy={registeringProviders} sx={noticeButtonSx}>
                 {registeringProviders ? "Registering..." : "Register providers"}
               </Button>
@@ -99,18 +99,26 @@ export default function AzureAccessCheck({ access, resourceAccess = false, error
             </WarningNotice>
           )}
           {missingRoles && (
-            <WarningNotice message={<Box component="span" sx={{ whiteSpace: "pre-line" }}>{withPimLink(missingRoles)}</Box>}>
+            <WarningNotice
+              tone={canElevate ? "info" : "warning"}
+              message={!canElevate ? <Box component="span" sx={{ whiteSpace: "pre-line" }}>{withPimLink(missingRoles)}</Box>
+                : elevated ? <>Your access is elevated. Azure can take a few minutes to apply it; then click Recheck resource access to continue. Turn it off again in {entraProperties} once this card is done.</>
+                  : "This card needs access at the tenant root. To continue as a Global Administrator, click Elevate access."}
+            >
               {/* Only when the tenant root is missing, which elevating fixes. */}
-              {needsElevation && (
+              {needsElevation && !canElevate && (
                 <Caption>
                   {elevated
                     ? <>Your access is elevated. Azure can take a few minutes to apply it, so recheck then. Turn it off again in {entraProperties} once this card is done.</>
                     : <>A Global Administrator gets this by elevating access: Elevate access below, or Access management for Azure resources in {entraProperties}. Otherwise, ask someone with Owner or User Access Administrator on the tenant root management group to assign you a role there.</>}
                 </Caption>
               )}
+              {canElevate && !elevated && (
+                <Caption>Not a Global Administrator? Ask someone with Owner or User Access Administrator on the tenant root management group for a role there.</Caption>
+              )}
               <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
                 {needsElevation && !elevated && elevateAccess && (
-                  <Button size="small" variant="outlined" onClick={() => void elevateAccess()} disabled={elevating} aria-busy={elevating} sx={noticeButtonSx}>
+                  <Button size="small" variant="contained" onClick={() => void elevateAccess()} disabled={elevating} aria-busy={elevating} sx={noticeButtonSx}>
                     {elevating ? "Elevating..." : "Elevate access"}
                   </Button>
                 )}

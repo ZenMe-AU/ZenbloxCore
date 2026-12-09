@@ -4,12 +4,7 @@
  */
 
 import { Button } from "@mui/material";
-import { GRAPH_PERMISSIONS } from "../../config/azureConfig";
-import Caption from "../Caption";
 import WarningNotice from "../WarningNotice";
-
-// Graph permission ids back to the names an admin recognises in Entra.
-const GRAPH_PERMISSION_NAMES: Record<string, string> = Object.fromEntries(Object.entries(GRAPH_PERMISSIONS).map(([name, id]) => [id, name]));
 
 type Props = {
   missing: readonly string[] | null;
@@ -22,15 +17,14 @@ export default function PermissionNotice({ missing, error, granting, onGrant }: 
   const message =
     error ??
     (missing
-      ? "The pipeline's service principal is missing these Microsoft Graph permissions, so the deploy will fail until they are granted."
+      ? "The deploy needs more Microsoft Graph permissions for the pipeline. To continue, click Grant permissions."
       : "Checking the pipeline's Microsoft Graph permissions...");
   return (
-    <WarningNotice message={message}>
-      {!!missing?.length && <Caption>{missing.map((id) => GRAPH_PERMISSION_NAMES[id] ?? id).join(", ")}</Caption>}
+    <WarningNotice tone={error ? "warning" : "info"} message={message}>
       {!!missing?.length && (
         <Button
           size="small"
-          variant="outlined"
+          variant="contained"
           onClick={() => void onGrant()}
           disabled={granting}
           aria-busy={granting}

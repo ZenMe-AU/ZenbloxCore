@@ -6,7 +6,6 @@
 import { useState, type ReactNode } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import Caption from "../../components/Caption";
 import ErrorText from "../../components/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice";
 import StatusText from "../../components/StatusText";
@@ -15,7 +14,7 @@ import { AWS_SSO_APP_NAME, isAwsAccountId } from "../../config/awsConfig";
 import { AWS_SSO_KEYS } from "../../logic/variables";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import StepRow from "../StepRow";
-import { AWS_SSO_ADMIN_GROUPS, AWS_SSO_SCOPES } from "./config";
+import { AWS_SSO_ADMIN_GROUPS } from "./config";
 import { useAwsSsoV2, type UseAwsSsoV2 } from "./useAwsSsoV2";
 
 
@@ -29,9 +28,10 @@ function Intro() {
   );
 }
 
-function SmallButton({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: ReactNode }) {
+// Solid for a fix, outlined for a recheck.
+function SmallButton({ onClick, disabled, solid = false, children }: { onClick: () => void; disabled?: boolean; solid?: boolean; children: ReactNode }) {
   return (
-    <Button size="small" variant="outlined" onClick={onClick} disabled={disabled} sx={{ alignSelf: "flex-start", minWidth: 0, px: 1 }}>
+    <Button size="small" variant={solid ? "contained" : "outlined"} onClick={onClick} disabled={disabled} sx={{ alignSelf: "flex-start", minWidth: 0, px: 1 }}>
       {children}
     </Button>
   );
@@ -80,17 +80,16 @@ function CardContentMain({ baseCardContext, privateContext }: UseAwsSsoV2) {
       />
 
       {!isAwsAccountId(awsAccountId) ? (
-        <WarningNotice message="Save your AWS account ID above first: the roles in the sign-in need it." />
+        <WarningNotice tone="info" message="To continue, save your AWS account ID above." />
       ) : precheckError ? (
         <WarningNotice message={precheckError}>
           <SmallButton onClick={() => void recheck()}>Check again</SmallButton>
         </WarningNotice>
       ) : precheck === "checking" ? (
-        <WarningNotice message={`Checking your Microsoft Graph permissions and the ${AWS_SSO_ADMIN_GROUPS.join(", ")} groups...`} />
+        <WarningNotice tone="info" message={`Checking your Microsoft Graph permissions and the ${AWS_SSO_ADMIN_GROUPS.join(", ")} groups...`} />
       ) : precheck === "needs-consent" ? (
-        <WarningNotice message="ZenInstaller needs these Microsoft Graph permissions before it can set up AWS sign-in. An administrator has to grant them.">
-          <Caption>{AWS_SSO_SCOPES.map((scope) => scope.split("/").pop()).join(", ")}</Caption>
-          <SmallButton onClick={() => void onGrant()} disabled={granting}>
+        <WarningNotice tone="info" message="ZenInstaller needs an administrator's permission to set up AWS sign-in. To continue, click Grant permissions.">
+          <SmallButton onClick={() => void onGrant()} disabled={granting} solid>
             {granting ? "Granting..." : "Grant permissions"}
           </SmallButton>
         </WarningNotice>

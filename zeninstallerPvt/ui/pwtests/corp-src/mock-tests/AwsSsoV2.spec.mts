@@ -19,7 +19,7 @@ test("An invalid AWS account ID keeps setup disabled", async ({ page, context },
   const card = page.locator("#card-aws_sso_v2");
   await expandCard(card);
   await expect(card.getByRole("textbox", { name: "AWS_ACCOUNT_ID" })).toHaveValue("123");
-  await expect(card.getByText("Save your AWS account ID above first: the roles in the sign-in need it.")).toBeVisible();
+  await expect(card.getByText("To continue, save your AWS account ID above.")).toBeVisible();
   await expect(card.getByRole("button", { name: "Set up AWS sign-in" })).toBeDisabled();
   expect(unexpected).toEqual([]);
   await expectSnapshot(page, card, testInfo, "invalid-account", getViewportName(testInfo));

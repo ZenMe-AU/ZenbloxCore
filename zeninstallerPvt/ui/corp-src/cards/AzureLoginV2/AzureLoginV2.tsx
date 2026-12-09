@@ -65,7 +65,8 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
 
       {expiredUsername && (
         <WarningNotice
-          message={<>Your Azure sign-in for <Box component="span" data-sensitive="true">{expiredUsername}</Box> has run out. Sign in again to keep working; you'll come back to this page.</>}
+          tone="info"
+          message={<>Your Azure sign-in for <Box component="span" data-sensitive="true">{expiredUsername}</Box> has run out. To continue, click Sign in again.</>}
         >
           <Button variant="contained" size="small" onClick={() => void signInAgain()} disabled={renewing} aria-busy={renewing} sx={{ alignSelf: "flex-start" }}>
             Sign in again
