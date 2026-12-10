@@ -244,6 +244,13 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
   const error = directoryError && !isConsentError(directoryError) ? directoryError : null;
   const licenceError = tenantError && !isConsentError(tenantError) ? tenantError : null;
 
+  // A passing access check retries a read it may have explained.
+  const accessPassed = access.status === "ready";
+  const { isError: readFailed, refetch: reread } = directoryQuery;
+  useEffect(() => {
+    if (accessPassed && readFailed) void reread();
+  }, [accessPassed, readFailed, reread]);
+
   const prerequisitesMet = !!prerequisites;
   const status = deriveStatus(state, {
     prerequisitesMet,
@@ -251,6 +258,7 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
     configured: !!AZURE_CLIENT_ID,
     checking: directoryQuery.isPending || tenantQuery.isPending || access.status === "checking" || access.status === "idle",
     accessFailed: access.status === "error",
+    accessGap: access.status === "warning",
     readError: error,
     missingGroups,
     adminsToAdd: admins.filter((admin) => !isUntouched(admin)).length,

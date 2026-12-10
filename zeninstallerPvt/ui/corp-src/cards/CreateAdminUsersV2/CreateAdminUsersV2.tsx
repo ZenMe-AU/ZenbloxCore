@@ -75,7 +75,8 @@ function CardContentMain({ privateContext }: UseCreateAdminUsersV2) {
   const noMembers = !!missingGroups && breakGlassUsers.length === 0;
   const memberSummary = [...(noMembers ? [] : [`${breakGlassUsers.length} member${breakGlassUsers.length === 1 ? "" : "s"}`]), ...memberChanges.map((change) => change.short)].join(" · ");
   const toUpdate = !!missingGroups && !missingGroups.includes(BREAK_GLASS_GROUP) && memberChanges.length > 0;
-  const groupSummary = error ? "Couldn't read Entra" : !missingGroups ? "Checking..."
+  const accessGap = access.status === "warning";
+  const groupSummary = error ? (accessGap ? "Needs access" : "Couldn't read Entra") : !missingGroups ? "Checking..."
     : `${missingGroups.length} to create · ${toUpdate ? "1 to update · " : ""}${ADMIN_GROUPS.length - missingGroups.length - Number(toUpdate)} existing`;
 
   return (
@@ -101,7 +102,7 @@ function CardContentMain({ privateContext }: UseCreateAdminUsersV2) {
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
         <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
           <Typography variant="sectionLabel">Security groups</Typography>
-          <Typography color="text.muted">{groupSummary}</Typography>
+          <Typography color={error && !accessGap ? "error.main" : "text.muted"}>{groupSummary}</Typography>
         </Box>
         {ADMIN_GROUPS.map((group) => (
           <SecurityGroupRow
@@ -174,7 +175,8 @@ function CardContentMain({ privateContext }: UseCreateAdminUsersV2) {
         </Box>
       </Box>
 
-      {error && <ErrorText>Couldn't read the groups and admins from Entra: {error}</ErrorText>}
+      {/* An access notice already explains a denied read. */}
+      {error && access.status !== "checking" && !accessGap && <ErrorText>Couldn't read the groups and admins from Entra: {error}</ErrorText>}
 
       {steps.length === 0 ? (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>

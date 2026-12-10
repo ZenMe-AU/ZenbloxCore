@@ -141,6 +141,7 @@ export type StatusInput = {
   configured: boolean; // This app has an Azure registration.
   checking: boolean; // Entra or the Azure access check hasn't answered yet.
   accessFailed: boolean; // The Azure access check couldn't run, or Azure denied a call.
+  accessGap: boolean; // The access check found something to fix.
   readError: string | null; // Reading the groups or admins failed, other than for missing consent.
   missingGroups: string[] | null; // Null until Entra was read.
   adminsToAdd: number; // The user accounts something was typed in.
@@ -160,13 +161,14 @@ export function deriveStatus(state: State, input: StatusInput): Status {
   const lifecycle: Lifecycle = !input.prerequisitesMet ? "blocked"
     : !state.firstCheckDone ? "checking"
     : state.running ? "running"
-    : !input.configured || !!failedStep || !!input.readError || input.accessFailed ? "error"
+    // A read denied for a known access gap is a prerequisite, not an error.
+    : !input.configured || !!failedStep || (!!input.readError && !input.accessGap) || input.accessFailed ? "error"
     : done ? "complete"
     : "ready";
   const summary = ({
     blocked: input.blockedSummary,
     checking: "Checking groups...",
-    ready: !input.missingGroups ? "Checking groups..."
+    ready: !input.missingGroups ? (input.accessGap ? "Can't create the groups yet" : "Checking groups...")
       : input.missingGroups.length ? `${input.missingGroups.length} of ${ADMIN_GROUPS.length} groups missing`
       : `${input.adminsToAdd} user account${input.adminsToAdd === 1 ? "" : "s"} to add`,
     running: state.steps.find((step) => step.status === "running")?.label ?? "Creating groups and admin accounts",
