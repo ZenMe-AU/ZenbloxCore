@@ -95,6 +95,7 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseAzureAppRegi
   return (
     <CollapsiblePanel label="Prerequisites" id="azure-app-registration-v2-prerequisites" open={panel.open} onToggle={() => setPanel((value) => ({ ...value, open: !value.open }))}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <AzureAccessCheck access={managementAccess} resourceAccess errorStyle />
         <Box>
           <FieldLabel htmlFor="azure-app-registration-v2-name">App registration name</FieldLabel>
           <TextField
@@ -107,15 +108,15 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseAzureAppRegi
             inputProps={{ "data-sensitive": true }}
           />
         </Box>
-        <AzureAccessCheck access={managementAccess} resourceAccess errorStyle />
-        {discoveryError && <ErrorText>Failed to verify app registration — check the app name and try again.</ErrorText>}
+        {/* An access notice already explains a denied read. */}
+        {discoveryError && managementAccess.status !== "checking" && managementAccess.status !== "warning" && <ErrorText>Failed to verify app registration — check the app name and try again.</ErrorText>}
       </Box>
     </CollapsiblePanel>
   );
 }
 
 function ResultsPanel({ baseCardContext, privateContext }: UseAzureAppRegistrationV2) {
-  const { variables, runClientId, autoSaveCounter, rbacStatus, rbacMissingRoles, rbacError, planClientIdMismatch } = privateContext;
+  const { variables, runClientId, autoSaveCounter, rbacStatus, rbacMissingRoles, rbacError, planClientIdMismatch, managementAccess } = privateContext;
   const githubRepository = variables.target;
   const populate = runClientId ? { AZURE_CLIENT_ID: runClientId, AZURE_PLAN_CLIENT_ID: runClientId } : undefined;
   const differsFromGithub = !!runClientId && AZURE_APP_KEYS.some((key) => variables.values[key] !== runClientId);
@@ -143,7 +144,7 @@ function ResultsPanel({ baseCardContext, privateContext }: UseAzureAppRegistrati
         {spNotFound && <Warning>This app registration doesn't exist in the selected tenant — create a new one.</Warning>}
         {rbacMissing && <Warning>The app is missing <b>{rbacMissingRoles.join(", ") || "access"}</b> on the selected subscription. Re-run this card to assign it.</Warning>}
         {planClientIdMismatch && <Warning>AZURE_PLAN_CLIENT_ID doesn't match AZURE_CLIENT_ID — re-run to bring it back in sync.</Warning>}
-        {!privateContext.running && rbacError && <ErrorText>Failed to verify access roles — check your permissions and try again.</ErrorText>}
+        {!privateContext.running && rbacError && managementAccess.status !== "checking" && managementAccess.status !== "warning" && <ErrorText>Failed to verify access roles — check your permissions and try again.</ErrorText>}
         {variables.error && <ErrorText>Couldn't load the saved GitHub variables. Refresh to try again.</ErrorText>}
         <CloudVariableDetailV2
           keys={AZURE_APP_KEYS}

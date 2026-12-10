@@ -149,11 +149,13 @@ export function getBaseCardContext(state: State, status: {
   hasSavedClientId: boolean;
 }): BaseCardContext<Lifecycle> {
   const failedStep = state.steps.find((step) => step.status === "error");
+  // A read denied for a known access gap is a prerequisite, not an error.
+  const accessGap = status.managementAccessStatus === "warning";
   const lifecycle = deriveLifecycle({
     prerequisitesMet: status.prerequisitesMet,
     running: state.activeRunId !== null,
     checking: !!status.checkingMessage,
-    failed: !!failedStep || status.managementAccessStatus === "error" || !!status.rbacError || !!status.discoveryError,
+    failed: !!failedStep || status.managementAccessStatus === "error" || (!accessGap && (!!status.rbacError || !!status.discoveryError)),
     unsaved: status.differsFromGithub,
     verified: status.verified,
   });
