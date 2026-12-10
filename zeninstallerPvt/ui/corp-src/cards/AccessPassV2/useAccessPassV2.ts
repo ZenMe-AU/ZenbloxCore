@@ -9,7 +9,7 @@ import type { AppContext } from "../../appContext";
 import { getTemporaryAccessPassPolicyState, isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listAccessPassUsers } from "./api";
 import { checkPrerequisites } from "../../components/useBaseCard";
 import { ACCESS_PASS_SCOPES, cardAccess } from "./config";
-import { getAuthMethodDeletePath, toTapErrorMessage, type AccessPassResult } from "./logic";
+import { getAccessPassIdentity , getAuthMethodDeletePath, toTapErrorMessage, type AccessPassResult } from "./logic";
 import { isConsentError } from "../../logic/consent";
 import { PRIVILEGED_GROUP } from "../CreateAdminUsersV2/config";
 import { cardId, createInitialState, getBaseCardContext, initialState, PAGE_SIZE, reducer, type Event } from "./stateMachine";
