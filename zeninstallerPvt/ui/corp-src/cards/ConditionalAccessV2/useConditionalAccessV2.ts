@@ -3,12 +3,12 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AppContext, SharedCard } from "../../appContext";
 import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
 import { useGithubTargetV2, useGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
-import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
+import { useCardResourceAccessV2, useRetryWhenAccessPasses, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { useProvisioning, type UseProvisioning } from "../../hooks/util/useProvisioning";
 import { isConsentError } from "../../logic/consent";
 import { ORGANIZATION_SCOPES } from "../../config/azureConfig";
@@ -123,12 +123,8 @@ export function useConditionalAccessV2(appStore: AppContext): UseConditionalAcce
   const { started: runStarted, reset: resetRun } = provisioning;
   const taskWith = (...wanted: string[]) => [...provisioning.plan.tasks.values()].find((task) => wanted.includes(provisioning.state[task.id]?.status))?.label ?? null;
 
-  // A passing access check retries a read it may have explained.
-  const accessPassed = access.status === "ready";
-  const { isError: readFailed, refetch: reread } = directoryQuery;
-  useEffect(() => {
-    if (accessPassed && readFailed) void reread();
-  }, [accessPassed, readFailed, reread]);
+  const { refetch: reread } = directoryQuery;
+  useRetryWhenAccessPasses(access.status, directoryQuery.isError, useCallback(() => void reread(), [reread]));
 
   // The access check reports missing consent.
   const error = directoryError && !isConsentError(directoryError) ? directoryError : null;

@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getEntraLicence,
@@ -23,7 +23,7 @@ import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
 import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
 import { AZURE_CLIENT_ID } from "../../config/azureConfig";
-import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
+import { useCardResourceAccessV2, useRetryWhenAccessPasses, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { useGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { isConsentError } from "../../logic/consent";
 import type { SetupStep } from "../../types";
@@ -244,12 +244,8 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
   const error = directoryError && !isConsentError(directoryError) ? directoryError : null;
   const licenceError = tenantError && !isConsentError(tenantError) ? tenantError : null;
 
-  // A passing access check retries a read it may have explained.
-  const accessPassed = access.status === "ready";
-  const { isError: readFailed, refetch: reread } = directoryQuery;
-  useEffect(() => {
-    if (accessPassed && readFailed) void reread();
-  }, [accessPassed, readFailed, reread]);
+  const { refetch: reread } = directoryQuery;
+  useRetryWhenAccessPasses(access.status, directoryQuery.isError, useCallback(() => void reread(), [reread]));
 
   const prerequisitesMet = !!prerequisites;
   const status = deriveStatus(state, {

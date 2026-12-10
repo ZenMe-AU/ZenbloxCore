@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getAzureAccessFailureKind, type AzureAccessFailureKind } from "../../logic/azureAccessFailure";
 import { formatAzureAccessError } from "../../api/azureArm";
@@ -200,3 +200,13 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
 }
 
 export type CardResourceAccessV2 = ReturnType<typeof useCardResourceAccessV2>;
+
+// Only the turn to passing retries, else it loops.
+export function useRetryWhenAccessPasses(accessStatus: string, failed: boolean, retry: () => void) {
+  const passed = accessStatus === "ready";
+  const wasPassed = useRef(passed);
+  useEffect(() => {
+    if (passed && !wasPassed.current && failed) retry();
+    wasPassed.current = passed;
+  }, [passed, failed, retry]);
+}
