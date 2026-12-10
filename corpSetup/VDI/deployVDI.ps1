@@ -71,7 +71,7 @@ if ($LASTEXITCODE -ne 0) {
 
 Push-Location $scriptDirectory
 try {
-    terraform init -input=false @(& (Join-Path $scriptDirectory '..\PrivAVD\tfBackend.ps1') -Key 'vdi.tfstate' -EnvFile $envFile)
+    terraform init -input=false @(& (Join-Path (Join-Path (Split-Path -Parent $scriptDirectory) 'PrivAVD') 'tfBackend.ps1') -Key 'vdi.tfstate' -EnvFile $envFile)
     if ($LASTEXITCODE -ne 0) { throw "terraform init failed with exit code $LASTEXITCODE." }
 
     terraform workspace select $resourceGroup
