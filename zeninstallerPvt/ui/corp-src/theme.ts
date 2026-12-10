@@ -84,10 +84,10 @@ const theme = createTheme({
           contrastText: "#ffffff",
         },
         secondary: {
-          light: "#f1f5f9",
-          main: "#e2e8f0",
-          dark: "#cbd5e1",
-          contrastText: "#0f172a",
+          light: "#b6c8e0",
+          main: "#829aa0",
+          dark: "#1a292c",
+          contrastText: "#829aa0",
         },
         error: {
           light: "#ef4444",
@@ -180,10 +180,10 @@ const theme = createTheme({
           contrastText: "#101820",
         },
         secondary: {
-          light: "#475569",
-          main: "#354448",
-          dark: "#2d3e42",
-          contrastText: "#e7edef",
+          light: "#9cb8df",
+          main: "#6994a0",
+          dark: "#1a292c",
+          contrastText: "#6994a0",
         },
         error: {
           light: "#fca5a5",
@@ -369,6 +369,8 @@ const theme = createTheme({
             backgroundColor: theme.vars.palette.action.disabledBackground,
             color: theme.vars.palette.text.disabled,
           },
+        }),
+        outlined: ({ theme, ownerState }) => ({
         }),
       },
       variants: [

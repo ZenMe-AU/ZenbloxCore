@@ -67,11 +67,44 @@ it("maps every workflow state to BaseCard and rejects invalid events", () => {
     "confirming-tenant": "commit",
     "tenant-confirmed": "action",
     "consent-granted": "complete",
+    "consent-skipped": "complete",
     error: "error",
   });
+
   expect(canTransition(reducer(initialState, { type: "session-empty" }), "tenant-confirmed")).toBe(false);
   expect(() => reducer(reducer(initialState, { type: "session-empty" }), {
     type: "tenant-confirmed", tenantId: "tenant-1", account,
   })).toThrow("Cannot transition from signed-out to tenant-confirmed");
   expect(reducer(initialState, { type: "unconfigured" }).lifecycle).toBe("unconfigured");
+});
+
+it("completes explicit continuation without claiming consent and resets it on tenant changes", () => {
+  expect(() => reducer(initialState, { type: "consent-skipped" })).toThrow("Confirm the Azure account and tenant");
+  const confirmed = reducer(initialState, {
+    type: "session-restored", account, prefilledTenantId: "tenant-1", confirmedTenantId: "tenant-1",
+  });
+
+  const skipped = reducer(confirmed, { type: "consent-skipped" });
+  expect(getBaseCardContext(skipped, tenants)).toMatchObject({ lifecycle: "complete", stateMachine: { currentState: "consent-skipped" } });
+  expect(getBaseCardContext(skipped, tenants).summary).toContain("Continuing without consent");
+  const consented = reducer(skipped, { type: "consent-granted" });
+  expect(reducer(consented, { type: "consent-unconfirmed" }).lifecycle).toBe("consent-skipped");
+  const confirming = reducer(skipped, { type: "tenant-confirmation-started", tenantId: "tenant-2" });
+  expect(confirming.privateContext.consentSkipped).toBe(false);
+  expect(() => reducer(confirming, { type: "consent-skipped" })).toThrow("Confirm the Azure account and tenant");
+  expect(reducer(skipped, { type: "logout-completed" }).privateContext.consentSkipped).toBe(false);
+});
+
+it("toggles continuation off without revoking actual consent", () => {
+  const confirmed = reducer(initialState, {
+    type: "session-restored", account, prefilledTenantId: "tenant-1", confirmedTenantId: "tenant-1",
+  });
+  const skipped = reducer(confirmed, { type: "consent-skipped" });
+  const cleared = reducer(skipped, { type: "consent-skip-cleared" });
+  expect(cleared.privateContext.consentSkipped).toBe(false);
+  expect(getBaseCardContext(cleared).lifecycle).toBe("action");
+  const granted = reducer(skipped, { type: "consent-granted" });
+  const stillGranted = reducer(granted, { type: "consent-skip-cleared" });
+  expect(stillGranted.privateContext.consentSkipped).toBe(false);
+  expect(getBaseCardContext(stillGranted).lifecycle).toBe("complete");
 });

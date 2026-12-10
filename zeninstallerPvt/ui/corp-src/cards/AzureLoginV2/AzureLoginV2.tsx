@@ -26,9 +26,7 @@ const TENANT_ID_URL = "https://portal.azure.com/#view/Microsoft_AAD_IAM/ActiveDi
 function Intro() {
   return (
     <Typography component="p" variant="intro">
-      Sign in with a Microsoft account that can access the Entra tenant you want to configure. Choose the tenant here, then select an Azure subscription on the
-      next card. ZenInstaller uses your sign-in to create the app registrations and cloud resources you request. Microsoft handles your password; your
-      authentication token stays in this browser session and is not stored on ZenInstaller's servers.
+      Sign in with a Microsoft account that can access the Entra tenant you want to configure. Your authentication token stays in this browser session and is not stored on our servers.
     </Typography>
   );
 }
@@ -59,11 +57,19 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
     consentChecking,
     consentError,
     consentBusy,
+    consentSkipped,
     requestConsent,
+    continueWithoutConsent,
   } = privateContext;
   const currentState = baseCardContext.stateMachine?.currentState;
   const redirecting = currentState === "signing-in";
   const confirming = currentState === "confirming-tenant";
+  const continueButton = (
+    <Button variant="outlined" color={consentSkipped ? "success" : "secondary"} size="small"
+      onClick={continueWithoutConsent} disabled={consentBusy} aria-pressed={consentSkipped}>
+      Continue without consent
+    </Button>
+  );
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -204,23 +210,30 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
               </Box>
             )}
           </Box>
-          {(currentState === "tenant-confirmed" || currentState === "consent-granted") && (
+          {(currentState === "tenant-confirmed" || currentState === "consent-granted" || currentState === "consent-skipped") && (
             currentState === "consent-granted" ? (
-              <StatusText>✓ Consent granted</StatusText>
+              <>
+                <StatusText>✓ Consent granted</StatusText>
+                {continueButton}
+              </>
             ) : (
               <Box component="section" aria-label="Azure app consent" sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
                 <Typography variant="sectionLabel">Azure app consent</Typography>
                 <Typography>
-                  Grant the app the permissions it needs for your signed-in account. Consent for your account is sufficient; you do not need to grant consent on behalf of your organisation. Microsoft may still require administrator approval for some permissions.
+                  We request consent up front for all the permissions required by the cards on the app. Please grant consent on behalf of your organisation so that you won't get blocked later. This doesn't give the app permission to make any changes, it only allows the app to request permission to make changes. You can continue with individual consent but it's likely to cause consent issues later.
                 </Typography>
 
                 {consentChecking && <StatusText>Checking consent...</StatusText>}
                 {consentError && <ErrorText>{consentError}</ErrorText>}
+                {currentState === "consent-skipped" && (
+                  <StatusText>Continuing without consent. Other cards will check their own required permissions.</StatusText>
+                )}
 
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
                   <Button variant="contained" size="small" onClick={() => void requestConsent()} disabled={consentBusy || consentChecking || consentScopes.length === 0 || (consentResults.length > 0 && consentResults.every((r) => r.user === "available"))}>
                     Grant consent
                   </Button>
+                  {continueButton}
                 </Box>
               </Box>
             )

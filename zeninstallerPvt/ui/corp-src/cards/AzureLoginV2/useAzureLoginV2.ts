@@ -71,7 +71,9 @@ export interface UseAzureLoginV2 {
     consentChecking: boolean;
     consentError: string | null;
     consentBusy: boolean;
+    consentSkipped: boolean;
     requestConsent: () => Promise<void>;
+    continueWithoutConsent: () => void;
     recheckConsent: () => void;
   };
 }
@@ -358,17 +360,26 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
     && consentScopes.length > 0 && consentResults.length === consentScopes.length
     && consentResults.every((result, index) => result.scope.scope === consentScopes[index].scope && result.user === "available");
   // Project immediately so stale consent never unlocks dependent cards while the reducer catches up.
-  const projectedState = tenantId && consentGranted !== (state.lifecycle === "consent-granted")
+  const expectedConsentState = consentGranted ? "consent-granted" : state.privateContext.consentSkipped ? "consent-skipped" : "tenant-confirmed";
+  const projectedState = tenantId && state.lifecycle !== expectedConsentState
     ? reducer(state, { type: consentGranted ? "consent-granted" : "consent-unconfirmed" })
     : state;
   const baseCardContext = getBaseCardContext(projectedState, tenants);
   useEffect(() => {
-    if (tenantId && consentGranted !== (state.lifecycle === "consent-granted")) {
+    if (tenantId && state.lifecycle !== expectedConsentState) {
       dispatch({ type: consentGranted ? "consent-granted" : "consent-unconfirmed" });
     }
-  }, [tenantId, consentGranted, state.lifecycle]);
+  }, [tenantId, consentGranted, expectedConsentState, state.lifecycle]);
   const [consentBusy, setConsentBusy] = useState(false);
   const consentPending = useRef(false);
+  const continueWithoutConsent = () => {
+    if (!account || !tenantId || consentPending.current) {
+      console.error("Azure consent skip failed: confirm the Azure account and tenant and wait for any consent request to finish");
+      setConsentRequestError("Confirm your Azure account and tenant before continuing without consent.");
+      return;
+    }
+    dispatch({ type: state.privateContext.consentSkipped ? "consent-skip-cleared" : "consent-skipped" });
+  };
   const requestConsent = async () => {
     if (!account || !tenantId || consentPending.current || consentListing.error) return;
     consentPending.current = true;
@@ -484,7 +495,9 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       consentChecking: consentQuery.isFetching,
       consentError,
       consentBusy,
+      consentSkipped: state.privateContext.consentSkipped,
       requestConsent,
+      continueWithoutConsent,
       recheckConsent: () => { void consentQuery.refetch(); },
     },
   };
