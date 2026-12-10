@@ -18,7 +18,8 @@ import type { SessionCredentials } from "../logic/remoteTerminal";
 import { githubResponseError } from "./githubError";
 
 const url = import.meta.env.VITE_API_URL;
-export const BACKEND_CONFIGURED = !!url;
+// GitHub backend sign-in is off for now.
+export const BACKEND_CONFIGURED = false;
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 

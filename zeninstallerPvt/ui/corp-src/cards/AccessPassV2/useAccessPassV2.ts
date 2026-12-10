@@ -8,8 +8,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { AppContext } from "../../appContext";
 import { getTemporaryAccessPassPolicyState, isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listAccessPassUsers } from "./api";
 import { checkPrerequisites } from "../../components/useBaseCard";
-import { ACCESS_PASS_SCOPES, SIGNED_IN_USER_SCOPES } from "./config";
-import { getAccessPassIdentity, toTapErrorMessage } from "./logic";
+import { ACCESS_PASS_SCOPES, cardAccess } from "./config";
+import { getAuthMethodDeletePath, toTapErrorMessage, type AccessPassResult } from "./logic";
 import { isConsentError } from "../../logic/consent";
 import { PRIVILEGED_GROUP } from "../CreateAdminUsersV2/config";
 import { cardId, createInitialState, getBaseCardContext, initialState, PAGE_SIZE, reducer, type Event } from "./stateMachine";
@@ -129,7 +129,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     appStore.update(cardId, {
       title: baseCardContext.title, currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
-      permissions: { status: "partial", azure: { tokenScopes: [...SIGNED_IN_USER_SCOPES, ...ACCESS_PASS_SCOPES] } },
+      permissions: { status: "partial", azure: { resourceAccess: cardAccess } },
     });
   }, [appStore, baseCardContext.title, baseCardContext.lifecycle, state.lifecycle]);
 

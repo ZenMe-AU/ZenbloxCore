@@ -11,6 +11,7 @@ import { createAppContext, type AppContext } from "../../../appContext";
 import { STORAGE_KEY, useAccessPassV2, type UseAccessPassV2 } from "../useAccessPassV2";
 import { ACCESS_PASS_SCOPES, SIGNED_IN_USER_SCOPES } from "../config";
 import { useSetAccessPass } from "../useSetAccessPass";
+import { cardAccess } from "../config";
 
 const mocks = vi.hoisted(() => ({
   listAccessPassUsers: vi.fn(), ensureTemporaryAccessPassEnabled: vi.fn(), listUserAuthenticationMethods: vi.fn(),
@@ -105,14 +106,17 @@ describe("useAccessPassV2", () => {
     expect(Object.keys(latest)).toEqual(["baseCardContext", "privateContext"]);
     expect(latest.baseCardContext.lifecycle).toBe("blocked");
     expect(mocks.listAccessPassUsers).not.toHaveBeenCalled();
+    expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({
+      permissions: { status: "partial", azure: { resourceAccess: cardAccess } },
+    });
     await act(async () => login(store));
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
     expect(latest.baseCardContext.stateMachine.currentState).toBe("complete");
     expect(latest.privateContext.users).toHaveLength(1);
     expect(mocks.listAccessPassUsers).toHaveBeenCalledWith(account, "tenant-1", expect.any(AbortSignal));
     expect(store.getSnapshot().cards.access_pass_v2).toEqual({
-      initialised: true, title: "Access Pass", currentBaseCardStatus: "complete", currentStatus: "complete",
-      permissions: { status: "partial", azure: { tokenScopes: [...SIGNED_IN_USER_SCOPES, ...ACCESS_PASS_SCOPES] } },
+      initialised: true, title: "Access Pass", currentBaseCardStatus: "ready", currentStatus: "ready",
+      permissions: { status: "partial", azure: { resourceAccess: cardAccess } },
     });
     expect(latest.privateContext).not.toHaveProperty("markCardComplete");
     expect(latest.privateContext).not.toHaveProperty("canMarkCardComplete");

@@ -15,7 +15,8 @@ test("Happy path", async ({ page, context }, testInfo) => {
   await runHappyPath({ page, context }, testInfo);
 });
 
-test("Backend Github Log In", async ({ page, context }, testInfo) => {
+// GitHub backend sign-in is off for now.
+test.skip("Backend Github Log In", async ({ page, context }, testInfo) => {
   const viewportName = getViewportName(testInfo);
   const { unexpectedRequests } = await prepareGithubLoginMock(page, context);
   const { exchanges, authorizations } = await installGithubOAuthCallback(page);
@@ -104,7 +105,7 @@ async function runHappyPath({ page, context }: { page: import("@playwright/test"
     await page.reload();
     const signedOutCard = await expandGithubLoginCard(page);
     await expect(signedOutCard.getByText(/Authenticated as/i)).toHaveCount(0);
-    await expect(signedOutCard.getByRole("button", { name: "Connect with Backend", exact: true })).toBeVisible();
+    await expect(signedOutCard.getByRole("button", { name: "Connect with PAT", exact: true })).toBeVisible();
     await expectSnapshot(page, signedOutCard, testInfo, "signed-out", viewportName);
   });
   expect(unexpectedRequests).toEqual([]);

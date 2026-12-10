@@ -9,7 +9,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import type { ConditionalAccessPolicy, ConditionalAccessPolicyBody } from "../api";
 import { createAppContext } from "../../../appContext";
-import { AVD_APP_IDS, POLICIES } from "../config";
+import { collectConsentScopes } from "../../AzureLoginV2/consent";
+import { AVD_APP_IDS, POLICIES, cardAccess } from "../config";
+import { AUTHENTICATION_METHOD_SCOPES } from "../api";
+import { ORGANIZATION_SCOPES } from "../../../config/azureConfig";
 import { canLifecycleTransition, cardId } from "../stateMachine";
 import { useConditionalAccessV2, type UseConditionalAccessV2 } from "../useConditionalAccessV2";
 
@@ -153,6 +156,13 @@ it("returns the two-key card shape and stays blocked until its prerequisites are
     expect(card().baseCardContext.unmetCardPrerequisites).toEqual(["azure_login_v2", "repo_v2", "azure_subscription_v2"]);
     expect(card().privateContext.canRun).toBe(false);
     expect(mocks.listConditionalAccessPolicies).not.toHaveBeenCalled();
+
+    // Azure login asks consent for every scope the card uses.
+    const snapshot = store.getSnapshot();
+    const published = snapshot.cards[cardId];
+    const tokenScopes = [...ORGANIZATION_SCOPES, ...AUTHENTICATION_METHOD_SCOPES];
+    expect(published?.initialised && published.permissions).toEqual({ status: "partial", azure: { tokenScopes, resourceAccess: cardAccess } });
+    expect(collectConsentScopes(snapshot).map(({ scope }) => scope)).toEqual(expect.arrayContaining([...tokenScopes, ...cardAccess.appConsent]));
   } finally {
     await unmount();
   }
