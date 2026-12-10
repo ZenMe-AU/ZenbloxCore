@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "@mui/material";
 import App from "../App";
 import { createAppContext } from "../appContext";
+import { getAppProgress } from "../appProgress";
 import theme from "../theme";
 
 vi.mock("../appContext", async (importOriginal) => {
@@ -18,6 +19,53 @@ vi.mock("../appContext", async (importOriginal) => {
 });
 
 describe("App - Home Page", () => {
+  it("waits for an off-path card to refresh before showing goal progress", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const queryClient = new QueryClient();
+    try {
+      await act(async () => root.render(
+        <QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><App /></ThemeProvider></QueryClientProvider>
+      ));
+      const store = vi.mocked(createAppContext).mock.results.at(-1)!.value;
+      await expect.poll(() => {
+        const progress = getAppProgress(store.getSnapshot(), "conditional_access_v2");
+        return progress.missing.length === 0 && !progress.error && !progress.registering && progress.refreshingTitles.length === 0;
+      }, { timeout: 10000 }).toBe(true);
+      await expect.poll(() => container.querySelector('[aria-label="Deployment setup progress"][role="progressbar"]')).not.toBeNull();
+      const pass = store.getSnapshot().cards.access_pass_v2;
+      if (!pass?.initialised) throw new Error("Access Pass did not register");
+      await act(async () => store.update("access_pass_v2", { ...pass, currentBaseCardStatus: "loading" }));
+      expect(container.querySelector('[role="progressbar"]')?.getAttribute("aria-label")).toContain(pass.title);
+      expect(container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBeNull();
+      await act(async () => store.update("access_pass_v2", pass));
+      const progress = getAppProgress(store.getSnapshot(), "conditional_access_v2");
+      expect(progress.cards.map((card) => card.id)).toEqual([
+        "azure_login_v2", "github_login_v2", "repo_v2", "azure_subscription_v2", "conditional_access_v2",
+      ]);
+      const expected = Math.round(progress.cards.filter((card) => card.lifecycle === "complete").length / progress.cards.length * 100);
+      await expect.poll(() => container.querySelector('[aria-label="Deployment setup progress"][role="progressbar"]')?.getAttribute("aria-valuenow")).toBe(String(expected));
+      const login = store.getSnapshot().cards.github_login_v2;
+      if (!login?.initialised) throw new Error("GitHub login did not register");
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await act(async () => store.update("github_login_v2", { ...login, prerequisiteIds: ["proto_card"] }));
+        await expect.poll(() => container.querySelector('[role="alert"]')?.textContent ?? "", { timeout: 5000 }).toContain("Unable to calculate progress");
+        expect(container.querySelector('[role="progressbar"]')).toBeNull();
+        expect(consoleError).toHaveBeenCalledWith("Deployment progress dependency error:", "Cards did not register: proto_card.");
+        await act(async () => store.update("github_login_v2", login));
+        await expect.poll(() => container.querySelector('[aria-label="Deployment setup progress"][role="progressbar"]')).not.toBeNull();
+      } finally {
+        consoleError.mockRestore();
+      }
+    } finally {
+      await act(async () => root.unmount());
+      queryClient.clear();
+      container.remove();
+    }
+  });
+
   it("renders V2 cards without archived legacy cards", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);

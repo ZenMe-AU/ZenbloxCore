@@ -5,12 +5,14 @@
 
 import { useEffect, useMemo, useReducer, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { listSubscriptions, type Subscription } from "../../api/azureGraph";
+import { AzureHttpError } from "../../api/azureFetch";
 import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
 import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
 import { useGithubVariablesV2, type GithubTarget, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { findIgnoreCase } from "../../logic/search";
+import { ARM_SCOPES } from "../../config/azureConfig";
+import { listSubscriptions, type Subscription } from "./api";
 import {
   azureLoginCardId,
   cardId,
@@ -40,6 +42,7 @@ interface PrivateContext {
   // Goes up on every pick, the same subscription included, so a pick puts it back in the Saved to GitHub draft.
   populateCount: number;
   subsError: string | null;
+  showAccessGuidance: boolean;
 
   // Where the pick is saved; null until GitHub login 2 and Repository & environment 2 are complete.
   github: GithubTarget | null;
@@ -58,7 +61,10 @@ function friendlySubsError(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
   console.error(`[${cardId}] Subscriptions fetch error:`, message);
   if (message.includes("AADSTS90072")) {
-    return "This account isn't a member of that tenant — sign in with a different account, or have an admin add it as a guest first.";
+    return "This account doesn't have access to that tenant. Sign in with an account that has access, then try again.";
+  }
+  if (err instanceof AzureHttpError && (err.status === 401 || err.status === 403)) {
+    return "Azure could not verify your subscription access. Sign in again or verify your subscription access, then refresh.";
   }
   return "Couldn't load subscriptions for this tenant — check the tenant ID or your access, then try again.";
 }
@@ -80,7 +86,9 @@ export function useAzureSubscriptionV2(appStore: AppContext): UseAzureSubscripti
     retry: false,
     queryFn: () => listSubscriptions(account!, tenantId!),
   });
-  const subscriptions = useMemo(() => subscriptionsQuery.data ?? [], [subscriptionsQuery.data]);
+  const accessDenied = subscriptionsQuery.error instanceof AzureHttpError
+    && (subscriptionsQuery.error.status === 401 || subscriptionsQuery.error.status === 403);
+  const subscriptions = useMemo(() => accessDenied ? [] : subscriptionsQuery.data ?? [], [accessDenied, subscriptionsQuery.data]);
   const subscriptionsLoaded = !!key && !subscriptionsQuery.isPending;
 
   // Where the pick is saved; Repository & environment 2 publishes it only once it's complete.
@@ -94,7 +102,9 @@ export function useAzureSubscriptionV2(appStore: AppContext): UseAzureSubscripti
   const variables = useGithubVariablesV2({ target: github, api: variableApi });
   const subsError = subscriptionsQuery.error && subscriptions.length === 0
     ? friendlySubsError(subscriptionsQuery.error)
-    : subscriptionsLoaded && subscriptions.length === 0 ? "No subscriptions found for this account." : null;
+    : subscriptionsLoaded && subscriptions.length === 0
+      ? "No enabled subscriptions are available to this account in the selected tenant. Verify your subscription access or activate an eligible Azure resource role, then refresh."
+      : null;
   const subscriptionsRefreshError = subscriptionsQuery.error && subscriptions.length > 0
     ? friendlySubsError(subscriptionsQuery.error)
     : null;
@@ -149,7 +159,7 @@ export function useAzureSubscriptionV2(appStore: AppContext): UseAzureSubscripti
     selecting: "Select a subscription",
     unsaved: "Doesn't match what's saved to GitHub", // The header can't see the draft, so it states only what is true either way.
     saved: selectedSubscription?.displayName ?? "Subscription saved",
-    error: subsError ?? "No subscriptions in this tenant",
+    error: "Subscription prerequisites need attention",
   } satisfies Record<Lifecycle, string>)[lifecycle];
 
   const baseCardContext = {
@@ -169,6 +179,7 @@ export function useAzureSubscriptionV2(appStore: AppContext): UseAzureSubscripti
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      permissions: { status: "partial", azure: { tokenScopes: [...ARM_SCOPES] } },
       azureSubscription: done && selectedSubscription
         ? { id: selectedSubscription.id, displayName: selectedSubscription.displayName, tenantId: selectedSubscription.tenantId }
         : null,
@@ -191,6 +202,8 @@ export function useAzureSubscriptionV2(appStore: AppContext): UseAzureSubscripti
       setSelectedSubscriptionId,
       populateCount: state.populateCount,
       subsError,
+      showAccessGuidance: (subscriptionsQuery.error instanceof AzureHttpError && subscriptionsQuery.error.status === 403)
+        || (!subscriptionsQuery.error && subscriptionsLoaded && subscriptions.length === 0),
       github,
       variables,
       populate,

@@ -23,30 +23,6 @@ import { deterministicUuid } from "../logic/crypto";
 import { MissingAccessError } from "../logic/azureAccess";
 import type { AzureAccount, AzureTenant } from "../types";
 
-// ── Subscriptions ──────────────────────────────────────────────────────────────
-
-export type Subscription = { id: string; displayName: string; tenantId: string };
-
-/*
- * ARM's /subscriptions returns every subscription the signed-in identity can access —
- * including ones in OTHER tenants (via guest access or Lighthouse cross-tenant delegation)
- * — regardless of which tenant's authority the token was acquired against. Filter to the
- * tenant actually being targeted, so e.g. a guest account doesn't see subscriptions from
- * a different tenant mixed into this one's picker.
- */
-export async function listSubscriptions(account: AzureAccount, overrideTenantId?: string): Promise<Subscription[]> {
-  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
-  const data = await gFetch(token, ARM, "/subscriptions?api-version=2020-01-01");
-  const targetTenantId = overrideTenantId || account.tenantId;
-  return (data.value ?? [])
-    .filter((s) => s.tenantId === targetTenantId && s.state === "Enabled")
-    .map((s) => ({
-      id: s.subscriptionId,
-      displayName: s.displayName,
-      tenantId: s.tenantId,
-    }));
-}
-
 // ── Tenants ──────────────────────────────────────────────────────────────────────
 
 /*

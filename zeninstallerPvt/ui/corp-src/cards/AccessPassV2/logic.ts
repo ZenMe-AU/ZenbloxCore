@@ -4,9 +4,20 @@
  */
 
 import type { GraphAuthMethod } from "./api";
+import type { AppContext } from "../../appContext";
 import type { SetupStep } from "../../types";
 
 export type AccessPassResult = { accessPassValue: string; tenantId: string; targetUserId: string; tapMethodId: string };
+
+export function getAccessPassIdentity(snapshot: ReturnType<AppContext["getSnapshot"]>) {
+  const login = snapshot.cards.azure_login_v2;
+  if (!login?.initialised || login.currentBaseCardStatus !== "complete" || !login.azureAccount || !login.azureTenantId) return null;
+  return {
+    account: login.azureAccount,
+    tenantId: login.azureTenantId,
+    key: JSON.stringify([login.azureAccount.homeAccountId, login.azureAccount.environment, login.azureTenantId]),
+  };
+}
 
 export function getAuthMethodDeletePath(userId: string, method: GraphAuthMethod): string | null {
   const methodType = method["@odata.type"]?.toLowerCase();
@@ -24,6 +35,10 @@ export function getAuthMethodDeletePath(userId: string, method: GraphAuthMethod)
 export function toTapErrorMessage(err: unknown, stepId: SetupStep["id"]): string {
   const msg = err instanceof Error ? err.message : "Failed";
   const lower = msg.toLowerCase();
+  if (stepId === "prerequisites" && lower.includes("403")) {
+    return "The signed-in account is not authorized to read the authentication-methods policy. "
+      + "Check Policy.ReadWrite.AuthenticationMethod consent on Azure Login card and activate an eligible Entra role through Privileged Identity Management.";
+  }
   if (lower.includes("403") && (stepId === "rotatePassword" || lower.includes("passwordprofile"))) {
     return (
       "Not authorized to reset the user password. " +
@@ -36,8 +51,8 @@ export function toTapErrorMessage(err: unknown, stepId: SetupStep["id"]): string
     return (
       "Not authorized to enable Temporary Access Pass for this tenant. " +
       "This requires the Authentication Policy Administrator role (a higher privilege than " +
-      "creating a pass) — ask a tenant admin to enable it in Entra ID > Authentication methods " +
-      "> Policies, or grant that role temporarily."
+      "creating a pass). Activate an eligible role through Entra Privileged Identity Management, " +
+      "then enable Temporary Access Pass in Entra ID > Authentication methods > Policies and try again."
     );
   }
   if (lower.includes("403") && (lower.includes("temporaryaccesspassmethods") || lower.includes("accessdenied"))) {

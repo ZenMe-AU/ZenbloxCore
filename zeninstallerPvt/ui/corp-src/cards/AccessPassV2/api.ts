@@ -87,15 +87,25 @@ export async function listAccessPassUsers(account: AzureAccount, overrideTenantI
 
 const TAP_POLICY_PATH = "/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/TemporaryAccessPass";
 
+export async function getTemporaryAccessPassPolicyState(account: AzureAccount, overrideTenantId?: string, signal?: AbortSignal): Promise<"enabled" | "disabled"> {
+  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
+  signal?.throwIfAborted();
+  const data = await gFetch(token, GRAPH, TAP_POLICY_PATH, { signal });
+  signal?.throwIfAborted();
+  if (data?.state !== "enabled" && data?.state !== "disabled") throw new Error("Graph returned an invalid Temporary Access Pass policy state");
+  return data.state;
+}
+
 // Ensures the tenant's authentication methods policy allows Temporary Access Pass, enabling
 // it (without touching includeTargets/excludeTargets/lifetime settings) if currently
 // disabled. Returns true if it needed to be enabled, false if it already was.
-export async function ensureTemporaryAccessPassEnabled(account: AzureAccount, overrideTenantId?: string): Promise<boolean> {
+export async function ensureTemporaryAccessPassEnabled(account: AzureAccount, overrideTenantId?: string, signal?: AbortSignal): Promise<boolean> {
+  if (await getTemporaryAccessPassPolicyState(account, overrideTenantId, signal) === "enabled") return false;
   const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-  const data = await gFetch(token, GRAPH, TAP_POLICY_PATH);
-  if (data.state === "enabled") return false;
+  signal?.throwIfAborted();
   await gFetch(token, GRAPH, TAP_POLICY_PATH, {
     method: "PATCH",
+    signal,
     body: JSON.stringify({
       "@odata.type": "#microsoft.graph.temporaryAccessPassAuthenticationMethodConfiguration",
       state: "enabled",
@@ -104,26 +114,30 @@ export async function ensureTemporaryAccessPassEnabled(account: AzureAccount, ov
   return true;
 }
 
-export async function listUserAuthenticationMethods(account: AzureAccount, userId: string, overrideTenantId?: string): Promise<GraphAuthMethod[]> {
+export async function listUserAuthenticationMethods(account: AzureAccount, userId: string, overrideTenantId?: string, signal?: AbortSignal): Promise<GraphAuthMethod[]> {
   const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
+  signal?.throwIfAborted();
   // Do not use @odata.type in $select; Graph rejects it in select/expand expressions.
-  const data = await gFetch(token, GRAPH, `/users/${userId}/authentication/methods`);
+  const data = await gFetch(token, GRAPH, `/users/${userId}/authentication/methods`, { signal });
   return (data?.value ?? []) as GraphAuthMethod[];
 }
 
-export async function deleteUserAuthenticationMethod(account: AzureAccount, deletePath: string, overrideTenantId?: string): Promise<void> {
+export async function deleteUserAuthenticationMethod(account: AzureAccount, deletePath: string, overrideTenantId?: string, signal?: AbortSignal): Promise<void> {
   const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-  await gFetch(token, GRAPH, deletePath, { method: "DELETE" });
+  signal?.throwIfAborted();
+  await gFetch(token, GRAPH, deletePath, { method: "DELETE", signal });
 }
 
-export async function resetUserPassword(account: AzureAccount, userId: string, newPassword: string, overrideTenantId?: string): Promise<void> {
+export async function resetUserPassword(account: AzureAccount, userId: string, newPassword: string, overrideTenantId?: string, signal?: AbortSignal): Promise<void> {
   const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
   const maxAttempts = 4;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    signal?.throwIfAborted();
     try {
       await gFetch(token, GRAPH, `/users/${userId}`, {
         method: "PATCH",
+        signal,
         body: JSON.stringify({
           passwordProfile: {
             password: newPassword,
@@ -148,7 +162,7 @@ export async function resetUserPassword(account: AzureAccount, userId: string, n
 }
 
 // Creates a Temporary Access Pass for a user (requires delegated UserAuthenticationMethod.ReadWrite.All).
-export async function createTemporaryAccessPassForUser(account: AzureAccount, userId: string, overrideTenantId?: string): Promise<TemporaryAccessPass> {
+export async function createTemporaryAccessPassForUser(account: AzureAccount, userId: string, overrideTenantId?: string, signal?: AbortSignal): Promise<TemporaryAccessPass> {
   const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
   const maxAttempts = 4;
   let data: {
@@ -160,9 +174,11 @@ export async function createTemporaryAccessPassForUser(account: AzureAccount, us
   } | null = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    signal?.throwIfAborted();
     try {
       data = await gFetch(token, GRAPH, `/users/${userId}/authentication/temporaryAccessPassMethods`, {
         method: "POST",
+        signal,
         body: JSON.stringify({
           isUsableOnce: true,
           lifetimeInMinutes: 60,

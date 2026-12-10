@@ -426,6 +426,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   useEffect(() => {
     appStore.update(cardId, {
       title: baseCardContext.title,
+      prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: projectedState.lifecycle,
       permissions: { status: "partial", azure: { tokenScopes: [...LOGIN_SCOPES, ...ARM_SCOPES] } },
@@ -438,7 +439,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       } : null,
       azureTenantId: tenantId,
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.lifecycle, projectedState.lifecycle, account, tenantId]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, projectedState.lifecycle, account, tenantId]);
 
   // Signing in again leaves the page, so it waits for the user's click rather than interrupting their work.
   const expiredSession = useSyncExternalStore(sessionExpiry.subscribe, sessionExpiry.getSnapshot);

@@ -356,6 +356,8 @@ const theme = createTheme({
           borderRadius: 6,
           ...theme.typography.button,
           lineHeight: 1.25,
+          "&.refresh-button": { flexShrink: 0 },
+          "& .refresh-button__icon": { stroke: "currentColor", strokeWidth: 0.7, strokeLinejoin: "round" },
         }),
         contained: ({ theme }) => ({
           backgroundImage: `linear-gradient(135deg, ${theme.palette.primary.main}, ${theme.palette.primary.dark})`,

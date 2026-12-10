@@ -43,11 +43,11 @@ flowchart TB
 | Skip link | `Link.visually-hidden.skip-link` in [App.tsx](corp-src/App.tsx) | Revealed on `:focus-visible` by [App.css](corp-src/App.css); targets `#main-content` (`tabIndex=-1`). |
 | Header | [Header.tsx](corp-src/components/Header.tsx) | Decorative 28px gradient "ZB" mark (`aria-hidden`), the single page `h1` (`document.title`), and a labelled System/Light/Dark scheme cycle. System honors the browser's reported light or dark preference; unavailable preference detection falls back to dark. MUI persists explicit Light/Dark selections. |
 | Intro | inline in `App.tsx` + [CardIntro](corp-src/components/CardIntro.tsx) | Ordered list of prerequisites (personal email, org/domain name) with a secure `ExternalLink` to GoDaddy. |
-| Progress and card grid | inline in `App.tsx` / `groupSx` in [config/cardLayout.ts](corp-src/config/cardLayout.ts) | One section named "Deployment setup progress" contains a determinate bar for the 23 setup tasks and a next-step button, followed by the auto-fitting grid. The optional GitHub signup helper is rendered in the grid but excluded from task progress. It does not display a numeric completion count or a separate "Deployment steps" heading. Expanded cards span `1 / -1`. |
+| Progress and card grid | inline in `App.tsx` / `groupSx` in [config/cardLayout.ts](corp-src/config/cardLayout.ts) | Progress counts Conditional Access and its transitive card prerequisites, once each, using their published titles and lifecycle. Other cards do not count toward the goal, but any registered card refreshing keeps the page in its refreshing state. The bar is indeterminate while cards refresh or goal prerequisites register; missing cards, missing dependency declarations or cycles report an error rather than completion. The next-step button opens the first available incomplete card on the goal path. Expanded cards span `1 / -1`. |
 | Footer | [Footer.tsx](corp-src/components/Footer.tsx) | Shortcut help dialog (`?` opens outside editable fields), contact placeholder, Privacy policy, Terms of use placeholder, and Support documentation; the footer content has no subgroup headings. |
 | Restore toast | [RestoreToast.tsx](corp-src/components/RestoreToast.tsx) | Polite `status` while restoring URL state; dismissible warning when a value cannot be restored. |
 
-Responsive behaviour is intrinsic to the grid (3 to 2 to 1 columns as width shrinks) plus `xs`/`sm` MUI breakpoints for padding and for hiding button text labels (`RefreshButton`, `SaveButton`, `ViewLink`; the accessible name is kept).
+Responsive behaviour is intrinsic to the grid (3 to 2 to 1 columns as width shrinks) plus `xs`/`sm` MUI breakpoints for padding and for hiding button text labels (`SaveButton`, `ViewLink`; the accessible name is kept).
 
 ---
 
@@ -227,7 +227,7 @@ Edges mean "must be complete before". Declared in each `use*Card` hook's `cardRe
 
 `core_infra`, `create_domain`, `private_frontend_infra` and `remote_terminal_infra` render as four parts of one card, **Private hosting environment** (`#card-core_infra`), with one untitled Core environment section covering two resource groups: `zbcore-<code>-rg` (`core_infra` and `create_domain`) and `zeninstaller-private-rg` (`private_frontend_infra` and `remote_terminal_infra`). Each part keeps its own `cardId`, so a card that needs one part waits only for that part; choosing such a requirement opens the hosting card. The hosting card is locked by `core_infra`'s requirements, and its face is complete only when all four parts are (`hostingEnvironmentFace`). The section has one description, one permission alert and one access Prerequisites panel for all four parts, and a stage-style **Prerequisites** panel, like the budget card's, holding the company short code and DNS domain: open while either is missing, closed once both are saved, until the user toggles it. One card-level button asks for every Microsoft permission first, then runs both resource groups at the same time; within each group the second part runs only if the first finished. Under the section comes the button, then both groups' resources in one list (the core group's once the short code and domain are set), ending with the one Location row that sets all four parts: **Resources to be created** before a run, **Resources** once everything is created, with a portal link on each row as soon as its part has created it. One step runner below the list shows the steps of all four parts, and the private group's connection details close the card.
 
-### 4.2 Catalogue (20 progress tasks; helper rendered after task 1; 6a–6c are parts of card 6, not tasks; other numbers kept from before the merge)
+### 4.2 Historical catalogue (numbers retained from before the merge)
 
 | # | `cardId` | Title | Requires | Purpose | Source |
 |---|---|---|---|---|---|
@@ -403,7 +403,7 @@ The backend-environment card likewise prioritizes active setup steps, access/nam
 | `WarningNotice` | Bordered warning panel: icon and message, optional content below | `role=status`, `aria-live=polite` |
 | `ExternalLink` | Inline new-tab link | `aria-label="<label> (opens in new tab)"`, `rel=noopener noreferrer` |
 | `ViewLink` | Outlined "View" button-link, text hidden at `xs` | same new-tab naming; `title=href` |
-| `RefreshButton` | Refresh, then Done / Failed (transient) | `aria-label` tracks text |
+| `RefreshButton` | Inline refresh control, optionally icon-only, with busy / Done / Failed states | Native button; `aria-label` tracks state; icon-only has a tooltip |
 | `SaveButton` | "Save N variables / Update N secrets" | `aria-label` tracks text; spinner when busy |
 | `CopyRow` | Label + value + Copy; optional masking | value `data-sensitive`; button named `Copy <label>`; Clipboard API with legacy fallback when missing or denied; copied/failure state announced |
 | `VariablesCard` | Editable GitHub variable list | label per input, clear/revert buttons, dirty/error/success row tints |
@@ -411,6 +411,8 @@ The backend-environment card likewise prioritizes active setup steps, access/nam
 | `StepRow` (cards/) | One line of a progress checklist | hidden textual status; named running spinner and determinate progress bar; icon remains decorative |
 
 Runnable process sections show the same retry guidance before and during execution: if one or more steps fail, users can try running the process again once or twice. This is informational only; it does not start automatic retries or promise that a retry will succeed.
+
+`RefreshButton` uses the themed outlined secondary-action button with a bold-stroked MUI Refresh icon. Provide enough target size and separation for finger touch. The default label is "Refresh" at all widths; use `iconOnly` to hide it and `ariaLabel` when a more descriptive accessible name is needed. Use `busy` and `result` to show progress and outcome, and `useRefreshIndicator` when transient Done / Failed feedback is needed. Disabled controls do not trigger refresh; icon-only controls retain their tooltip when disabled.
 
 ### 6.2 Common controls and patterns
 
@@ -532,7 +534,7 @@ Source reviewed 2026-11-16; none of these have been confirmed with assistive tec
 | 7 | Low | Collapsed card titles use single-line ellipsis, which can hide text visually on touch screens. | Full title and summary remain in the toggle's accessible name and in `title` attributes. Collapsed truncation remains intentional to keep faces aligned; expanded titles and summaries wrap. |
 | 8 | Low | Header "ZB" mark was read before the `h1`. | Resolved: mark is `aria-hidden`; tests assert h1 matches `document.title`. |
 | 9 | Low | Card expansion and prerequisite navigation can shift context. | Improved: normal toggles preserve focus, prerequisite/next-step jumps focus the destination heading, collapse-all cannot hide panel focus, and scrolling respects reduced motion. Keyboard regressions pass; manual end-to-end context checks remain open. |
-| 10 | Low | The page had no overall progress indicator or recommended-next-step cue. | Resolved: the page tracks 23 setup tasks and provides a button to open the first incomplete, unlocked card. |
+| 10 | Low | The page had no overall progress indicator or recommended-next-step cue. | Resolved: the page tracks the Conditional Access goal's dependency path and provides a button to open the first incomplete, unlocked card. |
 | 11 | Low | Footer Contact and Terms content are placeholders. | Provide content or remove the entry points before release. Keyboard shortcuts help is now implemented. |
 | 12 | Low | Compact icons can have small targets. | New information surfaces and touched variable clear/revert controls have at least 24px targets. A broader touch-target redesign remains deferred. |
 | 13 | Info | `GlobalGroupsCard` is built, tested and unused in `App.tsx`. | Remove or render it. |
@@ -603,7 +605,7 @@ Remove-Item Env:UX_BROWSERS
 - [ ] Decide whether to render or remove the unused `GlobalGroupsCard`; it remains unrendered in `App.tsx`.
 - [ ] Resolve the footer Contact and Terms placeholders before release, or remove those entry points.
 - [x] Hide the decorative header mark from assistive technology and add focus-navigation regressions; ensure touched help/clear/revert targets are at least 24px.
-- [ ] Decide whether broader touch-target changes or confirmations for destructive actions are needed; these product decisions remain deferred.
+- [ ] Improve touch targets and spacing across cards to meet the finger-touch design goal. A decision on confirmations for destructive actions remains deferred.
 - [ ] Validate the backend build workflow's failure-report step with GitHub Actions tooling; its current indentation appears inconsistent with the surrounding workflow steps.
 
 ## 12. State and error handling

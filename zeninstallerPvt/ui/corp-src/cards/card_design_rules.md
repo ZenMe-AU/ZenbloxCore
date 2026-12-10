@@ -17,7 +17,9 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 - `baseCardContext` is the public BaseCard state consumed by the entrypoint and card UI.
 - `privateContext` is the card-local runtime model: services, callbacks, local workflow/UI state, and the current AppContext snapshot. It is not the cross-card publication contract.
 - Shared rules, especially prerequisite evaluation, have one implementation.
-- **Error handling:** Exception messages are internal implementation details and must never be displayed to users as raw text. All errors shown in the UI must be mapped through dedicated formatter functions that produce user-friendly, contextual messages appropriate for each error type. Formatters reside in the card or shared error-handling module and handle exception-to-UI-message translation consistently. Formatters MUST log the original technical error details to the browser console for debugging, ensuring developers can diagnose issues while users see only user-friendly messages.
+- **Error handling:** Cards must log technical error message details to the browser console with enough card and operation context to diagnose the failure; exclude credentials, secrets and other sensitive data. Never display raw exception messages in the UI. Map errors through dedicated formatter functions in the card or an approved shared error-handling module to provide user-friendly, contextual messages appropriate for each error type.
+- **Permission guidance:** Describe the access required and guide users to obtain or activate it through Entra or PIM when appropriate, without telling them to ask an administrator to perform the action. Do not imply that a role is eligible or activation is guaranteed.
+- **Touch and compact layout:** Design cards for finger touch: make buttons and other interactive targets large enough to tap reliably, with sufficient horizontal and vertical separation from other interactive controls. Limit unnecessary whitespace around non-interactive content so information fits on small screens without sacrificing readability.
 
 ## Ownership
 
@@ -208,6 +210,7 @@ Use `.tsx` for the hook file only if it contains JSX; otherwise use `.ts`. For e
 - **Colours:** Use theme palette tokens such as `primary.main`, `success.main`, `text.secondary`, `divider`, never hex literals or raw `rgb()` values in `sx`.
 - **Custom overrides:** When a component needs styling that doesn't match a theme variant, add the variant to `theme.ts`, never hardcode it in `sx`.
 - **Layout and dynamic values:** Use `sx` only for layout (`display`, `flexDirection`, `gap`, `padding`, `margin`) and dynamic conditional styles. ESLint enforces this rule by blocking `hex` colors, `fontFamily`, and `fontSize` inside `sx` attributes in cards and components.
+- **Section refresh:** Place `RefreshButton` beside the section label, keeping it finger-friendly and separated from other interactive controls. Give it a descriptive accessible name, such as "Refresh users". Use `iconOnly` when the text should be hidden. See [UI_UX.md](../../UI_UX.md) for the shared component's behavior.
 
 ## Component Pattern
 

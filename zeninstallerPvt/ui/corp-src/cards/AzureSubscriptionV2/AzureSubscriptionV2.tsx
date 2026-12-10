@@ -3,14 +3,17 @@
  * @license SPDX-License-Identifier: MIT
  */
 
+import { useState } from "react";
 import { Box, Button, Link, MenuItem, Select, Typography } from "@mui/material";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
-import type { AppContext } from "../../appContext";
 import { warningMessageIconSx } from "../../config/styles";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
+import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
+import ErrorText from "../../components/ErrorText";
 import FieldLabel from "../../components/FieldLabel";
+import ExternalLink from "../../components/ExternalLink";
 import ViewLink from "../../components/ViewLink";
-import { AZURE_SUBSCRIPTIONS_URL, getAzureSubscriptionUrl } from "../../logic/consoleUrls";
+import { AZURE_PIM_ACTIVATION_URL, AZURE_SUBSCRIPTIONS_URL, getAzureSubscriptionUrl } from "../../logic/consoleUrls";
 import { AZURE_TARGET_KEYS } from "../../logic/variables";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import { azureLoginCardId } from "./stateMachine";
@@ -56,21 +59,19 @@ function TenantSection({ tenantId }: Pick<UseAzureSubscriptionV2["privateContext
   );
 }
 
-function SubscriptionSection({ baseCardContext, privateContext }: UseAzureSubscriptionV2) {
+function SubscriptionAccess({ privateContext }: UseAzureSubscriptionV2) {
   const {
     subscriptions,
     subscriptionsRefreshing,
     subscriptionsRefreshError,
     refreshSubscriptions,
-    selectedSubscriptionId,
-    setSelectedSubscriptionId,
     subsError,
+    showAccessGuidance,
   } = privateContext;
-  const currentState = baseCardContext.stateMachine?.currentState;
   return (
     <Box>
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
-        <FieldLabel id="azure-subscription-v2-label" htmlFor="azure-subscription-v2-select">Subscription</FieldLabel>
+        <Typography>Subscription access</Typography>
         <Button
           size="small"
           disabled={subscriptionsRefreshing}
@@ -79,35 +80,18 @@ function SubscriptionSection({ baseCardContext, privateContext }: UseAzureSubscr
           {subscriptionsRefreshing ? "Refreshing..." : "Refresh subscriptions"}
         </Button>
       </Box>
-      {currentState === "error" ? (
+      {subsError ? (
         <Box role="status" aria-live="polite" sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
           <WarningAmberIcon aria-hidden="true" sx={{ ...warningMessageIconSx, color: "warning.main" }} />
           <Typography color="warning.main">{subsError}</Typography>
         </Box>
       ) : (
-        <Select
-          id="azure-subscription-v2-select"
-          aria-labelledby="azure-subscription-v2-label"
-          size="small"
-          value={selectedSubscriptionId}
-          displayEmpty
-          renderValue={(value) => {
-            if (!value) return <Typography color="text.muted">Select a subscription</Typography>;
-            const name = subscriptions.find((option) => option.id === value)?.displayName ?? value;
-            return <Typography data-sensitive="true">{name}</Typography>;
-          }}
-          sx={{ minWidth: { xs: 0, sm: 380 }, width: "100%" }}
-        >
-          {subscriptions.map((option) => (
-            // onClick rather than the Select's onChange, which skips picking the subscription already selected.
-            <MenuItem key={option.id} value={option.id} onClick={() => setSelectedSubscriptionId(option.id)} sx={{ py: 0.75 }}>
-              <Box>
-                <Typography data-sensitive="true">{option.displayName}</Typography>
-                <Typography data-sensitive="true" variant="body2" color="text.muted">{option.id}</Typography>
-              </Box>
-            </MenuItem>
-          ))}
-        </Select>
+        <Typography color="text.secondary">Enabled subscriptions available: {subscriptions.length}</Typography>
+      )}
+      {showAccessGuidance && (
+        <ExternalLink href={AZURE_PIM_ACTIVATION_URL} label="Activate an eligible Azure resource role in PIM">
+          Activate an eligible Azure resource role in PIM
+        </ExternalLink>
       )}
       {subscriptionsRefreshError && (
         <Typography role="status" color="warning.main" sx={{ mt: 0.75 }}>
@@ -118,36 +102,97 @@ function SubscriptionSection({ baseCardContext, privateContext }: UseAzureSubscr
   );
 }
 
-function SavedGitHubSection({ privateContext }: Pick<UseAzureSubscriptionV2, "privateContext">) {
-  const { github, variables, populate, populateCount, differsFromGithub } = privateContext;
-  if (!github) return null;
-
+function SubscriptionSelection({ privateContext }: UseAzureSubscriptionV2) {
+  const { subscriptions, selectedSubscriptionId, setSelectedSubscriptionId, subsError } = privateContext;
+  if (subsError) return null;
   return (
-    <CloudVariableDetailV2
-      key={JSON.stringify([github.account.id, github.repository.name, github.environment.name])}
-      keys={AZURE_TARGET_KEYS}
-      variables={variables}
-      populate={populate}
-      populateCounter={populateCount}
-      preserveDirtyOnSync
-      hiddenKeys={["VITE_AZURE_TENANT_ID"]}
-      title="Saved to GitHub"
-      saveHint={({ dirty }) => dirty
-        ? <SaveHint>Unsaved change — save to apply.</SaveHint>
-        : differsFromGithub
-          ? <SaveHint>Doesn't match what's saved to GitHub — pick the subscription again, then save.</SaveHint>
-          : undefined}
-    />
+    <Box component="section" aria-label="Actions">
+      <FieldLabel id="azure-subscription-v2-label" htmlFor="azure-subscription-v2-select">Subscription</FieldLabel>
+      <Select
+        id="azure-subscription-v2-select"
+        aria-labelledby="azure-subscription-v2-label"
+        size="small"
+        value={selectedSubscriptionId}
+        displayEmpty
+        renderValue={(value) => {
+          if (!value) return <Typography color="text.muted">Select a subscription</Typography>;
+          const name = subscriptions.find((option) => option.id === value)?.displayName ?? value;
+          return <Typography data-sensitive="true">{name}</Typography>;
+        }}
+        sx={{ minWidth: { xs: 0, sm: 380 }, width: "100%" }}
+      >
+        {subscriptions.map((option) => (
+          // onClick rather than the Select's onChange, which skips picking the subscription already selected.
+          <MenuItem key={option.id} value={option.id} onClick={() => setSelectedSubscriptionId(option.id)} sx={{ py: 0.75 }}>
+            <Box>
+              <Typography data-sensitive="true">{option.displayName}</Typography>
+              <Typography data-sensitive="true" variant="body2" color="text.muted">{option.id}</Typography>
+            </Box>
+          </MenuItem>
+        ))}
+      </Select>
+    </Box>
   );
 }
 
-export function CardContentMain({ baseCardContext, privateContext }: UseAzureSubscriptionV2) {
+function PrerequisitesPanel({ baseCardContext, privateContext }: UseAzureSubscriptionV2) {
+  const lifecycle = baseCardContext.lifecycle;
+  const needsAttention = !!privateContext.subsError || !!privateContext.subscriptionsRefreshError;
+  const [panel, setPanel] = useState({ lifecycle, needsAttention, open: needsAttention });
+  if (panel.lifecycle !== lifecycle || panel.needsAttention !== needsAttention) {
+    setPanel({ lifecycle, needsAttention, open: needsAttention });
+  }
+
+  return (
+    <CollapsiblePanel label="Prerequisites" id="azure-subscription-v2-prerequisites" open={panel.open} onToggle={() => setPanel((value) => ({ ...value, open: !value.open }))}>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <TenantSection tenantId={privateContext.tenantId} />
+        <SubscriptionAccess baseCardContext={baseCardContext} privateContext={privateContext} />
+      </Box>
+    </CollapsiblePanel>
+  );
+}
+
+function ResultsPanel({ baseCardContext, privateContext }: UseAzureSubscriptionV2) {
+  const { github, variables, populate, populateCount, differsFromGithub } = privateContext;
+  const lifecycle = baseCardContext.lifecycle;
+  const needsAttention = differsFromGithub || variables.error;
+  const [panel, setPanel] = useState({ lifecycle, needsAttention, open: lifecycle === "complete" || needsAttention });
+  if (panel.lifecycle !== lifecycle || panel.needsAttention !== needsAttention) {
+    setPanel({ lifecycle, needsAttention, open: lifecycle === "complete" || needsAttention });
+  }
+  if (!github) return null;
+
+  return (
+    <CollapsiblePanel label="Results" id="azure-subscription-v2-results" open={panel.open} onToggle={() => setPanel((value) => ({ ...value, open: !value.open }))}>
+      {variables.error && <ErrorText>Couldn't load the saved GitHub variables. Refresh to try again.</ErrorText>}
+      <CloudVariableDetailV2
+        key={JSON.stringify([github.account.id, github.repository.name, github.environment.name])}
+        keys={AZURE_TARGET_KEYS}
+        variables={variables}
+        populate={populate}
+        populateCounter={populateCount}
+        preserveDirtyOnSync
+        hiddenKeys={["VITE_AZURE_TENANT_ID"]}
+        title="Saved to GitHub"
+        showNotConfigured={!!populate || !!variables.values.AZURE_TENANT_ID || !!variables.values.AZURE_SUBSCRIPTION_ID}
+        saveHint={({ dirty }) => dirty
+          ? <SaveHint>Unsaved change — save to apply.</SaveHint>
+          : differsFromGithub
+            ? <SaveHint>Doesn't match what's saved to GitHub — pick the subscription again, then save.</SaveHint>
+            : undefined}
+      />
+    </CollapsiblePanel>
+  );
+}
+
+function CardContentMain({ baseCardContext, privateContext }: UseAzureSubscriptionV2) {
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
       <Intro />
-      <TenantSection tenantId={privateContext.tenantId} />
-      <SubscriptionSection baseCardContext={baseCardContext} privateContext={privateContext} />
-      <SavedGitHubSection privateContext={privateContext} />
+      <PrerequisitesPanel baseCardContext={baseCardContext} privateContext={privateContext} />
+      <SubscriptionSelection baseCardContext={baseCardContext} privateContext={privateContext} />
+      <ResultsPanel baseCardContext={baseCardContext} privateContext={privateContext} />
     </Box>
   );
 }

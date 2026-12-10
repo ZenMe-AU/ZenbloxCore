@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createAppContext, SensitiveToken } from "../../../appContext";
+import { AzureHttpError } from "../../../api/azureFetch";
 import { useAzureSubscriptionV2, type UseAzureSubscriptionV2 } from "../useAzureSubscriptionV2";
 
 const { listSubscriptions, useGithubVariablesV2 } = vi.hoisted(() => ({
@@ -15,7 +16,7 @@ const { listSubscriptions, useGithubVariablesV2 } = vi.hoisted(() => ({
   useGithubVariablesV2: vi.fn(),
 }));
 
-vi.mock("../../../api/azureGraph", () => ({ listSubscriptions }));
+vi.mock("../api", () => ({ listSubscriptions }));
 vi.mock("../../../api/github", () => ({ createGithubApi: vi.fn(() => ({})) }));
 vi.mock("../../../hooks/useGithubVariablesV2", () => ({ useGithubVariablesV2 }));
 
@@ -127,6 +128,45 @@ it("restores the V2 subscription from the initial URL params", async () => {
   try {
     expect(hook.getLatest()?.privateContext.selectedSubscriptionId).toBe("subscription-2");
     expect(store.getSnapshot().urlParams.subscription).toBe("subscription-2");
+  } finally {
+    await hook.unmount();
+  }
+});
+
+it("explains that an empty list may reflect missing subscription access", async () => {
+  listSubscriptions.mockResolvedValue([]);
+  const store = createReadyAppStore();
+  const hook = await renderHook(store);
+  try {
+    expect(hook.getLatest()?.baseCardContext).toMatchObject({ lifecycle: "error" });
+    expect(hook.getLatest()?.privateContext.subsError).toContain("No enabled subscriptions are available to this account in the selected tenant");
+    expect(hook.getLatest()?.privateContext.showAccessGuidance).toBe(true);
+    expect(store.getSnapshot().cards.azure_subscription_v2).toMatchObject({ azureSubscription: null });
+  } finally {
+    await hook.unmount();
+  }
+});
+
+it.each([401, 403])("invalidates a saved selection when refresh returns %s and recovers after retry", async (status) => {
+  const store = createReadyAppStore();
+  const hook = await renderHook(store);
+  try {
+    expect(hook.getLatest()?.baseCardContext.lifecycle).toBe("complete");
+    listSubscriptions.mockRejectedValueOnce(new AzureHttpError(status, `${status} forbidden`));
+    await act(async () => {
+      await hook.getLatest()?.privateContext.refreshSubscriptions();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(hook.getLatest()?.baseCardContext.lifecycle).toBe("error");
+    expect(hook.getLatest()?.privateContext.subsError).toContain("could not verify your subscription access");
+    expect(hook.getLatest()?.privateContext.subscriptions).toEqual([]);
+    expect(hook.getLatest()?.privateContext.showAccessGuidance).toBe(status === 403);
+    expect(store.getSnapshot().cards.azure_subscription_v2).toMatchObject({ azureSubscription: null });
+    await act(async () => {
+      await hook.getLatest()?.privateContext.refreshSubscriptions();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(hook.getLatest()?.baseCardContext.lifecycle).toBe("complete");
   } finally {
     await hook.unmount();
   }

@@ -91,7 +91,7 @@ test.describe("Installer accessibility", () => {
     const footer = page.locator("footer > div");
     await expect(intro).toHaveCSS("background-color", "rgb(27, 38, 41)");
     await expect(footer).toHaveCSS("background-color", "rgb(27, 38, 41)");
-    await expect(page.locator("#card-core_infra_v2 h3 button")).toHaveAccessibleName(/Private hosting environment 2/);
+    await expect(page.locator("#card-core_infra_v2 h3 button")).toHaveAccessibleName(/^Private Zeninstaller environment\b/);
     await expect(page.locator("#card-remote_terminal_infra, #card-private_frontend_infra, #card-create_domain")).toHaveCount(0);
 
     const nextStep = page.getByRole("button", { name: "Next step: GitHub Login 2" });

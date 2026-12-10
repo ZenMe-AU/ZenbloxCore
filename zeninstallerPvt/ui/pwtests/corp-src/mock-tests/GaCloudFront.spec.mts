@@ -18,7 +18,7 @@ test("Happy path", async ({ page, context }, testInfo) => {
 test("Requires the AWS SSO stack before planning", async ({ page, context }, testInfo) => {
   const { card, unexpected, dispatches } = await prepare(page, context, false);
   await expect(page.locator("#card-title-aws_sso_stack_v2 .visually-hidden")).not.toHaveText("Complete");
-  await expect(card.getByRole("button", { name: /AWS Single Sign-on Stack 2/ })).toBeVisible();
+  await expect(card.getByRole("button", { name: /AWS Single Sign-on Stack/ })).toBeVisible();
   await expect(card.getByRole("region", { name: "Plan", exact: true })).toHaveCount(0);
   expect(dispatches).toEqual([]);
   expect(unexpected).toEqual([]);

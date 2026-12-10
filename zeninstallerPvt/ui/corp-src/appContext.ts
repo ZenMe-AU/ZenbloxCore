@@ -41,7 +41,7 @@ export type SharedCard<Card extends AppContextCardId> = Readonly<{
   currentBaseCardStatus: Lifecycle;
   currentStatus: string;
   permissions?: CardPermissions;
-  prerequisiteIds?: readonly (AppContextCardId | "")[]; // The card's own direct prerequisites, so checkPrerequisites can walk the whole tree; omitted means none.
+  prerequisiteIds?: readonly (AppContextCardId | "")[]; // Direct prerequisites; publish [] for a known leaf.
 } & SharedData<Card>>;
 
 type CardEntry<Card extends AppContextCardId> = Readonly<{ initialised: false }> | (Readonly<{ initialised: true; permissions: CardPermissions }> & SharedCard<Card>);
