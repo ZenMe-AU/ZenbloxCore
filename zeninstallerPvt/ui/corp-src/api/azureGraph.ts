@@ -919,13 +919,18 @@ export async function ensureEntraActions(account: AzureAccount, actions: readonl
   const roles: { value?: { roleTemplateId: string }[] } = await gFetch(token, GRAPH, "/me/transitiveMemberOf/microsoft.graph.directoryRole?$select=roleTemplateId");
   const templateIds = (roles?.value ?? []).map((role) => role.roleTemplateId);
   if (templateIds.includes(DIRECTORY_ROLE_IDS["Global Administrator"])) return;
-  const definitions: { rolePermissions: { allowedResourceActions: string[] }[] }[] = await Promise.all(
-    templateIds.map((id) => gFetch(token, GRAPH, `/roleManagement/directory/roleDefinitions/${id}?$select=rolePermissions`))
-  );
-  const granted = definitions.flatMap((definition) => definition.rolePermissions.flatMap((permission) => permission.allowedResourceActions));
-  const missing = actions.filter((needed) => !granted.some((action) => coversEntraAction(action, needed)));
+  // Every role at once: the user's grant the actions, the rest can name a fix.
+  const data: { value?: { templateId: string; displayName: string; isBuiltIn: boolean; rolePermissions: { allowedResourceActions: string[] }[] }[] } =
+    await gFetch(token, GRAPH, "/roleManagement/directory/roleDefinitions?$select=templateId,displayName,isBuiltIn,rolePermissions");
+  const definitions = (data?.value ?? []).map((role) => ({ ...role, actions: role.rolePermissions.flatMap((permission) => permission.allowedResourceActions) }));
+  const covers = (granted: readonly string[], needed: readonly string[]) => needed.every((action) => granted.some((grant) => coversEntraAction(grant, action)));
+  const granted = definitions.filter((role) => templateIds.includes(role.templateId)).flatMap((role) => role.actions);
+  const missing = actions.filter((needed) => !covers(granted, [needed]));
   if (missing.length) {
-    throw new MissingAccessError("Missing required Microsoft Entra permissions.", missing);
+    // The smallest built-in role that covers the gap.
+    const role = definitions.filter((candidate) => candidate.isBuiltIn && covers(candidate.actions, missing))
+      .sort((left, right) => left.actions.length - right.actions.length)[0]?.displayName;
+    throw new MissingAccessError("Missing required Microsoft Entra permissions.", missing, role);
   }
 }
 

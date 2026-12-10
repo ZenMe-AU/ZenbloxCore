@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import StepRow from "../cards/StepRow/StepRow";
 import Caption from "./Caption";
@@ -36,27 +36,39 @@ const withPimLink = (text: string) => text.split(AZURE_PIM_ACTIVATION_URL).map((
   </Fragment>
 ));
 
-// Format missing Entra roles error with links to Entra ID and PIM
-const formatMissingEntraRolesErrorWithLinks = (message: string | undefined | null): ReactNode => {
-  if (!message) return null;
-  // For now, replace the last line with links
-  const lastLineIdx = message.lastIndexOf("Contact your tenant administrator");
-  if (lastLineIdx === -1) return message;
+// The links sit on the steps the message names.
+const linkSteps = (text: string) => text.split(/(assign it to you|assign you a role that has them|activate (?:it|one) in PIM)/).map((part, index) => (
+  part.startsWith("assign") ? <ExternalLink key={index} href={getEntraUsersUrl()} label="Open users in Microsoft Entra ID">{part}</ExternalLink>
+    : part.startsWith("activate") ? <ExternalLink key={index} href={getEntraPimUrl()} label="Open PIM in Microsoft Entra ID">{part}</ExternalLink>
+      : part
+));
 
+// The message is what's needed, the permission list, then what to do.
+function EntraRoleNotice({ message, retry }: { message: string; retry: () => void }) {
+  const [showAll, setShowAll] = useState(false);
+  const [need, list, ask] = message.split("\n\n");
+  const permissions = ask ? list.split("\n").map((line) => line.replace(/^• /, "")) : [];
   return (
-    <Box component="span" sx={{ whiteSpace: "normal" }}>
-      {message.substring(0, lastLineIdx)}
-      Assign the roles in{" "}
-      <ExternalLink href={getEntraUsersUrl()} label="Microsoft Entra ID Users tab">
-        Microsoft Entra ID
-      </ExternalLink>{" "}
-      or{" "}
-      <ExternalLink href={getEntraPimUrl()} label="Microsoft Entra ID PIM tab">
-        activate them in PIM
-      </ExternalLink>
-    </Box>
+    <WarningNotice message={ask ? need : message}>
+      {!!permissions.length && (
+        <>
+          <Box component="ul" sx={{ m: 0, pl: 3, color: "text.secondary" }}>
+            {(showAll ? permissions : permissions.slice(0, 3)).map((permission) => (
+              <Typography key={permission} component="li" variant="body1">{permission}</Typography>
+            ))}
+          </Box>
+          {permissions.length > 3 && (
+            <Button size="small" variant="text" onClick={() => setShowAll(!showAll)} sx={noticeButtonSx}>
+              {showAll ? "Show less" : `Show ${permissions.length - 3} more`}
+            </Button>
+          )}
+          <Typography color="text.secondary">{linkSteps(ask)}</Typography>
+        </>
+      )}
+      <Button size="small" variant="outlined" onClick={retry} sx={noticeButtonSx}>Recheck Entra roles</Button>
+    </WarningNotice>
   );
-};
+}
 
 export default function AzureAccessCheck({ access, resourceAccess = false, errorStyle = false }: { access: Access; resourceAccess?: boolean; errorStyle?: boolean }) {
   const {
@@ -93,11 +105,7 @@ export default function AzureAccessCheck({ access, resourceAccess = false, error
               </Button>
             </WarningNotice>
           )}
-          {missingEntra && (
-            <WarningNotice message={<Box component="span" sx={{ whiteSpace: "pre-line" }}>{formatMissingEntraRolesErrorWithLinks(missingEntra)}</Box>}>
-              <Button size="small" variant="outlined" onClick={access.retry} sx={noticeButtonSx}>Recheck Entra roles</Button>
-            </WarningNotice>
-          )}
+          {missingEntra && <EntraRoleNotice message={missingEntra} retry={access.retry} />}
           {missingRoles && (
             <WarningNotice
               tone={canElevate ? "info" : "warning"}
