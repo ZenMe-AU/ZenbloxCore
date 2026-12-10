@@ -105,6 +105,7 @@ export type StatusInput = {
   blockedSummary: string;
   checking: boolean; // Entra or the access check hasn't answered yet.
   accessFailed: boolean; // The access check couldn't run.
+  accessGap: boolean; // The access check found something to fix.
   readError: string | null; // Reading Entra failed, other than for missing consent.
   problem: string | null; // A group is missing.
   statuses: PolicyStatus[] | null; // Null until read, or with a problem.
@@ -130,21 +131,22 @@ export function deriveStatus(state: State, input: StatusInput): Status {
   const lifecycle: Lifecycle = !input.prerequisitesMet ? "blocked"
     : !state.firstCheckDone ? "loading"
     : input.running ? "action"
-    : !!input.failedTask || !!input.readError || input.accessFailed ? "error"
+    // A read denied for a known access gap is a prerequisite, not an error.
+    : !!input.failedTask || (!!input.readError && !input.accessGap) || input.accessFailed ? "error"
     : !!input.statuses && toWrite === 0 ? "complete"
     : "ready";
   const summary = ({
     blocked: input.blockedSummary,
     loading: "Checking policies...",
     ready: input.problem ? "Can't create the policies yet"
-      : !input.statuses ? "Checking policies..."
+      : !input.statuses ? (input.accessGap ? "Needs access to read policies" : "Checking policies...")
       : missing ? `${missing} of ${POLICY_KEYS.length} policies to create`
       : `${count(toWrite)} to update`,
     action: input.runningTask ?? "Writing policies",
     complete: notOn ? `In Entra, ${count(notOn)} not turned on` : "Policies are on",
     error: input.failedTask ? `Failed: ${input.failedTask}`
       : input.accessFailed ? "Insufficient permissions to continue"
-      : "Couldn't read Entra",
+      : "Couldn't read policies",
   } satisfies Record<Lifecycle, string>)[lifecycle];
   return { lifecycle, summary, firstCheckDone };
 }

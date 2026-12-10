@@ -123,6 +123,13 @@ export function useConditionalAccessV2(appStore: AppContext): UseConditionalAcce
   const { started: runStarted, reset: resetRun } = provisioning;
   const taskWith = (...wanted: string[]) => [...provisioning.plan.tasks.values()].find((task) => wanted.includes(provisioning.state[task.id]?.status))?.label ?? null;
 
+  // A passing access check retries a read it may have explained.
+  const accessPassed = access.status === "ready";
+  const { isError: readFailed, refetch: reread } = directoryQuery;
+  useEffect(() => {
+    if (accessPassed && readFailed) void reread();
+  }, [accessPassed, readFailed, reread]);
+
   // The access check reports missing consent.
   const error = directoryError && !isConsentError(directoryError) ? directoryError : null;
 
@@ -132,6 +139,7 @@ export function useConditionalAccessV2(appStore: AppContext): UseConditionalAcce
     blockedSummary,
     checking: directoryQuery.isPending || access.status === "checking" || access.status === "idle",
     accessFailed: access.status === "error",
+    accessGap: access.status === "warning",
     readError: error,
     problem,
     statuses,
