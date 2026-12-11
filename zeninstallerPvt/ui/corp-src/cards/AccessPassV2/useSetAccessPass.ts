@@ -4,22 +4,15 @@
  */
 
 import { useEffect, useReducer, useRef } from "react";
-import type { AppContext } from "../../appContext";
 import { isConsentError } from "../../logic/consent";
 import { generateRandomPassword } from "../../logic/password";
 import {
   createTemporaryAccessPassForUser, deleteUserAuthenticationMethod, ensureTemporaryAccessPassEnabled,
-  listUserAuthenticationMethods, resetUserPassword, type EntraUser,
+  listUserAuthenticationMethods, resetUserPassword,
 } from "./api";
 import { getAccessPassIdentity, getAuthMethodDeletePath, toTapErrorMessage } from "./logic";
-import { canTransition, createInitialState, isRunning, reducer, type StepId } from "./setAccessPassStateMachine";
-
-export type UseSetAccessPassProps = {
-  appStore: AppContext;
-  identity: NonNullable<ReturnType<typeof getAccessPassIdentity>>;
-  user: EntraUser;
-  enabled: boolean;
-};
+import { canTransition, createInitialState, isRunning, reducer } from "./setAccessPassStateMachine";
+import type { StepId, UseSetAccessPassProps } from "./types";
 
 export function useSetAccessPass({ appStore, identity, user, enabled }: UseSetAccessPassProps) {
   const [state, dispatch] = useReducer(reducer, user.id, createInitialState);

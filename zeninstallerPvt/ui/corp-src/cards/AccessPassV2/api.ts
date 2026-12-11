@@ -5,13 +5,11 @@
 
 import { azFetch as gFetch, GRAPH } from "../../api/azureFetch";
 import { getToken } from "../../auth/msal";
-import type { AzureAccount } from "../../types";
+import type { AccountInfo as AzureAccount } from "@azure/msal-browser";
 import { ACCESS_PASS_SCOPES, SIGNED_IN_USER_SCOPES } from "./config";
+import type { EntraUser, GraphAuthMethod, SignedInUserMembership, TemporaryAccessPass } from "./types";
 
 // ── Access Pass ─────────────────────────────────────────────────────────────────
-
-export type EntraUser = { id: string; displayName: string; userPrincipalName: string };
-export type SignedInUserMembership = { userType?: string; userPrincipalName?: string };
 
 export function isInternalTenantMember(user: SignedInUserMembership): boolean {
   return user.userType === "Member" && !user.userPrincipalName?.toUpperCase().includes("#EXT#");
@@ -26,18 +24,6 @@ export async function isSignedInUserInternalMember(account: AzureAccount, overri
   return isInternalTenantMember(user);
 }
 
-export type TemporaryAccessPass = {
-  id: string;
-  temporaryAccessPass: string;
-  startDateTime?: string;
-  lifetimeInMinutes?: number;
-  isUsableOnce?: boolean;
-};
-
-export type GraphAuthMethod = {
-  id: string;
-  "@odata.type"?: string;
-};
 
 async function getUniqueAccessPassGroupId(token: string, groupName: string, signal?: AbortSignal): Promise<string> {
   const filter = `displayName eq '${groupName.replace(/'/g, "''")}'`;

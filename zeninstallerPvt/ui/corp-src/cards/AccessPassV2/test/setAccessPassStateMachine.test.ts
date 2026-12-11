@@ -4,7 +4,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { canTransition, createInitialState, reducer, type State } from "../setAccessPassStateMachine";
+import { canTransition, createInitialState, reducer } from "../setAccessPassStateMachine";
+import type { SetAccessPassState as State } from "../types";
 
 const pass = { accessPassValue: "test-pass", tenantId: "tenant-1", targetUserId: "user-1", tapMethodId: "tap-1" };
 function started(userId = "user-1"): State {

@@ -3,8 +3,8 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { AppContextCardId } from "../../appContext";
-import type { BaseCardContext, BaseCardState, BaseCardStateGraph, BaseCardStateMachine } from "../../components/basecardlifecycle";
+import type { BaseCardStateGraph, BaseCardStateMachine } from "../../components/basecardlifecycle";
+import type { Event, Lifecycle, PrivateContext, State } from "./types";
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -15,23 +15,6 @@ declare module "../../appContext" {
 export const cardId = "access_pass_v2";
 export const cardTitle = "Access Pass" as const;
 export const PAGE_SIZE = 200;
-export type Lifecycle = "loading" | "blocked" | "ready" | "complete" | "error";
-
-type PrivateContext = {
-  identityKey: string | null;
-  membership: "checking" | "member" | "non-member" | "external" | "error";
-  usersChecked: boolean;
-  currentPage: number;
-  pageInput: string;
-  usersError: string | null;
-  error: string | null;
-  consentRequired: boolean;
-};
-
-export type State = BaseCardState<Lifecycle> & {
-  baseCardContext: Omit<BaseCardContext<Lifecycle>, "lifecycle"> & { unmetCardPrerequisites: AppContextCardId[] };
-  privateContext: PrivateContext;
-};
 
 export const stateGraph = {
   loading: { label: "Checking prerequisites", baseCardLifecycle: "loading", transitions: ["blocked", "ready", "complete", "error"] },
@@ -70,14 +53,6 @@ export function canTransition(state: State, next: Lifecycle): boolean {
 function checkedLifecycle(context: PrivateContext): Lifecycle {
   return !context.usersChecked ? "loading" : context.membership === "member" ? "complete" : context.usersError ? "error" : "ready";
 }
-
-export type Event =
-  | { type: "sync-prerequisites"; identityKey: string | null; unmet: AppContextCardId[] }
-  | { type: "checked"; error: string | null; consentRequired: boolean }
-  | { type: "membership-checked"; membership: PrivateContext["membership"] }
-  | { type: "page"; page: number; totalPages: number }
-  | { type: "page-input"; value: string }
-  | { type: "ui-error"; error: string };
 
 export function reducer(state: State, event: Event): State {
   const context = state.privateContext;

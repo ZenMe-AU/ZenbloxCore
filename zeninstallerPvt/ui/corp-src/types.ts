@@ -86,43 +86,11 @@ export interface CardHook {
 
 // ─── Card access ──────────────────────────────────────────────────────────────
 
-// Where an ArmRole's actions are checked; a resource Azure doesn't have yet is checked at its nearest existing parent.
-/** @deprecated See the card type migration task at the top of this file. */
-export type ArmScope = "tenant" | "subscription" | Readonly<{
-  resourceGroup: string;
-  resource?: string; // under the group's providers, e.g. "Microsoft.Storage/storageAccounts/name/blobServices/default"
-  // true: use the group Azure already has the top-level resource in; a path such as "Microsoft.Web/sites/name": use that resource's group; else resourceGroup
-  locate?: boolean | string;
-  mustExist?: boolean; // fail instead of falling back when the resource doesn't exist
-}>;
-// Checked under its parent resource and in the same group; path is relative, e.g. "blobServices/default".
-// dataActions are data-plane actions such as reading table entities, checked at the same scope.
-/** @deprecated See the card type migration task at the top of this file. */
-export type ArmChild = Readonly<{ path: string; actions: readonly string[]; dataActions?: readonly string[]; children?: readonly ArmChild[] }>;
-// objectId is the Entra object id of the user, group or service principal whose role assignments are checked at scope; leave it out to check the signed-in user. Children inherit it.
-// createActions are checked at the subscription only while the scope's resource doesn't exist, e.g. its checkNameAvailability.
-/** @deprecated See the card type migration task at the top of this file. */
-export type ArmRole = Readonly<{ scope: ArmScope; objectId?: string; actions: readonly string[]; dataActions?: readonly string[]; createActions?: readonly string[]; children?: readonly ArmChild[] }>;
+/** @deprecated Moved to appContext.ts; import from there. */
+export type { ArmChild, ArmRole, ArmScope, CardResourceAccessRequest } from "./appContext";
 // One Azure role assignment: the scope it was made at and the role definition it grants.
 /** @deprecated See the card type migration task at the top of this file. */
 export type RoleAssignment = { scope: string; roleDefinitionId: string };
-
-// What a card needs; each card's config lists every field, empty when unused.
-/** @deprecated See the card type migration task at the top of this file. */
-export type CardResourceAccessRequest = Readonly<{
-  // Resource providers registered on the subscription before deploying.
-  // Azure portal: Subscriptions > (subscription) > Settings > Resource providers.
-  resourceProviders: readonly string[];
-  // Delegated scopes beyond sign-in the user must consent to (not checked yet).
-  // Entra admin center: Entra ID > Enterprise apps > (this installer) > Permissions > Grant admin consent.
-  appConsent: readonly string[];
-  // Azure actions per scope: "tenant", "subscription", a resource group, or a resource in one.
-  // Azure portal: (scope) > Access control (IAM) > Add role assignment; "tenant" is Management groups > Tenant Root Group.
-  armRoles: readonly ArmRole[];
-  // Entra actions the signed-in user needs.
-  // Entra admin center: Entra ID > Roles & admins > (role) > Add assignments.
-  entraRoles: readonly string[];
-}>;
 
 // ─── Composable hook shapes ───────────────────────────────────────────────────
 /** @deprecated See the card type migration task at the top of this file. */

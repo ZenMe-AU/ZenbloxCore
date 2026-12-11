@@ -11,14 +11,10 @@ import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetry
 import { borderTint } from "../../config/styles";
 import { logEvent } from "../../monitor/telemetry";
 import StepRow from "../StepRow/StepRow";
-import { useSetAccessPass, type UseSetAccessPassProps } from "./useSetAccessPass";
-import type { UseAccessPassV2 } from "./types";
+import { useSetAccessPass } from "./useSetAccessPass";
+import type { SetAccessPassProps } from "./types";
 
-type Props = UseSetAccessPassProps & UseAccessPassV2 & {
-  visible: boolean;
-};
-
-export default function SetAccessPass(props: Props,) {
+export default function SetAccessPass(props: SetAccessPassProps) {
   const { user, identity, enabled, visible, baseCardContext } = props;
   const { state, dispatch, confirm, createPass, running, canCreate } = useSetAccessPass(props);
   if (!visible) return null;

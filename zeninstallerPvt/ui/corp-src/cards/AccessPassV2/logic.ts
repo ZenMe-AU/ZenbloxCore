@@ -3,13 +3,10 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { GraphAuthMethod } from "./api";
 import type { AppContext } from "../../appContext";
-import type { SetupStep } from "../../types";
+import type { AccessPassIdentity, ErrorSource, GraphAuthMethod } from "./types";
 
-export type AccessPassResult = { accessPassValue: string; tenantId: string; targetUserId: string; tapMethodId: string };
-
-export function getAccessPassIdentity(snapshot: ReturnType<AppContext["getSnapshot"]>) {
+export function getAccessPassIdentity(snapshot: ReturnType<AppContext["getSnapshot"]>): AccessPassIdentity | null {
   const login = snapshot.cards.azure_login_v2;
   if (!login?.initialised || login.currentBaseCardStatus !== "complete" || !login.azureAccount || !login.azureTenantId) return null;
   return {
@@ -32,7 +29,7 @@ export function getAuthMethodDeletePath(userId: string, method: GraphAuthMethod)
   return null;
 }
 
-export function toTapErrorMessage(err: unknown, stepId: SetupStep["id"]): string {
+export function toTapErrorMessage(err: unknown, stepId: ErrorSource): string {
   const msg = err instanceof Error ? err.message : "Failed";
   const lower = msg.toLowerCase();
   if (stepId === "prerequisites" && lower.includes("403")) {
