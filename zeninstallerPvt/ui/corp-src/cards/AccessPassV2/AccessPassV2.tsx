@@ -18,7 +18,8 @@ import ViewLink from "../../components/ViewLink";
 import { getEntraUsersUrl } from "../../logic/consoleUrls";
 import SetAccessPass from "./SetAccessPass";
 import { PAGE_SIZE } from "./stateMachine";
-import { useAccessPassV2, type UseAccessPassV2 } from "./useAccessPassV2";
+import { useAccessPassV2 } from "./useAccessPassV2";
+import type { UseAccessPassV2 } from "./types";
 
 function Intro() {
   return (
@@ -144,7 +145,9 @@ function CardContentMain({ baseCardContext, privateContext, appStore }: UseAcces
                     {users.map((user, index) => (
                       <SetAccessPass key={`${identity.key}:${user.id}`} appStore={appStore} identity={identity} user={user}
                         enabled={canSetAccessPass}
-                        visible={!usersError && index >= (currentPage - 1) * PAGE_SIZE && index < currentPage * PAGE_SIZE} />
+                        visible={!usersError && index >= (currentPage - 1) * PAGE_SIZE && index < currentPage * PAGE_SIZE}
+                        baseCardContext={baseCardContext} privateContext={privateContext}
+                      />
                     ))}
                   </TableBody>
                 </Table>

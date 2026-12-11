@@ -55,6 +55,7 @@ export function useSetAccessPass({ appStore, identity, user, enabled }: UseSetAc
       reportUiError("Verify the selected user's photo ID before creating an access pass");
       return;
     }
+    
     const run = new AbortController();
     runRef.current = run;
     const { account, tenantId } = identity;

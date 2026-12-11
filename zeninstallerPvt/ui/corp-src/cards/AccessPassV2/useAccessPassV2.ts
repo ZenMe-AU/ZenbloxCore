@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useReducer, useSyncExternalStore, type Dispatch } from "react";
+import { useEffect, useReducer, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { AppContext } from "../../appContext";
 import { getTemporaryAccessPassPolicyState, isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listAccessPassUsers } from "./api";
@@ -12,31 +12,10 @@ import { ACCESS_PASS_SCOPES, cardAccess } from "./config";
 import { getAccessPassIdentity , getAuthMethodDeletePath, toTapErrorMessage, type AccessPassResult } from "./logic";
 import { isConsentError } from "../../logic/consent";
 import { PRIVILEGED_GROUP } from "../CreateAdminUsersV2/config";
-import { cardId, createInitialState, getBaseCardContext, initialState, PAGE_SIZE, reducer, type Event } from "./stateMachine";
+import { cardId, createInitialState, getBaseCardContext, PAGE_SIZE, reducer } from "./stateMachine";
+import type { UseAccessPassV2 } from "./types";
 
 export const STORAGE_KEY = "zeninstaller_corp_access_pass_v2";
-
-export interface UseAccessPassV2 {
-  baseCardContext: ReturnType<typeof getBaseCardContext>;
-  privateContext: typeof initialState.privateContext & {
-    appContext: ReturnType<AppContext["getSnapshot"]>;
-    dispatch: Dispatch<Event>;
-    identity: ReturnType<typeof getAccessPassIdentity>;
-    users: Awaited<ReturnType<typeof listAccessPassUsers>>;
-    usersLoading: boolean;
-    usersError: string | null;
-    canSetAccessPass: boolean;
-    resetPrerequisiteWarning: string | null;
-    resetPrerequisitesChecking: boolean;
-    retryResetPrerequisites: () => void;
-    membershipError: string | null;
-    retryMembershipCheck: () => void;
-    totalPages: number;
-    visiblePages: number[];
-    refresh: () => void;
-    goToPage: () => void;
-  };
-}
 
 export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
   const appContext = useSyncExternalStore(appStore.subscribe, appStore.getSnapshot, appStore.getSnapshot);

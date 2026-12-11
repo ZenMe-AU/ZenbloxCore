@@ -12,13 +12,14 @@ import { borderTint } from "../../config/styles";
 import { logEvent } from "../../monitor/telemetry";
 import StepRow from "../StepRow/StepRow";
 import { useSetAccessPass, type UseSetAccessPassProps } from "./useSetAccessPass";
+import type { UseAccessPassV2 } from "./types";
 
-type Props = UseSetAccessPassProps & {
+type Props = UseSetAccessPassProps & UseAccessPassV2 & {
   visible: boolean;
 };
 
-export default function SetAccessPass(props: Props) {
-  const { user, identity, enabled, visible } = props;
+export default function SetAccessPass(props: Props,) {
+  const { user, identity, enabled, visible, baseCardContext } = props;
   const { state, dispatch, confirm, createPass, running, canCreate } = useSetAccessPass(props);
   if (!visible) return null;
   const { pass, steps, error, photoIdConfirmed } = state;
@@ -34,6 +35,7 @@ export default function SetAccessPass(props: Props) {
     actorUserPrincipalName: identity.account.username,
     targetUserId: user.id,
     targetUserPrincipalName: user.userPrincipalName,
+    cardId: baseCardContext.cardId,
   };
   return (
     <>
@@ -65,14 +67,16 @@ export default function SetAccessPass(props: Props) {
                       onChange={(event) => {
                         const checked = event.target.checked;
                         dispatch({ type: "photo-id", confirmed: checked });
-                        logEvent("accessPassPhotoIdCheckboxToggled", { ...telemetryProperties, checked });
                       }} />}
                     label="I verified the selected user's identity against their photo ID."
                   />
                   <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1 }}>
                     <Button onClick={() => dispatch({ type: "cancel" })}>Cancel</Button>
                     <Button variant="contained" color="warning" disabled={!canCreate || running} onClick={() => {
-                      logEvent("accessPassCreateButtonClicked", telemetryProperties);
+                      //TODO: Move logging code into createPass function.
+                      const correlationId = crypto.randomUUID();
+                      logEvent("accessPassPhotoIdCheckboxToggled", { ...telemetryProperties, actionType: "photoIdConfirmed", actionDescription: "I confirm that I have verified the Photo ID of user <DisplayName> <UPN>.", correlationId });
+                      logEvent("accessPassCreateButtonClicked", { ...telemetryProperties, actionType: "startCreatePass", actionDescription: "Start creating Temporary Access Pass.", correlationId });
                       void createPass();
                     }}>
                       {pass ? "Create Again" : "Create Access Pass"}
@@ -96,8 +100,9 @@ export default function SetAccessPass(props: Props) {
               )}
             </Box>
           </TableCell>
-        </TableRow>
-      )}
+        </TableRow >
+      )
+      }
     </>
   );
 }
