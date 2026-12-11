@@ -53,25 +53,13 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
     setManualTenantId,
     selectTenant,
     consent,
-    consentScopes,
-    consentResults,
     consentChecking,
     consentError,
     consentBusy,
-    consentSkipped,
-    requestConsent,
-    continueWithoutConsent,
   } = privateContext;
   const currentState = baseCardContext.stateMachine?.currentState;
   const redirecting = currentState === "signing-in";
   const confirming = currentState === "confirming-tenant";
-  const continueButton = (
-    <Button variant="outlined" color={consentSkipped ? "success" : "secondary"} size="small"
-      onClick={continueWithoutConsent} disabled={consentBusy} aria-pressed={consentSkipped}>
-      Continue without consent
-    </Button>
-  );
-
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
       <Intro />
@@ -160,7 +148,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
                 data-sensitive="true"
                 size="small"
                 value={manualTenantId || ""}
-                onChange={(event) => selectTenant(event.target.value)}
+                onChange={(event) => selectTenant(event.target.value, true)}
                 displayEmpty
                 renderValue={(value) => {
                   if (!value) return <Typography variant="body1">Select a tenant</Typography>;
@@ -185,7 +173,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
                 // A real submit lets the browser record the value, so it offers it back next time.
                 onSubmit={(event) => {
                   event.preventDefault();
-                  selectTenant(manualTenantId);
+                  selectTenant(manualTenantId, true);
                 }}
                 sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap" }}
               >
@@ -211,33 +199,15 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
               </Box>
             )}
           </Box>
-          {consent.lifecycle === "consent-granted" ? (
+          {consentChecking && <StatusText>Checking consent...</StatusText>}
+          {consentError && <ErrorText>{consentError}</ErrorText>}
+          {consent.lifecycle === "consent-granted" && (
             <StatusText>
               ✓{" "}
               <ExternalLink href={consent.permissionsUrl} label="Consent granted">
                 <>Consent granted <OpenInNewIcon fontSize="inherit" /></>
               </ExternalLink>
             </StatusText>
-          ) : (consent.lifecycle === "tenant-confirmed" || consent.lifecycle === "consent-skipped") && (
-            <Box component="section" aria-label="Azure app consent" sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-              <Typography variant="sectionLabel">Azure app consent</Typography>
-              <Typography>
-                We request consent up front for all the permissions required by the cards on the app. Please grant consent on behalf of your organisation so that you won't get blocked later. This doesn't give the app permission to make any changes, it only allows the app to request permission to make changes. You can continue with individual consent but it's likely to cause consent issues later.
-              </Typography>
-
-              {consentChecking && <StatusText>Checking consent...</StatusText>}
-              {consentError && <ErrorText>{consentError}</ErrorText>}
-              {consent.lifecycle === "consent-skipped" && (
-                <StatusText>Continuing without consent. Other cards will check their own required permissions.</StatusText>
-              )}
-
-              <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-                <Button variant="contained" size="small" onClick={() => void requestConsent()} disabled={consentBusy || consentChecking || consentScopes.length === 0 || (consentResults.length > 0 && consentResults.every((r) => r.user === "available"))}>
-                  Grant consent
-                </Button>
-                {continueButton}
-              </Box>
-            </Box>
           )}
         </Box>
       )}

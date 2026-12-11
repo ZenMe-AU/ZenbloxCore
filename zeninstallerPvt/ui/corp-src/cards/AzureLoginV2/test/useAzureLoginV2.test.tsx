@@ -188,6 +188,73 @@ describe("useAzureLoginV2", () => {
     expect(sessionStorage.getItem(CONSENT_REDIRECT_KEY)).toBe("true");
   });
 
+  it("requests combined consent for an explicitly selected tenant", async () => {
+    const msal = createMsal([homeAccount]);
+    msalMocks.getMsal.mockResolvedValue(msal);
+    const store = createAppContext();
+    store.update("access_pass_v2", {
+      title: "Access Pass", currentBaseCardStatus: "ready", currentStatus: "ready",
+      permissions: { status: "partial", azure: { tokenScopes: [
+        "https://graph.microsoft.com/Group.Read.All",
+        "https://storage.azure.com/user_impersonation",
+        "https://management.azure.com/user_impersonation",
+      ] } },
+    });
+    const card = await renderCard(store);
+    root = card.root;
+
+    await act(async () => card.latest.privateContext.selectTenant("tenant-1"));
+    expect(msal.loginRedirect).not.toHaveBeenCalled();
+
+    await act(async () => card.latest.privateContext.selectTenant("tenant-2", true));
+    expect(msal.loginRedirect).toHaveBeenCalledWith(expect.objectContaining({
+      account: homeAccount,
+      authority: "https://login.microsoftonline.com/tenant-2",
+      scopes: expect.arrayContaining(["https://management.azure.com/user_impersonation"]),
+      extraScopesToConsent: expect.arrayContaining([
+        "https://graph.microsoft.com/Group.Read.All",
+        "https://storage.azure.com/user_impersonation",
+      ]),
+    }));
+    expect(msal.loginRedirect.mock.calls[0][0]).not.toHaveProperty("prompt");
+    expect(msal.loginRedirect.mock.calls[0][0].extraScopesToConsent).not.toContain("https://management.azure.com/user_impersonation");
+    expect(msal.acquireTokenRedirect).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(CONSENT_REDIRECT_KEY)).toBe("tenant");
+  });
+
+  it("restores tenant state if combined consent cannot start", async () => {
+    const msal = createMsal([homeAccount]);
+    msal.loginRedirect.mockRejectedValueOnce(new Error("redirect failed"));
+    msalMocks.getMsal.mockResolvedValue(msal);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const card = await renderCard(createAppContext());
+    root = card.root;
+    sessionStorage.setItem(V2_TENANT_KEY, "tenant-1");
+    await act(async () => card.latest.privateContext.selectTenant("tenant-2", true));
+    expect(sessionStorage.getItem(V2_TENANT_KEY)).toBe("tenant-1");
+    expect(sessionStorage.getItem(CONSENT_REDIRECT_KEY)).toBeNull();
+    expect(card.latest.privateContext.tenantIdError).toBeTruthy();
+  });
+
+  it("does not automatically retry ARM consent if combined consent is rejected", async () => {
+    sessionStorage.setItem(V2_TENANT_KEY, "tenant-1");
+    sessionStorage.setItem(CONSENT_REDIRECT_KEY, "tenant");
+    const msal = createMsal([homeAccount]);
+    msal.handleRedirectPromise.mockRejectedValueOnce(new Error("access_denied"));
+    msalMocks.getMsal.mockResolvedValue(msal);
+    msalMocks.getToken.mockRejectedValue(new Error("interaction_required"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const card = await renderCard(createAppContext());
+    root = card.root;
+    expect(sessionStorage.getItem(V2_TENANT_KEY)).toBeNull();
+    expect(sessionStorage.getItem(CONSENT_REDIRECT_KEY)).toBeNull();
+    expect(msal.acquireTokenRedirect).not.toHaveBeenCalled();
+    expect(card.latest.privateContext.consentError).toBeTruthy();
+    const container = document.createElement("div");
+    container.innerHTML = renderToStaticMarkup(<CardContentMain {...card.latest} />);
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(card.latest.privateContext.consentError);
+  });
+
   it("restores the selected tenant when Microsoft rejects a consent redirect", async () => {
     sessionStorage.setItem(V2_TENANT_KEY, "tenant-1");
     sessionStorage.setItem(CONSENT_REDIRECT_KEY, "true");
@@ -357,6 +424,23 @@ describe("useAzureLoginV2", () => {
       expect(link?.getAttribute("target")).toBe("_blank");
       expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
     }
+  });
+
+  it("does not display consent controls when permissions are unavailable", async () => {
+    msalMocks.getMsal.mockResolvedValue(createMsal([homeAccount]));
+    msalMocks.checkConsent.mockImplementation(async (_account: AzureAccount, _tenant: string, scopes: ConsentScope[]) =>
+      scopes.map((scope) => ({ scope, user: "consent-required" })),
+    );
+    const card = await renderCard(createAppContext());
+    root = card.root;
+    await act(async () => card.latest.privateContext.selectTenant("tenant-1"));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const container = document.createElement("div");
+    container.innerHTML = renderToStaticMarkup(<CardContentMain {...card.latest} />);
+    expect(container.querySelector('section[aria-label="Azure app consent"]')).toBeNull();
+    expect(container.textContent).not.toContain("Grant consent");
+    expect(container.textContent).not.toContain("Continue without consent");
+    expect(container.querySelector('a[aria-label="Consent granted (opens in new tab)"]')).toBeNull();
   });
 
   it("unlocks downstream cards without consent or a redirect and keeps the choice across rechecks", async () => {

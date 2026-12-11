@@ -81,7 +81,7 @@ export interface UseAzureLoginV2 {
     logout: () => Promise<void>;
     refresh: () => void;
     setManualTenantId: (id: string) => void;
-    selectTenant: (tenantId: string) => void;
+    selectTenant: (tenantId: string, fromUser?: boolean) => void;
     consent: ConsentState;
     consentScopes: readonly ConsentScope[];
     consentResults: readonly ConsentResult[];
@@ -154,13 +154,15 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
           if (!cancelled) dispatch({ type: "session-empty" });
           return;
         }
-        const consentRedirect = sessionStorage.getItem(CONSENT_REDIRECT_KEY) === "true";
+        const redirectKind = sessionStorage.getItem(CONSENT_REDIRECT_KEY);
+        const consentRedirect = redirectKind === "true" || redirectKind === "tenant";
         let result: AuthenticationResult | null;
         try {
           result = await handleRedirectOnce(msal);
         } catch (error) {
           if (!consentRedirect || msal.getAllAccounts().length === 0) throw error;
           console.error("Azure consent redirect failed:", error);
+          if (redirectKind === "tenant") sessionStorage.removeItem(SESSION_KEY);
           if (!cancelled) setConsentRequestError("Microsoft couldn't complete the consent request. You can try again.");
           result = null;
         } finally {
@@ -308,8 +310,48 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
 
   // Pick a tenant from the dropdown → point at it and confirm ARM access.
   const selectTenant = useCallback(
-    (tid: string) => {
+    (tenantId: string, fromUser = false) => {
+      const tid = tenantId.trim();
       setConsentRequestError(null);
+      if (fromUser) {
+        if (!account || !tid) {
+          setConsentRequestError("Sign in and select a tenant before requesting consent.");
+          return;
+        }
+        dispatch({ type: "tenant-confirmation-started", tenantId: tid });
+        void (async () => {
+          let previousTenant: string | null = null;
+          let savedTenant = false;
+          try {
+            const currentScopes = collectConsentScopes(appStore.getSnapshot());
+            if (currentScopes.length === 0) throw new Error("No Azure delegated permissions have been declared");
+            const msal = await getMsal();
+            if (!msal) throw new Error("Microsoft authentication is not configured");
+            const armScopes = currentScopes.filter((scope) => scope.resource === "https://management.azure.com").map((scope) => scope.scope);
+            const extraScopes = currentScopes.filter((scope) => scope.resource !== "https://management.azure.com").map((scope) => scope.scope);
+            previousTenant = sessionStorage.getItem(SESSION_KEY);
+            sessionStorage.setItem(SESSION_KEY, tid);
+            sessionStorage.setItem(CONSENT_REDIRECT_KEY, "tenant");
+            savedTenant = true;
+            await msal.loginRedirect({
+              account,
+              authority: `https://login.microsoftonline.com/${tid}`,
+              scopes: [...new Set([...ARM_SCOPES, ...armScopes])],
+              extraScopesToConsent: extraScopes,
+            });
+            dispatch({ type: "tenant-consent-redirected" });
+          } catch (error) {
+            if (savedTenant) {
+              sessionStorage.removeItem(CONSENT_REDIRECT_KEY);
+              if (previousTenant === null) sessionStorage.removeItem(SESSION_KEY);
+              else sessionStorage.setItem(SESSION_KEY, previousTenant);
+            }
+            console.error("Combined consent request failed:", error);
+            dispatch({ type: "tenant-confirmation-failed", error: "Couldn't start the consent request. Check your Azure sign-in and try again." });
+          }
+        })();
+        return;
+      }
       if (!account?.tenantProfiles?.has(tid)) {
         (async () => {
           const msal = await getMsal();
@@ -323,7 +365,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       }
       void confirmTenantId(tid);
     },
-    [account, confirmTenantId]
+    [account, appStore, confirmTenantId]
   );
 
   useEffect(() => {
