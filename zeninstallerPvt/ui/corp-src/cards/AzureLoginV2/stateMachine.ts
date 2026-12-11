@@ -101,19 +101,23 @@ export const stateGraph = {
   },
 } as const satisfies BaseCardStateGraph<Lifecycle>;
 
-export type State = {
-  lifecycle: Lifecycle;
-  baseCardContext: Omit<BaseCardContext<Lifecycle>, "lifecycle" | "summary" | "stateMachine">;
-  privateContext: {
-    account: AzureAccount | null;
-    manualTenantId: string;
-    confirmedTenantId: string | null;
-    tenantConfirmationVersion: number;
-    consentSkipped: boolean;
-    loginError: string | null;
-    tenantIdError: string | null;
-  };
+type PrivateContext = {
+  account: AzureAccount | null;
+  manualTenantId: string;
+  confirmedTenantId: string | null;
+  tenantConfirmationVersion: number;
+  consentSkipped: boolean;
+  loginError: string | null;
+  tenantIdError: string | null;
 };
+type TransitionPrivateContext = PrivateContext & { consentClientId: string | null };
+
+export type State = {
+  baseCardContext: Omit<BaseCardContext<Lifecycle>, "lifecycle" | "summary" | "stateMachine">;
+} & (
+  | { lifecycle: "consent-granted"; privateContext: PrivateContext & { account: AzureAccount; confirmedTenantId: string; consentClientId: string } }
+  | { lifecycle: Exclude<Lifecycle, "consent-granted">; privateContext: PrivateContext & { consentClientId: null } }
+);
 
 export type Event =
   | { type: "unconfigured" }
@@ -125,7 +129,7 @@ export type Event =
   | { type: "tenant-confirmation-started"; tenantId: string }
   | { type: "tenant-confirmed"; tenantId: string; account: AzureAccount }
   | { type: "tenant-confirmation-failed"; error: string }
-  | { type: "consent-granted" }
+  | { type: "consent-granted"; clientId: string; tenantId: string }
   | { type: "consent-skipped" }
   | { type: "consent-skip-cleared" }
   | { type: "consent-unconfirmed" }
@@ -142,6 +146,7 @@ export const initialState: State = {
     account: null,
     manualTenantId: "",
     confirmedTenantId: null,
+    consentClientId: null,
     tenantConfirmationVersion: 0,
     consentSkipped: false,
     loginError: null,
@@ -158,9 +163,17 @@ export function canTransition(currentState: State, nextState: Lifecycle): boolea
     || stateGraph[currentState.lifecycle].transitions.some((lifecycle) => lifecycle === nextState);
 }
 
-function transition(state: State, lifecycle: Lifecycle, changes: Partial<State> = {}): State {
+function transition(state: State, lifecycle: Lifecycle, changes: { privateContext?: TransitionPrivateContext } = {}): State {
   if (!canTransition(state, lifecycle)) throw new Error(`Cannot transition from ${state.lifecycle} to ${lifecycle}`);
-  return { ...state, ...changes, lifecycle };
+  const privateContext = changes.privateContext ?? state.privateContext;
+  if (lifecycle === "consent-granted") {
+    const { account, confirmedTenantId, consentClientId } = privateContext;
+    if (!account || !confirmedTenantId?.trim() || !consentClientId?.trim()) {
+      throw new Error("Granted consent requires a confirmed account, tenant and Azure client ID");
+    }
+    return { ...state, lifecycle, privateContext: { ...privateContext, account, confirmedTenantId, consentClientId } };
+  }
+  return { ...state, lifecycle, privateContext: { ...privateContext, consentClientId: null } };
 }
 
 export function reducer(state: State, event: Event): State {
@@ -191,7 +204,7 @@ export function reducer(state: State, event: Event): State {
     case "login-failed":
       return transition(state, "error", { privateContext: { ...state.privateContext, loginError: event.error } });
     case "manual-tenant-changed":
-      return { ...state, privateContext: { ...state.privateContext, manualTenantId: event.tenantId, tenantIdError: null } };
+      return transition(state, state.lifecycle, { privateContext: { ...state.privateContext, manualTenantId: event.tenantId, tenantIdError: null } });
     case "tenant-confirmation-started":
       return transition(state, "confirming-tenant", {
         privateContext: { ...state.privateContext, manualTenantId: event.tenantId, confirmedTenantId: null, consentSkipped: false, tenantIdError: null },
@@ -211,7 +224,10 @@ export function reducer(state: State, event: Event): State {
     case "tenant-confirmation-failed":
       return transition(state, "error", { privateContext: { ...state.privateContext, confirmedTenantId: null, consentSkipped: false, tenantIdError: event.error } });
     case "consent-granted":
-      return transition(state, "consent-granted");
+      if (event.tenantId !== state.privateContext.confirmedTenantId) throw new Error("Granted consent requires the confirmed tenant");
+      return transition(state, "consent-granted", {
+        privateContext: { ...state.privateContext, consentClientId: event.clientId },
+      });
     case "consent-skipped":
       if (!state.privateContext.account || !state.privateContext.confirmedTenantId) throw new Error("Confirm the Azure account and tenant before continuing without consent");
       return transition(state, "consent-skipped", { privateContext: { ...state.privateContext, consentSkipped: true } });
@@ -229,6 +245,7 @@ export function reducer(state: State, event: Event): State {
           account: null,
           manualTenantId: "",
           confirmedTenantId: null,
+          consentClientId: null,
           tenantConfirmationVersion: state.privateContext.tenantConfirmationVersion,
           consentSkipped: false,
           loginError: null,

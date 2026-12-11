@@ -20,6 +20,8 @@ import {
   initialCardContext,
   initialState,
   reducer,
+  type Lifecycle,
+  type State,
 } from "./stateMachine";
 
 
@@ -44,6 +46,19 @@ function handleRedirectOnce(msal: RedirectClient): Promise<AuthenticationResult 
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+type ConsentState =
+  | { lifecycle: "consent-granted"; permissionsUrl: string }
+  | { lifecycle: Exclude<Lifecycle, "consent-granted"> };
+
+function getConsentState(state: State): ConsentState {
+  if (state.lifecycle !== "consent-granted") return { lifecycle: state.lifecycle };
+  const { confirmedTenantId, consentClientId } = state.privateContext;
+  return {
+    lifecycle: state.lifecycle,
+    permissionsUrl: `https://portal.azure.com/#@${encodeURIComponent(confirmedTenantId)}/view/Microsoft_AAD_RegisteredApps/ApplicationMenuBlade/~/CallAnAPI/appId/${encodeURIComponent(consentClientId)}`,
+  };
+}
+
 export interface UseAzureLoginV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
   privateContext: {
@@ -66,6 +81,7 @@ export interface UseAzureLoginV2 {
     refresh: () => void;
     setManualTenantId: (id: string) => void;
     selectTenant: (tenantId: string) => void;
+    consent: ConsentState;
     consentScopes: readonly ConsentScope[];
     consentResults: readonly ConsentResult[];
     consentChecking: boolean;
@@ -356,20 +372,21 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   });
   const consentResults = consentQuery.isError ? [] : consentQuery.data ?? [];
   const consentError = consentListing.error ?? consentRequestError ?? (consentQuery.isError ? "Couldn't check Azure consent. Check your sign-in and try again." : null);
-  const consentGranted = !!tenantId && !consentQuery.isFetching && !consentError
+  const consentClientId = account && tenantId && AZURE_CLIENT_ID && !consentQuery.isFetching && !consentError
     && consentScopes.length > 0 && consentResults.length === consentScopes.length
-    && consentResults.every((result, index) => result.scope.scope === consentScopes[index].scope && result.user === "available");
+    && consentResults.every((result, index) => result.scope.scope === consentScopes[index].scope && result.user === "available")
+    ? AZURE_CLIENT_ID : undefined;
   // Project immediately so stale consent never unlocks dependent cards while the reducer catches up.
-  const expectedConsentState = consentGranted ? "consent-granted" : state.privateContext.consentSkipped ? "consent-skipped" : "tenant-confirmed";
+  const expectedConsentState = consentClientId ? "consent-granted" : state.privateContext.consentSkipped ? "consent-skipped" : "tenant-confirmed";
   const projectedState = tenantId && state.lifecycle !== expectedConsentState
-    ? reducer(state, { type: consentGranted ? "consent-granted" : "consent-unconfirmed" })
+    ? reducer(state, consentClientId ? { type: "consent-granted", clientId: consentClientId, tenantId } : { type: "consent-unconfirmed" })
     : state;
   const baseCardContext = getBaseCardContext(projectedState, tenants);
   useEffect(() => {
     if (tenantId && state.lifecycle !== expectedConsentState) {
-      dispatch({ type: consentGranted ? "consent-granted" : "consent-unconfirmed" });
+      dispatch(consentClientId ? { type: "consent-granted", clientId: consentClientId, tenantId } : { type: "consent-unconfirmed" });
     }
-  }, [tenantId, consentGranted, expectedConsentState, state.lifecycle]);
+  }, [tenantId, consentClientId, expectedConsentState, state.lifecycle]);
   const [consentBusy, setConsentBusy] = useState(false);
   const consentPending = useRef(false);
   const continueWithoutConsent = () => {
@@ -490,6 +507,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       refresh,
       setManualTenantId: (tenantIdValue) => dispatch({ type: "manual-tenant-changed", tenantId: tenantIdValue }),
       selectTenant,
+      consent: getConsentState(projectedState),
       consentScopes,
       consentResults,
       consentChecking: consentQuery.isFetching,

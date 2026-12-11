@@ -5,17 +5,20 @@
 
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, type AppContext } from "../../../appContext";
 import { checkPrerequisites } from "../../../components/useBaseCard";
 import type { Lifecycle } from "../stateMachine";
 import { useAzureLoginV2, type UseAzureLoginV2 } from "../useAzureLoginV2";
+import { CardContentMain } from "../AzureLoginV2";
 import type { AzureAccount } from "../../../types";
 import type { ConsentResult, ConsentScope } from "../consent";
 
-const { msalMocks } = vi.hoisted(() => ({
+const { msalMocks, configMocks } = vi.hoisted(() => ({
   msalMocks: { getMsal: vi.fn(), getToken: vi.fn(), listTenants: vi.fn(), checkConsent: vi.fn() },
+  configMocks: { clientId: "client-id" as string | undefined },
 }));
 
 vi.mock("../../../auth/msal", () => ({
@@ -38,7 +41,7 @@ vi.mock("../consent", async (importOriginal) => ({
 }));
 
 vi.mock("../../../config/azureConfig", () => ({
-  AZURE_CLIENT_ID: "client-id",
+  get AZURE_CLIENT_ID() { return configMocks.clientId; },
   LOGIN_SCOPES: ["login.scope"],
   ARM_SCOPES: ["arm.scope"],
 }));
@@ -99,6 +102,7 @@ describe("useAzureLoginV2", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    configMocks.clientId = "client-id";
     sessionStorage.clear();
     msalMocks.getToken.mockResolvedValue("arm-token");
     msalMocks.checkConsent.mockResolvedValue([]);
@@ -112,6 +116,16 @@ describe("useAzureLoginV2", () => {
     await act(async () => root?.unmount());
     root = undefined;
     vi.restoreAllMocks();
+  });
+
+  it("does not grant consent when the Azure client ID is missing", async () => {
+    configMocks.clientId = undefined;
+    msalMocks.getMsal.mockResolvedValue(createMsal([homeAccount]));
+    const card = await renderCard(createAppContext());
+    root = card.root;
+    expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("unconfigured");
+    expect(card.latest.privateContext.consent.lifecycle).toBe("unconfigured");
+    expect(msalMocks.checkConsent).not.toHaveBeenCalled();
   });
 
   it("derives consent from published permissions and redirects only the requested resource scopes", async () => {
@@ -319,6 +333,29 @@ describe("useAzureLoginV2", () => {
 
     await act(async () => consentCheck.resolve());
     expect(card.latest.baseCardContext.lifecycle).toBe("action");
+  });
+
+  it("links granted consent to the confirmed tenant's app permissions", async () => {
+    msalMocks.getMsal.mockResolvedValue(createMsal([homeAccount]));
+    msalMocks.checkConsent.mockImplementation(async (_account: AzureAccount, _tenant: string, scopes: ConsentScope[]) =>
+      scopes.map((scope) => ({ scope, user: "available" })),
+    );
+    const card = await renderCard(createAppContext());
+    root = card.root;
+
+    for (const tenant of ["tenant-1", "tenant-2"]) {
+      await act(async () => card.latest.privateContext.selectTenant(tenant));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("consent-granted");
+      const container = document.createElement("div");
+      container.innerHTML = renderToStaticMarkup(<CardContentMain {...card.latest} />);
+      const link = container.querySelector('a[aria-label="Consent granted (opens in new tab)"]');
+      expect(link?.getAttribute("href")).toBe(
+        `https://portal.azure.com/#@${tenant}/view/Microsoft_AAD_RegisteredApps/ApplicationMenuBlade/~/CallAnAPI/appId/client-id`,
+      );
+      expect(link?.getAttribute("target")).toBe("_blank");
+      expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+    }
   });
 
   it("unlocks downstream cards without consent or a redirect and keeps the choice across rechecks", async () => {
