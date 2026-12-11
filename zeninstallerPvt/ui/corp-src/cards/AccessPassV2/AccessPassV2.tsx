@@ -32,8 +32,7 @@ function Intro() {
 
 function PrerequisitesPanel({ baseCardContext, privateContext }: UseAccessPassV2) {
   const {
-    usersError, membership, membershipError, retryMembershipCheck,
-    resetPrerequisiteWarning, resetPrerequisitesChecking, retryResetPrerequisites,
+    usersError, membership, membershipError, resetPrerequisiteWarning, resetPrerequisitesChecking,
   } = privateContext;
   const lifecycle = baseCardContext.lifecycle;
   const needsAttention = !!usersError || !!resetPrerequisiteWarning || membership === "error" || membership === "non-member" || membership === "external";
@@ -45,36 +44,19 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseAccessPassV2
     <CollapsiblePanel label="Prerequisites" id="access-pass-v2-prerequisites" open={panel.open} onToggle={() => setPanel((value) => ({ ...value, open: !value.open }))}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
         {resetPrerequisitesChecking && <Typography role="status" color="text.secondary">Checking access-pass prerequisites...</Typography>}
-        {resetPrerequisiteWarning && (
-          <>
-            <Typography role="status" color="warning.main">{resetPrerequisiteWarning}</Typography>
-            <Button size="small" variant="outlined" disabled={resetPrerequisitesChecking} onClick={retryResetPrerequisites}>
-              Recheck Permissions
-            </Button>
-          </>
-        )}
+        {resetPrerequisiteWarning && <Typography role="status" color="warning.main">{resetPrerequisiteWarning}</Typography>}
         <Typography color="text.secondary">
           Card completion validates internal PrivilegedAccounts membership, not permission to reset access passes.
           This read-only policy check does not verify permission to remove sign-in methods or reset a particular user's password; Microsoft Graph checks those during creation.
         </Typography>
-        {usersError && (
-          <>
-            <ErrorText>{usersError}</ErrorText>
-            <Typography color="text.secondary">
-              Check that the signed-in account can read users and that Azure has the required Microsoft Graph permissions, then refresh users.
-            </Typography>
-          </>
-        )}
+        {usersError && <ErrorText>{usersError}</ErrorText>}
         {(membership === "non-member" || membership === "external") && (
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-            <Typography color="text.secondary">Only internal PrivilegedAccounts members can complete this card.</Typography>
-            <Button size="small" variant="outlined" onClick={retryMembershipCheck}>Retry Access Check</Button>
-          </Box>
+          <Typography color="text.secondary">Only internal PrivilegedAccounts members can complete this card.</Typography>
         )}
         {membership === "error" && (
           <>
             <Typography color="text.secondary">Card completion is unavailable until account can be verified.</Typography>
-            <InsufficientAccess membership="error" membershipError={membershipError} onRetry={retryMembershipCheck} />
+            <InsufficientAccess membership="error" membershipError={membershipError} />
           </>
         )}
       </Box>
@@ -90,17 +72,29 @@ function ResultsPanel({ baseCardContext, privateContext }: UseAccessPassV2) {
   }
   return (
     <CollapsiblePanel label="Results" id="access-pass-v2-results" open={panel.open} onToggle={() => setPanel((value) => ({ ...value, open: !value.open }))}>
-      <Typography role="status">{privateContext.membership === "member"
-        ? "Internal privileged (administrator) account validated" : "Internal administrator account not yet validated"}</Typography>
+      {privateContext.membership === "member" ? (
+        <Typography role="status" color="card.summary.complete" align="center">
+          Card marked as complete because you are logged in with an internal privileged user account.
+        </Typography>
+      ) : (
+        <Typography role="status" color="card.summary.warning" align="center">
+          Unable to complete this card because you are not logged in with an internal user account that is a member of the PrivilegedAccounts group.
+        </Typography>
+      )}
     </CollapsiblePanel>
   );
 }
 
 function CardContentMain({ baseCardContext, privateContext, appStore }: UseAccessPassV2 & { appStore: AppContext }) {
-  const [usersOpen, setUsersOpen] = useState(true);
+  const complete = baseCardContext.lifecycle === "complete";
+  const [usersPanel, setUsersPanel] = useState({ complete, open: !complete });
+  if (usersPanel.complete !== complete) {
+    setUsersPanel({ complete, open: complete ? false : usersPanel.open });
+  }
+  const usersOpen = usersPanel.open;
   const {
     users, usersLoading, usersError, currentPage, pageInput, totalPages, visiblePages, error,
-    dispatch, identity, canSetAccessPass, goToPage, refresh,
+    dispatch, identity, canSetAccessPass, goToPage, refresh, refreshing,
   } = privateContext;
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
@@ -109,23 +103,23 @@ function CardContentMain({ baseCardContext, privateContext, appStore }: UseAcces
       {error && error !== usersError && <ErrorText>{error}</ErrorText>}
       <Box sx={{
         backgroundColor: "background.default", border: "1px solid", borderColor: "divider", borderRadius: 1,
-        px: 2, py: 1.5, display: "flex", flexDirection: "column", gap: 1.25,
+        px: 1, py: 0.5, display: "flex", flexDirection: "column",
       }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+        <Box sx={{ display: "flex", alignItems: "center" }}>
           <ButtonBase
             aria-expanded={usersOpen}
             aria-controls="access-pass-v2-users"
-            onClick={() => setUsersOpen((open) => !open)}
-            sx={{ minHeight: 44, gap: 0.75, px: 0.5 }}
+            onClick={() => setUsersPanel((panel) => ({ ...panel, open: !panel.open }))}
+            sx={{ flex: 1, minWidth: 0, minHeight: 44, justifyContent: "flex-start", gap: 0.75, px: 0.5 }}
           >
             <KeyboardArrowDownIcon aria-hidden="true" sx={{ color: "text.muted", transform: usersOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
             <Typography variant="sectionLabel">User accounts</Typography>
           </ButtonBase>
-          <RefreshButton ariaLabel="Refresh users" busy={usersLoading} result={null} onClick={refresh} disabled={!privateContext.identityKey}
+          <RefreshButton busy={refreshing} result={null} onClick={refresh} disabled={!privateContext.identityKey}
             sx={{ "&.refresh-button": { minWidth: 44, minHeight: 44 } }} />
         </Box>
         <Collapse in={usersOpen}>
-          <Box id="access-pass-v2-users" role="region" aria-label="User accounts" sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
+          <Box id="access-pass-v2-users" role="region" aria-label="User accounts" sx={{ display: "flex", flexDirection: "column", gap: 1.25, pt: 1.25 }}>
             {users.length === 0 && !usersError && (
               <Typography color="text.secondary" role="status">
                 {!privateContext.identityKey ? "Sign in with Azure login 2 to load users." : usersLoading ? "Loading users..." : "No users were found in the selected tenant."}

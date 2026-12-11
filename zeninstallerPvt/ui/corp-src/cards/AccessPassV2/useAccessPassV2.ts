@@ -8,14 +8,23 @@ import { useQuery } from "@tanstack/react-query";
 import type { AppContext } from "../../appContext";
 import { getTemporaryAccessPassPolicyState, isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listAccessPassUsers } from "./api";
 import { checkPrerequisites } from "../../components/useBaseCard";
-import { ACCESS_PASS_SCOPES, cardAccess } from "./config";
-import { getAccessPassIdentity , getAuthMethodDeletePath, toTapErrorMessage, type AccessPassResult } from "./logic";
+import { cardAccess } from "./config";
+import { getAccessPassIdentity, toTapErrorMessage } from "./logic";
 import { isConsentError } from "../../logic/consent";
 import { PRIVILEGED_GROUP } from "../CreateAdminUsersV2/config";
 import { cardId, createInitialState, getBaseCardContext, PAGE_SIZE, reducer } from "./stateMachine";
 import type { UseAccessPassV2 } from "./types";
 
 export const STORAGE_KEY = "zeninstaller_corp_access_pass_v2";
+
+async function logFailure<T>(event: string, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!signal.aborted) console.error(event, error);
+    throw error;
+  }
+}
 
 export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
   const appContext = useSyncExternalStore(appStore.subscribe, appStore.getSnapshot, appStore.getSnapshot);
@@ -38,7 +47,8 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     retry: false,
     queryFn: async ({ signal }) => {
       if (!readyIdentity) throw new Error("Sign in to Azure before checking user status");
-      return isSignedInUserInternalMember(readyIdentity.account, readyIdentity.tenantId, signal);
+      return logFailure("accessPassV2AccessCheckFailed", signal,
+        () => isSignedInUserInternalMember(readyIdentity.account, readyIdentity.tenantId, signal));
     },
   });
   const internalVerified = !!readyIdentity && internalQuery.data === true && !internalQuery.isError && !internalQuery.isFetching;
@@ -48,7 +58,8 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     retry: false,
     queryFn: async ({ signal }) => {
       if (!readyIdentity) throw new Error("Sign in to Azure before checking membership");
-      return isSignedInUserInAccessPassGroup(readyIdentity.account, PRIVILEGED_GROUP, readyIdentity.tenantId, signal);
+      return logFailure("accessPassV2AccessCheckFailed", signal,
+        () => isSignedInUserInAccessPassGroup(readyIdentity.account, PRIVILEGED_GROUP, readyIdentity.tenantId, signal));
     },
   });
   const membership = !readyIdentity || internalQuery.isPending || internalQuery.isFetching ? "checking"
@@ -57,14 +68,15 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
         : membershipQuery.isError ? "error" : membershipQuery.data ? "member" : "non-member";
   if (membership !== state.privateContext.membership) dispatch({ type: "membership-checked", membership });
   const accessError = internalQuery.error ?? membershipQuery.error;
-  const membershipError = membership === "error" && accessError ? toTapErrorMessage(accessError, "users") : null;
+  const membershipError = membership === "error" && accessError ? toTapErrorMessage(accessError, "membership") : null;
   const usersQuery = useQuery({
     queryKey: [cardId, "users", identityKey],
     enabled: !!readyIdentity,
     retry: false,
     queryFn: async ({ signal }) => {
       if (!readyIdentity) throw new Error("Sign in to Azure before loading users");
-      const users = await listAccessPassUsers(readyIdentity.account, readyIdentity.tenantId, signal);
+      const users = await logFailure("accessPassV2UserLookupFailed", signal,
+        () => listAccessPassUsers(readyIdentity.account, readyIdentity.tenantId, signal));
       signal.throwIfAborted();
       return users;
     },
@@ -75,25 +87,20 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
     retry: false,
     queryFn: async ({ signal }) => {
       if (!readyIdentity) throw new Error("Sign in to Azure before checking access-pass prerequisites");
-      try {
-        return await getTemporaryAccessPassPolicyState(readyIdentity.account, readyIdentity.tenantId, signal);
-      } catch (error) {
-        if (!signal.aborted) console.error("accessPassV2PrerequisiteCheckFailed", error);
-        throw error;
-      }
+      return logFailure("accessPassV2PrerequisiteCheckFailed", signal,
+        () => getTemporaryAccessPassPolicyState(readyIdentity.account, readyIdentity.tenantId, signal));
     },
   });
   const resetPrerequisitesChecking = !!readyIdentity && (policyQuery.isPending || policyQuery.isFetching);
   const resetPrerequisiteWarning = !readyIdentity ? null
-    : policyQuery.isError ? "Access pass resets are unavailable. "
-      + toTapErrorMessage(policyQuery.error, "prerequisites")
+    : policyQuery.isError ? toTapErrorMessage(policyQuery.error, "prerequisites")
     : policyQuery.data === "disabled" ? "Temporary Access Pass is disabled in this tenant."
     : null;
   // Keep existing user components mounted during refresh failures; hide them and disable new actions.
   const users = readyIdentity ? usersQuery.data ?? [] : [];
   const usersError = readyIdentity && usersQuery.error ? toTapErrorMessage(usersQuery.error, "users") : null;
   const consentRequired = !!usersQuery.error && isConsentError(usersQuery.error.message);
-  const baseCardContext = usersError ? { ...stateCardContext, summary: "Unable to load Entra users; check prerequisites" } : stateCardContext;
+  const baseCardContext = usersError ? { ...stateCardContext, summary: "Unable to load user accounts" } : stateCardContext;
   if (readyIdentity && !usersQuery.isPending && !usersQuery.isFetching
     && (!state.privateContext.usersChecked || state.privateContext.usersError !== usersError || state.privateContext.consentRequired !== consentRequired)) {
     dispatch({ type: "checked", error: usersError, consentRequired });
@@ -129,24 +136,18 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
       usersLoading: !!readyIdentity && usersQuery.isFetching, usersError,
       canSetAccessPass: !!readyIdentity && users.length > 0 && !usersError && !usersQuery.isFetching
         && policyQuery.isSuccess && !resetPrerequisitesChecking,
-      resetPrerequisiteWarning, resetPrerequisitesChecking,
-      retryResetPrerequisites: () => {
-        if (!readyIdentity) { reportUiError(new Error("Sign in with Azure login 2 before checking access-pass prerequisites")); return; }
+      resetPrerequisiteWarning, resetPrerequisitesChecking, membershipError,
+      refreshing: !!readyIdentity && (usersQuery.isFetching || resetPrerequisitesChecking || membership === "checking"),
+      totalPages, visiblePages, goToPage,
+      refresh: () => {
+        if (!readyIdentity) { reportUiError(new Error("Sign in with Azure login 2 before refreshing")); return; }
+        void usersQuery.refetch();
         void policyQuery.refetch();
-      },
-      membershipError,
-      retryMembershipCheck: () => {
-        if (!readyIdentity) { reportUiError(new Error("Sign in with Azure login 2 before checking membership")); return; }
         void internalQuery.refetch().then((result) => {
           if (result.data === true && !result.isError && getAccessPassIdentity(appStore.getSnapshot())?.key === readyIdentity.key) {
             void membershipQuery.refetch();
           }
         });
-      },
-      totalPages, visiblePages, goToPage,
-      refresh: () => {
-        if (!readyIdentity) { reportUiError(new Error("Sign in with Azure login 2 before refreshing users")); return; }
-        void usersQuery.refetch();
       },
     },
   };

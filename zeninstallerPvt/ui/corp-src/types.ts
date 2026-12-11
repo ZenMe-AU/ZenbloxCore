@@ -4,12 +4,8 @@
  */
 
 /*
- * DEPRECATED LEGACY TYPE MODULE — CARD TYPE MIGRATION TASK
- * Do not add new card contracts to this legacy type bucket. Keep the existing exports
- * until each consuming card is refactored. During that refactor, move shared data to
- * AppContext, common display and lifecycle data to BaseCardContext, and card-specific
- * UI or state data to that card's PrivateContext. Types that remain genuinely shared
- * domain data may move to an appropriate shared domain module.
+ * DEPRECATED LEGACY MODULE — TYPE MIGRATION TASK
+ * When refactoring code using this types.ts file, migrate the types to the consumer card or component that actually uses them.
  */
 
 import type { AccountInfo } from "@azure/msal-browser";

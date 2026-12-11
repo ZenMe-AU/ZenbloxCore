@@ -22,9 +22,8 @@ export interface UseAccessPassV2 {
     canSetAccessPass: boolean;
     resetPrerequisiteWarning: string | null;
     resetPrerequisitesChecking: boolean;
-    retryResetPrerequisites: () => void;
     membershipError: string | null;
-    retryMembershipCheck: () => void;
+    refreshing: boolean;
     totalPages: number;
     visiblePages: number[];
     refresh: () => void;

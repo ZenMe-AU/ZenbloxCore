@@ -75,5 +75,12 @@ export function toTapErrorMessage(err: unknown, stepId: SetupStep["id"]): string
       "and delegated UserAuthenticationMethod.ReadWrite.All has admin consent."
     );
   }
+  // Raw Graph errors ("403 /path: {json}") are logged by callers; show guidance instead.
+  const status = /^(\d{3}) \//.exec(msg)?.[1];
+  if (status === "403" && (stepId === "users" || stepId === "membership")) {
+    return `The signed-in account cannot read ${stepId === "users" ? "user accounts" : "Entra groups"} in this tenant. `
+      + "Activate an eligible Entra role, such as Directory Readers, through Privileged Identity Management, then refresh.";
+  }
+  if (status) return `Microsoft Graph returned HTTP ${status}. Details are in the browser console. Try again.`;
   return msg;
 }

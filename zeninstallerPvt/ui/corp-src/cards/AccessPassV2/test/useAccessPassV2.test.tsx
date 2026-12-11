@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, type AppContext } from "../../../appContext";
 import { STORAGE_KEY, useAccessPassV2 } from "../useAccessPassV2";
 import type { UseAccessPassV2 } from "../types";
-import { ACCESS_PASS_SCOPES, SIGNED_IN_USER_SCOPES } from "../config";
 import { useSetAccessPass } from "../useSetAccessPass";
 import { cardAccess } from "../config";
 
@@ -135,13 +134,13 @@ describe("useAccessPassV2", () => {
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
     const retry = deferred<boolean>();
     mocks.isSignedInUserInAccessPassGroup.mockReturnValueOnce(retry.promise);
-    await act(async () => latest.privateContext.retryMembershipCheck());
+    await act(async () => latest.privateContext.refresh());
     await waitFor(() => expect(latest.privateContext.membership).toBe("checking"));
     expect(latest.baseCardContext.done).toBe(false);
     await act(async () => retry.resolve(false));
     await waitFor(() => expect(latest.privateContext.membership).toBe("non-member"));
     expect(latest.baseCardContext.done).toBe(false);
-    await act(async () => latest.privateContext.retryMembershipCheck());
+    await act(async () => latest.privateContext.refresh());
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
   });
 
@@ -268,21 +267,21 @@ describe("useAccessPassV2", () => {
     login(store);
     await render(store);
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
-    await waitFor(() => expect(latest.privateContext.resetPrerequisiteWarning).toContain("Access pass resets are unavailable"));
+    await waitFor(() => expect(latest.privateContext.resetPrerequisiteWarning).toContain("not authorized to read the authentication-methods policy"));
     expect(latest.baseCardContext.summary).toBe("Internal privileged account validated");
     expect(latest.privateContext.canSetAccessPass).toBe(false);
     await act(async () => latestUser!.confirm());
     await act(async () => latestUser!.createPass());
     expect(mocks.ensureTemporaryAccessPassEnabled).not.toHaveBeenCalled();
     expect(mocks.resetUserPassword).not.toHaveBeenCalled();
-    await act(async () => latest.privateContext.retryResetPrerequisites());
+    await act(async () => latest.privateContext.refresh());
     await waitFor(() => expect(latest.privateContext.canSetAccessPass).toBe(true));
     expect(latest.privateContext.resetPrerequisiteWarning).toBeNull();
     expect(latest.baseCardContext.lifecycle).toBe("complete");
     await confirm();
     expect(latestUser!.canCreate).toBe(true);
     mocks.getTemporaryAccessPassPolicyState.mockRejectedValueOnce(new Error("403 /policies/authenticationMethodsPolicy: Access denied"));
-    await act(async () => latest.privateContext.retryResetPrerequisites());
+    await act(async () => latest.privateContext.refresh());
     await waitFor(() => expect(latest.privateContext.canSetAccessPass).toBe(false));
     expect(latestUser!.canCreate).toBe(false);
     await act(async () => latestUser!.createPass());
@@ -334,7 +333,7 @@ describe("useAccessPassV2", () => {
     await act(async () => { running = latestUser!.createPass(); });
     if (access === "group") mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(false);
     else mocks.isSignedInUserInternalMember.mockResolvedValue(false);
-    await act(async () => latest.privateContext.retryMembershipCheck());
+    await act(async () => latest.privateContext.refresh());
     await waitFor(() => expect(latest.privateContext.membership).toBe(access === "group" ? "non-member" : "external"));
     expect(latest.baseCardContext.done).toBe(false);
     await act(async () => { policy.resolve(false); await running; });
