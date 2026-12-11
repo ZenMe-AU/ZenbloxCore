@@ -18,6 +18,7 @@ import { fetchDeployReports } from "./api";
 export interface UsePawDeployV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
   privateContext: {
+    baseCardContext: UsePawDeployV2["baseCardContext"];
     appContext: ReturnType<AppContext["getSnapshot"]>;
     deployment: PrivAvdDeploy;
     variables: UseGithubVariablesV2;
@@ -102,5 +103,5 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
 
   // Deploy is offered only where the graph lets the card move to action, once its Azure access check passed.
   const deployAllowed = canTransition(state, "action") && access.status === "ready";
-  return { baseCardContext, privateContext: { appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken } };
+  return { baseCardContext, privateContext: { baseCardContext, appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken } };
 }

@@ -93,7 +93,7 @@ type PrivateContext = {
 
 export interface UseCreateAdminUsersV2 {
   baseCardContext: BaseCardContext<Lifecycle>;
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseCreateAdminUsersV2["baseCardContext"] };
 }
 
 const messageOf = (error: unknown) => (error ? errorText(error) : null);
@@ -330,6 +330,7 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       admins,
       rowErrors,

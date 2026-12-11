@@ -101,7 +101,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = useAvdGalleryV2(appCtx);
   return (
-    <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} blockedIntro={<Intro />}
+    <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} privateContext={card.privateContext} blockedIntro={<Intro />}
       action={<Action privateContext={card.privateContext} />}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <CardContentMain baseCardContext={card.baseCardContext} privateContext={card.privateContext} />

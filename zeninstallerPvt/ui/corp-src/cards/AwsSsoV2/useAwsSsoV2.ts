@@ -57,7 +57,7 @@ type PrivateContext = {
 
 export interface UseAwsSsoV2 {
   baseCardContext: BaseCardContext<Lifecycle> & { done: boolean };
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseAwsSsoV2["baseCardContext"] };
 }
 
 function errorText(error: unknown): string {
@@ -228,6 +228,7 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       variables,
       steps: visibleSteps,

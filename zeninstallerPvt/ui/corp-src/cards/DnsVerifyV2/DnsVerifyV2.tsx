@@ -236,7 +236,7 @@ function CardContentMain({ privateContext }: UseDnsVerifyV2) {
 function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   const { baseCardContext, privateContext } = useDnsVerifyV2(appCtx);
   return (
-    <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} blockedIntro={<Intro />}>
+    <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} privateContext={privateContext} blockedIntro={<Intro />}>
       <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />
     </BaseCard>
   );

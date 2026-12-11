@@ -12,6 +12,7 @@ import type { Event, getBaseCardContext, initialState } from "./stateMachine";
 export interface UseAccessPassV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
   privateContext: typeof initialState.privateContext & {
+    baseCardContext: UseAccessPassV2["baseCardContext"];
     appContext: ReturnType<AppContext["getSnapshot"]>;
     dispatch: Dispatch<Event>;
     identity: ReturnType<typeof getAccessPassIdentity>;

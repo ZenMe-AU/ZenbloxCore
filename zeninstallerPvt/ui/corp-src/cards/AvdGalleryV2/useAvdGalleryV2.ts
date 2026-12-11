@@ -31,6 +31,7 @@ import { fetchDeployReports } from "./api";
 export interface UseAvdGalleryV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
   privateContext: {
+    baseCardContext: UseAvdGalleryV2["baseCardContext"];
     appContext: ReturnType<AppContext["getSnapshot"]>;
     deployment: PrivAvdDeploy;
     variables: UseGithubVariablesV2;
@@ -153,6 +154,7 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken,
       locations: locationsQuery.data ?? [], locationsLoading: locationsQuery.isLoading, locationsError: locationsQuery.error?.message ?? null,
     },

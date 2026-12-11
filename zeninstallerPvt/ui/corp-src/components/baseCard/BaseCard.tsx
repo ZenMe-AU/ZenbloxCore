@@ -17,8 +17,9 @@ import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { alpha, useTheme } from "@mui/material/styles";
 import type { AppContext } from "../../appContext";
 import { borderHoverTint, borderTint } from "../../config/styles";
-import type { BaseCardContext, Lifecycle, StateGraph } from "../basecardlifecycle";
-import StateDiagram, { type StateDiagramLayout } from "../StateDiagram/StateDiagram";
+import type { BaseCardContext, Lifecycle } from "../basecardlifecycle";
+import type { StateDiagramLayout } from "../StateDiagram/StateDiagram";
+import CardInfo from "./CardInfo";
 
 /**
  * Props for card entrypoint components.
@@ -32,6 +33,7 @@ export interface CardEntrypointProps {
 type Props<StateId extends string> = {
   baseCardContext: BaseCardContext<StateId>;
   appContext?: ReturnType<AppContext["getSnapshot"]>;
+  privateContext?: object;
   expanded?: boolean;
   onToggle?: () => void;
   action?: ReactNode;
@@ -56,7 +58,7 @@ const lifecycleLabels: Record<Lifecycle, string> = {
 
 
 export default function BaseCard<StateId extends string = Lifecycle>({
-  baseCardContext, appContext, expanded, onToggle, action, descriptionId, children,
+  baseCardContext, appContext, privateContext, expanded, onToggle, action, descriptionId, children,
   blockedIntro, blockedContent, loadingContent, stateDiagramLayout,
 }: Props<StateId>) {
   const [localExpanded, setLocalExpanded] = useState(false);
@@ -75,10 +77,9 @@ export default function BaseCard<StateId extends string = Lifecycle>({
   }
   const lifecycle = displayLifecycle.current;
   const forceUnlocked = lifecycle === "forceUnlocked";
-  const stateMachine = baseCardContext.stateMachine;
   const theme = useTheme();
   const [contextMenu, setContextMenu] = useState<{ mouseX: number; mouseY: number } | null>(null);
-  const [showStateDiagram, setShowStateDiagram] = useState(false);
+  const [showCardInfo, setShowCardInfo] = useState(false);
   const colors = theme.vars.palette.card;
   const colorKey = lifecycle === "blocked" ? "idle" : lifecycle === "forceUnlocked" || lifecycle === "ready" || lifecycle === "action" || lifecycle === "commit" ? "warning" : lifecycle;
   const muted = lifecycle === "blocked";
@@ -182,35 +183,6 @@ export default function BaseCard<StateId extends string = Lifecycle>({
     </>
   );
 
-  const stateDiagram = stateMachine && showStateDiagram ? (
-    <>
-      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.25 }}>
-        Card ID: {cardId}
-      </Typography>
-      <StateDiagram
-        graph={stateMachine.graph}
-        currentState={forceUnlocked && Object.hasOwn(stateMachine.graph, "forceUnlocked")
-          ? "forceUnlocked" as StateId
-          : stateMachine.currentState}
-        layout={stateDiagramLayout}
-      />
-    </>
-  ) : null;
-
-  const prerequisites = showStateDiagram && baseCardContext.prerequisiteIds.some((id) => id.trim())
-    ? prerequisiteTree(appContext, baseCardContext)
-    : null;
-  const prerequisitesDiagram = prerequisites ? (
-    <StateDiagram
-      graph={prerequisites.graph}
-      currentState={cardId}
-      layout={prerequisites.layout}
-      nodeTone={prerequisites.tones}
-      dashedNodes={prerequisites.dashedNodes}
-      ariaLabel={prerequisites.ariaLabel}
-    />
-  ) : null;
-
   return (
     <Box
       id={`card-${cardId}`}
@@ -229,7 +201,7 @@ export default function BaseCard<StateId extends string = Lifecycle>({
         "&:hover": { boxShadow: colors.hoverShadow },
       }}
     >
-      {stateMachine && contextMenu && (
+      {contextMenu && (
         <Menu
           open
           onClose={() => setContextMenu(null)}
@@ -238,21 +210,21 @@ export default function BaseCard<StateId extends string = Lifecycle>({
         >
           <MenuItem
             role="menuitemcheckbox"
-            aria-checked={showStateDiagram}
+            aria-checked={showCardInfo}
             onClick={() => {
-              setShowStateDiagram((visible) => !visible);
+              setShowCardInfo((visible) => !visible);
               setContextMenu(null);
             }}
           >
             <ListItemIcon>
-              {showStateDiagram ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
+              {showCardInfo ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
             </ListItemIcon>
-            <ListItemText>{showStateDiagram ? "Hide card info" : "Show card info"}</ListItemText>
+            <ListItemText>{showCardInfo ? "Hide card info" : "Show card info"}</ListItemText>
           </MenuItem>
         </Menu>
       )}
       <Box
-        onContextMenu={isExpanded && stateMachine ? (event) => {
+        onContextMenu={isExpanded ? (event) => {
           event.preventDefault();
           setContextMenu({ mouseX: event.clientX + 2, mouseY: event.clientY - 6 });
         } : undefined}
@@ -383,8 +355,6 @@ export default function BaseCard<StateId extends string = Lifecycle>({
       </Box>
       <Collapse in={isExpanded}>
         <Box id={contentId} role="region" aria-labelledby={titleId} sx={{ borderTop: `1px solid ${colors.contentDivider}`, px: 2.5, py: 1 }}>
-          {stateDiagram}
-          {prerequisitesDiagram}
           {/* START CONTENT SECTION, render based on lifecycle state */}
           {lifecycle === "loading" ? loadingContent ?? defaultLoadingContent
             : lifecycle === "blocked" ? defaultBlockedContent
@@ -394,95 +364,17 @@ export default function BaseCard<StateId extends string = Lifecycle>({
                   {children}
                 </>
               )}
+          {showCardInfo && (
+            <CardInfo
+              baseCardContext={baseCardContext}
+              appContext={appContext}
+              privateContext={privateContext}
+              forceUnlocked={forceUnlocked}
+              stateDiagramLayout={stateDiagramLayout}
+            />
+          )}
         </Box>
       </Collapse>
     </Box>
   );
-}
-
-// The card and every card under it. Prerequisites sit left of the cards that need them, so arrows run left to right;
-// a card's column is its longest chain of prerequisites. A card's lifecycle shows on hover.
-function prerequisiteTree(
-  appContext: ReturnType<AppContext["getSnapshot"]> | undefined,
-  { cardId, title, lifecycle, prerequisiteIds }: BaseCardContext<string>,
-) {
-  const cards = new Map<string, { label: string; status: string; needs: string[] }>();
-  const visit = (id: string, label: string, status: string, prerequisites: readonly string[]) => {
-    if (cards.has(id)) return; // Already drawn, or a cycle back to it.
-    const needs = prerequisites.map((prerequisite) => prerequisite.trim()).filter(Boolean);
-    cards.set(id, { label, status, needs });
-    for (const prerequisite of needs) {
-      const entry = appContext?.cards[prerequisite as keyof typeof appContext.cards];
-      if (entry?.initialised) visit(prerequisite, entry.title, entry.currentBaseCardStatus, entry.prerequisiteIds ?? []);
-      else visit(prerequisite, prerequisite, "not registered", []);
-    }
-  };
-  visit(cardId, title, lifecycle, prerequisiteIds);
-
-  const columns = new Map<string, number>();
-  const column = (id: string, path: Set<string>): number => {
-    const known = columns.get(id);
-    if (known !== undefined) return known;
-    if (path.has(id)) return 0; // A cycle: its arrow is drawn, but it doesn't push the card further right.
-    path.add(id);
-    const value = Math.max(-1, ...cards.get(id)!.needs.map((need) => column(need, path))) + 1;
-    path.delete(id);
-    columns.set(id, value);
-    return value;
-  };
-  cards.forEach((_, id) => column(id, new Set()));
-
-  const dependents = new Map<string, string[]>([...cards.keys()].map((id) => [id, []]));
-  cards.forEach(({ needs }, id) => needs.forEach((need) => dependents.get(need)!.push(id)));
-  const graph: StateGraph<string, string> = Object.fromEntries([...cards].map(([id, { label, status }]) =>
-    [id, { label, baseCardLifecycle: status, transitions: dependents.get(id)! }]));
-
-  // Tighter than StateDiagram's own layout so four columns of card titles fit an expanded card without scrolling.
-  const nodeWidth = 176, nodeHeight = 40, gapX = 48, gapY = 24, padding = 24, fontSize = 12;
-  const byColumn: string[][] = [];
-  columns.forEach((index, id) => (byColumn[index] ??= []).push(id));
-  const tallest = Math.max(...byColumn.map((ids) => ids.length));
-  // An arrow that skips a column runs above every card in its own lane, so it never crosses a card or another arrow.
-  const edges = [...cards].flatMap(([id, { needs }]) => needs.map((need) => ({ from: need, to: id })));
-  const skipping = edges.filter(({ from, to }) => columns.get(to)! - columns.get(from)! > 1);
-  const laneGap = 14;
-  const top = padding + (skipping.length ? skipping.length * laneGap + 8 : 0);
-  const width = padding * 2 + byColumn.length * nodeWidth + (byColumn.length - 1) * gapX;
-  const height = top + padding + tallest * nodeHeight + (tallest - 1) * gapY;
-  const positions: Record<string, { x: number; y: number }> = {};
-  byColumn.forEach((ids, index) => {
-    const columnHeight = ids.length * nodeHeight + (ids.length - 1) * gapY;
-    ids.forEach((id, row) => {
-      positions[id] = {
-        x: padding + nodeWidth / 2 + index * (nodeWidth + gapX),
-        y: top + (height - top - padding - columnHeight) / 2 + nodeHeight / 2 + row * (nodeHeight + gapY),
-      };
-    });
-  });
-  // Out of a card's right side and into the next one's left, bending only in the gap between columns.
-  // A cycle's arrow points back left; StateDiagram draws that one itself.
-  const edgePaths = edges.filter(({ from, to }) => columns.get(to)! > columns.get(from)!).map(({ from, to }) => {
-    const start = { x: positions[from].x + nodeWidth / 2, y: positions[from].y };
-    const end = { x: positions[to].x - nodeWidth / 2, y: positions[to].y };
-    const lane = skipping.findIndex((edge) => edge.from === from && edge.to === to);
-    const path = lane < 0
-      ? `M ${start.x} ${start.y} C ${start.x + gapX / 2} ${start.y}, ${end.x - gapX / 2} ${end.y}, ${end.x} ${end.y}`
-      : (() => {
-        const laneY = padding + lane * laneGap;
-        return `M ${start.x} ${start.y} C ${start.x + gapX / 2} ${start.y}, ${start.x + gapX / 2} ${laneY}, ${start.x + gapX} ${laneY}`
-          + ` L ${end.x - gapX} ${laneY} C ${end.x - gapX / 2} ${laneY}, ${end.x - gapX / 2} ${end.y}, ${end.x} ${end.y}`;
-      })();
-    return { from, to, path };
-  });
-  const ariaLabel = `Prerequisite tree. ${[...cards.values()]
-    .map(({ label, status, needs }) => `${label} (${status}) needs ${needs.map((need) => cards.get(need)!.label).join(", ") || "nothing"}`)
-    .join(". ")}`;
-  // A prerequisite is green once complete; the card itself is green once every card above it is.
-  const met = (id: string) => cards.get(id)!.status === "complete";
-  const tones = Object.fromEntries([...cards.keys()].map((id) => [id,
-    (id === cardId ? [...cards.keys()].every((other) => other === cardId || met(other)) : met(id)) ? "success" as const : "warning" as const]));
-  // Cards the card doesn't list itself, found only through the tree.
-  const listed = new Set(prerequisiteIds.map((id) => id.trim()));
-  const dashedNodes = new Set([...cards.keys()].filter((id) => id !== cardId && !listed.has(id)));
-  return { graph, layout: { width, height, nodeWidth, nodeHeight, fontSize, positions, edgePaths }, ariaLabel, tones, dashedNodes };
 }

@@ -649,7 +649,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   return (
     <BaseCard
       baseCardContext={baseCardContext}
-      appContext={appContext}
+      appContext={appContext} privateContext={privateContext}
       action={baseCardContext.lifecycle !== "blocked"
         ? <Action repoFullName={repoFullName} runId={stage.runId} />
         : undefined}

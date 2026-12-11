@@ -11,6 +11,7 @@ import { getBaseCardContext, initialState, reducer, type Event } from "./stateMa
 export interface UseProtoCard {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
   privateContext: typeof initialState.privateContext & {
+    baseCardContext: UseProtoCard["baseCardContext"];
     appContext: ReturnType<AppContext["getSnapshot"]>;
     dispatch: Dispatch<Event>;
   };
@@ -38,6 +39,6 @@ export function useProtoCard(appCtx: AppContext): UseProtoCard {
   }, [appCtx, baseCardContext.title, baseCardContext.lifecycle, state.lifecycle]);
   return {
     baseCardContext,
-    privateContext: { ...state.privateContext, appContext, dispatch },
+    privateContext: { ...state.privateContext, baseCardContext, appContext, dispatch },
   };
 }

@@ -246,7 +246,7 @@ function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   return (
     <BaseCard
       baseCardContext={baseCardContext}
-      appContext={privateContext.appContext}
+      appContext={privateContext.appContext} privateContext={privateContext}
       blockedIntro={<Intro />}
       action={<Action privateContext={privateContext} />}
     >

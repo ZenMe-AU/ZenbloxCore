@@ -43,7 +43,7 @@ type PrivateContext = {
 
 export interface UsePrivateZeninstallerV2 {
   baseCardContext: BaseCardContext<Lifecycle> & { done: boolean };
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UsePrivateZeninstallerV2["baseCardContext"] };
 }
 
 // Checks Azure access for both parts up front, then each part only builds and deploys itself.
@@ -100,6 +100,6 @@ export function usePrivateZeninstallerV2(appStore: AppContext): UsePrivateZenins
 
   return {
     baseCardContext,
-    privateContext: { appContext, githubRepository, variables, appName, storageAccountName, access, backend, web },
+    privateContext: { baseCardContext, appContext, githubRepository, variables, appName, storageAccountName, access, backend, web },
   };
 }

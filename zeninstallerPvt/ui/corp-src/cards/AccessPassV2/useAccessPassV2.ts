@@ -125,7 +125,7 @@ export function useAccessPassV2(appStore: AppContext): UseAccessPassV2 {
   return {
     baseCardContext,
     privateContext: {
-      ...state.privateContext, appContext, dispatch, identity: readyIdentity, users,
+      ...state.privateContext, baseCardContext, appContext, dispatch, identity: readyIdentity, users,
       usersLoading: !!readyIdentity && usersQuery.isFetching, usersError,
       canSetAccessPass: !!readyIdentity && users.length > 0 && !usersError && !usersQuery.isFetching
         && policyQuery.isSuccess && !resetPrerequisitesChecking,

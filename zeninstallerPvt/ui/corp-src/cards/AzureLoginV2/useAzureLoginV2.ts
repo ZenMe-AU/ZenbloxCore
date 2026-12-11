@@ -62,6 +62,7 @@ function getConsentState(state: State): ConsentState {
 export interface UseAzureLoginV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
   privateContext: {
+    baseCardContext: UseAzureLoginV2["baseCardContext"];
     appContext: ReturnType<AppContext["getSnapshot"]>;
     signedInUsername: string | null;
     loginError: string | null;
@@ -487,6 +488,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       signedInUsername: account?.username ?? null,
       loginError,

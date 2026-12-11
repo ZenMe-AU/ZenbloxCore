@@ -264,7 +264,7 @@ const CardEntrypoint = ({ appCtx }: CardEntrypointProps): ReactElement => {
   return (
     <BaseCard
       baseCardContext={baseCardContext}
-      appContext={privateContext.appContext}
+      appContext={privateContext.appContext} privateContext={privateContext}
       blockedIntro={<Intro />}
       action={<GithubLoginAction login={privateContext.account?.login} />}
     >

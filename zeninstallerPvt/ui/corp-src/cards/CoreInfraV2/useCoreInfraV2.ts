@@ -135,7 +135,7 @@ type PrivateContext = {
 
 export interface UseCoreInfraV2 {
   baseCardContext: BaseCardContext<Lifecycle>;
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseCoreInfraV2["baseCardContext"] };
 }
 
 const queryRoot = "core_infra_v2";
@@ -604,6 +604,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       azureAccount,
       subscriptionId,

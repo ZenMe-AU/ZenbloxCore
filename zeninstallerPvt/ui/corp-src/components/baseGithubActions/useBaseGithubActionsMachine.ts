@@ -21,6 +21,7 @@ import { createInitialState, getBaseCardContext, reducer } from "./stateMachine"
 export interface UseBaseGithubActions {
   baseCardContext: BaseCardContext<Lifecycle> & { done: boolean };
   privateContext: BaseGithubActionsAccessContext & {
+    baseCardContext: UseBaseGithubActions["baseCardContext"];
     appContext: ReturnType<AppContext["getSnapshot"]>;
     stageDef: StageDefinition;
     stage: Stage;
@@ -141,6 +142,7 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, stageDef: StageD
     baseCardContext,
     privateContext: {
       ...access,
+      baseCardContext,
       appContext,
       stageDef,
       stage,

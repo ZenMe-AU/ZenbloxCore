@@ -87,7 +87,7 @@ it("completes explicit continuation without claiming consent and resets it on te
 
   const skipped = reducer(confirmed, { type: "consent-skipped" });
   expect(getBaseCardContext(skipped, tenants)).toMatchObject({ lifecycle: "complete", stateMachine: { currentState: "consent-skipped" } });
-  expect(getBaseCardContext(skipped, tenants).summary).toContain("Continuing without consent");
+  expect(skipped.privateContext.consentSkipped).toBe(true);
   const consented = reducer(skipped, grantConsent);
   expect(reducer(consented, { type: "consent-unconfirmed" }).lifecycle).toBe("consent-skipped");
   const confirming = reducer(skipped, { type: "tenant-confirmation-started", tenantId: "tenant-2" });

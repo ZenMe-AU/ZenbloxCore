@@ -398,7 +398,7 @@ export function useGithubLoginV2(appStore: AppContext) {
   } satisfies BaseCardContext<GithubLoginV2Lifecycle>;
   return {
     baseCardContext,
-    privateContext: { ...privateContext, appContext },
+    privateContext: { ...privateContext, baseCardContext, appContext },
   };
 }
 

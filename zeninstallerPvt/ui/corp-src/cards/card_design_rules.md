@@ -38,7 +38,7 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 
 - **Workflow state:** Own card-specific events, transitions, and transition guards.
 - **Card ID and title constants:** Define `cardId` and `cardTitle` as top-level `const` values in the state machine file. Use these constants in all state configuration, logging, and cross-card identification. This ensures card identity can be changed in one place and is consistent for console debugging and error reporting.
-- **Public BaseCard projection:** Keep card ID, title, prerequisite IDs, unmet prerequisite IDs, summary, lifecycle, state-machine snapshot, and completion data under `baseCardContext`. Do not mirror them in `privateContext`.
+- **Public BaseCard projection:** Keep card ID, title, prerequisite IDs, unmet prerequisite IDs, summary, lifecycle, state-machine snapshot, and completion data under `baseCardContext`. `privateContext` references this projection; do not duplicate its fields there.
 
 ### Card hook
 
@@ -48,7 +48,7 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 
 ### Card `privateContext`
 
-- **Card-local model:** Own fetched collections, selections, loading/error flags, query projections, commands, callbacks, dispatch, and the current AppContext snapshot.
+- **Card-local model:** Own fetched collections, selections, loading/error flags, query projections, commands, callbacks, and dispatch. Include references to the current `baseCardContext` and AppContext snapshot, while continuing to pass the contexts separately where required.
 - **Publication boundary:** Private context is not shared automatically; only explicitly published AppContext data is available to other cards.
 
 ### BaseCard
@@ -78,7 +78,7 @@ The `lifecycle` omission is intentional: the reducer stores the workflow lifecyc
 
 `privateContext` is private by visibility, not by serialization. It may contain serializable card-internal UI/query data as well as callbacks and runtime services. Other cards must never depend on it. When another card needs a value, publish an intentional, typed projection through AppContext instead of moving that value into `baseCardContext`.
 
-ProtoCard's diagnostic Results panel stacks `privateContext` and `baseCardContext` in the left column with `appContext` in the right column, with horizontal scrolling on narrow screens. Each uses `@uiw/react-json-view` with collapsible JSON nodes. The private JSON excludes `dispatch` and the separately displayed AppContext snapshot. Values are JSON-serialized before display so sensitive tokens keep their redacted representation. ProtoCard currently has no card-local data, so its private viewer shows `{}`; the hook still needs `privateContext` for its runtime wiring.
+BaseCard's card info appears below card content and contains independently collapsible state diagram, dependency diagram, and context sections. The context section stacks `privateContext` and `baseCardContext` beside `appContext`, with horizontal scrolling on narrow screens. Each uses `@uiw/react-json-view` with collapsible JSON nodes. The private viewer excludes `dispatch` and the separately displayed context references. Sensitive fields are redacted before display, including `SensitiveToken` values; card contexts must not expose credentials through unrecognised fields or error messages. ProtoCard's Results panel contains a placeholder for card-specific action output.
 
 TanStack Query owns server-state caching, deduplication, cancellation, and refresh status. The hook projects the query result needed by its own UI into `privateContext`; it publishes only stable cross-card output to AppContext after the card's workflow confirms that output.
 
@@ -93,6 +93,7 @@ return (
   <BaseCard
     baseCardContext={card.baseCardContext}
     appContext={card.privateContext.appContext}
+    privateContext={card.privateContext}
     blockedIntro={<Intro />}
     loadingContent={<CardLoading />}
     action={<CardAction />}
@@ -174,12 +175,13 @@ This is a two-key return contract, not a suggestion:
 interface UseCard {
   baseCardContext: BaseCardContext<Lifecycle>;
   privateContext: {
+    baseCardContext: UseCard["baseCardContext"];
     appContext: ReturnType<AppContext["getSnapshot"]>;
     // Card-specific runtime state, services, and callbacks.
   };
 }
 
-return { baseCardContext, privateContext };
+return { baseCardContext, privateContext: { ...privateContext, baseCardContext, appContext } };
 ```
 
 Do not add card-specific fields beside `baseCardContext` or `privateContext`. A field used only by this card's component belongs in `privateContext`; a public serializable value belongs in `baseCardContext` (and, if needed by other cards, in the typed AppContext publication). This keeps component props uniform, makes ownership reviewable, and prevents legacy hook-shaped objects from entering migrated cards.
@@ -277,7 +279,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseCard) {
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = useCard(appCtx);
   return (
-    <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext}>
+    <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} privateContext={card.privateContext}>
       <CardContentMain baseCardContext={card.baseCardContext} privateContext={card.privateContext} />
     </BaseCard>
   );

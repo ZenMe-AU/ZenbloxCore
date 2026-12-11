@@ -183,7 +183,7 @@ function CardContentMain({ baseCardContext, privateContext, appStore }: UseAcces
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = useAccessPassV2(appCtx);
   return (
-    <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} blockedIntro={<Intro />}
+    <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} privateContext={card.privateContext} blockedIntro={<Intro />}
       action={<ViewLink href={getEntraUsersUrl()} label="Open Entra users list" />}>
       <CardContentMain {...card} appStore={appCtx} />
     </BaseCard>

@@ -266,7 +266,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
 function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   const { baseCardContext, privateContext } = useCoreInfraV2(appCtx);
   return (
-    <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} blockedIntro={<Intro />}>
+    <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} privateContext={privateContext} blockedIntro={<Intro />}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
         <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />
       </Box>

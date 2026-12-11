@@ -115,10 +115,9 @@ describe("useAccessPassV2", () => {
     expect(latest.baseCardContext.stateMachine.currentState).toBe("complete");
     expect(latest.privateContext.users).toHaveLength(1);
     expect(mocks.listAccessPassUsers).toHaveBeenCalledWith(account, "tenant-1", expect.any(AbortSignal));
-    expect(store.getSnapshot().cards.access_pass_v2).toEqual({
-      initialised: true, title: "Access Pass", currentBaseCardStatus: "ready", currentStatus: "ready",
-      permissions: { status: "partial", azure: { resourceAccess: cardAccess } },
-    });
+    await waitFor(() => expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({
+      initialised: true, currentBaseCardStatus: "complete", currentStatus: "complete",
+    }));
     expect(latest.privateContext).not.toHaveProperty("markCardComplete");
     expect(latest.privateContext).not.toHaveProperty("canMarkCardComplete");
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();

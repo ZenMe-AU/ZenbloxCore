@@ -132,7 +132,7 @@ function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   return (
     <BaseCard
       baseCardContext={card.baseCardContext}
-      appContext={card.privateContext.appContext}
+      appContext={card.privateContext.appContext} privateContext={card.privateContext}
       blockedIntro={<Intro />}
       action={card.privateContext.template ? <ViewLink href={CREATE_STACK_URL} label="Open CloudFormation" /> : undefined}
     >

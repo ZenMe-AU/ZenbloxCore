@@ -316,6 +316,7 @@ describe("ProtoCard state machine", () => {
       expect(expanded("prerequisites")).toBe("false");
       await transition("Commit");
       expect(expanded("results")).toBe("true");
+      expect(container.querySelector("#proto-card-results")?.textContent).toContain("Results will be shown here...");
       await act(async () => container.querySelector<HTMLButtonElement>('[aria-controls="proto-card-results"]')!.click());
       expect(expanded("results")).toBe("false");
       await transition("Complete");

@@ -41,7 +41,7 @@ type PrivateContext = {
 
 export interface UseAwsSsoStackV2 {
   baseCardContext: BaseCardContext<Lifecycle> & { done: boolean };
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseAwsSsoStackV2["baseCardContext"] };
 }
 
 function errorText(error: unknown): string {
@@ -132,6 +132,7 @@ export function useAwsSsoStackV2(appStore: AppContext): UseAwsSsoStackV2 {
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       tenantId,
       template,
