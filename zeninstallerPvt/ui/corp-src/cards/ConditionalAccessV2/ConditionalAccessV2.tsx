@@ -244,12 +244,13 @@ function PrerequisitesPanel({ privateContext }: UseConditionalAccessV2) {
 }
 
 function CardContentMain({ baseCardContext, privateContext }: UseConditionalAccessV2) {
-  const { statuses, checking, recheck, provisioning, running, canRun, run, error } = privateContext;
+  const { statuses, checking, recheck, provisioning, running, canRun, run, error, access } = privateContext;
   const written = !!statuses && !statuses.some(needsWrite);
   const allOn = written && statuses.every((status) => status.policy?.state === "enabled");
   const toCreate = statuses?.filter((status) => !status.policy).length ?? 0;
   const toUpdate = statuses?.filter((status) => status.policy && status.drift.length).length ?? 0;
-  const policySummary = error ? "Couldn't read Entra"
+  const accessGap = access.status === "warning";
+  const policySummary = error ? (accessGap ? "Needs access" : "Couldn't read policies")
     : !statuses ? (checking ? "Checking..." : "Status unknown")
       : `${toCreate} to create · ${toUpdate} to update · ${statuses.length - toCreate - toUpdate} existing`;
 
@@ -261,7 +262,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseConditionalAcce
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
         <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
           <Typography variant="sectionLabel">Policies</Typography>
-          <Typography color="text.muted">{policySummary}</Typography>
+          <Typography color={error && !accessGap ? "error.main" : "text.muted"}>{policySummary}</Typography>
           <Button size="small" onClick={recheck} disabled={checking || running} sx={{ py: 0 }}>
             {checking ? "Checking..." : "Refresh"}
           </Button>
@@ -278,7 +279,8 @@ function CardContentMain({ baseCardContext, privateContext }: UseConditionalAcce
         )}
       </Box>
 
-      {error && <ErrorText>Couldn't read the policies from Entra: {error}</ErrorText>}
+      {/* An access notice already explains a denied read. */}
+      {error && access.status !== "checking" && !accessGap && <ErrorText>Couldn't read the policies from Entra: {error}</ErrorText>}
 
       <Box component="section" aria-label="Create" sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}>

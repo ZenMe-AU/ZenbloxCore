@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getAzureAccessFailureKind, type AzureAccessFailureKind } from "../../logic/azureAccessFailure";
 import { formatAzureAccessError } from "../../api/azureArm";
@@ -29,11 +29,13 @@ function formatMissingEntraRolesError(error: MissingAccessError): string {
     return "Microsoft Entra roles couldn't be checked because the installer is missing admin consent for RoleManagement.Read.Directory. Ask your tenant administrator to grant this permission to the installer app, then recheck. This does not mean your Entra role is missing.";
   }
   
-  const permissionsList = error.permissions?.length
-    ? `Required permissions:\n${error.permissions.map((p) => `• ${p}`).join("\n")}`
-    : "Required permissions are unavailable.";
-  
-  return `Your Microsoft Entra role doesn't have the required permissions to perform this action.\n\n${permissionsList}\n\nContact your tenant administrator to request or activate the necessary role, then recheck.`;
+  const need = error.role
+    ? `To continue, you need the ${error.role} role or the following equivalent permissions in Microsoft Entra:`
+    : "To continue, you need the following permissions in Microsoft Entra:";
+  const ask = error.role
+    ? "Ask an administrator to assign it to you, or activate it in PIM if you're eligible, then click Recheck Entra roles."
+    : "Ask an administrator to assign you a role that has them, or activate one in PIM if you're eligible, then click Recheck Entra roles.";
+  return [need, error.permissions.map((permission) => `• ${permission}`).join("\n"), ask].join("\n\n");
 }
 
 export function formatCardResourceAccessError(error: unknown): string {
@@ -198,3 +200,13 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
 }
 
 export type CardResourceAccessV2 = ReturnType<typeof useCardResourceAccessV2>;
+
+// Only the turn to passing retries, else it loops.
+export function useRetryWhenAccessPasses(accessStatus: string, failed: boolean, retry: () => void) {
+  const passed = accessStatus === "ready";
+  const wasPassed = useRef(passed);
+  useEffect(() => {
+    if (passed && !wasPassed.current && failed) retry();
+    wasPassed.current = passed;
+  }, [passed, failed, retry]);
+}

@@ -177,11 +177,12 @@ describe("useAzureLoginV2", () => {
 
     await act(async () => card.latest.privateContext.requestConsent());
     expect(msal.acquireTokenRedirect).toHaveBeenLastCalledWith(expect.objectContaining({
-      account: homeAccount, authority: "https://login.microsoftonline.com/tenant-1", prompt: "consent",
+      account: homeAccount, authority: "https://login.microsoftonline.com/tenant-1",
       scopes: expect.arrayContaining(["https://graph.microsoft.com/User.Read", "https://graph.microsoft.com/Group.Read.All"]),
       extraScopesToConsent: ["https://storage.azure.com/user_impersonation"],
     }));
     const request = msal.acquireTokenRedirect.mock.calls.at(-1)?.[0];
+    expect(request).not.toHaveProperty("prompt"); // Entra asks for consent only when something is missing.
     expect(request.scopes.filter((scope: string) => scope === "https://graph.microsoft.com/User.Read")).toHaveLength(1);
     expect(sessionStorage.getItem(V2_TENANT_KEY)).toBe("tenant-1");
     expect(sessionStorage.getItem(CONSENT_REDIRECT_KEY)).toBe("true");

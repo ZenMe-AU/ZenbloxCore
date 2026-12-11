@@ -8,6 +8,8 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import type { ConditionalAccessPolicy, ConditionalAccessPolicyBody } from "../api";
+import { AzureHttpError } from "../../../api/azureFetch";
+import { MissingAccessError } from "../../../logic/azureAccess";
 import { createAppContext } from "../../../appContext";
 import { collectConsentScopes } from "../../AzureLoginV2/consent";
 import { AVD_APP_IDS, POLICIES, cardAccess } from "../config";
@@ -407,6 +409,26 @@ it("asks for consent to read the user's Entra roles together with the card's own
     expect(card().privateContext.access.missingEntra).toBeNull();
     expect(mocks.ensureEntraActions).not.toHaveBeenCalled();
     expect(card().privateContext.canRun).toBe(false);
+  } finally {
+    await unmount();
+  }
+});
+
+it("reads the policies again once a recheck finds the missing Entra role granted", async () => {
+  mocks.ensureEntraActions.mockRejectedValue(new MissingAccessError("Missing required Microsoft Entra permissions.", cardAccess.entraRoles));
+  mocks.listConditionalAccessPolicies.mockRejectedValue(new AzureHttpError(403, "Forbidden"));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.access.missingEntra).not.toBeNull());
+    expect(card().privateContext.error).not.toBeNull();
+    expect(card().baseCardContext.lifecycle).toBe("ready");
+    mocks.ensureEntraActions.mockResolvedValue(undefined);
+    mocks.listConditionalAccessPolicies.mockImplementation(async () => policies);
+    act(() => card().privateContext.access.retry());
+    await vi.waitFor(() => expect(card().privateContext.error).toBeNull());
+    expect(card().privateContext.statuses).not.toBeNull();
   } finally {
     await unmount();
   }

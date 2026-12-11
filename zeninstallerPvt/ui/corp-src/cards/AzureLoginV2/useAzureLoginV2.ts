@@ -423,7 +423,6 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
         authority: `https://login.microsoftonline.com/${tenantId}`,
         scopes: currentScopes.filter((scope) => scope.resource === firstResource).map((scope) => scope.scope),
         extraScopesToConsent: currentScopes.filter((scope) => scope.resource !== firstResource).map((scope) => scope.scope),
-        prompt: "consent",
       });
     } catch (error) {
       console.error("Azure consent request failed:", error);
