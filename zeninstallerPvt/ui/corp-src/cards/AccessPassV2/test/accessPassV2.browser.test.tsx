@@ -180,7 +180,7 @@ describe("AccessPassV2 UI", () => {
     await expect.poll(() => store.getSnapshot().cards.access_pass_v2?.currentBaseCardStatus).toBe("complete");
   });
 
-  it("logs each photo ID checkbox toggle with the signed-in and selected users", async () => {
+  it("logs photo ID confirmation and pass creation only when create is clicked", async () => {
     const store = createAppContext();
     login(store);
     await render(store);
@@ -188,19 +188,24 @@ describe("AccessPassV2 UI", () => {
     const checkbox = page.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID." });
     await userEvent.click(page.getByRole("button", { name: "Access Pass", exact: true }));
     await userEvent.click(checkbox);
-    expect(mocks.logEvent).toHaveBeenNthCalledWith(1, "accessPassPhotoIdCheckboxToggled", {
-      actorUserPrincipalName: "manager@example.com",
-      targetUserId: "user-1",
-      targetUserPrincipalName: "adm_test@example.com",
-      checked: true,
-    });
+    expect(mocks.logEvent).not.toHaveBeenCalled();
     await userEvent.click(checkbox);
-    expect(mocks.logEvent).toHaveBeenNthCalledWith(2, "accessPassPhotoIdCheckboxToggled", {
+    expect(mocks.logEvent).not.toHaveBeenCalled();
+    await userEvent.click(checkbox);
+    await userEvent.click(page.getByRole("button", { name: "Create Access Pass", exact: true }));
+    expect(mocks.logEvent).toHaveBeenCalledTimes(2);
+    expect(mocks.logEvent).toHaveBeenNthCalledWith(1, "accessPassPhotoIdCheckboxToggled", expect.objectContaining({
       actorUserPrincipalName: "manager@example.com",
       targetUserId: "user-1",
       targetUserPrincipalName: "adm_test@example.com",
-      checked: false,
-    });
+      actionType: "photoIdConfirmed",
+    }));
+    expect(mocks.logEvent).toHaveBeenNthCalledWith(2, "accessPassCreateButtonClicked", expect.objectContaining({
+      actorUserPrincipalName: "manager@example.com",
+      targetUserId: "user-1",
+      targetUserPrincipalName: "adm_test@example.com",
+      actionType: "startCreatePass",
+    }));
   });
 
   it.each(["adm_test@example.com", "test@example.com"])("logs confirmed creation and recreation for %s", async (targetUserPrincipalName) => {
@@ -213,20 +218,27 @@ describe("AccessPassV2 UI", () => {
     expect(mocks.logEvent).not.toHaveBeenCalled();
     expect(page.getByRole("button", { name: "Create Access Pass", exact: true }).element().hasAttribute("disabled")).toBe(true);
     const checkbox = page.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID." });
-    const properties = {
-      actorUserPrincipalName: "manager@example.com",
-      targetUserId: "user-1",
-      targetUserPrincipalName,
-    };
     await userEvent.click(checkbox);
     await userEvent.click(page.getByRole("button", { name: "Create Access Pass", exact: true }));
-    expect(mocks.logEvent).toHaveBeenNthCalledWith(2, "accessPassCreateButtonClicked", properties);
+    expect(mocks.logEvent).toHaveBeenCalledTimes(2);
     await expect.poll(() => container.textContent).toContain("New Temporary Access Pass:");
     await userEvent.click(page.getByRole("button", { name: "Create Again", exact: true }));
     expect(mocks.logEvent).toHaveBeenCalledTimes(2);
     await userEvent.click(checkbox);
     await userEvent.click(page.getByRole("button", { name: "Create Again", exact: true }));
-    expect(mocks.logEvent).toHaveBeenNthCalledWith(4, "accessPassCreateButtonClicked", properties);
+    expect(mocks.logEvent).toHaveBeenCalledTimes(4);
+    expect(mocks.logEvent).toHaveBeenNthCalledWith(3, "accessPassPhotoIdCheckboxToggled", expect.objectContaining({
+      actorUserPrincipalName: "manager@example.com",
+      targetUserId: "user-1",
+      targetUserPrincipalName,
+      actionType: "photoIdConfirmed",
+    }));
+    expect(mocks.logEvent).toHaveBeenNthCalledWith(4, "accessPassCreateButtonClicked", expect.objectContaining({
+      actorUserPrincipalName: "manager@example.com",
+      targetUserId: "user-1",
+      targetUserPrincipalName,
+      actionType: "startCreatePass",
+    }));
     await expect.poll(() => mocks.createTemporaryAccessPassForUser.mock.calls.length).toBe(2);
   });
 
