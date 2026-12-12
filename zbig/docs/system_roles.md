@@ -21,6 +21,7 @@ flowchart LR
     portal[Portal]
     api[API and workflow services]
     registry[system registry]
+    catalog[Role catalog]
     worker[Background worker]
     directory[Entra directory and app roles]
     store[(Azure Table Storage and immutable evidence store)]
@@ -49,7 +50,7 @@ flowchart TD
   system -->|Identified by| principal[service principal]
   system -->|Has one or more| owner[System owners]
   principal -->|Defines| systemRole[application role]
-  user[Member or Guest] --> assignment[Application-role grant reason]
+  user[Member or External User] --> assignment[Application-role grant reason]
   assignment --> systemRole
   case[Onboarding case] -->|Can justify| assignment
   governance[Governance assignment] -->|Can justify| assignment
@@ -65,7 +66,7 @@ Each action ID has a matching process flow in section 4. Manager attestation is 
 
 | User | System | Description |
 | --- | --- | --- |
-| IGA Administrator | zbig administration, catalog and governance | **S01-S04, S14:** Configure systems and role definitions; create roles from valid mappings or remove roles from the catalog; monitor and retry eligible operations (shared flow AR03). |
+| IGA Administrator | zbig administration, catalog and governance | **S01-S04, S14:** Configure systems and role definitions; create roles from valid mappings or remove roles from the catalog; monitor and retry eligible operations. |
 | External user | zbig onboarding | **S10:** Accept the invitation required for onboarding role fulfillment. |
 | System owner | zbig onboarding approvals | **S11:** Independently approve or reject system access roles for an owned system. |
 | System Owner other than the submitting internal user and subject | zbig internal-user approvals | **S16:** Independently approve or reject system access roles in an internal-user request. |
@@ -78,8 +79,8 @@ Each action ID has a matching process flow in section 4. Manager attestation is 
 | --- | --- | --- |
 | zbig portal | zbig API | Sends authenticated system, catalog, directory, snapshot and command requests. |
 | zbig governance configuration | system registry | Resolves the selected active system and its service-principal ID. |
-| zbig onboarding workflow | Microsoft Entra connector | Creates the Guest on acceptance and writes approved system-role grant reasons independently per system, then verifies them. |
-| zbig internal-user workflow | Microsoft Entra and provider connectors | Waits for all system-role decisions before Member creation; after verification, removes grants from and disables a selected Guest. |
+| zbig onboarding workflow | Microsoft Entra connector | Creates the External User on acceptance and writes approved system-role grant reasons independently per system, then verifies them. |
+| zbig internal-user workflow | Microsoft Entra and provider connectors | Waits for all system-role decisions before Member creation; after verification, invokes the [post-provisioning process](external_user_retirement.md) for identity association and any required External User retirement. |
 | zbig governance workflow | Provider connectors | Writes or removes assignment-specific grant reasons and verifies provider outcomes. |
 | zbig background worker | Workflow services and Azure Table Storage | Processes queued operations, retry and reconciliation state. |
 | zbig API and connectors | Azure Table Storage and immutable evidence store | Persist systems, definitions, users, policies, requests, grant reasons, operations and attributable evidence. |
@@ -147,8 +148,8 @@ flowchart TD
   A[External user opens invitation] --> B[Enter required profile details]
   B --> C{Invitation and case valid?}
   C -->|No| D[Reject acceptance]
-  C -->|Yes| E[Accept invitation and create Guest]
-  E --> F[Link Guest account to human identity]
+  C -->|Yes| E[Accept invitation and create External User]
+  E --> F[Link External User account to human identity]
   F --> H[Apply system roles already approved by their owners]
   G --> I[Keep pending system decisions independent]
   H --> I
@@ -196,7 +197,7 @@ Shared process flow: [AR01: Review, Attest or Revoke an Assignment](access_revie
 
 ### S14: Monitor and Retry Failed Operation
 
-Shared process flow: [AR03: Monitor and Retry Failed Operation](access_review.md#ar03-monitor-and-retry-failed-operation).
+The administration worklist shows operation outcomes and enables retry only when the operation remains eligible. Failed or unknown outcomes remain visible until reconciled or resolved.
 
 ### S15: Inspect Directory Roles
 
@@ -214,11 +215,11 @@ This directory read returns tenant users for authorized Administrators and users
 ## 5. Controls and Limitations
 
 - The backend must check authenticated identities, tenant scope, ownership, approval independence, eligibility and current policies. Governance commands use idempotency keys and snapshot versions; stale writes are rejected.
-- External onboarding creates and links the Guest on invitation acceptance. A separate internal-user request sends no invitation, creates the Member after all decisions resolve, and removes a selected Guest only after Member creation and verification.
+- External onboarding creates and links the External User on invitation acceptance. A separate internal-user request sends no invitation, creates the Member after all decisions resolve, and removes a selected External User only after Member creation and verification.
 - Provider reads, writes and evidence must reflect the declared connector scope. Unsupported access paths remain unresolved and must not be reported as removed; decision and operation evidence must be immutable and attributable.
 
 ## 6. References
 
 - [Access review process](access_review.md)
-- [Documentation index](README.md)
+- [Documentation index](../README.md)
 - [Target system architecture](target_system_architecture.md)

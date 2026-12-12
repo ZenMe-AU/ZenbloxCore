@@ -12,7 +12,7 @@ Every persona switch and simulated outcome must be clearly identified as a demo.
 - Manager attestation, operation retries, internal member creation, administration configuration and lifecycle events are out of scope as interactive workflows. Display existing states accurately when relevant.
 - Store simulated changes in `sessionStorage` so they survive reloads within the tab session but are not authoritative or shared across devices. Offer a confirmed reset to seed data.
 - Store theme preference for the tab session. Default to system mode and follow OS preference changes while system mode is selected.
-- Client-side checks are demo behavior, not a security boundary. Do not claim real authentication, authorization, provisioning, email delivery, provider write/read-back or immutable audit evidence. Label provider statuses and events as simulated.
+- Client-side checks are demo behavior, not a security boundary. Do not claim real authentication, authorization, provisioning, email delivery, provider write/read-back or immutable audit evidence.
 - Treat the documented process and system registry as authoritative over illustrative fixture mismatches. Curate valid typed seed data rather than parsing the fixture Markdown: its examples include missing commas and incompatible snapshots. Reconcile system-owner membership and the external happy-path role reference, and preserve canonical IDs where appropriate.
 
 ## Detailed Implementation
@@ -37,7 +37,7 @@ Provide an accessible system/light/dark control using `matchMedia` for system mo
 
 Allow an internal submitter to create a case with external contact details, purpose and selected catalog roles across one or more systems. Validate required inputs. Provide a simulated invitation entry for the selected external identity to enter first name, surname and telephone number.
 
-Assigned independent owners decide separately for each system, with pending, approved and rejected states and clear eligibility feedback. Acceptance and approval can occur in either order. Acceptance creates and links a simulated Guest; only after both acceptance and approval may the approved system's roles be fulfilled in the simulation. Pending or rejected systems do not gain access. Do not send email or invoke real services.
+Assigned independent owners decide separately for each system, with pending, approved and rejected states and clear eligibility feedback. Acceptance and approval can occur in either order. Acceptance creates and links a simulated External User; only after both acceptance and approval may the approved system's roles be fulfilled in the simulation. Pending or rejected systems do not gain access. Do not send email or invoke real services.
 
 ### 5. Access and Status
 
@@ -53,7 +53,7 @@ Handle malformed or unavailable session storage with clear recovery and fixture 
 
 ### 7. Documentation and Handoff
 
-Document scripts, feature boundaries, demo persona usage, reset and session behavior, and fixture normalization decisions in [README.md](README.md). Start the Vite development server on an available port and provide its local URL after implementation.
+Document scripts, feature boundaries, demo persona usage, reset and session behavior, and fixture normalization decisions in the root [README.md](../README.md). Start the Vite development server on an available port and provide its local URL after implementation.
 
 ## Phased Checklist
 
@@ -113,7 +113,7 @@ Phase 5 implementation: added field-level validation and ARIA error associations
 
 ## Role Scoping and Audit Follow-Up
 
-Navigation, case data and owner work are scoped to the active demo identity and assigned systems. Full case details are visible to the submitting manager/sponsor and accepted subject; system owners see cases and decisions relevant to their owned systems. IGA administrators do not receive full case details solely by virtue of the admin persona, but can inspect operational status and event logs. Newly invited users enter through a case-specific simulated link and can view the resulting Guest's status. The browser-only audit trail records workflow outcomes and relevant state changes with role-scoped visibility, and is retained across fixture resets within the session. It is not immutable, durable or authenticated evidence; production audit guarantees require server-side infrastructure. Manager attestation and administration configuration remain outside the interactive MVP.
+Navigation, case data and owner work are scoped to the active demo identity and assigned systems. Full case details are visible to the submitting manager/sponsor and accepted subject; system owners see cases and decisions relevant to their owned systems. IGA administrators do not receive full case details solely by virtue of the admin persona, but can inspect operational status and event logs. Newly invited users enter through a case-specific simulated link and can view the resulting External User's status. The browser-only audit trail records workflow outcomes and relevant state changes with role-scoped visibility, and is retained across fixture resets within the session. It is not immutable, durable or authenticated evidence; production audit guarantees require server-side infrastructure. Manager attestation and administration configuration remain outside the interactive MVP.
 
 ## Source Documents
 

@@ -15,6 +15,7 @@ flowchart LR
   subgraph people[People and governance personas]
     ext[External user]
     int[Internal user]
+    manager[Manager (internal identity)]
     owner[System owner]
     igaAdmin[IGA Administrator]
   end
@@ -26,8 +27,9 @@ flowchart LR
     store[(Azure Table Storage)]
     evidence[(Immutable evidence store)]
   end
-  ext -->|Accept invitation and view assigned access| ui
-  int -->|View assigned access and status| ui
+  ext -->|Accept invitation, request manager change and view assigned access| ui
+  int -->|Request manager change and view assigned access and status| ui
+  manager -->|Approve proposed manager changes and provide required review attestation| ui
   igaAdmin -->|Configure, curate and retry eligible operations| ui
   ui -->|Authenticated API requests| api
   api -->|Queue and process work| worker
@@ -44,14 +46,15 @@ flowchart LR
 
 | Concept | Meaning in the target system |
 | --- | --- |
-| External user | A human identity linked to a Guest account. It may have a `managerIdentityId` relationship used only for manager attestation when an access review requires it; that relationship is not an onboarding prerequisite. The external user authenticates through their home identity provider; invitation delivery and notification providers require deployment design. |
+| External user | A human identity linked to an External User account. The external user authenticates through their home identity provider; invitation delivery and notification providers require deployment design. |
+| Manager relationship | A human identity may have a `managerIdentityId`. When onboarding creates a new subject identity, it initially links to the authenticated submitting internal user's identity; this does not gate onboarding. Existing identity relationships are not implicitly replaced. A self-requested change requires approval by the proposed, active, same-tenant internal Manager (M03). Manager attestation is required only when specified by an access review and must come from the current Manager (M05/AR02). |
 | Grant reason | A case or assignment that justifies a group or application-role membership. Multiple reasons can support the same effective membership; removing one reason must preserve the others. |
 
 ```mermaid
 flowchart TD
   human[Real human] --> identity[Human identity]
   identity -->|May link to| member[Member account]
-  identity -->|May also link to| guest[Guest account]
+  identity -->|May also link to| externalUser[External User account]
   identity -->|May hold| persona[Governance personas]
   owner[System Owner] -->|Approves system access roles| case
   case --> assignment
@@ -60,14 +63,14 @@ flowchart TD
   sp -->|Defines| appRole[application role / system role]
   assignment -->|Associated with human| identity
   assignment -->|Targets| member
-  assignment -->|or| guest
+  assignment -->|or| externalUser
   assignment -->|Grants| group
   assignment -->|May grant| appRole
 ```
 
 ### Seeded Examples
 
-| --- | --- | --- | --- |
+| System role | Governed system | Mapped groups | Status |
 | Finance analyst | Finance Suite | `grp-finance-read`, `grp-finance-reporting` | Validated |
 | Payroll administrator | Payroll System | `grp-payroll-admin` | Validated |
 | Vendor collaboration workspace | Vendor Workspace | `grp-vendor-workspace` | Draft |
@@ -109,7 +112,7 @@ flowchart TB
   lifecycle --> repo
   auth --> repo
   repo --> table
-  api --> evidence
+  repo --> evidence
   worker --> evidence
 ```
 
@@ -119,7 +122,7 @@ This is the proposed initial runtime direction, subject to deployment and securi
 
 | State | Purpose |
 | --- | --- |
-| Identity and authorization | Tenant-scoped identities, verified sessions, governance personas and ownership, with optional manager relationships for required access-review attestations. |
+| Identity and authorization | Tenant-scoped identities, verified sessions, governance personas and ownership, manager relationships and versions, and pending manager-change requests. |
 | Systems and approval policy | Enterprise applications, service principals, assigned owners, identities and approval routing. |
 | Onboarding cases, operations and outbox | Case state, selected roles, approvals, queued commands, operation status and workflow events. |
 | Source and directory records | Correlated identity records, invitations, groups, application roles, membership edges and authoritative-source references. |
@@ -146,6 +149,8 @@ Each action ID has a corresponding process flow in section 5. A row can include 
 | System owner | zbig governance | **P12:** Attest or revoke an assignment for an owned system (shared flow AR01). |
 | Internal user; External user | zbig portal and API | **P15:** View their scoped identity, requests, assignments and status (shared flow US01). |
 | System owner | zbig lifecycle API | **P16:** Submit lifecycle events, inspect event outcomes and retry failed events. |
+| Internal or external identity; proposed Manager | zbig identity governance | **P17:** Request a manager relationship change and route it to the proposed Manager for approval (shared process M03). |
+| Manager (current active internal identity matching `managerIdentityId`) | zbig access review | **P18:** Provide a separate manager attestation when required by the review (shared process M05/AR02). |
 
 ### Table 2: System-to-System Interactions
 
@@ -154,7 +159,7 @@ Each action ID has a corresponding process flow in section 5. A row can include 
 | Browser portal | zbig API | Authenticated requests for snapshots, configuration and commands; the API determines tenant and identity scope. |
 | zbig API | Azure Table Storage and immutable evidence store | Persists tenant-scoped governance, onboarding, directory, policy, operation and attributable evidence records. |
 | zbig API | Microsoft Entra and other providers | Uses capability-scoped connectors to provision, reconcile and verify approved changes. |
-| zbig internal-user workflow | Microsoft Entra and provider connectors | Creates and verifies the Member after all system-role decisions resolve, links it to the selected Guest's human identity, then disables the Guest, removes all permissions and verifies zero effective access. |
+| zbig internal-user workflow | Microsoft Entra and provider connectors | Creates and verifies the Member after all system-role decisions resolve, then invokes the [post-provisioning process](external_user_retirement.md) for identity association and any required External User retirement. |
 | Durable workers | Workflow services and Azure Table Storage | Process queued onboarding, lifecycle and governance work; persist state and outcomes. |
 | Provider connectors | Governed systems and evidence store | Process provider operations and record authoritative outcomes and evidence. |
 | Governance allocation | directory | Adds or removes grant reasons and reads membership back before marking directory-backed operations verified. |
@@ -205,11 +210,11 @@ flowchart TD
   E -->|Yes| G[Issue invitation and route system roles to assigned owners for independent decisions - P07]
   G --> H[Each assigned owner decides independently]
   G --> I[External user accepts - P06]
-  I --> J[Create Guest and link identity]
+  I --> J[Create External User and link identity]
   J --> K[Apply each approved system's roles independently]
   H --> K
   K --> L[Show case and access state]
-  L -->|Explicit cancellation| M[Remove case grant reasons and disable Guest]
+  L -->|Explicit cancellation| M[Remove case grant reasons and disable External User]
 ```
 
 ### P06: Accept External Invitation
@@ -219,7 +224,7 @@ flowchart TD
   A[External identity opens invitation] --> B[Enter required profile information]
   B --> C{Invitation and case valid?}
   C -->|No| D[Reject acceptance]
-  C -->|Yes| E[Accept invitation and create Guest]
+  C -->|Yes| E[Accept invitation and create External User]
   E --> F[Link External User identity]
   F --> G{System Owner decision for each system?}
   G -->|Approved| H[Apply and verify that system's roles]
@@ -254,7 +259,7 @@ Approver eligibility, independence, policy and case state are checked server-sid
 ```mermaid
 flowchart TD
   A[Internal user starts the request] --> B{Existing External User for this person?}
-  B -->|Yes| C[Select Guest from search; copy all available person details]
+  B -->|Yes| C[Select External User from search; copy all available person details]
   B -->|No| D[Enter name, surname, telephone number and external email]
   C --> E{Requester, identity, roles and uniqueness valid?}
   D --> E
@@ -266,24 +271,11 @@ flowchart TD
   J --> H
   I -->|Yes| K[Create Member with baseline groups and approved roles; omit rejected system roles]
   K --> L{Member creation and Entra read-back verified?}
-  L -->|No| M[Record failure; leave selected Guest unchanged]
-  L -->|Yes| N[Link Member to the request's human identity]
-  N --> O{Identity link valid and unique?}
-  O -->|Yes| P{Was an existing Guest selected?}
-  O -->|No or unknown| Q[Keep identity link unresolved for reconciliation]
-  Q --> P
-  P -->|No| R[Record identity outcome]
-  P -->|Yes| S[Disable Guest, revoke sessions, remove every permission, and read back]
-  S --> T{Guest disabled with zero effective permissions?}
-  T -->|Yes| R
-  T -->|No or unknown| U[Keep cleanup visible for reconciliation or retry]
-  U --> R
-  R --> V{Identity link and required Guest cleanup verified?}
-  V -->|Yes| W[Record completed request]
-  V -->|No| X[Keep request open for association reconciliation]
+  L -->|No| M[Record failure; leave selected External User unchanged]
+  L -->|Yes| N[Continue in the post-provisioning process]
 ```
 
-The Member account links to the request's human identity after verification. When a Guest was selected, the Guest and Member link to the same identity; they remain separate directory accounts. The Guest cleanup and identity link must both be verified before P08 is complete.
+The Member account links to the request's human identity after verification. When an External User was selected, the External User and Member link to the same identity; they remain separate directory accounts. See the [post-provisioning process](external_user_retirement.md) for identity-association and any required cleanup outcomes before P08 is complete.
 
 ### P12: Attest or Revoke an Assignment
 
@@ -291,7 +283,7 @@ Shared process flow: [AR01: Review, Attest or Revoke an Assignment](access_revie
 
 ### P14: Retry Failed Operation
 
-Shared process flow: [AR03: Monitor and Retry Failed Operation](access_review.md#ar03-monitor-and-retry-failed-operation).
+Operation outcomes and retry eligibility are surfaced through the administration worklist. Failed or unknown outcomes remain visible until reconciled or resolved.
 
 ### P15: View Work and Status
 
@@ -316,6 +308,14 @@ flowchart TD
 
 Lifecycle-event contracts must define authentication, schemas, payload limits, source authority, versioning, duplicate handling, and exception routing. Hybrid provisioning and Cloud Sync requirements depend on the deployment. These processes require approved joiner-mover-leaver policies, connector coverage, and recovery procedures before implementation.
 
+### P17: Maintain Manager Identity Association
+
+Shared process: [M03: Maintain Manager Identity Association](manager.md#m03-maintain-manager-identity-association). The relationship is not an onboarding prerequisite; onboarding initializes it when creating a new subject identity. Existing identities are not implicitly reassigned, and a requested change takes effect only after the proposed Manager approves.
+
+### P18: Attest in a Required Access Review
+
+Shared process: [M05: Attest in a Required Access Review](manager.md#m05-attest-in-a-required-access-review) and [AR02: Manager Attests a Managed Person's Assignment](access_review.md#ar02-manager-attests-a-managed-persons-assignment). The current Manager provides this separate attestation only when the review requires it; it does not replace the System Owner's decision.
+
 ## 6. Target Requirements and Open Decisions
 
 - **Authentication and authorization:** integrate an approved identity provider and enforce tenant-scoped RBAC/ABAC, ownership, approval independence, and policy checks on every backend command. Identity assurance, MFA requirements, break-glass access, and independent-approval rules require security approval.
@@ -327,5 +327,5 @@ Lifecycle-event contracts must define authentication, schemas, payload limits, s
 ## 7. Planning References
 
 - [System and role process](system_roles.md)
-- [Access review process](access_review.md): owner attestation, user status and assignment revocation flows.
+- [Access review process](access_review.md): owner attestation, manager attestation, user status and assignment revocation flows.
 - [External user process](external_user.md): business identity distinctions and intended process.

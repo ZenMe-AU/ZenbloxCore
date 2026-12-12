@@ -19,11 +19,12 @@ flowchart LR
     worker[Background worker]
     state[(Azure Table Storage and immutable evidence store)]
   end
-  internalUser -->|After identity creation and manager-linking, perform manager activities| portal
-  external -->|Accept invitation and use assigned access| portal
+  internalUser -->|Request a manager change or, after manager-linking, perform manager activities| portal
+  external -->|Accept invitation, request a manager change and use assigned access| portal
   owner -->|Decide system access and review owned-system assignments| portal
   portal -->|Authenticated snapshots and commands| api
   api -->|Create identity and set managerIdentityId from submitter| state
+  api -->|Record proposed manager changes and approval decisions| state
   api -->|Persist cases, requests, decisions and operations| state
   api -->|Queue provisioning and verification| worker
   worker --> state
@@ -37,17 +38,16 @@ The two internal-user arrows represent the same person at different stages. Mana
 
 | User | System | Description |
 | --- | --- | --- |
-| Manager of an existing identity | zbig identity governance | **M03:** Maintain or update the manager relationship through an authoritative source or approved identity-change process. |
-| Manager of an existing identity | zbig lifecycle | **M04:** Respond to validated lifecycle changes affecting identities linked to them. |
+| Internal or external identity | zbig identity governance | **M03:** Request a change to its own manager relationship; the proposed manager must approve before the change is applied. |
 | Manager of an existing identity | zbig access review | **M05:** Provide manager attestation when an access review requires it. |
 
 ### Table 2: System-to-System Interactions
 
 | System | System | Description |
 | --- | --- | --- |
-| zbig portal | zbig API | Sends authenticated onboarding and manager-activity commands; the API checks tenant, submitter identity and any current manager relationship required by the activity. |
-| zbig API | Onboarding case and authoritative identity source | Uses the authenticated submitter for onboarding; sets the new identity's manager reference at creation and resolves later relationship changes from the authoritative source. |
-| zbig API | Azure Table Storage and evidence store | Persists submitter identity, manager links and versions, requests, decisions, lifecycle events and attributable evidence. |
+| zbig portal | zbig API | Sends authenticated onboarding and manager-activity commands; the API checks tenant, acting identity and any current manager relationship required by the activity. |
+| zbig API | Manager-change approval workflow | Records a self-requested manager change and routes it to the proposed manager; applies it only after that manager approves. |
+| zbig API | Azure Table Storage and evidence store | Persists submitter identity, manager links and versions, pending manager-change requests, decisions, lifecycle events and attributable evidence. |
 | zbig onboarding and governance workflows | Provider connectors | Applies approved grants and reports verified or failed fulfillment outcomes. |
 
 ## 4. Process Flows
@@ -56,27 +56,22 @@ The two internal-user arrows represent the same person at different stages. Mana
 
 ```mermaid
 flowchart TD
-  A[Receive authoritative manager change or approved identity update] --> B[Resolve subject identity and proposed internal Manager identity]
-  B --> C{Source, tenant and identities valid?}
-  C -->|No| D[Reject or hold for reconciliation]
-  C -->|Yes| E[Update subject.managerIdentityId and relationship version]
-  E --> F[Record attributable evidence]
-  F --> G[Re-evaluate pending manager activities against current link]
+  A[Internal or external identity requests a change to its own manager] --> B[Resolve authenticated subject and proposed Manager identity]
+  B --> C{Subject scope and proposed Manager valid?}
+  C -->|No| D[Reject request]
+  C -->|Yes| E[Record pending request; keep current manager unchanged]
+  E --> F[Route approval task to proposed Manager]
+  F --> G{Proposed Manager approves?}
+  G -->|No| H[Reject request; retain current manager]
+  G -->|Yes| I[Recheck subject, proposed Manager and relationship version]
+  I --> J{Still valid and current?}
+  J -->|No| K[Reject as stale; retain current manager]
+  J -->|Yes| L[Apply managerIdentityId and increment relationship version]
+  L --> M[Record attributable evidence]
+  M --> N[Re-evaluate pending manager activities against current link]
 ```
 
-This process maintains the identity relationship, not the onboarding submitter or approval record. The subject's current `managerIdentityId` must refer to an active internal identity in the same tenant. A relationship change does not retroactively rewrite completed approvals or attestations and does not automatically remove grants; access changes use their own authorized workflows.
-
-### M04: Respond to Manager-Related Lifecycle Changes
-
-```mermaid
-flowchart TD
-  A[HR or approved identity lifecycle event changes a Manager association] --> B[Validate event and resolve old and new Manager identities]
-  B --> C{Change accepted?}
-  C -->|No| D[Hold ambiguous or invalid change]
-  C -->|Yes| E[Update managerIdentityId and relationship version through M03]
-  E --> F[Re-route pending manager activities to the current Manager]
-  F --> G[Keep completed decisions and access grants unchanged]
-```
+An internal or external identity may request a change only to its own manager relationship. The proposed `managerIdentityId` must identify a different, active internal identity in the same tenant. The current manager remains in effect while the request is pending and if the proposed manager rejects it. Only approval by the proposed Manager applies the change; the approval must be checked against the current relationship version so a stale request cannot overwrite a later change. A relationship change does not retroactively rewrite completed approvals or attestations and does not automatically remove grants; access changes use their own authorized workflows.
 
 ### M05: Attest in a Required Access Review
 
@@ -86,7 +81,7 @@ Shared process: [AR02: Manager Attests a Managed Person's Assignment](access_rev
 
 - A new onboarding submitter is not the subject's Manager before the subject identity exists. Do not require `managerIdentityId` to authorize onboarding; record `submittedByIdentityId` separately.
 - When onboarding creates a new subject identity, set `managerIdentityId` to the authenticated submitter's identity ID as part of identity creation. The submitter becomes Manager only after that link is persisted.
-- For an existing identity selected through a Guest account, do not replace its current Manager implicitly. Process any manager change through the authoritative relationship-update flow.
+- For an existing identity selected through an External User account, do not replace its current Manager implicitly. The identity can request a change through M03, and the proposed Manager must approve before it is applied.
 - Manager activities require a current, same-tenant relationship to an active internal identity. Recheck that relationship when authorizing manager-specific commands, including required access-review attestation.
 - Changes to the manager relationship do not retroactively alter onboarding approvals, completed attestations, or existing access grants. Pending manager activities use the current relationship; access removal requires its own authorized workflow.
 - Approval and identity-link evidence are distinct from provisioning outcomes. Provider write and read-back results remain separately visible.
@@ -97,4 +92,4 @@ Shared process: [AR02: Manager Attests a Managed Person's Assignment](access_rev
 - [Internal User process](internal_user.md)
 - [System Owner process](system_owner.md)
 - [Access review process](access_review.md)
-- [Documentation index](README.md)
+- [Documentation index](../README.md)

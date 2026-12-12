@@ -7,7 +7,7 @@ Fixture examples do not require request justifications or timeouts. Assignments 
 
 ## 1. Human Identity and Account Fixtures
 
-Each identity represents one real human. A human identity may link to one or more internal Member or external Guest accounts; governance personas belong to the human identity. `managerIdentityId` is optional where no manager relationship is established. For a newly accepted external invitation, the submitting internal user is recorded as the Guest's manager/sponsor; this relationship does not gate onboarding.
+Each identity represents one real human. A human identity may link to one or more internal Member or External User accounts; governance personas belong to the human identity. `managerIdentityId` is optional where no manager relationship is established. For a newly accepted external invitation, the submitting internal user is recorded as the External User's manager/sponsor; this relationship does not gate onboarding.
 
 ### Internal User Identity
 
@@ -44,7 +44,7 @@ Each identity represents one real human. A human identity may link to one or mor
   },
   "linkedAccounts": [
     {
-      "accountId": "guest-456",
+      "accountId": "external-user-456",
       "accountType": "ExternalUser",
       "status": "enabled",
       "linkedCaseId": "case-external-1",
@@ -111,7 +111,7 @@ Each identity represents one real human. A human identity may link to one or mor
 }
 ```
 
-### Guest-to-Member Identity Transition
+### External User-to-Member Identity Transition
 
 ```json
 {
@@ -121,7 +121,7 @@ Each identity represents one real human. A human identity may link to one or mor
   "beforeInternalUserCreation": {
     "linkedAccounts": [
       {
-        "accountId": "guest-programmer-1",
+        "accountId": "external-user-programmer-1",
         "accountType": "ExternalUser",
         "status": "enabled",
         "linkedCaseId": "case-programmer-1",
@@ -135,7 +135,7 @@ Each identity represents one real human. A human identity may link to one or mor
   },
   "expectedAfterInternalUserCreation": {
     "linkedAccounts": [
-      {"accountId": "guest-programmer-1", "accountType": "ExternalUser", "status": "disabled", "permissions": []},
+      {"accountId": "external-user-programmer-1", "accountType": "ExternalUser", "status": "disabled", "permissions": []},
       {
         "accountId": "member-programmer-1",
         "accountType": "InternalUser",
@@ -145,8 +145,8 @@ Each identity represents one real human. A human identity may link to one or mor
     ],
     "assertions": [
       "both accounts link to identity-programmer-1",
-      "Guest is disabled",
-      "Guest has zero effective permissions"
+      "External User is disabled",
+      "External User has zero effective permissions"
     ]
   }
 }
@@ -261,7 +261,7 @@ Each identity represents one real human. A human identity may link to one or mor
       "roles": ["Payroll Administrator"]
     }
   ],
-  "submitterApprovalTime": "2026-12-07T10:00:00Z",
+  "submittedAt": "2026-12-07T10:00:00Z",
   "invitationToken": "token-ext-001",
   "invitationDeliveryMethod": "email"
 }
@@ -273,7 +273,7 @@ Each identity represents one real human. A human identity may link to one or mor
 {
   "caseId": "case-external-1",
   "status": "accepted",
-  "guestId": "guest-456",
+  "externalUserId": "external-user-456",
   "linkedIdentityId": "identity-external-1",
   "acceptanceTime": "2026-12-07T14:30:00Z",
   "profileDetailsProvided": {
@@ -283,14 +283,14 @@ Each identity represents one real human. A human identity may link to one or mor
 }
 ```
 
-### Programmer Guest Case
+### Programmer External User Case
 
 ```json
 {
   "caseId": "case-programmer-1",
   "tenantId": "tenant-1",
   "identityId": "identity-programmer-1",
-  "guestAccountId": "guest-programmer-1",
+  "externalUserAccountId": "external-user-programmer-1",
   "status": "accepted",
   "grantReasons": [
     {"reason": "external-onboarding-case", "caseOrRequestId": "case-programmer-1"}
@@ -316,19 +316,19 @@ Each identity represents one real human. A human identity may link to one or mor
     "accountStatus": "enabled",
     "location": "Sydney"
   },
-  "selectedGuestAccountId": null,
+  "selectedExternalUserAccountId": null,
   "selectedSystemAccessRoles": [
     {
       "system": "system-finance",
       "roles": ["Finance Read-Only"]
     }
   ],
-  "submitterApprovalTime": "2026-12-07T10:00:00Z",
+  "submittedAt": "2026-12-07T10:00:00Z",
   "status": "pending-system-decisions"
 }
 ```
 
-### Existing Guest Internal User Request
+### Existing External User Internal User Request
 
 ```json
 {
@@ -337,7 +337,7 @@ Each identity represents one real human. A human identity may link to one or mor
   "tenantId": "tenant-1",
   "identityId": "identity-programmer-1",
   "submittedByIdentityId": "identity-submitter-1",
-  "selectedGuestAccountId": "guest-programmer-1",
+  "selectedExternalUserAccountId": "external-user-programmer-1",
   "selectedSystemAccessRoles": [
     {"system": "system-source-control", "roles": ["repository-contributor"]},
     {"system": "system-development-platform", "roles": ["development-environment-user"]}
@@ -403,7 +403,7 @@ Each identity represents one real human. A human identity may link to one or mor
   "assignmentId": "assign-002",
   "tenantId": "tenant-1",
   "identityId": "identity-external-1",
-  "userAccountId": "guest-456",
+  "userAccountId": "external-user-456",
   "governedSystem": "system-payroll",
   "grantReasons": [
     {
@@ -581,10 +581,10 @@ Each identity represents one real human. A human identity may link to one or mor
   "operationId": "op-grant-003",
   "operationType": "role-fulfillment",
   "targetSystem": "system-hr",
-  "targetAccountId": "guest-789",
+  "targetAccountId": "external-user-789",
   "attemptCount": 3,
   "maxRetries": 3,
-  "failureReason": "Guest not found in directory - may have been disabled",
+  "failureReason": "External User not found in directory - may have been disabled",
   "createdAt": "2026-12-07T10:00:00Z",
   "lastAttemptAt": "2026-12-07T13:00:00Z",
   "status": "failed-awaiting-reconciliation"
@@ -677,7 +677,7 @@ Each identity represents one real human. A human identity may link to one or mor
 ### Scenario 1: External User End-to-End (E01-E02-E04)
 
 1. The authenticated internal user in `case-external-1.submittedByIdentityId` submits the case with system roles
-2. External user accepts invitation → guest-456 created, identity-external-1 linked
+2. External user accepts invitation → external-user-456 created, identity-external-1 linked
 3. System owner approves system access
 4. Grants applied and verified
 5. Assignment remains active until explicitly revoked or cancelled
@@ -685,7 +685,7 @@ Each identity represents one real human. A human identity may link to one or mor
 **Key Fixtures:**
 
 - `case-external-1`
-- `identity-external-1`, `guest-456`
+- `identity-external-1`, `external-user-456`
 - `role-payroll-admin`
 - `assign-002`
 
@@ -705,17 +705,17 @@ Each identity represents one real human. A human identity may link to one or mor
 - `role-finance-analyst`
 - `assign-001`
 
-### Scenario 3: Existing Guest to Internal Member Identity Transition (I02)
+### Scenario 3: Existing External User to Internal Member Identity Transition (I02)
 
-1. The authenticated internal user in `req-programmer-internal-1.submittedByIdentityId` selects the existing Guest and requests an internal Member account
+1. The authenticated internal user in `req-programmer-internal-1.submittedByIdentityId` selects the existing External User and requests an internal Member account
 2. The Member account is created and linked to identity-programmer-1
-3. The Guest account is disabled and all direct, inherited, group and application-role permissions are removed
-4. Verify the Guest is disabled and has zero effective permissions; any unknown or unsupported cleanup remains incomplete
+3. The External User account is disabled and all direct, inherited, group and application-role permissions are removed
+4. Verify the External User is disabled and has zero effective permissions; any unknown or unsupported cleanup remains incomplete
 
 **Key Fixtures:**
 
 - `req-programmer-internal-1`
-- `identity-programmer-1`, `guest-programmer-1`, `member-programmer-1`
+- `identity-programmer-1`, `external-user-programmer-1`, `member-programmer-1`
 - `case-programmer-1`
 
 ### Scenario 4: Assignment Review with Owner and Manager Attestation (AR01-AR02)
@@ -747,7 +747,7 @@ Each identity represents one real human. A human identity may link to one or mor
 - `review-002`
 - `op-revoke-001`
 
-### Scenario 6: Failed Operation Retry (AR03)
+### Scenario 6: Failed Operation Retry
 
 1. Operation op-grant-002 fails with transient error
 2. Admin triggers retry
@@ -758,7 +758,7 @@ Each identity represents one real human. A human identity may link to one or mor
 - `op-grant-002` (initial failure)
 - Retry state
 
-### Scenario 7: Lifecycle Event Processing (I10)
+### Scenario 7: Lifecycle Event Processing
 
 1. HR system submits hire event for new employee
 2. Event processed → member created
@@ -771,22 +771,23 @@ Each identity represents one real human. A human identity may link to one or mor
 
 ### Scenario 8: Independent Owner Decision (Multiple System Owners)
 
-1. An internal or external request selects a system with multiple assigned owners
-2. The submitting internal user is also one of the affected system's owners
-3. Another assigned System Owner provides the independent system-role decision
-4. If no independent owner is assigned, keep the system's roles pending
+1. A constructed Finance onboarding request selects `system-finance`; it is not the seeded Payroll case `case-external-1`.
+2. The request is submitted by `identity-manager-1`, an assigned Finance System Owner, for the external subject `identity-external-1`.
+3. The other assigned owner, `identity-owner-1`, provides the independent system-role decision.
+4. If a request has no assigned owner independent from both submitter and subject, keep its system roles pending.
 
 **Key Fixtures:**
 
-- `case-external-1`
-- `identity-manager-1`, `identity-owner-1`
+- Constructed Finance onboarding request (not `case-external-1`)
+- `identity-manager-1` (submitter/owner), `identity-external-1` (subject), `identity-owner-1` (independent owner)
 - `system-finance` with both System Owners
+- A constructed owner assignment with no independent owner for the pending variant
 
 ## 15. Frontend Demo Seed Normalization
 
 The frontend demo uses a curated typed snapshot in `src/domain/fixtures.ts`; it does not parse these illustrative Markdown examples as runtime data. Some examples are intentionally incomplete or contain incompatible states.
 
-- `case-external-1` is seeded as accepted, with an approved Payroll decision, linked Guest account `guest-456`, active assignment `assign-002`, and a verified fulfillment operation. This makes its access state internally consistent. Pending invitation and approval-order cases are created independently in tests.
+- `case-external-1` is seeded as accepted, with an approved Payroll decision, linked External User account `external-user-456`, active assignment `assign-002`, and a verified fulfillment operation. This makes its access state internally consistent. Pending invitation and approval-order cases are created independently in tests.
 - The seeded Finance analyst uses the canonical role ID `role-finance-analyst` and its mapped groups. The separate `Finance Read-Only` wording in the internal-user request example is not introduced as another catalog role.
 - `assign-001` uses an imported grant reason because the internal-user request workflow is outside this MVP slice. Its review records the System Owner attestation while the required manager attestation remains outstanding; `identity-internal-1.managerIdentityId` points to `identity-submitter-1`.
 - The seeded `member-123` account includes baseline group `grp-all-staff` as well as the Finance role's mapped groups. Revoking `assign-001` removes only its Finance entitlements and preserves the baseline group.

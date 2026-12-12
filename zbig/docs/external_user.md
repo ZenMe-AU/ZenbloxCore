@@ -4,9 +4,9 @@
 
 ## 1. Purpose and Scope
 
-The identity provider, invitation delivery mechanism, provisioning permissions, and authoritative verification source are deployment-design decisions. No Internal User account is required or automatically created during external-user onboarding; this flow does not convert the Guest or create a Member. A separate request from an authenticated internal user can link a new Member to the same human identity as a selected Guest, then disable the Guest, remove all its permissions and verify zero effective access.
+The identity provider, invitation delivery mechanism, provisioning permissions, and authoritative verification source are deployment-design decisions. No Internal User account is required or automatically created during external-user onboarding; this flow does not convert the External User or create a Member. A separate request from an authenticated internal user attempts to link a new Member to the same human identity as a selected External User. Retirement may proceed after Member verification even if that identity association is unresolved; details are in the [post-provisioning process](external_user_retirement.md).
 
-A separate internal-user request may select an existing Guest to prefill person details. That request does not send an invitation; after all role decisions resolve and the Member is created and verified, both accounts are linked to the same human identity and the selected Guest is disabled and stripped of all permissions. This transition is not part of E01/E02 and does not change ordinary external-user onboarding.
+A separate internal-user request may select an existing External User to prefill person details. That request does not send an invitation. After all role decisions resolve and Member creation is verified, identity association is attempted and the selected External User can be retired independently under the [post-provisioning process](external_user_retirement.md). Both outcomes must be verified before the request completes. This transition is not part of E01/E02 and does not change ordinary external-user onboarding.
 
 ## 2. Business Context Diagram
 
@@ -23,6 +23,7 @@ flowchart LR
     directory[Entra directory]
     state[(Azure Table Storage and immutable evidence store)]
   end
+  internalUser -->|Submit external onboarding case and invitation| portal
   external -->|Accept invitation and view assigned access| portal
   owner -->|Decide system access for owned systems| portal
   igaAdmin -->|Retry eligible operations| portal
@@ -43,10 +44,11 @@ Each action ID has a matching process flow in section 4.
 
 | User | System | Description |
 | --- | --- | --- |
+| Internal user | zbig onboarding | **E01:** Submit an external onboarding case and invite the external user. |
 | External user | zbig onboarding | **E02:** Accept the invitation and provide profile details. |
 | System owner | zbig onboarding approvals | **E04:** Independently approve or reject system access roles for an owned system. |
 | System owner | zbig governance | **E09:** Attest or revoke an external-user assignment for an owned system (shared flow AR01). |
-| IGA Administrator | zbig administration and governance | **E11:** Monitor or retry eligible failed operations (shared flow AR03). |
+| IGA Administrator | zbig administration and governance | **E11:** Monitor or retry eligible failed operations. |
 
 ### Table 2: System-to-System Interactions
 
@@ -61,6 +63,24 @@ Provider coverage, invitation delivery, read-back guarantees, and evidence reten
 
 ## 4. Process Flows
 
+### E01: Invite an External User
+
+```mermaid
+flowchart TD
+  A[Authenticated internal user starts an external onboarding case] --> B[Enter external contact details and purpose, and select system roles]
+  B --> C{Server validates case, scope and roles?}
+  C -->|No| D[Reject or correct case]
+  C -->|Yes| E{Invitation operation succeeds?}
+  E -->|No| F[Record failure; correct or retry]
+  E -->|Yes| G[Issue invitation and route roles to assigned System Owners]
+  G --> H[External user accepts invitation - E02]
+  G --> I[Independent owners decide each system's roles - E04]
+  H --> J[Show case and access status]
+  I --> J
+```
+
+Invitation acceptance and owner decisions can occur in either order. Each system's approved roles are fulfilled only after the invitation is accepted; pending or rejected roles are not granted. The fixture uses a simulated invitation and does not send email or invoke a real provider. Invitation delivery and recovery remain deployment-design decisions.
+
 ### E02: Accept Invitation
 
 ```mermaid
@@ -68,8 +88,8 @@ flowchart TD
   A[External identity opens invitation] --> B[Enter first name, surname and telephone number]
   B --> C{Invitation and case valid?}
   C -->|No| D[Reject acceptance]
-  C -->|Yes| E[Accept invitation and create Guest]
-  E --> F[Link External User identity to the Guest]
+  C -->|Yes| E[Accept invitation and create External User]
+  E --> F[Link External User identity to the External User]
   F --> G{System Owner decision available for each system?}
   G -->|Approved| H[Apply and verify that system's roles]
   G -->|Pending| I[Keep that system's roles pending]
@@ -103,7 +123,7 @@ Shared process flow: [AR01: Review, Attest or Revoke an Assignment](access_revie
 
 ### E11: Monitor and Retry Failed Governance Operation
 
-Shared process flow: [AR03: Monitor and Retry Failed Operation](access_review.md#ar03-monitor-and-retry-failed-operation).
+The administration worklist shows operation outcomes and enables retry only when the operation remains eligible. Failed or unknown outcomes remain visible until reconciled or resolved.
 
 ## 5. Controls and Limitations
 
@@ -114,5 +134,5 @@ Shared process flow: [AR03: Monitor and Retry Failed Operation](access_review.md
 
 - [Target system architecture](target_system_architecture.md)
 - [Access review process](access_review.md)
-- [Documentation index](README.md)
+- [Documentation index](../README.md)
 - [Target system architecture](target_system_architecture.md)

@@ -2,23 +2,27 @@
 
 > **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
-This folder contains the target-process and fixture specifications for zbig.
+The `docs/` folder contains the target-process and fixture specifications for zbig.
 
 ## Source of Truth
 
-- [Target architecture](target_system_architecture.md) defines the planned runtime, process identifiers Pxx, and architecture requirements.
-- [System and role model](system_roles.md) defines systems, role mappings, and shared role workflows.
-- Shared processes are authoritative in [access review](access_review.md) and [user self-service](user_self_service.md).
+- [Target architecture](docs/target_system_architecture.md) defines the planned runtime, process identifiers Pxx, and architecture requirements.
+- [System and role model](docs/system_roles.md) defines systems, role mappings, and shared role workflows.
+- Shared processes are authoritative in [access review](docs/access_review.md) and [user self-service](docs/user_self_service.md).
 - Persona documents define the persona-specific entry points and limitations.
-- [Test fixtures](test-fixtures.md) provides example data and happy-path scenarios; it does not establish additional rules.
+- [Test fixtures](docs/test-fixtures.md) provides example data and happy-path scenarios; it does not establish additional rules.
 
 ## Persona Processes
 
-- [External user](external_user.md)
-- [Internal user](internal_user.md)
-- [Manager](manager.md)
-- [System owner](system_owner.md)
-- [IGA administrator](iga_administrator.md)
+- [External user](docs/external_user.md)
+- [Internal user](docs/internal_user.md)
+- [Manager](docs/manager.md)
+- [System owner](docs/system_owner.md)
+- [IGA administrator](docs/iga_administrator.md)
+
+## Additional Processes
+
+- [Member association and selected External User retirement](docs/external_user_retirement.md)
 
 ## Frontend Demo
 
@@ -40,7 +44,7 @@ The browser test uses Playwright Chromium. Install it once with `pnpm exec playw
 
 Use the persona selector to switch among the seeded internal users, external user, system owners and IGA administrator. The overview includes the selected identity's personal status. Navigation and records are scoped to the selected identity: internal users can create and inspect their submitted cases, system owners can decide and review work for their assigned systems, and administrators can monitor cases and operations. An administrator does not receive owner decision or review powers without ownership. External users see their own status and cannot create cases or open owner work queues.
 
-After creating a case, open its case-specific simulated invitation link in the same tab. The invitee enters their profile and can then open their new Guest's personal status. The link is a demo convenience, not an authenticated invitation or secure token, and no email is sent. Simulation data is stored per tab, so opening the link in a different tab or browser may not share subsequent changes. Approved and accepted cases create simulated fulfillment operations; assigned owners and administrators can exercise the operation controls.
+After creating a case, open its case-specific simulated invitation link in the same tab. The invitee enters their profile and can then open their new External User's personal status. The link is a demo convenience, not an authenticated invitation or secure token, and no email is sent. Simulation data is stored per tab, so opening the link in a different tab or browser may not share subsequent changes. Approved and accepted cases create simulated fulfillment operations; assigned owners and administrators can exercise the operation controls.
 
 The Audit trail records workflow attempts and their outcomes, actors, affected records and relevant simulated state changes. Administrators can see all events; other users see their own activity and relevant case activity, while owners can also see events for their assigned systems. System-specific details are filtered for owners, and review details are restricted to owners and administrators. Navigation and theme changes are not logged. The trail is retained when the fixture is reset and survives reloads in the same tab; a malformed stored snapshot may be unrecoverable.
 
