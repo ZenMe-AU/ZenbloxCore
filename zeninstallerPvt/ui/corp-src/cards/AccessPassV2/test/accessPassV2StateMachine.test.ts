@@ -9,64 +9,41 @@ import { canTransition, createInitialState, getBaseCardContext, reducer } from "
 const loading = () => reducer(createInitialState("identity-1"), {
   type: "sync-prerequisites", identityKey: "identity-1", unmet: [],
 });
-const ready = () => reducer(reducer(loading(), { type: "membership-checked", membership: "non-member" }), {
-  type: "checked", error: null, consentRequired: false,
-});
+const complete = () => reducer(loading(), { type: "resolved", lifecycle: "complete" });
 
 describe("AccessPassV2 card state machine", () => {
-  it("auto-completes verified internal privileged membership before or after users load", () => {
-    const verified = reducer(loading(), { type: "membership-checked", membership: "member" });
-    expect(getBaseCardContext(verified).done).toBe(false);
-    const loaded = reducer(verified, { type: "checked", error: null, consentRequired: false });
-    expect(loaded.lifecycle).toBe("complete");
-    expect(getBaseCardContext(loaded).done).toBe(true);
-    expect(reducer(ready(), { type: "membership-checked", membership: "member" }).lifecycle).toBe("complete");
+  it("applies resolved lifecycles and marks only complete as done", () => {
+    expect(getBaseCardContext(loading()).done).toBe(false);
+    expect(getBaseCardContext(complete())).toMatchObject({ lifecycle: "complete", done: true });
+    for (const lifecycle of ["ready", "error", "loading"] as const) {
+      const state = reducer(complete(), { type: "resolved", lifecycle });
+      expect(state.lifecycle).toBe(lifecycle);
+      expect(getBaseCardContext(state).done).toBe(false);
+    }
   });
 
-  it.each(["checking", "non-member", "external", "error"] as const)("does not complete with %s membership", (membership) => {
-    const state = reducer(ready(), { type: "membership-checked", membership });
-    expect(canTransition(state, "complete")).toBe(false);
-    expect(getBaseCardContext(state).done).toBe(false);
-  });
-
-  it("drops completion while access is rechecked and restores it only after verification", () => {
-    let state = reducer(ready(), { type: "membership-checked", membership: "member" });
-    state = reducer(state, { type: "membership-checked", membership: "checking" });
-    expect(getBaseCardContext(state).done).toBe(false);
-    state = reducer(state, { type: "membership-checked", membership: "non-member" });
-    expect(getBaseCardContext(state).done).toBe(false);
-    state = reducer(state, { type: "membership-checked", membership: "member" });
-    expect(state.lifecycle).toBe("complete");
-    expect(getBaseCardContext(state).stateMachine.currentState).toBe("complete");
-  });
-
-  it("resets prerequisite checks and membership when the identity changes", () => {
-    const state = reducer(ready(), { type: "membership-checked", membership: "member" });
-    const changed = reducer(state, { type: "sync-prerequisites", identityKey: "identity-2", unmet: [] });
-    expect(changed.lifecycle).toBe("loading");
-    expect(changed.privateContext.membership).toBe("checking");
-    expect(getBaseCardContext(changed).done).toBe(false);
-    const unmet = ["azure_login_v2"] as const;
-    const blocked = reducer(state, { type: "sync-prerequisites", identityKey: null, unmet: [...unmet] });
-    expect(getBaseCardContext(blocked)).toMatchObject({ lifecycle: "blocked", done: false, unmetCardPrerequisites: unmet });
+  it("ignores resolved lifecycles the graph or prerequisites do not allow", () => {
+    const blocked = createInitialState(null);
     expect(canTransition(blocked, "complete")).toBe(false);
+    expect(reducer(blocked, { type: "resolved", lifecycle: "complete" })).toBe(blocked);
+    const unmet = reducer(loading(), { type: "sync-prerequisites", identityKey: "identity-1", unmet: ["azure_login_v2"] });
+    expect(unmet.lifecycle).toBe("blocked");
+    expect(reducer(unmet, { type: "resolved", lifecycle: "ready" })).toBe(unmet);
+  });
+
+  it("resets to loading when the identity changes and blocks when signed out", () => {
+    const paged = reducer(complete(), { type: "page", page: 2, totalPages: 3 });
+    const changed = reducer(paged, { type: "sync-prerequisites", identityKey: "identity-2", unmet: [] });
+    expect(changed.lifecycle).toBe("loading");
+    expect(changed.privateContext).toMatchObject({ identityKey: "identity-2", currentPage: 1 });
+    const unmet = ["azure_login_v2"] as const;
+    const blocked = reducer(complete(), { type: "sync-prerequisites", identityKey: null, unmet: [...unmet] });
+    expect(getBaseCardContext(blocked)).toMatchObject({ lifecycle: "blocked", done: false, unmetCardPrerequisites: unmet });
     expect(blocked.baseCardContext.unmetCardPrerequisites).not.toBe(unmet);
   });
 
-  it("keeps verified completion separate from user lookup failures and recovery", () => {
-    const failed = reducer(ready(), { type: "checked", error: "Could not load users", consentRequired: false });
-    expect(failed.lifecycle).toBe("error");
-    const verified = reducer(failed, { type: "membership-checked", membership: "member" });
-    expect(verified.lifecycle).toBe("complete");
-    expect(verified.privateContext.usersError).toBe("Could not load users");
-    const revoked = reducer(verified, { type: "membership-checked", membership: "non-member" });
-    expect(revoked.lifecycle).toBe("error");
-    expect(reducer(revoked, { type: "checked", error: null, consentRequired: false }).lifecycle).toBe("ready");
-  });
-
   it("clamps pagination without changing the card lifecycle", () => {
-    const complete = reducer(ready(), { type: "membership-checked", membership: "member" });
-    const state = reducer(complete, { type: "page", page: 99, totalPages: 2 });
+    const state = reducer(complete(), { type: "page", page: 99, totalPages: 2 });
     expect(state.privateContext).toMatchObject({ currentPage: 2, pageInput: "2" });
     expect(state.lifecycle).toBe("complete");
     expect(() => reducer(state, { type: "page", page: NaN, totalPages: 2 })).toThrow("valid page");

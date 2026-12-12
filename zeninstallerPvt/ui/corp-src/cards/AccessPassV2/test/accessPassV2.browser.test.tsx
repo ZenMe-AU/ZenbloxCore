@@ -127,14 +127,14 @@ describe("AccessPassV2 UI", () => {
   });
 
   it("collapses user accounts when membership becomes complete", async () => {
-    const membership = deferred<boolean>();
-    mocks.isSignedInUserInAccessPassGroup.mockReturnValueOnce(membership.promise);
+    mocks.isSignedInUserInAccessPassGroup.mockResolvedValueOnce(false);
     const store = createAppContext();
     login(store);
     await render(store, "dark", false);
+    await expect.poll(() => store.getSnapshot().cards.access_pass_v2?.currentBaseCardStatus).toBe("ready");
     const heading = page.getByRole("button", { name: "User accounts", exact: true });
     expect(heading.element().getAttribute("aria-expanded")).toBe("true");
-    membership.resolve(true);
+    await userEvent.click(page.getByRole("button", { name: "Refresh" }));
     await expect.poll(() => store.getSnapshot().cards.access_pass_v2?.currentBaseCardStatus).toBe("complete");
     expect(heading.element().getAttribute("aria-expanded")).toBe("false");
   });
@@ -310,7 +310,7 @@ describe("AccessPassV2 UI", () => {
     login(store);
     await render(store);
     await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
-    await expect.poll(() => container.textContent).toContain("Only internal PrivilegedAccounts members can complete this card.");
+    await expect.poll(() => container.querySelector('[data-issue="notMember"]')).not.toBeNull();
     expect(container.textContent).not.toContain("Grant Consent");
     await userEvent.click(page.getByRole("button", { name: "Access Pass", exact: true }));
     await userEvent.click(page.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID." }));
@@ -326,7 +326,7 @@ describe("AccessPassV2 UI", () => {
     login(store);
     container.style.width = "320px";
     await render(store);
-    await expect.poll(() => container.textContent).toContain("Could not verify user access");
+    await expect.poll(() => container.querySelector('[data-issue="consent"]')).not.toBeNull();
     const retry = page.getByRole("button", { name: "Refresh" }).element();
     const bounds = container.getBoundingClientRect();
     for (const action of [retry]) {
@@ -345,11 +345,11 @@ describe("AccessPassV2 UI", () => {
     const store = createAppContext();
     login(store);
     await render(store);
-    await expect.poll(() => container.textContent).toContain("cannot read user accounts");
+    await expect.poll(() => container.querySelector('#access-pass-v2-prerequisites [data-issue="role"]')).not.toBeNull();
+    expect(page.getByRole("alert").all()).toHaveLength(1);
     expect(container.textContent).not.toContain("Authorization_RequestDenied");
     expect(page.getByRole("button", { name: "Collapse prerequisites" }).element().getAttribute("aria-expanded")).toBe("true");
     expect(page.getByRole("button", { name: "View results" }).element().getAttribute("aria-expanded")).toBe("false");
-    expect(container.querySelector("#access-pass-v2-prerequisites")?.textContent).toContain("cannot read user accounts");
     expect(page.getByRole("button", { name: "Refresh" }).all()).toHaveLength(1);
     const refresh = page.getByRole("button", { name: "Refresh" }).element();
     expect(refresh.querySelector('[data-testid="RefreshIcon"]')).not.toBeNull();
@@ -359,7 +359,7 @@ describe("AccessPassV2 UI", () => {
     mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(true);
     await userEvent.click(page.getByRole("button", { name: "Refresh" }));
     await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
-    expect(container.textContent).not.toContain("cannot read user accounts");
+    expect(container.querySelector("[data-issue]")).toBeNull();
     await expect.poll(() => page.getByRole("button", { name: "Collapse results" }).element().getAttribute("aria-expanded")).toBe("true");
     await userEvent.click(page.getByRole("button", { name: "Collapse results" }));
     expect(page.getByRole("button", { name: "View results" }).element().getAttribute("aria-expanded")).toBe("false");
@@ -400,7 +400,7 @@ describe("AccessPassV2 UI", () => {
     const store = createAppContext();
     login(store);
     await render(store);
-    await expect.poll(() => container.textContent).toContain("Only internal PrivilegedAccounts members can complete this card.");
+    await expect.poll(() => container.querySelector('[data-issue="notMember"]')).not.toBeNull();
     await expect.poll(() => container.querySelectorAll("tbody tr").length).toBe(1);
     await userEvent.click(page.getByRole("button", { name: "Access Pass", exact: true }));
     await userEvent.click(page.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID." }));
@@ -414,11 +414,11 @@ describe("AccessPassV2 UI", () => {
     const store = createAppContext();
     login(store);
     await render(store);
-    await expect.poll(() => container.textContent).toContain("Could not verify user access");
+    await expect.poll(() => container.querySelector('[data-issue="failed"]')).not.toBeNull();
     expect(store.getSnapshot().cards.access_pass_v2?.currentBaseCardStatus).not.toBe("complete");
     await userEvent.click(page.getByRole("button", { name: "Refresh" }));
     await expect.poll(() => store.getSnapshot().cards.access_pass_v2?.currentBaseCardStatus).toBe("complete");
-    expect(container.textContent).not.toContain("Could not verify user access");
+    expect(container.querySelector("[data-issue]")).toBeNull();
     await expect.poll(() => store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "complete" });
   });
 
@@ -524,13 +524,14 @@ describe("AccessPassV2 UI", () => {
     await expect.poll(() => mocks.resetUserPassword.mock.calls.length).toBe(1);
     mocks.listAccessPassUsers.mockRejectedValueOnce(new Error("User lookup failed"));
     await userEvent.click(page.getByRole("button", { name: "Refresh" }));
-    await expect.poll(() => container.textContent).toContain("User lookup failed");
+    await expect.poll(() => container.querySelector('[data-issue="failed"]')).not.toBeNull();
+    expect(container.textContent).not.toContain("User lookup failed");
     expect(container.querySelectorAll("tbody tr")).toHaveLength(0);
     reset.resolve(undefined);
     await expect.poll(() => mocks.createTemporaryAccessPassForUser.mock.calls.length).toBe(1);
     await userEvent.click(page.getByRole("button", { name: "Refresh" }));
     await expect.poll(() => container.textContent).toContain("New Temporary Access Pass:");
-    expect(container.textContent).not.toContain("User lookup failed");
+    expect(container.querySelector("[data-issue]")).toBeNull();
     expect(mocks.resetUserPassword).toHaveBeenCalledTimes(1);
     expect(store.getSnapshot().cards.access_pass_v2?.currentStatus).toBe("complete");
   });
@@ -546,8 +547,8 @@ describe("AccessPassV2 UI", () => {
     const action = page.getByRole("button", { name: "Access Pass", exact: true });
     expect(action.element().hasAttribute("disabled")).toBe(true);
     check.reject(new Error("403 /policies/authenticationMethodsPolicy: Access denied"));
-    const warning = "not authorized to read the authentication-methods policy";
-    await expect.poll(() => container.querySelector("#access-pass-v2-prerequisites")?.textContent).toContain(warning);
+    await expect.poll(() => container.querySelector('#access-pass-v2-prerequisites [data-issue="role"]')).not.toBeNull();
+    const warning = container.querySelector("[data-issue]")!.textContent!;
     expect(page.getByRole("button", { name: "Collapse prerequisites" }).element().getAttribute("aria-expanded")).toBe("true");
     expect(action.element().hasAttribute("disabled")).toBe(true);
     expect(container.querySelector("#card-title-access_pass_v2")?.textContent).not.toContain(warning);
@@ -558,7 +559,7 @@ describe("AccessPassV2 UI", () => {
     expect(mocks.resetUserPassword).not.toHaveBeenCalled();
     await userEvent.click(page.getByRole("button", { name: "Refresh", exact: true }));
     await expect.poll(() => action.element().hasAttribute("disabled")).toBe(false);
-    expect(container.textContent).not.toContain(warning);
+    expect(container.querySelector("[data-issue]")).toBeNull();
     expect(store.getSnapshot().cards.access_pass_v2).toEqual(cardBefore);
   });
 });

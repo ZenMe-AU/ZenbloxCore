@@ -163,7 +163,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
           if (!consentRedirect || msal.getAllAccounts().length === 0) throw error;
           console.error("Azure consent redirect failed:", error);
           if (redirectKind === "tenant") sessionStorage.removeItem(SESSION_KEY);
-          if (!cancelled) setConsentRequestError("Microsoft couldn't complete the consent request. You can try again.");
+          if (!cancelled) setConsentRequestError("The consent request was rejected after you selected a tenant.");
           result = null;
         } finally {
           if (consentRedirect) sessionStorage.removeItem(CONSENT_REDIRECT_KEY);
