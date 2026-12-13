@@ -35,6 +35,7 @@ export const AWS_SECRET_KEYS = ["AWS_CLIENT_SECRET"];
 const VARIABLE_DISPLAY_NAMES: Record<string, string> = {
   NAME: "COMPANY_SHORT_CODE",
   DNS: "DNS Domain",
+  AZURE_LOCATION: "Location",
   VITE_GITHUB_CLIENT_ID: "OAuth App Client ID",
   VITE_AZURE_CLIENT_ID: "ZenInstaller Private App Client ID",
   SITE_STORAGE_ACCOUNT: "Site Storage Account",
