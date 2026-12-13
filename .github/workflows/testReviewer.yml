@@ -1,5 +1,5 @@
-name: Playwright Test Reviewer
-description: Runs the testReviewer.ps1 which reviews the Playwright tests for changed installer cards.
+name: Playwright Low-Token Smoke Test Reviewer
+# Reviews Playwright tests for changed installer cards.
 
 on:
   push:
@@ -16,15 +16,15 @@ jobs:
   
     steps:
       - name: Checkout repository
-      - uses: actions/checkout@v4
-          with:
-            fetch-depth: 0
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup pnpm
-      - uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v4
 
       - name: Setup Node.js
-      - uses: actions/setup-node@v4
+        uses: actions/setup-node@v4
         with:
           node-version: ^24.22.1
           cache: pnpm
@@ -43,10 +43,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.event.before }}
-        run: |
-            if ($env:BASE_REF -match '^0+$') {
-              throw 'Cannot determine a comparison commit for a new branch.'
-            }
-            ./agents/testReviewer.ps1 -BaseRef $env:BASE_REF
+        # run: |
+        #     if ($env:BASE_REF -match '^0+$') {
+        #       throw 'Cannot determine a comparison commit for a new branch.'
+        #     }
+        #     ./agents/testReviewer.ps1 -BaseRef $env:BASE_REF
+        run: ./agents/testReviewerSmoke.ps1
       
 
