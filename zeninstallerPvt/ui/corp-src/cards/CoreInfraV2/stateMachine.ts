@@ -4,7 +4,6 @@
  */
 
 import type { AppContextCardId } from "../../appContext";
-import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
 import type {
   Lifecycle as BaseCardLifecycle,
   BaseCardContext,
@@ -141,22 +140,20 @@ const mainLine: readonly Lifecycle[] = ["blocked", "checking", "verifying", "per
 // What only this card decides. The lifecycle isn't stored: it is derived from this and from what the queries and the run report.
 export type State = {
   firstCheckDone: boolean; // The first checks since the card was last blocked have finished.
-  location: string; // One region for every part.
+  runLocation: string | null; // Kept until Start over.
   editingName: string | null; // The resource row whose name is open for editing: a draft until confirmed or undone.
-  editingLocation: boolean;
   autoSaveFailed: boolean; // The last run's results couldn't be saved to GitHub on their own.
 };
 
 export type Event =
   | { type: "first-check-finished" }
   | { type: "blocked" }
-  | { type: "location-changed"; location: string }
   | { type: "name-editing-changed"; rowKey: string | null }
-  | { type: "location-editing-changed"; editing: boolean }
-  | { type: "run-started" }
+  | { type: "run-started"; location: string }
+  | { type: "run-reset" }
   | { type: "auto-save-failed" };
 
-export const initialState: State = { firstCheckDone: false, location: DEFAULT_AZURE_LOCATION, editingName: null, editingLocation: false, autoSaveFailed: false };
+export const initialState: State = { firstCheckDone: false, runLocation: null, editingName: null, autoSaveFailed: false };
 
 export function reducer(state: State, event: Event): State {
   switch (event.type) {
@@ -164,14 +161,12 @@ export function reducer(state: State, event: Event): State {
       return state.firstCheckDone ? state : { ...state, firstCheckDone: true };
     case "blocked":
       return state.firstCheckDone ? { ...state, firstCheckDone: false } : state;
-    case "location-changed":
-      return state.location === event.location ? state : { ...state, location: event.location };
     case "name-editing-changed":
       return state.editingName === event.rowKey ? state : { ...state, editingName: event.rowKey };
-    case "location-editing-changed":
-      return state.editingLocation === event.editing ? state : { ...state, editingLocation: event.editing };
     case "run-started":
-      return state.autoSaveFailed ? { ...state, autoSaveFailed: false } : state;
+      return { ...state, runLocation: event.location, autoSaveFailed: false };
+    case "run-reset":
+      return state.runLocation === null ? state : { ...state, runLocation: null };
     case "auto-save-failed":
       return state.autoSaveFailed ? state : { ...state, autoSaveFailed: true };
     default:
@@ -196,6 +191,7 @@ export type StatusInput = {
   missingSettings: readonly string[];
   nameProblem: string | null; // A name Azure would reject.
   nameChecking: boolean; // A confirmed name is being checked against Azure.
+  locationChecking: boolean; // The suggested region is still loading.
   setupMissing: boolean; // A saved setup lost some of its resources, roles or the identities they are granted to.
   runFinished: boolean; // Every task of a run started here completed.
   verifying: boolean; // GitHub holds a setup's results, not ones a run here just made, and Azure is being asked for them.
@@ -229,8 +225,8 @@ export function deriveStatus(state: State, input: StatusInput): Status {
   const unsettled: [string, boolean] | null = input.missingSettings.length > 0 ? ["Set the GitHub settings first", false]
     : input.nameChecking ? ["Checking a resource name", true]
     : checking ? [checking, true]
-    : state.editingName || state.editingLocation ? ["Confirm or undo the open edit first", false]
-    : !state.location.trim() ? ["Choose a region first", false]
+    : state.editingName ? ["Confirm or undo the open edit first", false]
+    : input.locationChecking ? ["Checking the Azure region", true]
     : input.nameProblem ? ["Fix the resource name first", false] : null;
   // Saving them by hand afterwards is what done reads, so it completes the card.
   const saveError = input.runFinished && state.autoSaveFailed && !input.done ? "Couldn't save the results to GitHub — save them below" : null;

@@ -1,0 +1,41 @@
+/**
+ * @license SPDX-FileCopyrightText: © 2026 Zenme Pty Ltd <info@zenme.com.au>
+ * @license SPDX-License-Identifier: MIT
+ */
+
+import { afterEach, expect, it, vi } from "vitest";
+import type { AccountInfo } from "@azure/msal-browser";
+import { getResourceGroupLocation, listServiceLocations } from "../api";
+
+vi.mock("../../../auth/msal", () => ({ getToken: async () => "token" }));
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("reads a group's region, null only when there is no such group", async () => {
+  const read = (status: number, body: unknown) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
+    return getResourceGroupLocation({ tenantId: "t" } as AccountInfo, "sub", "group");
+  };
+  await expect(read(200, { location: "uksouth" })).resolves.toBe("uksouth");
+  await expect(read(404, {})).resolves.toBeNull();
+  await expect(read(403, {})).rejects.toThrow("403");
+});
+
+const answer = (body: unknown) => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(JSON.stringify(body), { status: 200 }));
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+};
+const account = { tenantId: "t" } as AccountInfo;
+
+it("reads a resource type's regions by name, whatever its case", async () => {
+  answer({ resourceTypes: [{ resourceType: "signalR", locations: ["UK South"] }, { resourceType: "webpubsub", locations: ["Australia East", "East US 2"] }] });
+  await expect(listServiceLocations(account, "s", { resourceType: "Microsoft.SignalRService/webPubSub" })).resolves.toEqual(["australiaeast", "eastus2"]);
+  await expect(listServiceLocations(account, "s", { resourceType: "Microsoft.SignalRService/other" })).resolves.toEqual([]);
+});
+
+it("asks App Service for a plan SKU's regions", async () => {
+  const fetch = answer({ value: [{ name: "Japan East" }] });
+  await expect(listServiceLocations(account, "s", { appServiceSku: "FlexConsumption" })).resolves.toEqual(["japaneast"]);
+  expect(fetch.mock.calls[0][0]).toContain("/subscriptions/s/providers/Microsoft.Web/geoRegions?sku=FlexConsumption&");
+});
