@@ -191,11 +191,15 @@ function CardContentMain({ baseCardContext, privateContext, appStore }: UseAcces
   );
 }
 
+function OpenEntraUsersButton() {
+  return <ViewLink href={getEntraUsersUrl()} label="Open Entra users list" />;
+}
+
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = useAccessPassV2(appCtx);
   return (
     <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} privateContext={card.privateContext} blockedIntro={<Intro />}
-      action={<ViewLink href={getEntraUsersUrl()} label="Open Entra users list" />}>
+      ribbonButtonsPanel={<OpenEntraUsersButton />}>
       <CardContentMain {...card} appStore={appCtx} />
     </BaseCard>
   );

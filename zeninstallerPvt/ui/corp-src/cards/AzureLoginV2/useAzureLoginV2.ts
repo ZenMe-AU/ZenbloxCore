@@ -172,6 +172,8 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
 
         const savedTenant = cleanTenantId(sessionStorage.getItem(SESSION_KEY));
 
+        // Azure Login's consent standard omits authority prechecks; the target requires advance
+        // notice and user initiation. This restoration path still needs that refactor.
         // Probe for an ARM token so the pending-consent redirect fires here rather than
         // surfacing later as an unexplained failure in whichever card reads ARM first.
         const tryConfirmArm = async (acc: AzureAccount, tenant: string | undefined) => {
@@ -291,6 +293,8 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
         }
       }
 
+      // Azure Login's consent standard omits authority prechecks; see TECHNICAL_DESIGN.md
+      // for the advance notice and recovery required by the refactor.
       // No cached token for this tenant → redirect for consent
       sessionStorage.setItem(SESSION_KEY, tid);
       try {
@@ -333,6 +337,8 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
             sessionStorage.setItem(SESSION_KEY, tid);
             sessionStorage.setItem(CONSENT_REDIRECT_KEY, "tenant");
             savedTenant = true;
+            // Azure Login's consent standard omits authority prechecks; see TECHNICAL_DESIGN.md
+            // for the advance notice and recovery required by the refactor.
             await msal.loginRedirect({
               account,
               authority: `https://login.microsoftonline.com/${tid}`,
@@ -356,6 +362,8 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
         (async () => {
           const msal = await getMsal();
           if (!msal) return;
+          // Azure Login's consent standard omits authority prechecks; see TECHNICAL_DESIGN.md
+          // for the advance notice and recovery required by the refactor.
           await msal.acquireTokenRedirect({
             account: account ?? undefined,
             scopes: ARM_SCOPES,
@@ -461,6 +469,8 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       sessionStorage.setItem(SESSION_KEY, tenantId);
       savedTenant = true;
       sessionStorage.setItem(CONSENT_REDIRECT_KEY, "true");
+      // Azure Login's consent standard omits authority prechecks; see TECHNICAL_DESIGN.md
+      // for the advance notice and recovery required by the refactor.
       await msal.acquireTokenRedirect({
         account,
         authority: `https://login.microsoftonline.com/${tenantId}`,

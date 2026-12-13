@@ -215,17 +215,22 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
   );
 }
 
+function AzureLoginActionButton({ unconfigured }: { unconfigured: boolean }) {
+  return unconfigured ? null : <Action />;
+}
+
 function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   const cardHook = useAzureLoginV2(appCtx);
   const { baseCardContext, privateContext } = cardHook;
   const unconfigured = baseCardContext.stateMachine?.currentState === "unconfigured";
+
   return (
     <BaseCard
       baseCardContext={baseCardContext}
       appContext={privateContext.appContext} privateContext={privateContext}
       blockedIntro={<Intro />}
       descriptionId={unconfigured ? "azure-login-v2-config-error" : undefined}
-      action={unconfigured ? undefined : <Action />}
+      ribbonButtonsPanel={<AzureLoginActionButton unconfigured={unconfigured} />}
     >
       {unconfigured ? (
         <>

@@ -38,6 +38,10 @@ function RegenerateButton({ onClick, checking }: { onClick: () => Promise<void>;
   );
 }
 
+function OpenCloudFormationButton({ privateContext }: { privateContext: UseAwsSsoStackV2['privateContext'] }) {
+  return privateContext.template ? <ViewLink href={CREATE_STACK_URL} label="Open CloudFormation" /> : null;
+}
+
 function CardContentMain({ privateContext }: UseAwsSsoStackV2) {
   const { tenantId, template, noCertificate, checking, check, outputError, error, variables } = privateContext;
   const [copied, setCopied] = useState(false);
@@ -129,12 +133,13 @@ function CardContentMain({ privateContext }: UseAwsSsoStackV2) {
 
 function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   const card = useAwsSsoStackV2(appCtx);
+
   return (
     <BaseCard
       baseCardContext={card.baseCardContext}
       appContext={card.privateContext.appContext} privateContext={card.privateContext}
       blockedIntro={<Intro />}
-      action={card.privateContext.template ? <ViewLink href={CREATE_STACK_URL} label="Open CloudFormation" /> : undefined}
+      ribbonButtonsPanel={<OpenCloudFormationButton privateContext={card.privateContext} />}
     >
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <CardContentMain baseCardContext={card.baseCardContext} privateContext={card.privateContext} />
