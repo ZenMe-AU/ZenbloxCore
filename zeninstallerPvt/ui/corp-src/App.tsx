@@ -7,6 +7,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Box, Button, LinearProgress, Link, Typography } from "@mui/material";
 import { groupSx } from "./config/cardLayout";
 import ProtoCard from "./cards/ProtoCard/ProtoCard";
+import ProtoRibbon from "./cards/ProtoRibbon";
 import { useGithubVariablesCacheSession } from "./hooks/useGithubVariablesV2";
 import { INITIAL_URL_PARAMS } from "./hooks/useUrlStateManager";
 import GaCloudFront from "./cards/GaCloudFront/GaCloudFront";
@@ -209,6 +210,9 @@ function AppDashboard() {
 
               {/* ProtoCard: Pass protocard=true in URL to show it at the end of the card list. */}
               {INITIAL_URL_PARAMS.get("protocard") === "true" && <ProtoCard appCtx={appCtxStore} />}
+
+              {/* ProtoRibbon: Pass protoribbon=true in URL to test ribbon header on a local copy of BaseCard. */}
+              {INITIAL_URL_PARAMS.get("protoribbon") === "true" && <ProtoRibbon appCtx={appCtxStore} />}
             </Box>
           </Box>
         </Box >
