@@ -3,5 +3,5 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-export { default, type CardEntrypointProps } from "./BaseCard";
+export { default, type CardEntrypointProps, BaseCardErrorBoundary } from "./BaseCard";
 
