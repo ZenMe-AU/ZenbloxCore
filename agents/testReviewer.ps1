@@ -18,6 +18,10 @@ Defaults to HEAD. Non-ignored untracked files are also considered.
 Changed-card mode runs mock specs only. Failed tests receive up to two
 automatic repair attempts; persistent failures are reported.
 
+.NOTES
+Requires jq to update agents/PTR/reviewManifest.jsonl. Findings and Git blob
+hashes are recorded before PTD edits either spec.
+
 .EXAMPLE
 .\agents\testReviewer.ps1
 
@@ -51,7 +55,59 @@ $integrationTestDir = Join-Path $uiRoot 'pwtests\corp-src\integration-tests'
 $mockTestDir = Join-Path $uiRoot 'pwtests\corp-src\mock-tests'
 $ptrGuide = Join-Path $PSScriptRoot 'PTR.md'
 $ptdGuide = Join-Path $PSScriptRoot 'PTD.md'
+$manifestPath = Join-Path $PSScriptRoot 'PTR\reviewManifest.jsonl'
 
+# Manifest workflow: record the reviewed file versions and replace one
+# component's findings under a lock, validating before replacing the manifest.
+function Get-BlobHash([string]$Path) {
+    $hash = git -C $repoRoot hash-object -- $Path
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not hash '$Path'."
+    }
+    return $hash
+}
+
+function Save-Review([string]$Component, [string]$Record) {
+    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+        throw "Review manifest not found at '$manifestPath'."
+    }
+
+    $lockPath = "$manifestPath.lock"
+    $tempPath = Join-Path (Split-Path -Parent $manifestPath) ".$([guid]::NewGuid().ToString('N')).tmp"
+    try {
+        $lock = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    }
+    catch [System.IO.IOException] {
+        throw "Cannot lock '$manifestPath'. Another review may be writing it, or '$lockPath' may be stale. $($_.Exception.Message)"
+    }
+
+    try {
+        [System.IO.File]::WriteAllText($tempPath, '', [System.Text.UTF8Encoding]::new($false))
+        & jq -c --arg p $Component 'select(.component.path != $p)' $manifestPath |
+            Add-Content -LiteralPath $tempPath -Encoding utf8NoBOM
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Could not filter the review manifest; the original was not changed.'
+        }
+        [System.IO.File]::AppendAllText($tempPath, "$Record`n", [System.Text.UTF8Encoding]::new($false))
+        & jq -c . $tempPath > $null
+        if ($LASTEXITCODE -ne 0) {
+            throw 'The updated review manifest is invalid; the original was not changed.'
+        }
+        [System.IO.File]::Move($tempPath, $manifestPath, $true)
+    }
+    finally {
+        try {
+            if (Test-Path -LiteralPath $tempPath) { Remove-Item -LiteralPath $tempPath -Force }
+        }
+        finally {
+            $lock.Dispose()
+            Remove-Item -LiteralPath $lockPath -Force
+        }
+    }
+}
+
+# Changed-card workflow: find changed card directories, match their mock specs
+# by UI component header, and review each spec in an isolated process.
 if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
     # Resolve the revision to a commit before passing it to git diff.
     $baseCommit = git -C $repoRoot rev-parse --verify --end-of-options "$BaseRef^{commit}"
@@ -153,7 +209,8 @@ if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
     exit 0
 }
 
-# Resolve the explicit spec relative to the repo, even when invoked elsewhere.
+# Single-spec workflow: validate the selected spec and integration opt-in,
+# then locate its counterpart and the card identified by its header.
 $specPath = [System.IO.Path]::GetFullPath($TestFile, $repoRoot)
 $specDirectory = Split-Path -Parent $specPath
 
@@ -182,8 +239,9 @@ if (-not (Test-Path -LiteralPath $ptdGuide -PathType Leaf)) {
 $specRelativePath = [System.IO.Path]::GetRelativePath($repoRoot, $specPath).Replace('\', '/')
 $counterpartDir = if ($specDirectory -eq $mockTestDir) { $integrationTestDir } else { $mockTestDir }
 $counterpartPath = Join-Path $counterpartDir (Split-Path -Leaf $specPath)
+$counterpartExists = Test-Path -LiteralPath $counterpartPath -PathType Leaf
 $editableSpecs = @($specRelativePath)
-if (Test-Path -LiteralPath $counterpartPath -PathType Leaf) {
+if ($counterpartExists) {
     $editableSpecs += [System.IO.Path]::GetRelativePath($repoRoot, $counterpartPath).Replace('\', '/')
 } else {
     Write-Warning "No matching counterpart spec found at '$counterpartPath'."
@@ -191,11 +249,46 @@ if (Test-Path -LiteralPath $counterpartPath -PathType Leaf) {
 $editableSpecList = ($editableSpecs | ForEach-Object { "- $_" }) -join "`n"
 $writePermissions = ($editableSpecs | ForEach-Object { "write($_)" }) -join ','
 
+# Capture input hashes before PTR runs so the manifest records the files
+# actually reviewed, rather than any later PTD edits.
+$header = Select-String -LiteralPath $specPath -Pattern '^\s*//\s*UI component:\s*(.+?)\s*$' |
+    Select-Object -First 1
+$componentRelativePath = $null
+if ($header) {
+    $componentPath = [System.IO.Path]::GetFullPath(
+        (Join-Path $specDirectory $header.Matches[0].Groups[1].Value)
+    )
+    $candidatePath = [System.IO.Path]::GetRelativePath($repoRoot, $componentPath).Replace('\', '/')
+    if ($candidatePath -match '^zeninstallerPvt/ui/corp-src/cards/[^/]+/.+\.(tsx?|mts)$') {
+        if (-not (Test-Path -LiteralPath $componentPath -PathType Leaf)) {
+            throw "UI component not found at '$componentPath'."
+        }
+        $componentRelativePath = $candidatePath
+    }
+}
+if (-not $componentRelativePath) {
+    Write-Warning "No installer card identified by the UI component header in '$specRelativePath'; no manifest record will be saved."
+}
+else {
+    if (-not (Get-Command jq -ErrorAction SilentlyContinue)) {
+        throw 'jq is required to save PTR findings in the review manifest.'
+    }
+    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+        throw "Review manifest not found at '$manifestPath'."
+    }
+    $reviewedFiles = @($componentPath, $specPath)
+    if ($counterpartExists) { $reviewedFiles += $counterpartPath }
+    $reviewedHashes = @{}
+    foreach ($path in $reviewedFiles) { $reviewedHashes[$path] = Get-BlobHash $path }
+}
+
 # Playwright matches positional filters as regexes against full test paths.
 $escapedPathParts = $specRelativePath.Split('/') |
     ForEach-Object { [regex]::Escape($_) }
 $playwrightFilter = '[\\/]' + ($escapedPathParts -join '[\\/]') + '$'
 
+# PTR workflow: request a read-only review, validate its structured findings,
+# and save them only if the reviewed files have not changed.
 $reviewPrompt = @"
 Read agents/PTR.md and use its Playwright review criteria for this task.
 
@@ -212,11 +305,17 @@ Use the PTR checks that can be performed by reading source and available
 reports. Do not edit files. Report application regressions, missing evidence,
 and snapshot mismatches rather than guessing. The developer and the calling
 script will handle changes and Playwright execution.
+
+Return only one JSON object, without Markdown or other text. Its required
+properties are mockFindings, integrationFindings, and generalFindings; each
+must be an array of strings, including an empty array when there are none.
+Put component and shared findings in generalFindings. Do not invent findings
+or claim that a missing spec was reviewed.
 "@
 
 Push-Location -LiteralPath $repoRoot
 try {
-    $reviewPrompt | & copilot --no-ask-user `
+    $reviewPrompt | & copilot --no-ask-user --silent `
         '--available-tools=view,grep,glob' `
         '--allow-tool=read' | Tee-Object -Variable reviewOutput
     $reviewExitCode = $LASTEXITCODE
@@ -231,7 +330,62 @@ if ($reviewExitCode -ne 0) {
 if ([string]::IsNullOrWhiteSpace(($reviewOutput | Out-String))) {
     throw 'PTR returned no review output; cannot start test development.'
 }
+try {
+    $findings = ($reviewOutput | Out-String) | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+}
+catch {
+    throw "PTR did not return valid JSON: $($_.Exception.Message)"
+}
+if ($findings -isnot [System.Collections.IDictionary]) {
+    throw 'PTR must return a JSON object containing the findings arrays.'
+}
+foreach ($key in @('mockFindings', 'integrationFindings', 'generalFindings')) {
+    if (-not $findings.Contains($key) -or $findings[$key] -isnot [array]) {
+        throw "PTR must return '$key' as an array of strings."
+    }
+    foreach ($finding in $findings[$key]) {
+        if ($finding -isnot [string]) { throw "PTR must return '$key' as an array of strings." }
+    }
+}
 
+if ($componentRelativePath) {
+    if ((Test-Path -LiteralPath $counterpartPath -PathType Leaf) -ne $counterpartExists) {
+        throw "'$counterpartPath' changed during PTR review; the manifest was not updated."
+    }
+    foreach ($path in $reviewedFiles) {
+        if ((Get-BlobHash $path) -ne $reviewedHashes[$path]) {
+            throw "'$path' changed during PTR review; the manifest was not updated."
+        }
+    }
+    $mockPath = if ($specDirectory -eq $mockTestDir) { $specPath } else { $counterpartPath }
+    $integrationPath = if ($specDirectory -eq $integrationTestDir) { $specPath } else { $counterpartPath }
+    $mockExists = $specDirectory -eq $mockTestDir -or $counterpartExists
+    $integrationExists = $specDirectory -eq $integrationTestDir -or $counterpartExists
+    $record = [ordered]@{
+        component = @{
+            path = $componentRelativePath
+            gitHash = $reviewedHashes[$componentPath]
+            reviewTimestamp = [DateTime]::UtcNow.ToString('o')
+        }
+        integrationTest = @{
+            path = if ($integrationExists) { [System.IO.Path]::GetRelativePath($repoRoot, $integrationPath).Replace('\', '/') } else { '' }
+            gitHash = if ($integrationExists) { $reviewedHashes[$integrationPath] } else { '' }
+            findings = $findings.integrationFindings
+        }
+        mockTest = @{
+            path = if ($mockExists) { [System.IO.Path]::GetRelativePath($repoRoot, $mockPath).Replace('\', '/') } else { '' }
+            gitHash = if ($mockExists) { $reviewedHashes[$mockPath] } else { '' }
+            findings = $findings.mockFindings
+        }
+        generalfindings = $findings.generalFindings
+        reviewMethod = 'Scripted source review; manifest staleness checks and shell diagnostics were skipped.'
+    } | ConvertTo-Json -Depth 20 -Compress
+    Save-Review $componentRelativePath $record
+    Write-Host "Saved PTR findings for $componentRelativePath."
+}
+
+# PTD workflow: pass PTR's findings to the developer, restricting edits to the
+# selected spec and its existing counterpart.
 function Invoke-TestDeveloper {
     param([string]$Task)
 
@@ -274,6 +428,8 @@ if ($developerExitCode -ne 0) {
     exit $developerExitCode
 }
 
+# Verification workflow: run the selected spec and give PTD up to two
+# opportunities to repair a failure before reporting it.
 for ($attempt = 0; $attempt -le 2; $attempt++) {
     Push-Location -LiteralPath $uiRoot
     try {
