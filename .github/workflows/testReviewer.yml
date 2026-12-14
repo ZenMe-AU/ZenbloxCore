@@ -32,13 +32,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
 
       - name: Install Copilot CLI
         run: npm install -g @github/copilot
 
-      - name: Review changed installer cards
+      # - name: Review changed installer cards
+      - name: Smoke Test
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ github.token }}
