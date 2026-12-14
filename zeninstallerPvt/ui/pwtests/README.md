@@ -11,6 +11,13 @@ Keep V2 and current installer page tests in the active folders. Legacy card spec
 
 V2 specs use the `*V2.mts` helpers in `pwtests/corp-src/util`. Shared helpers are exported from those files for archived tests; `mockCardSetup.mts` is currently used only by archived tests.
 
+`expectSnapshot()` waits for finite card animations, then captures its natural height at the current viewport width,
+including content below the viewport. Sensitive fields and explicit `mask` locators
+are painted black temporarily so redaction respects collapsed and clipped panels.
+It restores the card's styles and removes temporary mask attributes afterward.
+Existing card snapshots may need review and regeneration after this change; do not
+increase the image-difference tolerance to accommodate the corrected height.
+
 Note: Folder paths are expressed from the root of this Node workspace.
 
 When creating tests, always first create the integration test first and verify every step individually with a product owner.
