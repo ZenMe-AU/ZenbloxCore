@@ -3,17 +3,19 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { Box, Typography } from "@mui/material";
+import { Alert, Box, Button, Typography } from "@mui/material";
 import { useMemo, useState, type ReactElement } from "react";
 import type { AppContext } from "../../appContext";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
+import ExternalLink from "../../components/ExternalLink";
 import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import ViewLink from "../../components/ViewLink";
 import { DEPLOY_WORKFLOW, hiddenVariableKeys, savedVariableKeys } from "../../hooks/util/usePrivAvdDeployV2";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
+import { getAzureResourceUrl } from "../../logic/consoleUrls";
 import { PRIVAVD_GALLERY_DESCRIPTION, PRIVAVD_GALLERY_RESOURCES } from "./config";
 import type { UseAvdGalleryV2 } from "./useAvdGalleryV2";
 import { useAvdGalleryV2 } from "./useAvdGalleryV2";
@@ -42,7 +44,7 @@ function Action({ privateContext }: Pick<UseAvdGalleryV2, "privateContext">) {
 
 function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
   void baseCardContext;
-  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken, locations, locationsLoading, locationsError } = privateContext;
+  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken, locations, locationsLoading, locationsError, galleryCompliance } = privateContext;
   // The location is picked from the subscription's regions, like Private hosting environment 2's.
   // Kept as one list between renders: the searchable box resets what is typed whenever its options change.
   const locationOptions = useMemo(() => locations.map((region) => ({ value: region.name, label: region.displayName })), [locations]);
@@ -56,11 +58,41 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
     : resource);
   const target = variables.target;
   const [resultsOpen, setResultsOpen] = useState(false);
+  const resourceGroupUrl = galleryCompliance.resourceGroupId
+    ? getAzureResourceUrl(tenantId, galleryCompliance.resourceGroupId)
+    : null;
   return (
     <>
       <Intro />
       <PrivAvdDeployContent
-        prerequisites={(access.status === "warning" || access.status === "error") && <AzureAccessCheck access={access} resourceAccess />}
+        prerequisites={
+          <>
+            {(access.status === "warning" || access.status === "error") && <AzureAccessCheck access={access} resourceAccess />}
+            {galleryCompliance.status === "noncompliant" && resourceGroupUrl && (
+              <Alert severity="warning">
+                <Typography variant="body2">
+                  Deploy and Re-deploy are disabled because the existing PAW gallery resource group does not match
+                  the current Terraform configuration ({galleryCompliance.differences.join(", ")}). Open the
+                  resource group, delete it, return here, and select Recheck. Once it is confirmed absent, you can deploy again.
+                </Typography>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mt: 1 }}>
+                  <ExternalLink href={resourceGroupUrl} label="Open PAW gallery resource group in the Azure portal">
+                    Open PAW gallery resource group
+                  </ExternalLink>
+                  <Button size="small" onClick={() => void galleryCompliance.refresh()}>Recheck</Button>
+                </Box>
+              </Alert>
+            )}
+            {galleryCompliance.status === "error" && (
+              <Alert severity="error">
+                <Typography variant="body2">
+                  Could not check the existing PAW gallery against Terraform: {galleryCompliance.error}
+                </Typography>
+                <Button size="small" onClick={() => void galleryCompliance.refresh()}>Retry check</Button>
+              </Alert>
+            )}
+          </>
+        }
         resources={resources}
         privAvd={deployment}
         account={target?.account ?? null}

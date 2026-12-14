@@ -53,9 +53,17 @@ if (-not (Test-Path $zipPath)) {
     throw "Archive not found: $zipPath. Run make-packages-zip.ps1 first."
 }
 
-Write-Host ">> Ensuring storage account $accountName in $resourceGroup ($location)"
-az storage account create --subscription $subscription --name $accountName --resource-group $resourceGroup --location $location --sku Standard_LRS --kind StorageV2 --only-show-errors
-if ($LASTEXITCODE -ne 0) { throw "az storage account create failed. Is az logged in with an active PIM role? (az login --tenant 15fb0613-7977-4551-801b-6aadac824241)" }
+Write-Host ">> Ensuring storage account $accountName in resource group $resourceGroup ($location)"
+$accountNames = az storage account list --subscription $subscription --resource-group $resourceGroup --query "[].name" --output tsv
+if ($LASTEXITCODE -ne 0) { throw "az storage account list failed. Is az logged in with an active PIM role? (az login --tenant 15fb0613-7977-4551-801b-6aadac824241)" }
+
+if (@($accountNames) -notcontains $accountName) {
+    Write-Host "   Account does not exist; creating it in $location"
+    az storage account create --subscription $subscription --name $accountName --resource-group $resourceGroup --location $location --sku Standard_LRS --kind StorageV2 --only-show-errors
+    if ($LASTEXITCODE -ne 0) { throw "az storage account create failed. Is az logged in with an active PIM role? (az login --tenant 15fb0613-7977-4551-801b-6aadac824241)" }
+} else {
+    Write-Host "   Storage account $accountName already exists in $resourceGroup; reusing it"
+}
 
 Write-Host ">> Getting storage account key"
 $key = az storage account keys list --subscription $subscription --account-name $accountName --resource-group $resourceGroup --query "[0].value" --output tsv

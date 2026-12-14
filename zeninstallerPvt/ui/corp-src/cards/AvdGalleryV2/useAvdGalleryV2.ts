@@ -5,14 +5,15 @@
 
 import { useEffect, useReducer } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { listLocations, type AzureLocation } from "../../api/azureArm";
+import { armResourceId, getArmResource, listLocations, resourceGroupScope, type AzureLocation } from "../../api/azureArm";
 import type { AppContext } from "../../appContext";
 import type { AzureTokenGetter } from "../../auth/msal";
 import { useCardAppContext } from "../../components/useBaseCard";
+import { ARM_SCOPES } from "../../config/azureConfig";
 import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
 import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
-import { unsavedSettingKeys, usePrivAvdDeployV2, usePrivAvdDone, type PrivAvdDeploy } from "../../hooks/util/usePrivAvdDeployV2";
+import { privAvdValue, unsavedSettingKeys, usePrivAvdDeployV2, usePrivAvdDone, type PrivAvdDeploy } from "../../hooks/util/usePrivAvdDeployV2";
 import {
   canTransition,
   cardId,
@@ -25,7 +26,7 @@ import {
   githubLoginCardId,
   repoCardId,
 } from "./stateMachine";
-import { avdGalleryAccess, GALLERY_GROUP_DEFAULT, PRIVAVD_GALLERY_DIR, PRIVAVD_GALLERY_RESOURCES } from "./config";
+import { avdGalleryAccess, galleryTerraformDifferences, GALLERY_GROUP_DEFAULT, PRIVAVD_GALLERY_DIR, PRIVAVD_GALLERY_RESOURCES } from "./config";
 import { fetchDeployReports } from "./api";
 
 export interface UseAvdGalleryV2 {
@@ -43,6 +44,13 @@ export interface UseAvdGalleryV2 {
     locations: AzureLocation[]; // The subscription's regions for the PAW location; empty means the region is typed.
     locationsLoading: boolean;
     locationsError: string | null;
+    galleryCompliance: {
+      status: "not-checked" | "checking" | "not-deployed" | "compliant" | "noncompliant" | "error";
+      differences: string[];
+      error: string | null;
+      resourceGroupId: string | null;
+      refresh: () => Promise<void>;
+    };
   };
 }
 
@@ -90,10 +98,15 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   const { values } = variables;
   // Checked as Azure login 2's account against the subscription and names the workflow reads from the environment, once they are in.
   const subscriptionId = variables.loading ? "" : values.AZURE_SUBSCRIPTION_ID ?? "";
+  const galleryValue = privAvdValue(PRIVAVD_GALLERY_RESOURCES, values);
+  const galleryGroup = galleryValue("TF_VAR_GALLERY_RG") || GALLERY_GROUP_DEFAULT;
+  const galleryName = galleryValue("TF_VAR_IMAGE_NAME");
+  const galleryLocation = galleryValue("TF_VAR_PAW_LOCATION");
+  const missingSettings = unsavedSettingKeys(PRIVAVD_GALLERY_RESOURCES, values);
   const tfState = { resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "" };
   // Check only after names are saved.
   const tfStateIn = !!tfState.resourceGroup && !!tfState.storageAccount;
-  const access = useCardResourceAccessV2({ azureAccount, subscriptionId: tfStateIn ? subscriptionId : "", tenantId }, avdGalleryAccess(values.TF_VAR_GALLERY_RG || GALLERY_GROUP_DEFAULT, tfState));
+  const access = useCardResourceAccessV2({ azureAccount, subscriptionId: tfStateIn ? subscriptionId : "", tenantId }, avdGalleryAccess(galleryGroup, tfState));
   // The subscription's regions for the PAW location; when the list fails to load, the region is typed by hand.
   const locationsQuery = useQuery({
     queryKey: ["avd_gallery_v2", "locations", azureAccount?.homeAccountId, subscriptionId, tenantId],
@@ -103,12 +116,52 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
     queryFn: () => listLocations(azureAccount!, subscriptionId, tenantId),
   });
   const deployment = usePrivAvdDone(lastDeploy, PRIVAVD_GALLERY_RESOURCES, variables.loading ? null : values, getAzureToken);
-  const missingSettings = unsavedSettingKeys(PRIVAVD_GALLERY_RESOURCES, values);
+  const galleryComplianceEnabled = !!azureAccount && !variables.loading && missingSettings.length === 0
+    && !!subscriptionId && !!galleryGroup && !!galleryName && !!galleryLocation;
+  const galleryComplianceQuery = useQuery({
+    queryKey: ["avd_gallery_v2", "terraform_compliance", azureAccount?.homeAccountId, tenantId, subscriptionId, galleryGroup, galleryName, galleryLocation],
+    enabled: galleryComplianceEnabled,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      const token = await getAzureToken(ARM_SCOPES);
+      const group = await getArmResource(token, `${resourceGroupScope(subscriptionId, galleryGroup)}?api-version=2021-04-01`);
+      if (!group) return { resourceGroupExists: false, differences: [] as string[] };
+
+      const [gallery, image] = await Promise.all([
+        getArmResource(token, `${armResourceId(subscriptionId, galleryGroup, "Microsoft.Compute/galleries", galleryGroup)}?api-version=2023-07-03`),
+        getArmResource(token, `${armResourceId(subscriptionId, galleryGroup, "Microsoft.Compute/galleries", `${galleryGroup}/images/${galleryName}`)}?api-version=2023-07-03`),
+      ]);
+      return {
+        resourceGroupExists: true,
+        differences: galleryTerraformDifferences(
+          { resourceGroup: group, gallery, image },
+          {
+            location: galleryLocation,
+            publisher: galleryValue("TF_VAR_IMAGE_PUBLISHER"),
+            offer: galleryValue("TF_VAR_IMAGE_OFFER"),
+            sku: galleryValue("TF_VAR_IMAGE_SKU"),
+          },
+        ),
+      };
+    },
+  });
+  const galleryComplianceStatus = !galleryComplianceEnabled
+    ? "not-checked"
+    : galleryComplianceQuery.isFetching
+      ? "checking"
+      : galleryComplianceQuery.isError
+        ? "error"
+        : !galleryComplianceQuery.data?.resourceGroupExists
+          ? "not-deployed"
+          : galleryComplianceQuery.data.differences.length > 0
+            ? "noncompliant"
+            : "compliant";
   const lifecycle = deriveLifecycle({
     unmet,
-    loading: deployment.status === "loading" || variables.loading || access.status === "checking",
+    loading: deployment.status === "loading" || variables.loading || access.status === "checking" || galleryComplianceStatus === "checking",
     deploying: deployment.deploying,
-    error: deployment.error,
+    error: deployment.error ?? (galleryComplianceStatus === "error" ? galleryComplianceQuery.error?.message ?? "Could not check the Terraform configuration." : null),
     variablesError: variables.error,
     done: deployment.done,
     missingSettings,
@@ -129,7 +182,9 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
         : lifecycle === "error"
           ? variables.error
             ? "Couldn't load GitHub variables"
-            : deployment.error ?? "Deployment failed"
+            : galleryComplianceStatus === "error"
+              ? `Couldn't check the gallery configuration: ${galleryComplianceQuery.error?.message ?? "unknown error"}`
+              : deployment.error ?? "Deployment failed"
           : lifecycle === "configure"
             ? `Set ${missingSettings.join(", ")}`
             : deployment.summary;
@@ -141,20 +196,28 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
-      permissions: { status: "partial", azure: { resourceAccess: avdGalleryAccess(values.TF_VAR_GALLERY_RG || GALLERY_GROUP_DEFAULT, {
+      permissions: { status: "partial", azure: { resourceAccess: avdGalleryAccess(galleryGroup, {
         resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "",
       }) } },
     });
   }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle,
-    values.TF_VAR_GALLERY_RG, values.TF_STATE_RESOURCE_GROUP, values.TF_STATE_STORAGE_ACCOUNT]);
+    galleryGroup, values.TF_STATE_RESOURCE_GROUP, values.TF_STATE_STORAGE_ACCOUNT]);
 
   // Deploy is offered only where the graph lets the card move to action, once its Azure access check passed.
-  const deployAllowed = canTransition(state, "action") && access.status === "ready";
+  const deployAllowed = canTransition(state, "action") && access.status === "ready"
+    && (galleryComplianceStatus === "not-checked" || galleryComplianceStatus === "not-deployed" || galleryComplianceStatus === "compliant");
   return {
     baseCardContext,
     privateContext: {
       appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken,
       locations: locationsQuery.data ?? [], locationsLoading: locationsQuery.isLoading, locationsError: locationsQuery.error?.message ?? null,
+      galleryCompliance: {
+        status: galleryComplianceStatus,
+        differences: galleryComplianceQuery.data?.differences ?? [],
+        error: galleryComplianceQuery.error?.message ?? null,
+        resourceGroupId: galleryComplianceEnabled ? resourceGroupScope(subscriptionId, galleryGroup) : null,
+        refresh: async () => { await galleryComplianceQuery.refetch(); },
+      },
     },
   };
 }

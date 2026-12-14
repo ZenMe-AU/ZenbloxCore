@@ -91,7 +91,9 @@ image definition must already exist.
     account `pawpkg<hash>` derived from the subscription + gallery RG,
     container `wingetrepo`), mints a
     read-only 1-year SAS URL and writes it into the shared `.env` as
-    `TF_VAR_PACKAGE_URL`. Run once after make-packages-zip.ps1; the blob
+    `TF_VAR_PACKAGE_URL`. It creates the account only if missing and reuses
+    it if it already exists. This package account is not managed by the PAW
+    Terraform configuration. Run once after make-packages-zip.ps1; the blob
     only needs re-uploading when the zip changes.
   - The build VM downloads the archive from that URL (PACKAGE_URL variable
     -> provisioner environment var) over Azure's intra-Azure path -
