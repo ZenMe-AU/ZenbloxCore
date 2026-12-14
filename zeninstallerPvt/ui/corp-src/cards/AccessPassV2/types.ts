@@ -37,13 +37,9 @@ export type Membership = "checking" | "member" | "non-member" | "external" | "er
 
 export type PrivateContext = {
   identityKey: string | null;
-  membership: Membership;
-  usersChecked: boolean;
   currentPage: number;
   pageInput: string;
-  usersError: string | null;
   error: string | null;
-  consentRequired: boolean;
 };
 
 export type State = BaseCardState<Lifecycle> & {
@@ -53,17 +49,28 @@ export type State = BaseCardState<Lifecycle> & {
 
 export type Event =
   | { type: "sync-prerequisites"; identityKey: string | null; unmet: AppContextCardId[] }
-  | { type: "checked"; error: string | null; consentRequired: boolean }
-  | { type: "membership-checked"; membership: Membership }
+  | { type: "resolved"; lifecycle: Lifecycle }
   | { type: "page"; page: number; totalPages: number }
   | { type: "page-input"; value: string }
   | { type: "ui-error"; error: string };
 
+// ─── Status resolution (facts → resolver) ─────────────────────────────────────
+
+/** Why a check failed; raw errors are logged, never shown. */
+export type Cause = "consent" | "role" | "other";
+/** negative = the check succeeded with an unfavourable answer, e.g. not a member. */
+export type Fact = { status: "checking" | "ok" | "negative" | "failed"; cause?: Cause };
+export type FactSource = "membership" | "users" | "policy";
+export type Facts = { signedIn: boolean } & Record<FactSource, Fact>;
+
+export type IssueKind = "consent" | "role" | "failed" | "tapDisabled" | "notMember";
+// `guidance` is plain developer/log text; the UI renders its own content per `kind`.
+export type Issue = { kind: IssueKind; severity: "error" | "warning"; sources: FactSource[]; guidance: string };
+export type Resolution = { lifecycle: Lifecycle; issue: Issue | null };
+
 // ─── Per-user SetAccessPass state machine ─────────────────────────────────────
 
 export type StepId = "policy" | "removeMethods" | "rotatePassword" | "tap";
-/** Operations whose errors are translated by `toTapErrorMessage`. */
-export type ErrorSource = StepId | "users" | "membership" | "prerequisites";
 
 export type AccessPassStep = {
   id: StepId;
@@ -104,15 +111,14 @@ export interface UseAccessPassV2 {
     identity: AccessPassIdentity | null;
     users: EntraUser[];
     usersLoading: boolean;
-    usersError: string | null;
+    membership: Membership;
+    facts: Facts;
+    issue: Issue | null;
     canSetAccessPass: boolean;
-    resetPrerequisiteWarning: string | null;
-    resetPrerequisitesChecking: boolean;
-    membershipError: string | null;
     refreshing: boolean;
     totalPages: number;
     visiblePages: number[];
-    refresh: () => void;
+    refresh: (correlationId: string) => void;
     goToPage: () => void;
   };
 }

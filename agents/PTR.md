@@ -83,6 +83,8 @@ Git blob SHA (called gitHash in the manifest) is used to identify whether a file
 After inserting new reviews, any old review of the same file is deleted, so that the manifest always contain max one review per UI component.
 As lines are written to the manifest, the review findings are also output to the review session.
 
+`agents/testReviewer.ps1` saves its scripted, source-only review before PTD edits the tests. It records hashes of the reviewed files, identifies its limited review method, and requires `jq`. If a counterpart spec is absent, its path and hash are empty. Specs without an identifiable installer card header cannot be recorded.
+
 The review manifest contains at least the following JSON on each line with content as explained in the example below. If the schema description below changes, leave the old lines in the manifest in their old format, they will be replaced by the new format as updated test reviews are run.
 ```
 {

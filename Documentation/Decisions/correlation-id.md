@@ -38,4 +38,4 @@ Introduce correlation IDs as part of each refactor rather than as a separate ret
 ## Existing Gaps
 
 - `zeninstallerPvt/ui/corp-src/monitor/telemetry.ts` sets `correlationId` to the session-wide trace ID.
-- Access Pass generates per-click IDs but does not pass them to its workflow, Graph calls or failure logs.
+- Access Pass logs prerequisite-check failures with the Refresh click's ID, but does not pass IDs to its per-user workflow logs or Graph calls.

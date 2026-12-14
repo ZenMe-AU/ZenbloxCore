@@ -35,7 +35,7 @@ test("Happy path", async ({ page, context }, testInfo) => {
     await expect(card.getByText("New Temporary Access Pass:", { exact: true })).toBeVisible();
     await expect(card.getByText("Create Temporary Access Pass", { exact: true })).toBeVisible();
     await expect(card.getByRole("button", { name: /Mark Card/ })).toHaveCount(0);
-    await expect(card.getByText("Internal privileged (administrator) account validated", { exact: true })).toBeVisible();
+    await expect(card.getByText("Card marked as complete because you are logged in with an internal privileged user account.", { exact: true })).toBeVisible();
     expect(writes).toEqual(["PATCH /v1.0/users/mock-managed-user", "POST /v1.0/users/mock-managed-user/authentication/temporaryAccessPassMethods"]);
     expect(unexpectedRequests).toEqual([]);
     await expectSnapshot(page, card, testInfo, "pass-delivered", viewportName);
@@ -67,16 +67,17 @@ test("Keeps access-pass controls locked without Azure login", async ({ page, con
 
 test("Keeps the card complete while reset prerequisites fail", async ({ page, context }, testInfo) => {
   const { card, writes, unexpectedRequests } = await prepare(page, context, testInfo, false, true, false);
-  const warning = card.getByText(/Access pass resets are unavailable/);
+  const warning = card.locator('[data-issue="role"]');
   await expect(warning).toBeVisible();
-  await expect(card.locator("#access-pass-v2-prerequisites")).toContainText("Access pass resets are unavailable");
-  await expect(card.locator("#card-title-access_pass_v2")).not.toContainText("Access pass resets are unavailable");
-  await expect(card.locator("#access-pass-v2-results")).not.toContainText("Access pass resets are unavailable");
+  await expect(warning).toContainText("Your account cannot read the authentication-methods policy.");
+  await expect(card.locator("#access-pass-v2-prerequisites")).toContainText("Activate an eligible Entra role");
+  await expect(card.locator("#card-title-access_pass_v2")).not.toContainText("Your account cannot read");
+  await expect(card.locator("#access-pass-v2-results")).not.toContainText("Your account cannot read");
   for (const target of [user, manager]) {
     await expect(card.getByRole("row").filter({ hasText: target.displayName }).getByRole("button", { name: "Access Pass", exact: true })).toBeDisabled();
   }
   await expect(card.locator(".visually-hidden").first()).toHaveText("Complete");
-  await expect(card.getByRole("button", { name: "Retry Reset Prerequisites", exact: true })).toBeEnabled();
+  await expect(card.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   expect(writes).toEqual([]);
   expect(unexpectedRequests).toEqual([]);
 });
@@ -129,6 +130,11 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
   const azureLoginStatus = page.locator("#card-azure_login_v2 .visually-hidden");
   if (authenticated) {
     await expect(azureLoginStatus).toHaveText("Complete", { timeout: 120_000 });
+    await expect(card.locator(".visually-hidden").first()).toHaveText("Complete");
+    const usersToggle = card.getByRole("button", { name: "User accounts", exact: true });
+    await expect(usersToggle).toHaveAttribute("aria-expanded", "false");
+    await usersToggle.click();
+    await expect(usersToggle).toHaveAttribute("aria-expanded", "true");
     const userRow = card.getByRole("row").filter({ hasText: user.displayName });
     await expect(userRow).toBeVisible({ timeout: 120_000 });
     if (policyAccess) await expect(userRow.getByRole("button", { name: "Access Pass", exact: true })).toBeEnabled();

@@ -5,15 +5,19 @@
 
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { ThemeProvider } from "@mui/material";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import {
-  armExists, findDnsZone, findFunctionAppGroup, findStorageAccountGroup, findWebPubSubGroup, getFunctionAppPrincipalId, resourceGroupExists, storageAccountNameAvailable,
+  armExists, findDnsZone, findFunctionAppGroup, findStorageAccountGroup, findWebPubSubGroup, getFunctionAppPrincipalId, listLocations, resourceGroupExists, storageAccountNameAvailable,
 } from "../../../api/azureArm";
 import { getEntraDomain } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
 import { DEPLOYMENT_TERMINAL_KEYS } from "../../../logic/variables";
+import theme from "../../../theme";
 import { canLifecycleTransition, cardId, deriveStatus, initialState, reducer, type StatusInput } from "../stateMachine";
+import { getResourceGroupLocation, getUsageLocation, listServiceLocations } from "../api";
+import CoreInfraV2 from "../CoreInfraV2";
 import { useCoreInfraV2, type UseCoreInfraV2 } from "../useCoreInfraV2";
 
 vi.mock("../../../api/azureArm", async (importOriginal) => ({
@@ -30,6 +34,11 @@ vi.mock("../../../api/azureArm", async (importOriginal) => ({
   storageAccountNameAvailable: vi.fn(async () => true),
   webPubSubNameAvailable: vi.fn(async () => true),
   functionAppNameAvailable: vi.fn(async () => true),
+}));
+vi.mock("../api", () => ({
+  getResourceGroupLocation: vi.fn(async () => null),
+  getUsageLocation: vi.fn(async () => null),
+  listServiceLocations: vi.fn(async () => []),
 }));
 vi.mock("../../../api/azureGraph", async (importOriginal) => ({
   ...await importOriginal<object>(),
@@ -49,8 +58,9 @@ vi.mock("../../../hooks/util/useAzureCardAccessV2", async (importOriginal) => ({
   },
 }));
 const githubValues = vi.hoisted(() => ({ current: {} as Record<string, string> }));
+const githubTarget = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock("../../../hooks/useGithubVariablesV2", () => ({
-  useGithubVariablesV2: () => ({ values: githubValues.current, loading: false, target: null }),
+  useGithubVariablesV2: () => ({ values: githubValues.current, loading: false, target: githubTarget.current }),
 }));
 
 const rows = (card: UseCoreInfraV2) => card.privateContext.groups.flatMap((group) => group.rows);
@@ -94,6 +104,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   githubValues.current = {};
+  githubTarget.current = null;
   accessChecks.roles = 0;
   vi.mocked(resourceGroupExists).mockResolvedValue(false);
   vi.mocked(findStorageAccountGroup).mockResolvedValue(null);
@@ -104,6 +115,10 @@ afterEach(() => {
   vi.mocked(armExists).mockResolvedValue(false);
   vi.mocked(storageAccountNameAvailable).mockResolvedValue(true);
   vi.mocked(getEntraDomain).mockResolvedValue(null);
+  vi.mocked(getUsageLocation).mockResolvedValue(null);
+  vi.mocked(getResourceGroupLocation).mockResolvedValue(null);
+  vi.mocked(listServiceLocations).mockResolvedValue([]);
+  vi.mocked(listLocations).mockResolvedValue([{ name: "australiaeast", displayName: "Australia East" }]);
   const offGraph = warn.mock.calls.filter(([message]) => String(message).includes("is not in stateGraph"));
   warn.mockRestore();
   expect(offGraph).toEqual([]);
@@ -149,7 +164,7 @@ it("asks for the prerequisite variables before the resource names", async () => 
 });
 
 it("reads its target from the prerequisites and is ready to create", async () => {
-  githubValues.current = { NAME: "acme", DNS: "acme.example" };
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
   const store = createAppContext();
   completePrerequisites(store);
   const { card, unmount } = await render(store);
@@ -178,7 +193,7 @@ it("reads its target from the prerequisites and is ready to create", async () =>
 it("isn't complete while Azure lacks some of a saved setup's resources", async () => {
   // GitHub holds every result and the roles check out, but Azure has no DNS zone, Web PubSub or Function App group.
   githubValues.current = {
-    NAME: "acme", DNS: "acme.example", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
+    NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
     ...Object.fromEntries(DEPLOYMENT_TERMINAL_KEYS.map((key) => [key, "saved"])),
   };
   vi.mocked(resourceGroupExists).mockResolvedValue(true);
@@ -219,17 +234,137 @@ it("isn't complete while Azure lacks some of a saved setup's resources", async (
   }
 });
 
+const japanAndAustralia = [{ name: "australiaeast", displayName: "Australia East" }, { name: "japaneast", displayName: "Japan East" }];
+
+it("suggests the region for the signed-in user's country and runs once one is saved", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example" };
+  vi.mocked(listLocations).mockResolvedValue(japanAndAustralia);
+  let answer = (country: string) => void country;
+  vi.mocked(getUsageLocation).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, rerender, unmount } = await render(store);
+  try {
+    // Nothing is suggested before the country loads.
+    await vi.waitFor(() => expect(card().privateContext.buttonMessage).toBe("Checking the Azure region"));
+    expect(card().privateContext).toMatchObject({ runAllowed: false, suggestedLocation: null, missing: [] });
+    await act(async () => answer("JP"));
+    await vi.waitFor(() => expect(card().privateContext).toMatchObject({ suggestedLocation: "japaneast", missing: ["Location"], runAllowed: false }));
+    expect(card().baseCardContext.summary).toBe("Set Location");
+
+    githubValues.current = { ...githubValues.current, AZURE_LOCATION: "australiaeast" };
+    await rerender();
+    expect(card().privateContext).toMatchObject({ location: "australiaeast", suggestedLocation: null, missing: [], runAllowed: true });
+    expect(store.getSnapshot().cards[cardId]).toMatchObject({ location: "australiaeast" });
+  } finally {
+    await unmount();
+  }
+});
+
+it("warns, without holding the run, when the setup's groups are in another region", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "japaneast" };
+  vi.mocked(listLocations).mockResolvedValue(japanAndAustralia);
+  vi.mocked(getResourceGroupLocation).mockImplementation(async (_account, _subscription, name) => name === "zbcore-acme-rg" ? "australiaeast" : "japaneast");
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, rerender, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext).toMatchObject({ otherRegions: ["australiaeast"], runAllowed: true }));
+    // A display name matches the same region.
+    githubValues.current = { ...githubValues.current, AZURE_LOCATION: "Australia East" };
+    await rerender();
+    expect(card().privateContext.otherRegions).toEqual(["japaneast"]);
+    vi.mocked(getResourceGroupLocation).mockRejectedValue(new Error("403"));
+    await act(async () => card().privateContext.reset());
+    await vi.waitFor(() => expect(card().privateContext).toMatchObject({ otherRegions: [], runAllowed: true }));
+  } finally {
+    await unmount();
+  }
+});
+
+it("keeps a started run in its region until it is started over", () => {
+  const started = reducer(initialState, { type: "run-started", location: "japaneast" });
+  expect(started.runLocation).toBe("japaneast");
+  expect(reducer(started, { type: "run-reset" }).runLocation).toBeNull();
+});
+
+it("picks the location from a list in Prerequisites, filled in but not saved", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example" };
+  vi.mocked(listLocations).mockResolvedValue(japanAndAustralia);
+  vi.mocked(getUsageLocation).mockResolvedValue("JP");
+  vi.mocked(getResourceGroupLocation).mockResolvedValue("australiaeast");
+  const store = createAppContext();
+  completePrerequisites(store);
+  const repo = store.getSnapshot().cards.repo_v2;
+  githubTarget.current = repo?.initialised ? repo.githubRepository : null;
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const field = () => container.querySelector<HTMLInputElement>("#variable-AZURE_LOCATION");
+  try {
+    await act(async () => root.render(
+      <ThemeProvider theme={theme}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CoreInfraV2 appCtx={store} /></QueryClientProvider>
+      </ThemeProvider>));
+    if (!field()) await act(async () => container.querySelector<HTMLButtonElement>("h3 button")!.click());
+    await vi.waitFor(() => expect(field()?.value).toBe("Japan East"));
+    const button = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent === "Set the GitHub settings first");
+    expect(button?.disabled).toBe(true);
+    expect(container.textContent).toContain("Existing resource groups are in Australia East, but Location is Japan East.");
+    await act(async () => field()!.closest(".MuiAutocomplete-root")!.querySelector<HTMLButtonElement>('button[aria-label="Open"]')!.click());
+    expect([...document.querySelectorAll('[role="option"]')].map((option) => option.textContent)).toEqual(["Australia East (australiaeast)", "Japan East (japaneast)"]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("lists only the regions with Web PubSub and Flex Consumption, or all of them when that can't be read", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example" };
+  vi.mocked(listLocations).mockResolvedValue([...japanAndAustralia, { name: "uksouth", displayName: "UK South" }]);
+  vi.mocked(getUsageLocation).mockResolvedValue("JP");
+  vi.mocked(listServiceLocations).mockImplementation(async (_account, _subscription, service) =>
+    "appServiceSku" in service ? ["australiaeast", "uksouth"] : ["australiaeast", "japaneast"]);
+  const names = async () => {
+    const store = createAppContext();
+    completePrerequisites(store);
+    const { card, unmount } = await render(store);
+    try {
+      await vi.waitFor(() => expect(card().privateContext.suggestedLocation).not.toBeNull());
+      return { names: card().privateContext.locations.map(({ name }) => name), location: card().privateContext.location };
+    } finally {
+      await unmount();
+    }
+  };
+  // Japan East has no Flex Consumption here.
+  expect(await names()).toEqual({ names: ["australiaeast"], location: "australiaeast" });
+  vi.mocked(listServiceLocations).mockRejectedValue(new Error("403"));
+  expect(await names()).toEqual({ names: ["australiaeast", "japaneast", "uksouth"], location: "japaneast" });
+});
+
+it("falls back to the default region when the country can't be read", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example" };
+  vi.mocked(listLocations).mockResolvedValue(japanAndAustralia);
+  vi.mocked(getUsageLocation).mockRejectedValue(new Error("403"));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext).toMatchObject({ suggestedLocation: "australiaeast" }));
+  } finally {
+    await unmount();
+  }
+});
+
 const statusInput = (overrides: Partial<StatusInput> = {}): StatusInput => ({
   prerequisitesMet: true, blockedSummary: "Azure login 2 (azure_login_v2)", runningTask: null, waitingTask: null, failedTask: null, configured: true,
   accessStatus: "ready", registeringProviders: false, variablesLoading: false, rolesError: false, missingSettings: [],
-  nameProblem: null, nameChecking: false, setupMissing: false, runFinished: false, verifying: false, done: false,
+  nameProblem: null, nameChecking: false, locationChecking: false, setupMissing: false, runFinished: false, verifying: false, done: false,
   ...overrides,
 });
 
 it("remembers the first check until the card is blocked again", () => {
   const checked = reducer(initialState, { type: "first-check-finished" });
   expect(reducer(checked, { type: "first-check-finished" })).toBe(checked);
-  expect(reducer(checked, { type: "location-changed", location: "westeurope" })).toMatchObject({ firstCheckDone: true, location: "westeurope" });
 
   const recheck = statusInput({ accessStatus: "checking" });
   expect(deriveStatus(initialState, recheck)).toMatchObject({ lifecycle: "checking", summary: "Checking Azure resource access", buttonMessage: null });
@@ -247,8 +382,8 @@ it("puts the summary and the button message for each step in one place", () => {
   expect(deriveStatus(checked, statusInput({ missingSettings: ["Company code"], accessStatus: "warning" }))).toMatchObject({ lifecycle: "permissions" });
   expect(deriveStatus(checked, statusInput({}))).toMatchObject({ lifecycle: "ready", summary: "Ready to create", buttonMessage: null });
   expect(deriveStatus(checked, statusInput({ nameChecking: true }))).toMatchObject({ lifecycle: "configure", buttonMessage: "Checking a resource name", buttonBusy: true });
+  expect(deriveStatus(checked, statusInput({ locationChecking: true }))).toMatchObject({ lifecycle: "configure", buttonMessage: "Checking the Azure region", buttonBusy: true });
   expect(deriveStatus(checked, statusInput({ nameProblem: "Name taken" }))).toMatchObject({ lifecycle: "configure", summary: "Name taken", buttonMessage: "Fix the resource name first" });
-  expect(deriveStatus({ ...checked, location: " " }, statusInput({}))).toMatchObject({ lifecycle: "configure", buttonMessage: "Choose a region first" });
   expect(deriveStatus(checked, statusInput({ verifying: true }))).toMatchObject({ lifecycle: "verifying", summary: "Checking the saved setup", buttonMessage: "Checking the saved setup" });
   // A run that finished is complete straight away, before GitHub holds its results.
   expect(deriveStatus(checked, statusInput({ runFinished: true }))).toMatchObject({ lifecycle: "complete", summary: "Complete" });
@@ -269,12 +404,12 @@ it("sends missing access, an unchecked role and an unsaved result to their own s
   const unsaved = reducer(checked, { type: "auto-save-failed" });
   expect(deriveStatus(unsaved, statusInput({ runFinished: true }))).toMatchObject({ lifecycle: "error", summary: "Couldn't save the results to GitHub — save them below" });
   expect(deriveStatus(unsaved, statusInput({ runFinished: true, done: true }))).toMatchObject({ lifecycle: "complete" });
-  expect(reducer(unsaved, { type: "run-started" }).autoSaveFailed).toBe(false);
+  expect(reducer(unsaved, { type: "run-started", location: "australiaeast" }).autoSaveFailed).toBe(false);
 });
 
 it("counts a saved setup whose Function App has no identity as missing, not as a new setup", async () => {
   githubValues.current = {
-    NAME: "acme", DNS: "acme.example", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
+    NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
     ...Object.fromEntries(DEPLOYMENT_TERMINAL_KEYS.map((key) => [key, "saved"])),
   };
   // Every resource is in Azure, but the Function App's managed identity isn't.
@@ -306,7 +441,7 @@ it("counts a saved setup whose Function App has no identity as missing, not as a
 
 it("leaves complete for the step a changed domain or a removed company code needs", async () => {
   const saved = {
-    NAME: "acme", DNS: "acme.example", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
+    NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
     ...Object.fromEntries(DEPLOYMENT_TERMINAL_KEYS.map((key) => [key, "saved"])),
   };
   githubValues.current = saved;
@@ -342,7 +477,7 @@ it("leaves complete for the step a changed domain or a removed company code need
 });
 
 it("checks a name built from the company code for a duplicate and holds the run until it's changed", async () => {
-  githubValues.current = { NAME: "acme", DNS: "acme.example" };
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
   // Someone else holds the Terraform state account built from "acme".
   vi.mocked(storageAccountNameAvailable).mockImplementation(async (_account, _subscription, name) => !name.includes("acme"));
   const store = createAppContext();

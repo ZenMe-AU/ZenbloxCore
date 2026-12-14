@@ -163,7 +163,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
           if (!consentRedirect || msal.getAllAccounts().length === 0) throw error;
           console.error("Azure consent redirect failed:", error);
           if (redirectKind === "tenant") sessionStorage.removeItem(SESSION_KEY);
-          if (!cancelled) setConsentRequestError("Microsoft couldn't complete the consent request. You can try again.");
+          if (!cancelled) setConsentRequestError("The consent request was rejected after you selected a tenant.");
           result = null;
         } finally {
           if (consentRedirect) sessionStorage.removeItem(CONSENT_REDIRECT_KEY);
@@ -371,10 +371,12 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   useEffect(() => {
     if (initialTenantApplied.current || !initialTenantId || !account || !tenantsLoaded) return;
     initialTenantApplied.current = true;
+    // A completed redirect takes precedence over the tenant in the pre-redirect URL.
+    if (confirmedTenantId) return;
     const match = tenants.find((tenant) => tenant.tenantId.toLowerCase() === initialTenantId.toLowerCase())
       ?? findIgnoreCase(tenants, (tenant) => tenant.displayName, initialTenantId);
     if (match) selectTenant(match.tenantId);
-  }, [initialTenantId, account, tenantsLoaded, tenants, selectTenant]);
+  }, [initialTenantId, account, tenantsLoaded, tenants, selectTenant, confirmedTenantId]);
 
   // One MSAL client serves both Azure login cards, so this clears the original card's cached tokens too.
   const logout = useCallback(async () => {

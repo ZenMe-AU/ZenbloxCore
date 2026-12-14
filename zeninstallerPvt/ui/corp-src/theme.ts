@@ -86,8 +86,8 @@ const theme = createTheme({
         secondary: {
           light: "#b6c8e0",
           main: "#829aa0",
-          dark: "#1a292c",
-          contrastText: "#829aa0",
+          dark: "#748d93",
+          contrastText: "#0f172a",
         },
         error: {
           light: "#ef4444",
@@ -182,8 +182,8 @@ const theme = createTheme({
         secondary: {
           light: "#9cb8df",
           main: "#6994a0",
-          dark: "#1a292c",
-          contrastText: "#6994a0",
+          dark: "#5f8b97",
+          contrastText: "#101820",
         },
         error: {
           light: "#fca5a5",
@@ -359,53 +359,33 @@ const theme = createTheme({
           "&.refresh-button": { flexShrink: 0 },
           "& .refresh-button__icon": { stroke: "currentColor", strokeWidth: 0.7, strokeLinejoin: "round" },
         }),
-        contained: ({ theme }) => ({
-          backgroundImage: `linear-gradient(135deg, ${theme.palette.primary.main}, ${theme.palette.primary.dark})`,
-          "&:hover": {
-            backgroundImage: `linear-gradient(135deg, ${theme.palette.primary.dark}, #1e40af)`,
-          },
-          "&.Mui-disabled": {
-            backgroundImage: "none",
-            backgroundColor: theme.vars.palette.action.disabledBackground,
-            color: theme.vars.palette.text.disabled,
-          },
-        }),
-        outlined: ({ theme, ownerState }) => ({
-        }),
-      },
-      variants: [
-        {
-          props: { color: "warning", variant: "contained" },
-          style: ({ theme }) => ({
-            color: theme.vars.palette.warning.contrastText,
-            backgroundImage: `linear-gradient(135deg, ${theme.vars.palette.warning.light}, ${theme.vars.palette.warning.main})`,
-            "&:hover": {
-              backgroundImage: `linear-gradient(135deg, ${theme.vars.palette.warning.main}, ${theme.vars.palette.warning.dark})`,
-            },
+        contained: ({ theme, ownerState }) => {
+          const p = theme.vars.palette[ownerState.color === "inherit" || !ownerState.color ? "primary" : ownerState.color];
+          return {
+            backgroundImage: `linear-gradient(135deg, ${p.main}, ${p.dark})`,
+            "&:hover": { backgroundImage: "none", backgroundColor: p.dark },
             "&.Mui-disabled": {
               backgroundImage: "none",
               backgroundColor: theme.vars.palette.action.disabledBackground,
               color: theme.vars.palette.text.disabled,
             },
-          }),
+          };
         },
-        {
-          props: { color: "error", variant: "contained" },
-          style: ({ theme }) => ({
-            color: theme.palette.error.contrastText,
-            backgroundImage: `linear-gradient(135deg, ${theme.palette.error.light}, ${theme.palette.error.main})`,
-            "&:hover": {
-              backgroundImage: `linear-gradient(135deg, ${theme.palette.error.main}, ${theme.palette.error.dark})`,
-            },
-          }),
-        },
+      },
+      variants: [
         {
           props: { color: "secondary", variant: "contained" },
           style: ({ theme }) => ({
-            color: theme.palette.secondary.contrastText,
-            backgroundImage: `linear-gradient(135deg, ${theme.palette.secondary.light}, ${theme.palette.secondary.main})`,
+            backgroundImage: "none",
+            backgroundColor: theme.vars.palette.background.paper,
+            color: theme.vars.palette.text.secondary,
+            border: `1px solid ${theme.vars.palette.divider}`,
+            boxShadow: "none",
             "&:hover": {
-              backgroundImage: `linear-gradient(135deg, ${theme.palette.secondary.main}, ${theme.palette.secondary.dark})`,
+              backgroundImage: "none",
+              backgroundColor: theme.vars.palette.background.default,
+              borderColor: theme.vars.palette.text.disabled,
+              boxShadow: "none",
             },
           }),
         },
