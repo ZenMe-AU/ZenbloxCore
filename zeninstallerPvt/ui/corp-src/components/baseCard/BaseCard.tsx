@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode, Component } from "react";
-import { Box, ButtonBase, CircularProgress, Collapse, Link, ListItemIcon, ListItemText, Menu, MenuItem, Typography } from "@mui/material";
+import { Box, Button, ButtonBase, CircularProgress, Collapse, Link, ListItemIcon, ListItemText, Menu, MenuItem, Typography } from "@mui/material";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
@@ -29,6 +29,7 @@ import CardInfo from "./CardInfo";
 interface BaseCardErrorBoundaryProps {
   children: ReactNode;
   label?: string;
+  cardInfoId?: string;
 }
 
 class BaseCardErrorBoundary extends Component<BaseCardErrorBoundaryProps, { hasError: boolean }> {
@@ -42,11 +43,26 @@ class BaseCardErrorBoundary extends Component<BaseCardErrorBoundaryProps, { hasE
   }
 
   componentDidCatch(error: Error) {
+    if (this.props.cardInfoId) {
+      console.error("BaseCard: section render failed", {
+        cardId: this.props.cardInfoId, section: "card info",
+        correlationId: crypto.randomUUID().replaceAll("-", ""), systemInitiated: true,
+      });
+      return;
+    }
     console.error(`Error in BaseCard ${this.props.label ? `(${this.props.label})` : "component"}:`, error);
   }
 
   render() {
     if (this.state.hasError) {
+      if (this.props.cardInfoId) {
+        return (
+          <Box role="alert">
+            <Typography>Couldn't display card info.</Typography>
+            <Button onClick={() => this.setState({ hasError: false })}>Try displaying again</Button>
+          </Box>
+        );
+      }
       return (
         <Box sx={{ p: 1, display: "flex", alignItems: "center", gap: 1 }}>
           <ErrorOutlineIcon sx={{ color: "error.main" }} />
@@ -413,13 +429,15 @@ export default function BaseCard<StateId extends string = Lifecycle>({
                 </>
               )}
           {showCardInfo && (
-            <CardInfo
-              baseCardContext={baseCardContext}
-              appContext={appContext}
-              privateContext={privateContext}
-              forceUnlocked={forceUnlocked}
-              stateDiagramLayout={stateDiagramLayout}
-            />
+            <BaseCardErrorBoundary label="card info" cardInfoId={cardId}>
+              <CardInfo
+                baseCardContext={baseCardContext}
+                appContext={appContext}
+                privateContext={privateContext}
+                forceUnlocked={forceUnlocked}
+                stateDiagramLayout={stateDiagramLayout}
+              />
+            </BaseCardErrorBoundary>
           )}
         </Box>
       </Collapse>

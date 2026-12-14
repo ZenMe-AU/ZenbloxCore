@@ -16,12 +16,14 @@ import ExternalLink from "../../components/ExternalLink";
 import RefreshButton from "../../components/RefreshButton";
 import ViewLink from "../../components/ViewLink";
 import { getEntraGroupsUrl, getEntraPimUrl, getEntraUsersUrl } from "../../logic/consoleUrls";
+import { getEntraGroupIdUrl } from "./consoleUrls";
 import { newCorrelationId } from "./logic";
 import SetAccessPass from "./SetAccessPass";
 import { PAGE_SIZE } from "./stateMachine";
 import { SOURCE_LABEL } from "./status";
-import { useAccessPassV2 } from "./useAccessPassV2";
-import type { Issue, IssueKind, UseAccessPassV2 } from "./types";
+import { useAccessPassV2, getIssue, getHookContextJson } from "./useAccessPassV2";
+import type { UseAccessPassV2 } from "./types";
+import type { Issue, IssueKind } from "./types";
 
 function Intro() {
   return (
@@ -35,28 +37,9 @@ function Intro() {
 const checks = (issue: Issue) => issue.sources.map((source) => SOURCE_LABEL[source]).join(", ");
 
 // Display content per issue kind; the resolver's `guidance` is only for developers and logs.
-const ISSUE_VIEW: Record<IssueKind, (issue: Issue) => ReactNode> = {
-  consent: () => (
-    <>Microsoft Graph consent is missing for this app. Sign in again on the{" "}
-      <Link href="#card-azure_login_v2">Azure login card</Link> and accept the consent prompt, then refresh.</>
-  ),
-  role: (issue) => (
-    <>Your account cannot read {checks(issue)}. Activate an eligible Entra role, such as Global Reader, in{" "}
-      <ExternalLink href={getEntraPimUrl()} label="Privileged Identity Management">PIM</ExternalLink>, then refresh.</>
-  ),
-  failed: (issue) => <>Could not check {checks(issue)}. Details are in the browser console. Refresh to try again.</>,
-  tapDisabled: () => (
-    <>Temporary Access Pass is disabled in this tenant. Creating a pass enables it if your account can manage the authentication-methods policy.</>
-  ),
-  notMember: () => (
-    <>You must sign in with an internal account that is a member of the{" "}
-      <ExternalLink href={getEntraGroupsUrl()} label="Microsoft Entra ID groups">PrivilegedAccounts group</ExternalLink>
-      , which automatically marks this card as complete.</>
-  ),
-};
-
-function PrerequisitesPanel({ baseCardContext, privateContext }: UseAccessPassV2) {
-  const { issue } = privateContext;
+function PrerequisitesPanel({ privateContext }: { privateContext: UseAccessPassV2 }) {
+  const { facts, privilegedGroupId, baseCardContext } = privateContext;
+  const issue = getIssue(facts);
   const lifecycle = baseCardContext.lifecycle;
   const needsAttention = !!issue;
   const [panel, setPanel] = useState({ lifecycle, needsAttention, open: needsAttention });
@@ -68,7 +51,29 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseAccessPassV2
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
         {issue && (
           <Typography role={issue.severity === "error" ? "alert" : "status"} data-issue={issue.kind} color={`${issue.severity}.main`}>
-            {ISSUE_VIEW[issue.kind](issue)}
+            {issue.kind === "consent" && (
+              <>Microsoft Graph consent is missing for this app. Sign in again on the{" "}
+                <Link href="#card-azure_login_v2">Azure login card</Link> and accept the consent prompt, then refresh.</>
+            )}
+            {issue.kind === "role" && (
+              <>Your account cannot read {checks(issue)}. Activate an eligible Entra role, such as Global Reader, in{" "}
+                <ExternalLink href={getEntraPimUrl()} label="Privileged Identity Management">PIM</ExternalLink>, then refresh.</>
+            )}
+            {issue.kind === "failed" && (
+              <>Could not check {checks(issue)}. Details are in the browser console. Refresh to try again.</>
+            )}
+            {issue.kind === "tapDisabled" && (
+              <>Temporary Access Pass is disabled in this tenant. Creating a pass enables it if your account can manage the authentication-methods policy.</>
+            )}
+            {issue.kind === "notMember" && (
+              <>You must sign in with an internal account that is a member of the{" "}
+                {privilegedGroupId ? (
+                  <ExternalLink href={getEntraGroupIdUrl(privilegedGroupId)} label="PrivilegedAccounts group">PrivilegedAccounts group</ExternalLink>
+                ) : (
+                  <ExternalLink href={getEntraGroupsUrl()} label="PrivilegedAccounts group">PrivilegedAccounts group</ExternalLink>
+                )}
+                , which automatically marks this card as complete.</>
+            )}
           </Typography>
         )}
         <Typography color="text.secondary">
@@ -80,8 +85,8 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseAccessPassV2
   );
 }
 
-function ResultsPanel({ baseCardContext }: UseAccessPassV2) {
-  const lifecycle = baseCardContext.lifecycle;
+function ResultsPanel({ privateContext }: { privateContext: UseAccessPassV2 }) {
+  const lifecycle = privateContext.baseCardContext.lifecycle;
   const [panel, setPanel] = useState({ lifecycle, open: lifecycle === "complete" });
   if (panel.lifecycle !== lifecycle) {
     setPanel({ lifecycle, open: lifecycle === "complete" });
@@ -101,7 +106,8 @@ function ResultsPanel({ baseCardContext }: UseAccessPassV2) {
   );
 }
 
-function CardContentMain({ baseCardContext, privateContext, appStore }: UseAccessPassV2 & { appStore: AppContext }) {
+function CardContentMain({ privateContext, appStore }: { privateContext: UseAccessPassV2; appStore: AppContext }) {
+  const { baseCardContext } = privateContext;
   const complete = baseCardContext.lifecycle === "complete";
   const [usersPanel, setUsersPanel] = useState({ complete, open: !complete });
   if (usersPanel.complete !== complete) {
@@ -112,11 +118,13 @@ function CardContentMain({ baseCardContext, privateContext, appStore }: UseAcces
     users, usersLoading, facts, currentPage, pageInput, totalPages, visiblePages, error,
     dispatch, identity, canSetAccessPass, goToPage, refresh, refreshing,
   } = privateContext;
+  const azureLogin = privateContext.appContext.cards.azure_login_v2;
+  const azureLoginTitle = azureLogin?.initialised ? azureLogin.title : "Azure";
   const usersFailed = facts.users.status === "failed";
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
       <Intro />
-      <PrerequisitesPanel baseCardContext={baseCardContext} privateContext={privateContext} />
+      <PrerequisitesPanel privateContext={privateContext} />
       {error && <ErrorText>{error}</ErrorText>}
       <Box sx={{
         backgroundColor: "background.default", border: "1px solid", borderColor: "divider", borderRadius: 1,
@@ -139,7 +147,7 @@ function CardContentMain({ baseCardContext, privateContext, appStore }: UseAcces
           <Box id="access-pass-v2-users" role="region" aria-label="User accounts" sx={{ display: "flex", flexDirection: "column", gap: 1.25, pt: 1.25 }}>
             {users.length === 0 && !usersFailed && (
               <Typography color="text.secondary" role="status">
-                {!privateContext.identityKey ? "Sign in with Azure login 2 to load users." : usersLoading ? "Loading users..." : "No users were found in the selected tenant."}
+                {!privateContext.identityKey ? `Sign in with ${azureLoginTitle} to load users.` : usersLoading ? "Loading users..." : "No users were found in the selected tenant."}
               </Typography>
             )}
             {users.length > 0 && identity && (
@@ -157,7 +165,7 @@ function CardContentMain({ baseCardContext, privateContext, appStore }: UseAcces
                       <SetAccessPass key={`${identity.key}:${user.id}`} appStore={appStore} identity={identity} user={user}
                         enabled={canSetAccessPass}
                         visible={!usersFailed && index >= (currentPage - 1) * PAGE_SIZE && index < currentPage * PAGE_SIZE}
-                        baseCardContext={baseCardContext} privateContext={privateContext}
+                        privateContext={privateContext}
                       />
                     ))}
                   </TableBody>
@@ -186,7 +194,7 @@ function CardContentMain({ baseCardContext, privateContext, appStore }: UseAcces
           </Box>
         </Collapse>
       </Box>
-      <ResultsPanel baseCardContext={baseCardContext} privateContext={privateContext} />
+      <ResultsPanel privateContext={privateContext} />
     </Box>
   );
 }
@@ -198,9 +206,9 @@ function OpenEntraUsersButton() {
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = useAccessPassV2(appCtx);
   return (
-    <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} privateContext={card.privateContext} blockedIntro={<Intro />}
+    <BaseCard baseCardContext={{ ...card.baseCardContext, getHookContextJson: () => getHookContextJson(card) }} appContext={card.appContext} privateContext={card} blockedIntro={<Intro />}
       ribbonButtonsPanel={<OpenEntraUsersButton />}>
-      <CardContentMain {...card} appStore={appCtx} />
+      <CardContentMain privateContext={card} appStore={appCtx} />
     </BaseCard>
   );
 }

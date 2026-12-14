@@ -170,7 +170,7 @@ export function getBaseCardContext(state: State, status: {
     ready: status.rbacStatus === "sp-not-found" ? "Not found in the selected tenant — recreate it"
       : status.rbacStatus === "missing-role" ? "Missing access on the selected subscription"
       : status.planClientIdMismatch ? "AZURE_PLAN_CLIENT_ID doesn't match AZURE_CLIENT_ID"
-      : status.managementAccessStatus === "warning" ? "Missing Azure permissions to continue"
+      : status.managementAccessStatus === "warning" ? "Insufficient permissions to continue"
       : status.hasSavedClientId ? "Re-run app registration" : "Create app registration",
     complete: "App registration ready",
   } satisfies Record<Lifecycle, string>)[lifecycle];

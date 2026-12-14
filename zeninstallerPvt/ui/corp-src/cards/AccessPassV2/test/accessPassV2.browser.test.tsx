@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   resetUserPassword: vi.fn(), deleteUserAuthenticationMethod: vi.fn(), createTemporaryAccessPassForUser: vi.fn(),
   temporaryAccessPassMethodExists: vi.fn(),
   isSignedInUserInAccessPassGroup: vi.fn(), isSignedInUserInternalMember: vi.fn(),
-  getTemporaryAccessPassPolicyState: vi.fn(),
+  getTemporaryAccessPassPolicyState: vi.fn(), getUniqueAccessPassGroupId: vi.fn(),
   logEvent: vi.fn(),
 }));
 vi.mock("../api", () => mocks);
@@ -161,14 +161,14 @@ describe("AccessPassV2 UI", () => {
   it("shows blocked prerequisites and force unlock independently of completion", async () => {
     const store = createAppContext();
     store.update("azure_login_v2", {
-      title: "Azure login 2", currentBaseCardStatus: "ready", currentStatus: "signed-out", azureAccount: null, azureTenantId: null,
+      title: "Company Azure Login", currentBaseCardStatus: "ready", currentStatus: "signed-out", azureAccount: null, azureTenantId: null,
     });
     await render(store);
-    await expect.poll(() => container.textContent).toContain("Create a one-hour Temporary Access Pass");
-    expect(page.getByRole("button", { name: "Azure login 2 (azure_login_v2)", exact: true }).element().textContent).toBe("Azure login 2 (azure_login_v2)");
+    await expect.poll(() => container.textContent).toContain("creates a one-hour Temporary Access Pass");
+    expect(page.getByRole("button", { name: "Company Azure Login (azure_login_v2)", exact: true }).element().textContent).toBe("Company Azure Login (azure_login_v2)");
     await userEvent.click(page.getByRole("button", { name: "click here to force unlock this card." }));
     await expect.poll(() => container.textContent).toContain("This card is force-unlocked");
-    expect(container.textContent).toContain("Sign in with Azure login 2 to load users.");
+    expect(container.textContent).toContain("Sign in with Company Azure Login to load users.");
     expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({ currentBaseCardStatus: "blocked", currentStatus: "blocked" });
     expect(mocks.listAccessPassUsers).not.toHaveBeenCalled();
     expect(mocks.resetUserPassword).not.toHaveBeenCalled();

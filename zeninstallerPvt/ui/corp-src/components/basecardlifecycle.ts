@@ -22,6 +22,8 @@ export type BaseCardContext<lifecycle extends string = Lifecycle> = BaseCardStat
   unmetCardPrerequisites?: readonly AppContextCardId[];
   summary?: string;
   stateMachine?: BaseCardStateMachineSnapshot<lifecycle>;
+  /** Accessor that returns the hook return type as JSON for debugging/CardInfo. */
+  getHookContextJson?: () => Record<string, unknown>;
 };
 
 /** Describes a single state and the transitions allowed from it. */

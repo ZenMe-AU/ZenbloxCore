@@ -118,6 +118,48 @@ it("reports an unserializable context without hiding card content", async () => 
   }
 });
 
+it("isolates and retries a card-info render failure without restarting card content", async () => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container, { onCaughtError: vi.fn() });
+  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+  const action = vi.fn();
+  let broken = true;
+  const baseCardContext = {
+    cardId: "proto_card", title: "Test", lifecycle: "ready", prerequisiteIds: [],
+    get stateMachine() {
+      if (broken) throw new Error("sensitive info");
+      return { graph, currentState: "ready" as const };
+    },
+  } satisfies BaseCardContext<"ready">;
+  try {
+    await act(async () => root.render(
+      <ThemeProvider theme={theme}>
+        <BaseCard baseCardContext={baseCardContext} expanded>
+          <button onClick={action}>Card action</button>
+        </BaseCard>
+      </ThemeProvider>,
+    ));
+    await showInfo(container);
+    expect(container.textContent).toContain("Couldn't display card info.");
+    const diagnostic = consoleError.mock.calls.find(([message]) => message === "BaseCard: section render failed");
+    expect(diagnostic?.[1]).toMatchObject({
+      cardId: "proto_card", section: "card info", systemInitiated: true,
+      correlationId: expect.stringMatching(/^[0-9a-f]{32}$/),
+    });
+    expect(JSON.stringify(diagnostic)).not.toContain("sensitive info");
+    broken = false;
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Try displaying again")!.click());
+    expect(container.textContent).toContain("Card ID: proto_card");
+    expect(container.textContent).toContain("Card action");
+    expect(action).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    consoleError.mockRestore();
+    container.remove();
+  }
+});
+
 it("keeps the hook's context references current after state and app updates", async () => {
   const store = createAppContext();
   const container = document.createElement("div");
