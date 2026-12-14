@@ -151,7 +151,7 @@ PAW network policy.
 
 ## Folder responsibilities
 
-- `initImageGallery` creates the gallery resource group, gallery, and image definition.
+- `initImageGallery` creates the gallery resource group, gallery, image definition, and package storage account.
 - `buildImage` builds and publishes immutable PAW image versions.
 - `deployPaw` creates the isolated AVD control plane, network, and single session host.
 - Top-level scripts are short wrappers around implementations in those folders.

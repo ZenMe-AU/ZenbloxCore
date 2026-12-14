@@ -16,10 +16,16 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "terraform init failed with exit code $LASTEXITCODE." }
 
     # Resources can already exist from a previous manual/ps1 run - import any that aren't tracked in state yet instead of letting `apply` fail with "already exists". Safe to re-run.
+    $packageHashBytes = [System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$env:TF_VAR_SUBSCRIPTION_ID/$env:TF_VAR_GALLERY_RG"))
+    $packageHash = -join ($packageHashBytes | ForEach-Object { $_.ToString('x2') })
+    $packageAccountName = "pawpkg$($packageHash.Substring(0, 18))"
+    $resourceGroupId = "/subscriptions/$env:TF_VAR_SUBSCRIPTION_ID/resourceGroups/$env:TF_VAR_GALLERY_RG"
+    $galleryId = "$resourceGroupId/providers/Microsoft.Compute/galleries/$env:TF_VAR_GALLERY_RG"
     $resources = @{
-        "azurerm_resource_group.paw_image" = "/subscriptions/$env:TF_VAR_SUBSCRIPTION_ID/resourceGroups/$env:TF_VAR_GALLERY_RG"
-        "azurerm_shared_image_gallery.paw" = "/subscriptions/$env:TF_VAR_SUBSCRIPTION_ID/resourceGroups/$env:TF_VAR_GALLERY_RG/providers/Microsoft.Compute/galleries/$env:TF_VAR_GALLERY_RG"
-        "azurerm_shared_image.paw"         = "/subscriptions/$env:TF_VAR_SUBSCRIPTION_ID/resourceGroups/$env:TF_VAR_GALLERY_RG/providers/Microsoft.Compute/galleries/$env:TF_VAR_GALLERY_RG/images/$env:TF_VAR_IMAGE_NAME"
+        "azurerm_resource_group.paw_image" = $resourceGroupId
+        "azurerm_storage_account.packages" = "$resourceGroupId/providers/Microsoft.Storage/storageAccounts/$packageAccountName"
+        "azurerm_shared_image_gallery.paw" = $galleryId
+        "azurerm_shared_image.paw"         = "$galleryId/images/$env:TF_VAR_IMAGE_NAME"
     }
 
     $state = terraform state list
