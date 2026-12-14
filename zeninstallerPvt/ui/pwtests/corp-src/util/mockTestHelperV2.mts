@@ -467,8 +467,11 @@ export async function installMockAzure(page: Page, initialState: Partial<MockAzu
     if (path === "/v1.0/me/transitiveMemberOf/microsoft.graph.directoryRole" && request.method() === "GET") {
       return json(route, { value: state.entraRoleActions.length ? [{ roleTemplateId: "mock-app-registration-role" }] : [] });
     }
-    if (path === "/v1.0/roleManagement/directory/roleDefinitions/mock-app-registration-role" && request.method() === "GET") {
-      return json(route, { rolePermissions: [{ allowedResourceActions: state.entraRoleActions }] });
+    if (path === "/v1.0/roleManagement/directory/roleDefinitions" && request.method() === "GET") {
+      return json(route, { value: [
+        { templateId: "mock-app-registration-role", displayName: "Mock signed-in role", isBuiltIn: false, rolePermissions: [{ allowedResourceActions: state.entraRoleActions }] },
+        { templateId: "mock-application-administrator", displayName: "Application Administrator", isBuiltIn: true, rolePermissions: [{ allowedResourceActions: mockAppRegistrationEntraActions }] },
+      ] });
     }
     if (path === "/v1.0/applications" && request.method() === "GET") {
       if (state.applicationLookupFailureStatus !== null) {

@@ -5,22 +5,22 @@
 
 import { useState, type ReactNode } from "react";
 import { Box, Button, TextField, Typography } from "@mui/material";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { warningMessageIconSx } from "../../config/styles";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import CollapsiblePanel from "../../components/CollapsiblePanel";
+import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
 import FieldLabel from "../../components/FieldLabel";
-import ProcessRetryNotice from "../../components/ProcessRetryNotice";
+import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
 import StatusText from "../../components/StatusText";
 import ViewLink from "../../components/ViewLink";
+import WarningNotice from "../../components/WarningNotice";
 import { AZURE_APP_KEYS } from "../../logic/variables";
 import type { AppContext } from "../../appContext";
 import { AZURE_APP_REGISTRATIONS_URL, getAppRegistrationUrl } from "./consoleUrls";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
-import StepRow from "../StepRow";
+import StepRow from "../StepRow/StepRow";
 import { useAzureAppRegistrationV2, type UseAzureAppRegistrationV2 } from "./useAzureAppRegistrationCardV2";
 
 function Intro() {
@@ -71,7 +71,7 @@ function useActionState(baseCardContext: UseAzureAppRegistrationV2["baseCardCont
   const spNotFound = rbacStatus === "sp-not-found";
   const rbacMissing = rbacStatus === "missing-role";
   const varHasAny = AZURE_APP_KEYS.some((key) => !!variables.values[key]);
-  
+
   return {
     done,
     spNotFound,
@@ -95,6 +95,7 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseAzureAppRegi
   return (
     <CollapsiblePanel label="Prerequisites" id="azure-app-registration-v2-prerequisites" open={panel.open} onToggle={() => setPanel((value) => ({ ...value, open: !value.open }))}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <AzureAccessCheck access={managementAccess} resourceAccess errorStyle />
         <Box>
           <FieldLabel htmlFor="azure-app-registration-v2-name">App registration name</FieldLabel>
           <TextField
@@ -107,15 +108,15 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseAzureAppRegi
             inputProps={{ "data-sensitive": true }}
           />
         </Box>
-        <AzureAccessCheck access={managementAccess} resourceAccess errorStyle />
-        {discoveryError && <ErrorText>Failed to verify app registration — check the app name and try again.</ErrorText>}
+        {/* An access notice already explains a denied read. */}
+        {discoveryError && managementAccess.status !== "checking" && managementAccess.status !== "warning" && <ErrorText>Failed to verify app registration — check the app name and try again.</ErrorText>}
       </Box>
     </CollapsiblePanel>
   );
 }
 
 function ResultsPanel({ baseCardContext, privateContext }: UseAzureAppRegistrationV2) {
-  const { variables, runClientId, autoSaveCounter, rbacStatus, rbacMissingRoles, rbacError, planClientIdMismatch } = privateContext;
+  const { variables, runClientId, autoSaveCounter, rbacStatus, rbacMissingRoles, rbacError, planClientIdMismatch, managementAccess } = privateContext;
   const githubRepository = variables.target;
   const populate = runClientId ? { AZURE_CLIENT_ID: runClientId, AZURE_PLAN_CLIENT_ID: runClientId } : undefined;
   const differsFromGithub = !!runClientId && AZURE_APP_KEYS.some((key) => variables.values[key] !== runClientId);
@@ -141,9 +142,9 @@ function ResultsPanel({ baseCardContext, privateContext }: UseAzureAppRegistrati
     <CollapsiblePanel label="Results" id="azure-app-registration-v2-results" open={panel.open} onToggle={() => setPanel((value) => ({ ...value, open: !value.open }))}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         {spNotFound && <Warning>This app registration doesn't exist in the selected tenant — create a new one.</Warning>}
-        {rbacMissing && <Warning>Missing on the selected subscription: <b>{rbacMissingRoles.join(", ") || "access"}</b> — re-run to grant it.</Warning>}
+        {rbacMissing && <Warning>The app is missing <b>{rbacMissingRoles.join(", ") || "access"}</b> on the selected subscription. Re-run this card to assign it.</Warning>}
         {planClientIdMismatch && <Warning>AZURE_PLAN_CLIENT_ID doesn't match AZURE_CLIENT_ID — re-run to bring it back in sync.</Warning>}
-        {!privateContext.running && rbacError && <ErrorText>Failed to verify access roles — check your permissions and try again.</ErrorText>}
+        {!privateContext.running && rbacError && managementAccess.status !== "checking" && managementAccess.status !== "warning" && <ErrorText>Failed to verify access roles — check your permissions and try again.</ErrorText>}
         {variables.error && <ErrorText>Couldn't load the saved GitHub variables. Refresh to try again.</ErrorText>}
         <CloudVariableDetailV2
           keys={AZURE_APP_KEYS}
@@ -190,10 +191,7 @@ function ActionContent({ baseCardContext, privateContext }: UseAzureAppRegistrat
             {rbacMissing ? "Re-run to assign Reader access on this subscription" : done ? "Re-run app registration" : "Create app registration"}
           </Button>
           {managementAccess.status === "error" && (
-            <Box role="alert" sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-              <ErrorOutlineIcon aria-hidden="true" sx={{ ...warningMessageIconSx, color: "error.main" }} />
-              <Typography color="error.main">Insufficient permissions to continue</Typography>
-            </Box>
+            <WarningNotice message="Couldn't verify the required access. Assigning Reader to the app requires permission to manage role assignments on the selected subscription, such as Owner, User Access Administrator or Role Based Access Control Administrator. Global Administrator and organisation consent do not grant Azure subscription access. Check the prerequisites above, then recheck." />
           )}
           {varHasAny && !done && !rbacMissing && !spNotFound && (
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>

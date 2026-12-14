@@ -5,6 +5,7 @@
 
 // UI component: ../../../corp-src/cards/AzureLoginV2/AzureLoginV2.tsx
 import { expect, type Locator, type Page } from "@playwright/test";
+import { getContrastRatio } from "@mui/material/styles";
 import { getViewportName, test } from "../../../../../.playwright/viewportFixture.mjs";
 import { installMockAzure, mockSecondTenantId, mockTenantId } from "../util/mockTestHelperV2.mts";
 import { CORP_URL } from "../../testInit";
@@ -81,6 +82,66 @@ test("Signs out current user", async ({ page }, testInfo) => {
   await expect(card.getByRole("button", { name: "Sign in with Azure", exact: true })).toBeVisible();
 });
 
+test("Happy path: continues without consent with readable secondary text", async ({ page }) => {
+  await installMockAzureLoginV2(page, mockTenants, true);
+  await page.goto(CORP_URL);
+  const card = await expandAzureLoginCard(page);
+  await signInMockAzureLoginV2(page, card);
+  await card.getByRole("combobox", { name: "Tenant" }).click();
+  await page.getByRole("option", { name: /Mock tenant/ }).click();
+  const continueButton = card.getByRole("button", { name: "Continue without consent", exact: true });
+  await expect(continueButton).toBeVisible();
+  await expect(continueButton).toHaveClass(/MuiButton-outlined/);
+  await expect(continueButton).toHaveClass(/MuiButton-colorSecondary/);
+  const colours = await continueButton.evaluate((button) => {
+    let surface: Element | null = button;
+    let background = "transparent";
+    while (surface) {
+      background = getComputedStyle(surface).backgroundColor;
+      if (background !== "transparent" && background !== "rgba(0, 0, 0, 0)") break;
+      surface = surface.parentElement;
+    }
+    return { foreground: getComputedStyle(button).color, background };
+  });
+  expect(getContrastRatio(colours.foreground, colours.background)).toBeGreaterThanOrEqual(4.5);
+  await expect(card.locator(".visually-hidden").first()).not.toHaveText("Complete");
+  await continueButton.click();
+  await expect(card.locator(".visually-hidden").first()).toHaveText("Complete");
+  await expect(card.getByText("Continuing without consent. Other cards will check their own required permissions.", { exact: true })).toBeVisible();
+  await expect(card.getByText("✓ Consent granted", { exact: true })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Grant consent", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("zeninstaller_consent_redirect_v2"))).toBeNull();
+  const subscriptionCard = await expandAzureSubscriptionCardV2(page);
+  await expect(subscriptionCard.getByRole("button", { name: /Azure login.*azure_login_v2/i })).toHaveCount(0);
+});
+
+test("Happy path: continuation stays visible as a success toggle", async ({ page }) => {
+  await installMockAzureLoginV2(page, mockTenants, true);
+  await page.goto(CORP_URL);
+  const card = await expandAzureLoginCard(page);
+  await signInMockAzureLoginV2(page, card);
+  await card.getByRole("combobox", { name: "Tenant" }).click();
+  await page.getByRole("option", { name: /Mock tenant/ }).click();
+  const toggle = card.getByRole("button", { name: "Continue without consent", exact: true });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(toggle).toHaveClass(/MuiButton-colorSecondary/);
+  await toggle.click();
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle).toHaveClass(/MuiButton-colorSuccess/);
+  await expect(toggle).toHaveClass(/MuiButton-outlined/);
+  await expect(card.locator(".visually-hidden").first()).toHaveText("Complete");
+  await expect(card.getByText("✓ Consent granted", { exact: true })).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(toggle).toHaveClass(/MuiButton-colorSecondary/);
+  await expect(card.locator(".visually-hidden").first()).not.toHaveText("Complete");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(card.locator(".visually-hidden").first()).toHaveText("Complete");
+});
+
 async function runHappyPath({ page }: { page: import("@playwright/test").Page }, testInfo: import("@playwright/test").TestInfo): Promise<void> {
   const viewportName = getViewportName(testInfo);
   await installMockAzureLoginV2(page);
@@ -115,7 +176,7 @@ async function runHappyPath({ page }: { page: import("@playwright/test").Page },
   });
 }
 
-async function installMockAzureLoginV2(page: Page, tenants = mockTenants) {
+async function installMockAzureLoginV2(page: Page, tenants = mockTenants, missingConsent = false) {
   await installMockAzure(page, { tenants });
   await page.route(/\/corp-src\/auth\/msal\.ts(?:\?.*)?$/, (route) => route.fulfill({
     contentType: "application/javascript",
@@ -128,7 +189,10 @@ async function installMockAzureLoginV2(page: Page, tenants = mockTenants) {
       export const reportSessionExpired = () => {};
       export const sessionExpiry = { subscribe: () => () => {}, getSnapshot: () => null };
       export const renewSession = async () => {};
-      export const getToken = async () => "mock-token";
+      export const getToken = async (_account, scopes = []) => {
+        if (${missingConsent} && scopes.some(scope => !scope.includes("management.azure.com"))) throw new Error("Mock consent unavailable");
+        return "mock-token";
+      };
       export const hasScopeConsent = async () => true;
       export const ensureScopeConsent = async () => false;
       export const setActiveAzureIdentity = () => {};

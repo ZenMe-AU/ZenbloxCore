@@ -9,7 +9,12 @@ import type { SetupStep } from "../../types";
 import { ADMIN_GROUPS } from "./config";
 import { waitingReducer, type CreatedAdmin, type WaitingAdmin } from "./logic";
 
+function assertNever(x: never): never {
+  throw new Error(`Unexpected event: ${JSON.stringify(x)}`);
+}
+
 export const cardId = "create_admin_users_v2" as const;
+export const cardTitle = "Create admin users" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -25,7 +30,7 @@ export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["ca
 
 export const initialCardContext = {
   cardId,
-  title: "Create admin users 2",
+  title: cardTitle,
   prerequisiteIds: [azureLoginCardId, subscriptionCardId],
 } satisfies Omit<BaseCardContext, "lifecycle">;
 
@@ -123,6 +128,8 @@ export function reducer(state: State, event: Event): State {
       return { ...state, created: waitingReducer(state.created, { type: "timedOut" }) };
     case "reset":
       return { ...state, steps: [], runNeedsConsent: false };
+    default:
+      return assertNever(event);
   }
 }
 
@@ -134,6 +141,7 @@ export type StatusInput = {
   configured: boolean; // This app has an Azure registration.
   checking: boolean; // Entra or the Azure access check hasn't answered yet.
   accessFailed: boolean; // The Azure access check couldn't run, or Azure denied a call.
+  accessGap: boolean; // The access check found something to fix.
   readError: string | null; // Reading the groups or admins failed, other than for missing consent.
   missingGroups: string[] | null; // Null until Entra was read.
   adminsToAdd: number; // The user accounts something was typed in.
@@ -153,13 +161,14 @@ export function deriveStatus(state: State, input: StatusInput): Status {
   const lifecycle: Lifecycle = !input.prerequisitesMet ? "blocked"
     : !state.firstCheckDone ? "checking"
     : state.running ? "running"
-    : !input.configured || !!failedStep || !!input.readError || input.accessFailed ? "error"
+    // A read denied for a known access gap is a prerequisite, not an error.
+    : !input.configured || !!failedStep || (!!input.readError && !input.accessGap) || input.accessFailed ? "error"
     : done ? "complete"
     : "ready";
   const summary = ({
     blocked: input.blockedSummary,
     checking: "Checking groups...",
-    ready: !input.missingGroups ? "Checking groups..."
+    ready: !input.missingGroups ? (input.accessGap ? "Can't create the groups yet" : "Checking groups...")
       : input.missingGroups.length ? `${input.missingGroups.length} of ${ADMIN_GROUPS.length} groups missing`
       : `${input.adminsToAdd} user account${input.adminsToAdd === 1 ? "" : "s"} to add`,
     running: state.steps.find((step) => step.status === "running")?.label ?? "Creating groups and admin accounts",

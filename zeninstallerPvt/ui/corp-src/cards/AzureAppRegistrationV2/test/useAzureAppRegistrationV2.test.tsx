@@ -9,6 +9,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { createAppContext } from "../../../appContext";
 import { azureAppRegistrationAccess } from "../config";
+import { ensureScopeConsent } from "../../../auth/msal";
+import { ROLE_READ_SCOPES } from "../../../config/azureConfig";
+import { MissingAccessError } from "../../../logic/azureAccess";
+import { collectConsentScopes } from "../../AzureLoginV2/consent";
 import { useRbacCheck } from "../useRbacCheck";
 import {
   runAppRegistration,
@@ -34,7 +38,7 @@ vi.mock("../../../hooks/util/useAzureAccessCheck", async (importOriginal) => ({
   ...await importOriginal<object>(),
   ensureCardResourceAccess,
 }));
-vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), ensureScopeConsent: vi.fn(async () => false) }));
+vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), ensureScopeConsent: vi.fn(async () => false), hasScopeConsent: vi.fn(async () => true) }));
 vi.mock("../../../hooks/util/useAzureCardAccessV2", async (importOriginal) => ({
   ...await importOriginal<object>(),
   useCardResourceAccessV2: () => ({ status: "ready", check: vi.fn(), reportFailure: vi.fn(), retry: vi.fn() }),
@@ -67,6 +71,13 @@ it("keeps the card out of loading while the name is typed, and looks it up once 
     await wait(10);
     expect(latest?.baseCardContext.lifecycle).toBe("ready");
     expect(graph.getExistingApp).toHaveBeenCalledTimes(1);
+
+    const snapshot = store.getSnapshot();
+    const published = snapshot.cards.azure_app_registration_v2;
+    expect(published?.initialised && published.permissions.azure?.resourceAccess?.appConsent)
+      .toEqual(expect.arrayContaining(ROLE_READ_SCOPES));
+    expect(collectConsentScopes(snapshot).map(({ scope }) => scope))
+      .toEqual(expect.arrayContaining(ROLE_READ_SCOPES));
 
     lifecycles.length = 0;
     for (const name of ["a", "ab", "abc"]) await act(async () => latest!.privateContext.setAppName(name));
@@ -186,6 +197,51 @@ it("runs every step, reusing the app and service principal discovery found", asy
   expect(graph.createServicePrincipal).not.toHaveBeenCalled();
   expect(graph.ensureRbacRole).toHaveBeenCalledWith(input.account, "sub", "sp-id", "Reader", "tenant");
   expect(input.updateStep).toHaveBeenLastCalledWith("rbac", "done", "Sub");
+});
+
+it.each(["useAzureCardAccess", "useAzureCardAccessV2"] as const)("rechecks Entra roles silently with %s, including when admin consent is missing", async (module) => {
+  const legacy = await vi.importActual<typeof import("../../../hooks/util/useAzureCardAccess")>("../../../hooks/util/useAzureCardAccess");
+  const v2 = await vi.importActual<typeof import("../../../hooks/util/useAzureCardAccessV2")>("../../../hooks/util/useAzureCardAccessV2");
+  const useAccess = module === "useAzureCardAccess" ? legacy.useCardResourceAccess : v2.useCardResourceAccessV2;
+  const account = runInput().account;
+  const request = azureAppRegistrationAccess();
+  ensureCardResourceAccess.mockReset().mockResolvedValue(undefined);
+  graph.ensureEntraActions.mockReset().mockRejectedValue(new MissingAccessError("Admin consent is required before roles can be verified.", ROLE_READ_SCOPES));
+  vi.mocked(ensureScopeConsent).mockClear();
+  let access: ReturnType<typeof useAccess>;
+  function Harness() {
+    access = useAccess({ azureAccount: account, tenantId: "tenant", subscriptionId: "sub" }, request);
+    return null;
+  }
+  const client = new QueryClient();
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
+    await vi.waitFor(() => expect(access.status).toBe("warning"));
+    expect(access!.missingEntra).not.toContain("Your Microsoft Entra role doesn't");
+
+    await act(async () => access.retry());
+    await vi.waitFor(() => expect(graph.ensureEntraActions).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(access.status).toBe("warning"));
+    expect(ensureScopeConsent).not.toHaveBeenCalled();
+
+    graph.ensureEntraActions.mockRejectedValue(new MissingAccessError("Missing required Microsoft Entra permissions.", request.entraRoles));
+    await act(async () => access.retry());
+    await vi.waitFor(() => expect(graph.ensureEntraActions).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(access.status).toBe("warning"));
+    expect(ensureScopeConsent).not.toHaveBeenCalled();
+
+    graph.ensureEntraActions.mockResolvedValue(undefined);
+    await act(async () => access.retry());
+    await vi.waitFor(() => expect(access.status).toBe("ready"));
+    expect(graph.ensureEntraActions).toHaveBeenLastCalledWith(account, request.entraRoles, "tenant");
+    expect(ensureScopeConsent).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    graph.ensureEntraActions.mockReset();
+    ensureCardResourceAccess.mockReset();
+  }
 });
 
 it("marks the failed step, reports a 403 on the role and rethrows its message", async () => {

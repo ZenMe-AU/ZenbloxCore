@@ -126,8 +126,12 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, stageDef: StageD
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
+      permissions: { status: "partial", azure: {
+        resourceAccess: stageDef.deployAccess(variables.values),
+        planApplicationGraphPermissions: stageDef.planAccess.graphPermissions,
+      } },
     });
-  }, [appCtx, stageDef.cardId, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle]);
+  }, [appCtx, stageDef, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle, variables.values]);
 
   const trackDeploy = !deployDisabled && effectiveStatus === "success" && stage.runId && selectedEnv
     ? async (start: (isCurrent: () => boolean) => Promise<boolean>) => { await plan.deployStage(stageDef.dir, start); }

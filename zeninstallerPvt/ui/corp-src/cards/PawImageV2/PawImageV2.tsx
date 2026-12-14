@@ -8,7 +8,7 @@ import { useMemo, type ReactElement } from "react";
 import type { AppContext } from "../../appContext";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import CollapsiblePanel from "../../components/CollapsiblePanel";
+import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import ExternalLink from "../../components/ExternalLink";
 import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
 import ViewLink from "../../components/ViewLink";

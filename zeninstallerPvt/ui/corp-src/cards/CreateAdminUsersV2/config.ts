@@ -7,7 +7,7 @@ import type { ArmRole, CardResourceAccessRequest } from "../../types";
 import type { EntraLicence } from "../../api/azureGraph";
 import { AUTH_METHODS_POLICY_SCOPES, GROUPS_SCOPES, ORGANIZATION_SCOPES, ROLE_MANAGEMENT_SCOPES, USER_SCOPES, readWrite } from "../../config/azureConfig";
 
-export const ADMIN_USERS_SCOPES = [...GROUPS_SCOPES, ...USER_SCOPES, ...ROLE_MANAGEMENT_SCOPES, ...ORGANIZATION_SCOPES, ...AUTH_METHODS_POLICY_SCOPES]; // The last turns on passkeys (FIDO2).
+export const ADMIN_USERS_SCOPES = [...GROUPS_SCOPES, ...USER_SCOPES, ...ROLE_MANAGEMENT_SCOPES, ...ORGANIZATION_SCOPES, ...AUTH_METHODS_POLICY_SCOPES] as const; // The last turns on passkeys (FIDO2).
 
 // Azure permissions to assign Owner to the admin groups on the subscription and the tenant root management group.
 const ROLE_ASSIGNMENTS = readWrite("Microsoft.Authorization/roleAssignments");
@@ -40,14 +40,18 @@ export type GroupRole = { directoryRole: "Global Administrator" } | { azureRole:
 export type AdminGroup = {
   name: string;
   description: string;
-  memberOf: string[]; // Parent groups.
+  memberOf: readonly string[]; // Parent groups.
   roleAssignable?: boolean; // Fixed at creation, and needed to hold a directory role.
-  roles: GroupRole[];
+  roles: readonly GroupRole[];
 };
 
-export const PRIVILEGED_GROUP = "PrivilegedAccounts";
+export const PRIVILEGED_GROUP = "PrivilegedAccounts" as const;
+export const BREAK_GLASS_GROUP = "BreakGlassUsers" as const;
 
-export const ADMIN_GROUPS: AdminGroup[] = [
+type AdminGroupsArray = readonly AdminGroup[];
+
+// Kept literal so the names can be read off it.
+const GROUPS = [
   { name: "PrivilegedAccountApproved", description: "This group indicates that user has been approved to have a privileged account. This approval will be renewed during access review sessions that are run every 6 months.", memberOf: [], roles: [] },
   {
     name: PRIVILEGED_GROUP,
@@ -63,10 +67,14 @@ export const ADMIN_GROUPS: AdminGroup[] = [
     memberOf: [],
     roles: [{ azureRole: "Owner", scope: "subscription" }],
   },
-];
+  { name: BREAK_GLASS_GROUP, description: "Emergency access (break glass) accounts", memberOf: [], roles: [] },
+] as const satisfies AdminGroupsArray;
 
-export const USER_ACCOUNT_GROUPS = ["PrivilegedAccountApproved"];
-export const PRIVILEGED_ACCOUNT_GROUPS = [PRIVILEGED_GROUP];
+export const ADMIN_GROUPS: AdminGroupsArray = GROUPS;
+export type AdminGroupName = (typeof GROUPS)[number]["name"];
+
+export const USER_ACCOUNT_GROUPS = ["PrivilegedAccountApproved"] as const;
+export const PRIVILEGED_ACCOUNT_GROUPS = [PRIVILEGED_GROUP] as const;
 
 export function roleLabel(role: GroupRole): string {
   if ("directoryRole" in role) return role.directoryRole;
@@ -76,6 +84,9 @@ export function roleLabel(role: GroupRole): string {
 // Who holds PrivilegedAccounts' Global Administrator: each adm_ account, or the group itself (role-assignable, so P1).
 export type RoleTarget = "users" | "group";
 export type LicenceState = EntraLicence | "unknown" | null; // Null while checking; "unknown" when it couldn't be read.
+
+// deployPaw reads this variable too.
+export const PIM_VARIABLE = "TF_VAR_ENABLE_PIM";
 
 export const PIM_OPTION = {
   label: "Require PIM for all privileged accounts",

@@ -19,9 +19,9 @@ test("Happy path", async ({ page, context }, testInfo) => {
 
   await test.step("Confirm the managed user's identity", async () => {
     const row = card.getByRole("row").filter({ hasText: user.displayName });
-    await expect(card.getByRole("row").filter({ hasText: manager.displayName })).toHaveCount(0);
-    await expect(row.getByRole("button", { name: "Create Access Pass", exact: true })).toBeEnabled();
-    await row.getByRole("button", { name: "Create Access Pass", exact: true }).click();
+    await expect(card.getByRole("row").filter({ hasText: manager.displayName })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Access Pass", exact: true })).toBeEnabled();
+    await row.getByRole("button", { name: "Access Pass", exact: true }).click();
     const confirm = card.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID.", exact: true });
     await expect(confirm).toBeVisible();
     await expect(card.getByRole("button", { name: "Create Access Pass", exact: true }).last()).toBeDisabled();
@@ -30,17 +30,12 @@ test("Happy path", async ({ page, context }, testInfo) => {
     await expectSnapshot(page, card, testInfo, "identity-confirmed", viewportName);
   });
 
-  await test.step("Create and confirm the mocked access pass", async () => {
+  await test.step("Create the mocked access pass while verified membership keeps the card complete", async () => {
     await card.getByRole("button", { name: "Create Access Pass", exact: true }).last().click();
     await expect(card.getByText("New Temporary Access Pass:", { exact: true })).toBeVisible();
     await expect(card.getByText("Create Temporary Access Pass", { exact: true })).toBeVisible();
-    const delivery = card.locator("#access-pass-v2-delivery-mock-managed-user");
-    const markComplete = card.getByRole("button", { name: "Mark Complete", exact: true });
-    await expect(markComplete).toBeDisabled();
-    await delivery.check();
-    await expect(markComplete).toBeEnabled();
-    await markComplete.click();
-    await expect(card.getByText("Completed", { exact: true })).toBeVisible();
+    await expect(card.getByRole("button", { name: /Mark Card/ })).toHaveCount(0);
+    await expect(card.getByText("Internal privileged (administrator) account validated", { exact: true })).toBeVisible();
     expect(writes).toEqual(["PATCH /v1.0/users/mock-managed-user", "POST /v1.0/users/mock-managed-user/authentication/temporaryAccessPassMethods"]);
     expect(unexpectedRequests).toEqual([]);
     await expectSnapshot(page, card, testInfo, "pass-delivered", viewportName);
@@ -51,11 +46,11 @@ test("Happy path", async ({ page, context }, testInfo) => {
 test("Requires photo-ID confirmation before creating a pass", async ({ page, context }, testInfo) => {
   const { card, viewportName, writes } = await prepare(page, context, testInfo, false);
   const row = card.getByRole("row").filter({ hasText: user.displayName });
-  await row.getByRole("button", { name: "Create Access Pass", exact: true }).click();
+  await row.getByRole("button", { name: "Access Pass", exact: true }).click();
   await expect(card.getByRole("button", { name: "Create Access Pass", exact: true }).last()).toBeDisabled();
   await card.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(card.getByRole("checkbox", { name: "I verified the selected user's identity against their photo ID.", exact: true })).toHaveCount(0);
-  const createPass = row.getByRole("button", { name: "Create Access Pass", exact: true });
+  const createPass = row.getByRole("button", { name: "Access Pass", exact: true });
   await expect(createPass).toBeEnabled();
   await createPass.scrollIntoViewIfNeeded();
   expect(writes).toEqual([]);
@@ -65,12 +60,28 @@ test("Requires photo-ID confirmation before creating a pass", async ({ page, con
 test("Keeps access-pass controls locked without Azure login", async ({ page, context }, testInfo) => {
   const { card, viewportName } = await prepare(page, context, testInfo, false, false);
   await expect(page.locator("#card-azure_login_v2 .visually-hidden")).toHaveText("Ready");
-  await expect(card.getByRole("button", { name: /Create Access Pass/ })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Access Pass", exact: true })).toHaveCount(0);
   await expect(card.getByText(/The following prerequisites are incomplete/i)).toBeVisible();
   await expectSnapshot(page, card, testInfo, "azure-login-required", viewportName);
 });
 
-async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, snapshotStart = true, authenticated = true) {
+test("Keeps the card complete while reset prerequisites fail", async ({ page, context }, testInfo) => {
+  const { card, writes, unexpectedRequests } = await prepare(page, context, testInfo, false, true, false);
+  const warning = card.getByText(/Access pass resets are unavailable/);
+  await expect(warning).toBeVisible();
+  await expect(card.locator("#access-pass-v2-prerequisites")).toContainText("Access pass resets are unavailable");
+  await expect(card.locator("#card-title-access_pass_v2")).not.toContainText("Access pass resets are unavailable");
+  await expect(card.locator("#access-pass-v2-results")).not.toContainText("Access pass resets are unavailable");
+  for (const target of [user, manager]) {
+    await expect(card.getByRole("row").filter({ hasText: target.displayName }).getByRole("button", { name: "Access Pass", exact: true })).toBeDisabled();
+  }
+  await expect(card.locator(".visually-hidden").first()).toHaveText("Complete");
+  await expect(card.getByRole("button", { name: "Retry Reset Prerequisites", exact: true })).toBeEnabled();
+  expect(writes).toEqual([]);
+  expect(unexpectedRequests).toEqual([]);
+});
+
+async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, snapshotStart = true, authenticated = true, policyAccess = true) {
   const viewportName = getViewportName(testInfo);
   const unexpectedRequests = await installRelayNetworkGuard(context);
   await installMockAzure(page);
@@ -86,19 +97,14 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
     if (request.method() === "POST" && path === "/v1.0/me/checkMemberGroups") {
       return route.fulfill({ json: { value: [privilegedGroupId] } });
     }
-    if (request.method() === "POST" && path === `/v1.0/users/${user.id}/checkMemberGroups`) {
-      return route.fulfill({ json: { value: [privilegedGroupId] } });
-    }
-    if (request.method() === "GET" && path === "/v1.0/me/directReports/microsoft.graph.user") {
-      return route.fulfill({ json: { value: [manager] } });
-    }
-    if (request.method() === "GET" && path === `/v1.0/users/${manager.id}/directReports/microsoft.graph.user`) {
-      return route.fulfill({ json: { value: [{ ...user, userPrincipalName: "adm_managed@example.test" }] } });
+    if (request.method() === "GET" && path === "/v1.0/users") {
+      return route.fulfill({ json: { value: [user, manager] } });
     }
     if (path === "/v1.0/me" && url.searchParams.get("$select") === "userType,userPrincipalName") {
       return route.fulfill({ json: { userType: "Member", userPrincipalName: "operator@example.test" } });
     }
     if (path === "/v1.0/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/TemporaryAccessPass") {
+      if (!policyAccess) return route.fulfill({ status: 403, json: { error: { code: "Authorization_RequestDenied", message: "Insufficient privileges to read the authentication methods policy." } } });
       return route.fulfill({ json: { state: "enabled" } });
     }
     if (path === `/v1.0/users/${user.id}/authentication/methods`) {
@@ -123,7 +129,12 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
   const azureLoginStatus = page.locator("#card-azure_login_v2 .visually-hidden");
   if (authenticated) {
     await expect(azureLoginStatus).toHaveText("Complete", { timeout: 120_000 });
-    await expect(card.getByRole("row").filter({ hasText: user.displayName })).toBeVisible({ timeout: 120_000 });
+    const userRow = card.getByRole("row").filter({ hasText: user.displayName });
+    await expect(userRow).toBeVisible({ timeout: 120_000 });
+    if (policyAccess) await expect(userRow.getByRole("button", { name: "Access Pass", exact: true })).toBeEnabled();
+    else await expect(userRow.getByRole("button", { name: "Access Pass", exact: true })).toBeDisabled();
+    await expect(card.locator(".visually-hidden").first()).toHaveText("Complete");
+    await expect(card.getByRole("button", { name: /Mark Card/ })).toHaveCount(0);
     await expect(card.locator("#access-pass-v2-photo-id-mock-managed-user")).toHaveCount(0);
   } else {
     await expect(azureLoginStatus).toHaveText("Ready");

@@ -25,3 +25,4 @@ This repository contains the core implementation and the reusable patterns behin
 11. **Business Context.** Every user interface or user-accessible API must have a business-context.md file showing actors, systems, and information assets exchanged within or across bounded contexts. See [business-context.md](./Documentation/Decisions/business-context.md) for template and rules.
 12. **CQRS for API Architecture.** Prefer command/query separation for APIs where possible. See [cqrs.md](./Documentation/Decisions/cqrs.md).
 
+13. AI agents MUST NOT change user-facing text without first checking with the developer and receiving clear guidance or approval. The developer may instead ask the agent to mark the text with a TODO: and proposed new text. Agents do not have permission to change user-facing text without clear guidance.

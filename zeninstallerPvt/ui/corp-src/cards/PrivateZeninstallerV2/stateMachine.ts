@@ -13,7 +13,12 @@ import type {
 } from "../../components/basecardlifecycle";
 import type { CardStatus, SetupStep } from "../../types";
 
+function assertNever(x: never): never {
+  throw new Error(`Unhandled case: ${x}`);
+}
+
 export const cardId = "private_zeninstaller_v2" as const;
+export const cardTitle = "Private Zeninstaller GA" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -29,7 +34,7 @@ export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["ca
 
 export const initialCardContext = {
   cardId,
-  title: "GA Private Zeninstaller 2",
+  title: cardTitle,
   prerequisiteIds: [azureLoginCardId, repoCardId, subscriptionCardId, coreInfraCardId],
 } satisfies Omit<BaseCardContext, "lifecycle">;
 
@@ -162,6 +167,8 @@ export function partReducer(state: PartState, event: PartEvent): PartState {
         steps: error ? state.steps.map((step) => (step.status === "running" ? { ...step, status: "error", detail: error } : step)) : state.steps,
       };
     }
+    default:
+      return assertNever(event as never);
   }
 }
 

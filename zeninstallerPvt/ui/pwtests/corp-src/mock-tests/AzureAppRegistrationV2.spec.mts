@@ -244,13 +244,13 @@ test("Warns when there is no subscription role", async ({ page, context }, testI
     },
   });
   const card = prepared.appRegistrationCard;
-  await expect(card.getByText(/Missing on the selected subscription:/)).toContainText("Reader");
+  await expect(card.getByText(/The app is missing .* on the selected subscription\./)).toContainText("Reader");
   await expect(card.getByRole("button", { name: "Re-run to assign Reader access on this subscription" })).toBeVisible();
   await expectSnapshot(page, card, testInfo, "saved-app-role-missing", viewportName);
   const action = appRegistrationAction(card);
   await recheckAppRegistrationAccess(card, action, testInfo);
   await action.click();
-  await expect(card.getByText(/Missing on the selected subscription:/)).toHaveCount(0);
+  await expect(card.getByText(/The app is missing .* on the selected subscription\./)).toHaveCount(0);
   await expect(card.getByRole("button", { name: "Re-run to assign Reader access on this subscription" })).toHaveCount(0);
   expect(prepared.azure.rbacAssigned).toBe(true);
   expect(prepared.azure.roleAssignmentWrites).toEqual([

@@ -9,7 +9,7 @@ import { sha256, toHex } from "../../logic/crypto";
 import type { CardResourceAccessRequest } from "../../types";
 
 export const PRIVAVD_IMAGE_DIR = "buildImage";
-export const PRIVAVD_IMAGE_TITLE = "PAW golden image";
+export const PRIVAVD_IMAGE_TITLE = "PAW Golden Image" as const;
 export const PRIVAVD_IMAGE_DESCRIPTION =
   "Builds the Windows 11 privileged access workstation image with Packer and publishes a new version to the gallery. A build takes about an hour.";
 
@@ -85,20 +85,20 @@ const PACKER_BUILD = [
   "Microsoft.Network/publicIPAddresses/write",
   "Microsoft.Network/networkInterfaces/write",
   "Microsoft.KeyVault/vaults/write",
-];
+] as const;
 
 // What buildImage runs as: the build itself, the packages it uploads to a storage account in the gallery's group with the account key,
 // and the image version it publishes to the gallery (named after its group).
 export const pawImageAccess = (galleryGroup: string, imageName: string): CardResourceAccessRequest => ({
-  resourceProviders: ["Microsoft.Compute", "Microsoft.Network", "Microsoft.Storage", "Microsoft.KeyVault"],
-  appConsent: [],
+  resourceProviders: ["Microsoft.Compute", "Microsoft.Network", "Microsoft.Storage", "Microsoft.KeyVault"] as const,
+  appConsent: [] as const,
   armRoles: [
-    { scope: "subscription", actions: PACKER_BUILD },
+    { scope: "subscription" as const, actions: PACKER_BUILD },
     { scope: { resourceGroup: galleryGroup }, actions: [...readWrite("Microsoft.Storage/storageAccounts"), "Microsoft.Storage/storageAccounts/listKeys/action"] },
     {
       scope: { resourceGroup: galleryGroup, resource: `Microsoft.Compute/galleries/${galleryGroup}/images/${imageName}`, mustExist: true },
       actions: readWrite("Microsoft.Compute/galleries/images/versions"),
     },
   ],
-  entraRoles: [],
+  entraRoles: [] as const,
 });

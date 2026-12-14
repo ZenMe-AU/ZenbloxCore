@@ -11,7 +11,6 @@ import {
   DOMAIN_SCOPES,
   ORGANIZATION_SCOPES,
   GRANT_CONSENT_SCOPES,
-  ACCESS_PASS_SCOPES,
   AUTH_METHODS_POLICY_SCOPES,
   GROUPS_SCOPES,
   ROLE_MANAGEMENT_SCOPES,
@@ -23,30 +22,6 @@ import { DIRECTORY_ROLE_IDS, RBAC_ROLE_IDS } from "../config/azureConfig";
 import { deterministicUuid } from "../logic/crypto";
 import { MissingAccessError } from "../logic/azureAccess";
 import type { AzureAccount, AzureTenant } from "../types";
-
-// ── Subscriptions ──────────────────────────────────────────────────────────────
-
-export type Subscription = { id: string; displayName: string; tenantId: string };
-
-/*
- * ARM's /subscriptions returns every subscription the signed-in identity can access —
- * including ones in OTHER tenants (via guest access or Lighthouse cross-tenant delegation)
- * — regardless of which tenant's authority the token was acquired against. Filter to the
- * tenant actually being targeted, so e.g. a guest account doesn't see subscriptions from
- * a different tenant mixed into this one's picker.
- */
-export async function listSubscriptions(account: AzureAccount, overrideTenantId?: string): Promise<Subscription[]> {
-  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
-  const data = await gFetch(token, ARM, "/subscriptions?api-version=2020-01-01");
-  const targetTenantId = overrideTenantId || account.tenantId;
-  return (data.value ?? [])
-    .filter((s) => s.tenantId === targetTenantId && s.state === "Enabled")
-    .map((s) => ({
-      id: s.subscriptionId,
-      displayName: s.displayName,
-      tenantId: s.tenantId,
-    }));
-}
 
 // ── Tenants ──────────────────────────────────────────────────────────────────────
 
@@ -419,140 +394,7 @@ export async function setPrimaryEntraDomain(account: AzureAccount, domainName: s
   await gFetch(token, GRAPH, `/domains/${domainName}`, { method: "PATCH", body: JSON.stringify({ isDefault: true }) });
 }
 
-// ── Access Pass ─────────────────────────────────────────────────────────────────
-
 export type EntraUser = { id: string; displayName: string; userPrincipalName: string };
-export type SignedInUserMembership = { userType?: string; userPrincipalName?: string };
-
-export function isInternalTenantMember(user: SignedInUserMembership): boolean {
-  return user.userType === "Member" && !user.userPrincipalName?.toUpperCase().includes("#EXT#");
-}
-
-// Only members without EXT is treated as internal staff.
-export async function isSignedInUserInternalMember(account: AzureAccount, overrideTenantId?: string, signal?: AbortSignal): Promise<boolean> {
-  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-  signal?.throwIfAborted();
-  const user: SignedInUserMembership = await gFetch(token, GRAPH, "/me?$select=userType,userPrincipalName", { signal });
-  if (!user?.userType || !user.userPrincipalName) throw new Error("Graph did not return the signed-in user's type and user principal name");
-  return isInternalTenantMember(user);
-}
-
-export type TemporaryAccessPass = {
-  id: string;
-  temporaryAccessPass: string;
-  startDateTime?: string;
-  lifetimeInMinutes?: number;
-  isUsableOnce?: boolean;
-};
-
-export type GraphAuthMethod = {
-  id: string;
-  "@odata.type"?: string;
-};
-
-// List Entra users managed by the signed-in user (direct reports) — populates the Access Pass user picker.
-export async function listUsersManagedBySignedInUser(account: AzureAccount, overrideTenantId?: string): Promise<EntraUser[]> {
-  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-  const users = await gFetch(token, GRAPH, "/me/directReports/microsoft.graph.user?$select=id,displayName,userPrincipalName");
-
-  return (users.value ?? [])
-    .map((u: { id: string; displayName?: string; userPrincipalName?: string; mail?: string }) => ({
-      id: u.id,
-      displayName: u.displayName ?? u.userPrincipalName ?? u.mail ?? u.id,
-      userPrincipalName: u.userPrincipalName ?? u.mail ?? "",
-    }))
-    .sort((a: EntraUser, b: EntraUser) => a.displayName.localeCompare(b.displayName));
-}
-
-async function getUniqueAccessPassGroupId(token: string, groupName: string, signal?: AbortSignal): Promise<string> {
-  const filter = `displayName eq '${groupName.replace(/'/g, "''")}'`;
-  const groups: { value?: { id: string }[]; "@odata.nextLink"?: string } =
-    await gFetch(token, GRAPH, `/groups?$filter=${encodeURIComponent(filter)}&$select=id&$top=2`, { signal });
-  if (!Array.isArray(groups?.value)) throw new Error("Graph returned an invalid group list");
-  if (!groups.value.length) throw new Error(`The ${groupName} group was not found in this tenant.`);
-  if (groups.value.length !== 1 || groups["@odata.nextLink"]) throw new Error(`More than one ${groupName} group was found in this tenant.`);
-  const groupId = groups.value[0].id;
-  if (!groupId) throw new Error(`The ${groupName} group has no ID`);
-  return groupId;
-}
-
-export async function isSignedInUserInAccessPassGroup(account: AzureAccount, groupName: string, overrideTenantId?: string, signal?: AbortSignal): Promise<boolean> {
-  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-  signal?.throwIfAborted();
-  const groupId = await getUniqueAccessPassGroupId(token, groupName, signal);
-  const membership: { value?: string[] } = await gFetch(token, GRAPH, "/me/checkMemberGroups", {
-    method: "POST", body: JSON.stringify({ groupIds: [groupId] }), signal,
-  });
-  if (!Array.isArray(membership?.value)) throw new Error("Graph returned an invalid group membership result");
-  return membership.value.includes(groupId);
-}
-
-// Access Pass V2 lists privileged accounts managed by the signed-in user's direct reports.
-export async function listSecondLevelPrivilegedUsers(account: AzureAccount, groupName: string, overrideTenantId?: string, signal?: AbortSignal): Promise<EntraUser[]> {
-  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-  signal?.throwIfAborted();
-  const groupId = await getUniqueAccessPassGroupId(token, groupName, signal);
-
-  const directReports = async (path: string): Promise<EntraUser[]> => {
-    const users: EntraUser[] = [];
-    let next: string | null = path;
-    while (next) {
-      const page: { value?: { id: string; displayName?: string; userPrincipalName?: string }[]; "@odata.nextLink"?: string } =
-        await gFetch(token, GRAPH, next, { signal });
-      if (!Array.isArray(page?.value)) throw new Error("Graph returned an invalid direct reports list");
-      users.push(...page.value.map((user) => ({
-        id: user.id,
-        displayName: user.displayName ?? user.userPrincipalName ?? user.id,
-        userPrincipalName: user.userPrincipalName ?? "",
-      })));
-      const link = page["@odata.nextLink"];
-      if (link && !link.startsWith(`${GRAPH}/`)) throw new Error("Graph returned an unexpected direct reports URL");
-      next = link ? link.slice(GRAPH.length) : null;
-    }
-    return users;
-  };
-  const select = "directReports/microsoft.graph.user?$select=id,displayName,userPrincipalName";
-  const managers = await directReports(`/me/${select}`);
-  const candidates = new Map<string, EntraUser>();
-  for (let i = 0; i < managers.length; i += 10) {
-    const reports = await Promise.all(managers.slice(i, i + 10).map((manager) => directReports(`/users/${encodeURIComponent(manager.id)}/${select}`)));
-    for (const user of reports.flat()) {
-      if (/^adm_/i.test(user.userPrincipalName)) candidates.set(user.id, user);
-    }
-  }
-  const users = [...candidates.values()];
-  const eligible: EntraUser[] = [];
-  for (let i = 0; i < users.length; i += 10) {
-    const batch = users.slice(i, i + 10);
-    const memberships = await Promise.all(batch.map((user) => gFetch(token, GRAPH, `/users/${encodeURIComponent(user.id)}/checkMemberGroups`, {
-      method: "POST", body: JSON.stringify({ groupIds: [groupId] }), signal,
-    })));
-    for (const [index, membership] of memberships.entries()) {
-      if (!Array.isArray(membership?.value)) throw new Error("Graph returned an invalid group membership result");
-      if (membership.value.includes(groupId)) eligible.push(batch[index]);
-    }
-  }
-  return eligible.sort((a, b) => a.displayName.localeCompare(b.displayName));
-}
-
-const TAP_POLICY_PATH = "/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/TemporaryAccessPass";
-
-// Ensures the tenant's authentication methods policy allows Temporary Access Pass, enabling
-// it (without touching includeTargets/excludeTargets/lifetime settings) if currently
-// disabled. Returns true if it needed to be enabled, false if it already was.
-export async function ensureTemporaryAccessPassEnabled(account: AzureAccount, overrideTenantId?: string): Promise<boolean> {
-  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-  const data = await gFetch(token, GRAPH, TAP_POLICY_PATH);
-  if (data.state === "enabled") return false;
-  await gFetch(token, GRAPH, TAP_POLICY_PATH, {
-    method: "PATCH",
-    body: JSON.stringify({
-      "@odata.type": "#microsoft.graph.temporaryAccessPassAuthenticationMethodConfiguration",
-      state: "enabled",
-    }),
-  });
-  return true;
-}
 
 const FIDO2_POLICY_PATH = "/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/Fido2";
 
@@ -569,116 +411,11 @@ export async function ensureFido2Enabled(account: AzureAccount, overrideTenantId
   return true;
 }
 
-export async function listUserAuthenticationMethods(account: AzureAccount, userId: string, overrideTenantId?: string): Promise<GraphAuthMethod[]> {
-  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-  // Do not use @odata.type in $select; Graph rejects it in select/expand expressions.
-  const data = await gFetch(token, GRAPH, `/users/${userId}/authentication/methods`);
-  return (data?.value ?? []) as GraphAuthMethod[];
-}
-
-export async function deleteUserAuthenticationMethod(account: AzureAccount, deletePath: string, overrideTenantId?: string): Promise<void> {
-  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-  await gFetch(token, GRAPH, deletePath, { method: "DELETE" });
-}
-
-export async function resetUserPassword(account: AzureAccount, userId: string, newPassword: string, overrideTenantId?: string): Promise<void> {
-  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-  const maxAttempts = 4;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      await gFetch(token, GRAPH, `/users/${userId}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          passwordProfile: {
-            password: newPassword,
-            forceChangePasswordNextSignIn: false,
-            forceChangePasswordNextSignInWithMfa: false,
-          },
-        }),
-      });
-      return;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "";
-      const retryable = msg.includes("409") && (msg.includes("Directory_ConcurrencyViolation") || msg.includes("concurrent requests"));
-
-      if (!retryable || attempt === maxAttempts) {
-        throw err;
-      }
-
-      const delayMs = 400 * attempt;
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
-    }
-  }
-}
-
-// Creates a Temporary Access Pass for a user (requires delegated UserAuthenticationMethod.ReadWrite.All).
-export async function createTemporaryAccessPassForUser(account: AzureAccount, userId: string, overrideTenantId?: string): Promise<TemporaryAccessPass> {
-  const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-  const maxAttempts = 4;
-  let data: {
-    id: string;
-    temporaryAccessPass: string;
-    startDateTime?: string;
-    lifetimeInMinutes?: number;
-    isUsableOnce?: boolean;
-  } | null = null;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      data = await gFetch(token, GRAPH, `/users/${userId}/authentication/temporaryAccessPassMethods`, {
-        method: "POST",
-        body: JSON.stringify({
-          isUsableOnce: true,
-          lifetimeInMinutes: 60,
-        }),
-      });
-      break;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "";
-      const retryable = msg.includes("409") && (msg.toLowerCase().includes("conflict") || msg.includes("concurrent requests"));
-
-      if (!retryable || attempt === maxAttempts) {
-        throw err;
-      }
-
-      const delayMs = 400 * attempt;
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
-    }
-  }
-
-  if (!data) {
-    throw new Error("Failed to create Temporary Access Pass");
-  }
-
-  return {
-    id: data.id,
-    temporaryAccessPass: data.temporaryAccessPass,
-    startDateTime: data.startDateTime,
-    lifetimeInMinutes: data.lifetimeInMinutes,
-    isUsableOnce: data.isUsableOnce,
-  };
-}
-
-// Checks whether a previously-created Temporary Access Pass method still exists for a user.
-export async function temporaryAccessPassMethodExists(account: AzureAccount, userId: string, methodId: string, overrideTenantId?: string): Promise<boolean> {
-  try {
-    const token = await getToken(account, ACCESS_PASS_SCOPES, overrideTenantId);
-    await gFetch(token, GRAPH, `/users/${userId}/authentication/temporaryAccessPassMethods/${methodId}?$select=id`);
-    return true;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "";
-    if (msg.includes("404")) return false;
-    throw err;
-  }
-}
-
 // ── Entra security groups ──────────────────────────────────────────────────────
 
 export type EntraGroup = { id: string; displayName: string; description: string };
 
-// list — client-side sorted (matches listUsersManagedBySignedInUser's own client-side sort,
-// avoids $orderby's ConsistencyLevel:eventual header requirement on directory objects).
+// list — client-side sorted, avoiding $orderby's ConsistencyLevel:eventual header requirement on directory objects.
 export async function listGroups(account: AzureAccount, overrideTenantId?: string): Promise<EntraGroup[]> {
   const token = await getToken(account, GROUPS_SCOPES, overrideTenantId);
   const data = await gFetch(token, GRAPH, "/groups?$select=id,displayName,description&$top=999");
@@ -1176,18 +913,33 @@ const coversEntraAction = (granted: string, needed: string) =>
 export async function ensureEntraActions(account: AzureAccount, actions: readonly string[], overrideTenantId?: string): Promise<void> {
   if (!actions.length) return;
   if (!(await hasScopeConsent(account, ROLE_READ_SCOPES, overrideTenantId))) {
-    throw new MissingAccessError("Missing required Microsoft Entra permissions.", ROLE_READ_SCOPES);
+    throw new MissingAccessError("Microsoft Entra roles couldn't be checked because the installer is missing admin consent for RoleManagement.Read.Directory. Ask your tenant administrator to grant this permission to the installer app, then recheck. This does not mean your Entra role is missing.", ROLE_READ_SCOPES);
   }
   const token = await getToken(account, ROLE_READ_SCOPES, overrideTenantId);
   const roles: { value?: { roleTemplateId: string }[] } = await gFetch(token, GRAPH, "/me/transitiveMemberOf/microsoft.graph.directoryRole?$select=roleTemplateId");
   const templateIds = (roles?.value ?? []).map((role) => role.roleTemplateId);
   if (templateIds.includes(DIRECTORY_ROLE_IDS["Global Administrator"])) return;
-  const definitions: { rolePermissions: { allowedResourceActions: string[] }[] }[] = await Promise.all(
-    templateIds.map((id) => gFetch(token, GRAPH, `/roleManagement/directory/roleDefinitions/${id}?$select=rolePermissions`))
-  );
-  const granted = definitions.flatMap((definition) => definition.rolePermissions.flatMap((permission) => permission.allowedResourceActions));
-  const missing = actions.filter((needed) => !granted.some((action) => coversEntraAction(action, needed)));
+  // Every role at once: the user's grant the actions, the rest can name a fix.
+  const data: { value?: { templateId: string; displayName: string; isBuiltIn: boolean; rolePermissions: { allowedResourceActions: string[] }[] }[] } =
+    await gFetch(token, GRAPH, "/roleManagement/directory/roleDefinitions?$select=templateId,displayName,isBuiltIn,rolePermissions");
+  const definitions = (data?.value ?? []).map((role) => ({ ...role, actions: role.rolePermissions.flatMap((permission) => permission.allowedResourceActions) }));
+  const covers = (granted: readonly string[], needed: readonly string[]) => needed.every((action) => granted.some((grant) => coversEntraAction(grant, action)));
+  const granted = definitions.filter((role) => templateIds.includes(role.templateId)).flatMap((role) => role.actions);
+  const missing = actions.filter((needed) => !covers(granted, [needed]));
   if (missing.length) {
-    throw new MissingAccessError("Missing required Microsoft Entra permissions.", missing);
+    // The smallest built-in role that covers the gap.
+    const role = definitions.filter((candidate) => candidate.isBuiltIn && covers(candidate.actions, missing))
+      .sort((left, right) => left.actions.length - right.actions.length)[0]?.displayName;
+    throw new MissingAccessError("Missing required Microsoft Entra permissions.", missing, role);
   }
+}
+
+export async function listGroupUsers(account: AzureAccount, groupId: string, overrideTenantId?: string): Promise<EntraUser[]> {
+  const token = await getToken(account, GROUPS_SCOPES, overrideTenantId);
+  const data = await gFetch(token, GRAPH, `/groups/${groupId}/members/microsoft.graph.user?$select=id,displayName,userPrincipalName&$top=999`);
+  return (data?.value ?? []).map((user: { id: string; displayName?: string; userPrincipalName: string }) => ({
+    id: user.id,
+    displayName: user.displayName ?? user.userPrincipalName,
+    userPrincipalName: user.userPrincipalName,
+  }));
 }

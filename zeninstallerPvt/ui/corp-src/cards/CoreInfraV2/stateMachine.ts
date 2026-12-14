@@ -11,7 +11,12 @@ import type {
   BaseCardStateGraph,
 } from "../../components/basecardlifecycle";
 
+function assertNever(x: never): never {
+  throw new Error(`Unexpected event: ${JSON.stringify(x)}`);
+}
+
 export const cardId = "core_infra_v2" as const;
+export const cardTitle = "Private Zeninstaller environment" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -31,7 +36,7 @@ export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["ca
 
 export const initialCardContext = {
   cardId,
-  title: "Private hosting environment 2",
+  title: cardTitle,
   prerequisiteIds: [azureLoginCardId, repoCardId, subscriptionCardId, appRegistrationCardId],
 } satisfies Omit<BaseCardContext, "lifecycle">;
 
@@ -169,6 +174,8 @@ export function reducer(state: State, event: Event): State {
       return state.autoSaveFailed ? { ...state, autoSaveFailed: false } : state;
     case "auto-save-failed":
       return state.autoSaveFailed ? state : { ...state, autoSaveFailed: true };
+    default:
+      return assertNever(event);
   }
 }
 

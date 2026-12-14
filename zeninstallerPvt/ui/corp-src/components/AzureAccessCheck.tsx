@@ -3,9 +3,9 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
-import StepRow from "../cards/StepRow";
+import StepRow from "../cards/StepRow/StepRow";
 import Caption from "./Caption";
 import ExternalLink from "./ExternalLink";
 import WarningNotice from "./WarningNotice";
@@ -36,33 +36,47 @@ const withPimLink = (text: string) => text.split(AZURE_PIM_ACTIVATION_URL).map((
   </Fragment>
 ));
 
-// Format missing Entra roles error with links to Entra ID and PIM
-const formatMissingEntraRolesErrorWithLinks = (message: string | undefined | null): ReactNode => {
-  if (!message) return null;
-  // For now, replace the last line with links
-  const lastLineIdx = message.lastIndexOf("Contact your tenant administrator");
-  if (lastLineIdx === -1) return message;
+// The links sit on the steps the message names.
+const linkSteps = (text: string) => text.split(/(assign it to you|assign you a role that has them|activate (?:it|one) in PIM)/).map((part, index) => (
+  part.startsWith("assign") ? <ExternalLink key={index} href={getEntraUsersUrl()} label="Open users in Microsoft Entra ID">{part}</ExternalLink>
+    : part.startsWith("activate") ? <ExternalLink key={index} href={getEntraPimUrl()} label="Open PIM in Microsoft Entra ID">{part}</ExternalLink>
+      : part
+));
 
+// The message is what's needed, the permission list, then what to do.
+function EntraRoleNotice({ message, retry }: { message: string; retry: () => void }) {
+  const [showAll, setShowAll] = useState(false);
+  const [need, list, ask] = message.split("\n\n");
+  const permissions = ask ? list.split("\n").map((line) => line.replace(/^• /, "")) : [];
   return (
-    <Box component="span" sx={{ whiteSpace: "normal" }}>
-      {message.substring(0, lastLineIdx)}
-      Assign the roles in{" "}
-      <ExternalLink href={getEntraUsersUrl()} label="Microsoft Entra ID Users tab">
-        Microsoft Entra ID
-      </ExternalLink>{" "}
-      or{" "}
-      <ExternalLink href={getEntraPimUrl()} label="Microsoft Entra ID PIM tab">
-        activate them in PIM
-      </ExternalLink>
-    </Box>
+    <WarningNotice message={ask ? need : message}>
+      {!!permissions.length && (
+        <>
+          <Box component="ul" sx={{ m: 0, pl: 3, color: "text.secondary" }}>
+            {(showAll ? permissions : permissions.slice(0, 3)).map((permission) => (
+              <Typography key={permission} component="li" variant="body1">{permission}</Typography>
+            ))}
+          </Box>
+          {permissions.length > 3 && (
+            <Button size="small" variant="text" onClick={() => setShowAll(!showAll)} sx={noticeButtonSx}>
+              {showAll ? "Show less" : `Show ${permissions.length - 3} more`}
+            </Button>
+          )}
+          <Typography color="text.secondary">{linkSteps(ask)}</Typography>
+        </>
+      )}
+      <Button size="small" variant="outlined" onClick={retry} sx={noticeButtonSx}>Recheck Entra roles</Button>
+    </WarningNotice>
   );
-};
+}
 
 export default function AzureAccessCheck({ access, resourceAccess = false, errorStyle = false }: { access: Access; resourceAccess?: boolean; errorStyle?: boolean }) {
   const {
     missingRoles, missingEntra, unregisteredProviders = [], registeringProviders = false, registerProviders, missingConsent = [], grantConsent,
     needsElevation = false, elevated = false, elevating = false, elevateAccess,
   } = access;
+  // Elevating is the one fix a button gives.
+  const canElevate = needsElevation && !!elevateAccess;
   switch (access.status) {
     // Nothing to show when every check passed — the enabled card action is the signal.
     case "idle":
@@ -79,38 +93,40 @@ export default function AzureAccessCheck({ access, resourceAccess = false, error
       return (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0, overflowWrap: "anywhere" }}>
           {!!missingConsent.length && grantConsent && (
-            <WarningNotice message="This card needs your consent for these permissions.">
-              <Caption>{missingConsent.join(", ")}</Caption>
-              <Button size="small" variant="outlined" onClick={grantConsent} sx={noticeButtonSx}>Grant consent</Button>
+            <WarningNotice tone="info" message="This card needs your permission to continue. Click Grant consent to allow it.">
+              <Button size="small" variant="contained" onClick={grantConsent} sx={noticeButtonSx}>Grant consent</Button>
             </WarningNotice>
           )}
           {!!unregisteredProviders.length && registerProviders && (
-            <WarningNotice message="These Azure resource providers aren't registered in this subscription yet.">
-              <Caption>{unregisteredProviders.join(", ")}</Caption>
-              <Button size="small" variant="outlined" onClick={() => void registerProviders()} disabled={registeringProviders}
+            <WarningNotice tone="info" message="Some Azure services this card uses aren't turned on in this subscription yet. To continue, click Register providers.">
+              <Button size="small" variant="contained" onClick={() => void registerProviders()} disabled={registeringProviders}
                 aria-busy={registeringProviders} sx={noticeButtonSx}>
                 {registeringProviders ? "Registering..." : "Register providers"}
               </Button>
             </WarningNotice>
           )}
-          {missingEntra && (
-            <WarningNotice message={<Box component="span" sx={{ whiteSpace: "pre-line" }}>{formatMissingEntraRolesErrorWithLinks(missingEntra)}</Box>}>
-              <Button size="small" variant="outlined" onClick={access.retry} sx={noticeButtonSx}>Recheck Entra roles</Button>
-            </WarningNotice>
-          )}
+          {missingEntra && <EntraRoleNotice message={missingEntra} retry={access.retry} />}
           {missingRoles && (
-            <WarningNotice message={<Box component="span" sx={{ whiteSpace: "pre-line" }}>{withPimLink(missingRoles)}</Box>}>
+            <WarningNotice
+              tone={canElevate ? "info" : "warning"}
+              message={!canElevate ? <Box component="span" sx={{ whiteSpace: "pre-line" }}>{withPimLink(missingRoles)}</Box>
+                : elevated ? <>Your access is elevated. Azure can take a few minutes to apply it; then click Recheck resource access to continue. Turn it off again in {entraProperties} once this card is done.</>
+                  : "This card needs access at the tenant root. To continue as a Global Administrator, click Elevate access."}
+            >
               {/* Only when the tenant root is missing, which elevating fixes. */}
-              {needsElevation && (
+              {needsElevation && !canElevate && (
                 <Caption>
                   {elevated
                     ? <>Your access is elevated. Azure can take a few minutes to apply it, so recheck then. Turn it off again in {entraProperties} once this card is done.</>
                     : <>A Global Administrator gets this by elevating access: Elevate access below, or Access management for Azure resources in {entraProperties}. Otherwise, ask someone with Owner or User Access Administrator on the tenant root management group to assign you a role there.</>}
                 </Caption>
               )}
+              {canElevate && !elevated && (
+                <Caption>Not a Global Administrator? Ask someone with Owner or User Access Administrator on the tenant root management group for a role there.</Caption>
+              )}
               <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
                 {needsElevation && !elevated && elevateAccess && (
-                  <Button size="small" variant="outlined" onClick={() => void elevateAccess()} disabled={elevating} aria-busy={elevating} sx={noticeButtonSx}>
+                  <Button size="small" variant="contained" onClick={() => void elevateAccess()} disabled={elevating} aria-busy={elevating} sx={noticeButtonSx}>
                     {elevating ? "Elevating..." : "Elevate access"}
                   </Button>
                 )}

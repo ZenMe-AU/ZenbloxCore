@@ -11,7 +11,7 @@ import BlockIcon from "@mui/icons-material/Block";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import { getAzureResourceUrl } from "../logic/consoleUrls";
 import { getWorkflowRunUrl } from "../logic/github";
-import CollapsiblePanel from "./CollapsiblePanel";
+import CollapsiblePanel from "./CollapsiblePanel/CollapsiblePanel";
 import ExternalLink from "./ExternalLink";
 import ErrorText from "./ErrorText";
 import ViewLink from "./ViewLink";

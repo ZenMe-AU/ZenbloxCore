@@ -9,12 +9,17 @@ import type {
   BaseCardStateGraph,
   BaseCardStateMachine,
 } from "../../components/basecardlifecycle";
-import { tenantDisplayName } from "../../logic/tenant";
+import { tenantDisplayName } from "./tenant";
 import type { AzureAccount, AzureTenant } from "../../types";
+
+function assertNever(x: never): never {
+  throw new Error(`Unexpected event: ${JSON.stringify(x)}`);
+}
 
 type AzureLoginIdentity = Pick<AzureAccount, "homeAccountId" | "environment" | "tenantId" | "localAccountId" | "username">;
 
 export const cardId = "azure_login_v2" as const;
+export const cardTitle = "Azure Login" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -27,7 +32,7 @@ declare module "../../appContext" {
 
 export const initialCardContext = {
   cardId,
-  title: "Azure login 2",
+  title: cardTitle,
   prerequisiteIds: [],
 } satisfies Omit<BaseCardContext, "lifecycle">;
 
@@ -39,6 +44,8 @@ export type Lifecycle =
   | "selecting-tenant"
   | "confirming-tenant"
   | "tenant-confirmed"
+  | "consent-granted"
+  | "consent-skipped"
   | "error";
 
 export const stateGraph = {
@@ -74,8 +81,18 @@ export const stateGraph = {
   },
   "tenant-confirmed": {
     label: "Tenant confirmed",
+    baseCardLifecycle: "action",
+    transitions: ["consent-granted", "consent-skipped", "confirming-tenant", "selecting-tenant", "error", "signed-out"],
+  },
+  "consent-granted": {
+    label: "Consent granted",
     baseCardLifecycle: "complete",
-    transitions: ["confirming-tenant", "selecting-tenant", "error", "signed-out"],
+    transitions: ["tenant-confirmed", "consent-skipped", "confirming-tenant", "selecting-tenant", "error", "signed-out"],
+  },
+  "consent-skipped": {
+    label: "Continuing without consent",
+    baseCardLifecycle: "complete",
+    transitions: ["tenant-confirmed", "consent-granted", "confirming-tenant", "selecting-tenant", "error", "signed-out"],
   },
   error: {
     label: "Error",
@@ -91,6 +108,8 @@ export type State = {
     account: AzureAccount | null;
     manualTenantId: string;
     confirmedTenantId: string | null;
+    tenantConfirmationVersion: number;
+    consentSkipped: boolean;
     loginError: string | null;
     tenantIdError: string | null;
   };
@@ -106,6 +125,10 @@ export type Event =
   | { type: "tenant-confirmation-started"; tenantId: string }
   | { type: "tenant-confirmed"; tenantId: string; account: AzureAccount }
   | { type: "tenant-confirmation-failed"; error: string }
+  | { type: "consent-granted" }
+  | { type: "consent-skipped" }
+  | { type: "consent-skip-cleared" }
+  | { type: "consent-unconfirmed" }
   | { type: "tenant-consent-redirected" }
   | { type: "logout-completed" };
 
@@ -119,6 +142,8 @@ export const initialState: State = {
     account: null,
     manualTenantId: "",
     confirmedTenantId: null,
+    tenantConfirmationVersion: 0,
+    consentSkipped: false,
     loginError: null,
     tenantIdError: null,
   },
@@ -144,7 +169,7 @@ export function reducer(state: State, event: Event): State {
       return transition(state, "unconfigured");
     case "session-empty":
       return transition(state, "signed-out", {
-        privateContext: { ...state.privateContext, account: null, loginError: null },
+        privateContext: { ...state.privateContext, account: null, confirmedTenantId: null, consentSkipped: false, loginError: null },
       });
     case "session-restored":
       return transition(state, event.confirmedTenantId ? "tenant-confirmed" : "selecting-tenant", {
@@ -153,6 +178,8 @@ export function reducer(state: State, event: Event): State {
           account: event.account,
           manualTenantId: event.prefilledTenantId,
           confirmedTenantId: event.confirmedTenantId,
+          consentSkipped: false,
+          tenantConfirmationVersion: state.privateContext.tenantConfirmationVersion + (event.confirmedTenantId ? 1 : 0),
           loginError: null,
           tenantIdError: null,
         },
@@ -167,7 +194,7 @@ export function reducer(state: State, event: Event): State {
       return { ...state, privateContext: { ...state.privateContext, manualTenantId: event.tenantId, tenantIdError: null } };
     case "tenant-confirmation-started":
       return transition(state, "confirming-tenant", {
-        privateContext: { ...state.privateContext, manualTenantId: event.tenantId, tenantIdError: null },
+        privateContext: { ...state.privateContext, manualTenantId: event.tenantId, confirmedTenantId: null, consentSkipped: false, tenantIdError: null },
       });
     case "tenant-confirmed":
       return transition(state, "tenant-confirmed", {
@@ -176,11 +203,24 @@ export function reducer(state: State, event: Event): State {
           account: event.account,
           manualTenantId: event.tenantId,
           confirmedTenantId: event.tenantId,
+          consentSkipped: false,
+          tenantConfirmationVersion: state.privateContext.tenantConfirmationVersion + 1,
           tenantIdError: null,
         },
       });
     case "tenant-confirmation-failed":
-      return transition(state, "error", { privateContext: { ...state.privateContext, tenantIdError: event.error } });
+      return transition(state, "error", { privateContext: { ...state.privateContext, confirmedTenantId: null, consentSkipped: false, tenantIdError: event.error } });
+    case "consent-granted":
+      return transition(state, "consent-granted");
+    case "consent-skipped":
+      if (!state.privateContext.account || !state.privateContext.confirmedTenantId) throw new Error("Confirm the Azure account and tenant before continuing without consent");
+      return transition(state, "consent-skipped", { privateContext: { ...state.privateContext, consentSkipped: true } });
+    case "consent-skip-cleared":
+      return transition(state, state.lifecycle === "consent-granted" ? "consent-granted" : "tenant-confirmed", {
+        privateContext: { ...state.privateContext, consentSkipped: false },
+      });
+    case "consent-unconfirmed":
+      return transition(state, state.privateContext.consentSkipped ? "consent-skipped" : "tenant-confirmed");
     case "tenant-consent-redirected":
       return transition(state, "selecting-tenant");
     case "logout-completed":
@@ -189,10 +229,14 @@ export function reducer(state: State, event: Event): State {
           account: null,
           manualTenantId: "",
           confirmedTenantId: null,
+          tenantConfirmationVersion: state.privateContext.tenantConfirmationVersion,
+          consentSkipped: false,
           loginError: null,
           tenantIdError: null,
         },
       });
+    default:
+      return assertNever(event);
   }
 }
 
@@ -205,6 +249,8 @@ export function getBaseCardContext(state: State, tenants: AzureTenant[] = []) {
     "selecting-tenant": "Select a tenant",
     "confirming-tenant": "Confirming tenant...",
     "tenant-confirmed": [state.privateContext.account?.username, tenantDisplayName(tenants, state.privateContext.confirmedTenantId)].filter(Boolean).join(" · ") || "Signed in",
+    "consent-granted": [state.privateContext.account?.username, tenantDisplayName(tenants, state.privateContext.confirmedTenantId)].filter(Boolean).join(" · ") || "Signed in",
+    "consent-skipped": [state.privateContext.account?.username, tenantDisplayName(tenants, state.privateContext.confirmedTenantId)].filter(Boolean).join(" · "),
     error: state.privateContext.loginError ?? state.privateContext.tenantIdError ?? "Error",
   } satisfies Record<Lifecycle, string>)[state.lifecycle];
   return {

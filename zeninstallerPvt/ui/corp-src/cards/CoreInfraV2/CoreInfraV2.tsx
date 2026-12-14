@@ -5,14 +5,13 @@
 
 import { useState, type ReactNode } from "react";
 import { Box, Button, ButtonBase, CircularProgress, Collapse, Typography } from "@mui/material";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import CollapsiblePanel from "../../components/CollapsiblePanel";
+import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
-import ProcessRetryNotice from "../../components/ProcessRetryNotice";
+import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
 import { SelectionRow } from "../../components/ResourceRows";
 import { DeploymentDetails, ProvisioningProgress, ResourceGroupList } from "../../components/ResourceProvisioning";
 import { warningMessageIconSx } from "../../config/styles";
@@ -101,7 +100,7 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
 
       {grantsMissing && (
         <>
-          <WarningNotice>Some of the setup is missing — re-run to recreate it and grant its roles.</WarningNotice>
+          <WarningNotice>Some of the setup is missing — re-run to recreate it and grant its roles. Ensure you have Owner or User Access Administrator permissions on the subscription and tenant root management group.</WarningNotice>
           <AzureAccessCheck access={grantedAccess} resourceAccess />
         </>
       )}
@@ -109,10 +108,7 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
 
       {/* Whether the domain is already set up shows on its rows in the resource list, not here: saving only saves. */}
       {creationAccess.status === "error" && (
-        <Box role="alert" sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-          <ErrorOutlineIcon aria-hidden="true" sx={{ ...warningMessageIconSx, color: "error.main" }} />
-          <Typography color="error.main">Insufficient permissions to continue</Typography>
-        </Box>
+        <WarningNotice>Insufficient permissions to continue. You need Owner or User Access Administrator role on the selected subscription and tenant root management group.</WarningNotice>
       )}
       {accessBlocked && (
         <CollapsiblePanel label="Prerequisites" id="core-infra-v2-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>

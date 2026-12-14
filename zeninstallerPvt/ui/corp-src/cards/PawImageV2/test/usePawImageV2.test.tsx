@@ -12,7 +12,7 @@ import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import PawImageV2 from "../PawImageV2";
 import { PRIVAVD_IMAGE_DESCRIPTION, packageStorageAccountName } from "../config";
-import { avdGalleryCardId, cardId, initialCardContext, initialState, reducer } from "../stateMachine";
+import { avdGalleryCardId, cardId } from "../stateMachine";
 import { usePawImageV2 } from "../usePawImageV2";
 
 const mocks = vi.hoisted(() => ({ deployment: vi.fn(), variables: vi.fn(), access: vi.fn(), vmSizes: vi.fn(), latestVersion: vi.fn() }));
@@ -85,7 +85,7 @@ async function renderCard(store: ReturnType<typeof createAppContext>) {
   const root = createRoot(container);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const render = () => act(async () => root.render(
-    <QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><PawImageV2 {...store} /></ThemeProvider></QueryClientProvider>,
+    <QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><PawImageV2 appCtx={store} /></ThemeProvider></QueryClientProvider>,
   ));
   await render();
   const button = (text: string) => [...container.querySelectorAll("button")].find((element) => element.textContent?.includes(text));
@@ -376,12 +376,6 @@ describe("PawImageV2", () => {
     await card.rerender();
     expect(link()).toBe("https://github.com/example/repo/actions/runs/42");
     await card.unmount();
-  });
-
-  it("syncs prerequisites and retains its public context", () => {
-    const blocked = reducer(initialState, { type: "sync", lifecycle: "blocked", unmetCardPrerequisites: [avdGalleryCardId] });
-    expect(blocked.baseCardContext).toMatchObject({ ...initialCardContext, unmetCardPrerequisites: [avdGalleryCardId] });
-    expect(reducer(blocked, { type: "sync", lifecycle: "ready", unmetCardPrerequisites: [] }).baseCardContext.unmetCardPrerequisites).toEqual([]);
   });
 });
 

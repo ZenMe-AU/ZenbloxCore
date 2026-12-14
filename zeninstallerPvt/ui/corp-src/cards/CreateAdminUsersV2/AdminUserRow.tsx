@@ -195,14 +195,14 @@ export default function AdminUserRow({ adminUsers, admin: a, index, open, onTogg
           )}
           {/* One notice for every account Entra may already have for this person, each with its own Use. */}
           {decisions.length > 0 && (
-            <WarningNotice message={`This person may already have an account in Entra. Use it if it's theirs; otherwise enter a different ${changeWhat}.`}>
+            <WarningNotice tone="info" message={`This person may already have an account in Entra. To continue, click Use if it's theirs, or enter a different ${changeWhat}.`}>
               {decisions.map(({ message, fix }) => (
                 <Box key={message} sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, pl: 3 }}>
                   <Typography data-sensitive="true" sx={{ flex: "1 1 240px", minWidth: 0 }}>
                     {message}
                   </Typography>
                   {fix && (
-                    <Button size="small" variant="outlined" onClick={() => updateAdmin(a.key, fix.patch)} disabled={running} sx={{ whiteSpace: "nowrap" }}>
+                    <Button size="small" variant="contained" onClick={() => updateAdmin(a.key, fix.patch)} disabled={running} sx={{ whiteSpace: "nowrap" }}>
                       {fix.label}
                     </Button>
                   )}

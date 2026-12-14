@@ -18,7 +18,7 @@ import { alpha, useTheme } from "@mui/material/styles";
 import type { AppContext } from "../../appContext";
 import { borderHoverTint, borderTint } from "../../config/styles";
 import type { BaseCardContext, Lifecycle, StateGraph } from "../basecardlifecycle";
-import StateDiagram, { type StateDiagramLayout } from "../StateDiagram";
+import StateDiagram, { type StateDiagramLayout } from "../StateDiagram/StateDiagram";
 
 /**
  * Props for card entrypoint components.

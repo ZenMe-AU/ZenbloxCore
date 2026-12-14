@@ -16,7 +16,11 @@ export default defineConfig({
         },
         test: {
           name: "unit",
-          include: ["*-src/test/**/*.test.{ts,tsx,js,jsx}", "*-src/cards/*/test/**/*.test.{ts,tsx,js,jsx}"],
+          include: [
+            "*-src/test/**/*.test.{ts,tsx,js,jsx}",
+            "*-src/cards/*/test/**/*.test.{ts,tsx,js,jsx}",
+            "*-src/{api,auth,components,hooks,integration,logic,monitor}/**/test/**/*.test.{ts,tsx,js,jsx}",
+          ],
           exclude: ["**/*.browser.test.{ts,tsx,js,jsx}"],
           environment: "jsdom",
           setupFiles: ["./vitest.setup.js"],

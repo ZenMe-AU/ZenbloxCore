@@ -12,7 +12,7 @@ import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import PawDeployV2 from "../PawDeployV2";
 import { PRIVAVD_PAW_DESCRIPTION } from "../config";
-import { cardId, initialCardContext, initialState, pawImageCardId, reducer } from "../stateMachine";
+import { pawImageCardId } from "../stateMachine";
 import { usePawDeployV2 } from "../usePawDeployV2";
 
 const mocks = vi.hoisted(() => ({ deployment: vi.fn(), variables: vi.fn(), access: vi.fn() }));
@@ -52,25 +52,12 @@ function setGithubTarget(store: ReturnType<typeof createAppContext>) {
   store.update("repo_v2", { title: "Repository & environment 2", currentBaseCardStatus: "complete", currentStatus: "complete", githubRepository: target });
 }
 
-async function renderHook(store: ReturnType<typeof createAppContext>) {
-  let card: ReturnType<typeof usePawDeployV2> | undefined;
-  function Harness() {
-    card = usePawDeployV2(store);
-    return null;
-  }
-  const root = createRoot(document.createElement("div"));
-  const client = new QueryClient();
-  const render = () => act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
-  await render();
-  return { card: () => card!, rerender: render, unmount: () => act(async () => root.unmount()) };
-}
-
 async function renderCard(store: ReturnType<typeof createAppContext>) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
   const client = new QueryClient();
-  const render = () => act(async () => root.render(<QueryClientProvider client={client}><ThemeProvider theme={theme}><PawDeployV2 {...store} /></ThemeProvider></QueryClientProvider>));
+  const render = () => act(async () => root.render(<QueryClientProvider client={client}><ThemeProvider theme={theme}><PawDeployV2 appCtx={store} /></ThemeProvider></QueryClientProvider>));
   await render();
   const button = (text: string) => [...container.querySelectorAll("button")].find((element) => element.textContent?.includes(text));
   return {
@@ -94,36 +81,27 @@ describe("PawDeployV2", () => {
     store = createAppContext();
   });
 
-  it("returns the exact card result shape and stays blocked until the image is complete", async () => {
+  it("returns exactly the public and private card contexts", async () => {
+    let card: ReturnType<typeof usePawDeployV2> | undefined;
+    function Harness() {
+      card = usePawDeployV2(store);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    const client = new QueryClient();
+    try {
+      await act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
+      expect(Object.keys(card!)).toEqual(["baseCardContext", "privateContext"]);
+    } finally {
+      await act(async () => root.unmount());
+      client.clear();
+    }
+  });
+
+  it("keeps deployment gated through prerequisite, force-unlock, and Azure-access states", async () => {
+    setGithubTarget(store);
     setImage(store, "ready");
-    const hook = await renderHook(store);
-    expect(Object.keys(hook.card())).toEqual(["baseCardContext", "privateContext"]);
-    expect(hook.card().baseCardContext).toMatchObject({ cardId, lifecycle: "blocked" });
-    expect(store.getSnapshot().cards.paw_deploy_v2).toMatchObject({ initialised: true, currentBaseCardStatus: "blocked" });
-    await hook.unmount();
-  });
-
-  it("publishes complete only after deployment succeeds", async () => {
-    setImage(store, "complete");
-    mocks.deployment.mockReturnValue(deployment({ done: true, status: "complete", summary: "Deployed" }));
-    const hook = await renderHook(store);
-    expect(hook.card().baseCardContext).toMatchObject({ lifecycle: "complete", done: true, summary: "Deployed" });
-    await hook.unmount();
-  });
-
-  it("offers Deploy only once the Azure access check passes", async () => {
-    setImage(store, "complete");
-    mocks.access.mockReturnValue({ status: "warning" });
-    const hook = await renderHook(store);
-    expect(hook.card().privateContext.deployAllowed).toBe(false);
-    mocks.access.mockReturnValue({ status: "ready" });
-    await hook.rerender();
-    expect(hook.card().privateContext.deployAllowed).toBe(true);
-    await hook.unmount();
-  });
-
-  it("shows its intro and the force unlock while blocked; force unlocking shows the content but leaves the card blocked", async () => {
-    setImage(store, "ready");
+    mocks.access.mockReturnValue({ status: "warning", missingRoles: "Missing Microsoft.DesktopVirtualization/hostPools/write", retry: vi.fn() });
     const card = await renderCard(store);
     expect(card.container.textContent).toContain(PRIVAVD_PAW_DESCRIPTION);
     expect(card.container.textContent).not.toContain("Resources");
@@ -132,18 +110,8 @@ describe("PawDeployV2", () => {
     expect(card.container.textContent).toContain("This card is force-unlocked");
     expect(card.container.textContent).toContain("Resources");
     expect(store.getSnapshot().cards.paw_deploy_v2).toMatchObject({ currentBaseCardStatus: "blocked" });
-    await card.unmount();
-  });
-
-  it("shows its content once the image completes in AppContext, holding Deploy back while Azure access is missing", async () => {
-    setGithubTarget(store);
-    setImage(store, "ready");
-    mocks.access.mockReturnValue({ status: "warning", missingRoles: "Missing Microsoft.DesktopVirtualization/hostPools/write", retry: vi.fn() });
-    const card = await renderCard(store);
-    expect(card.container.textContent).not.toContain("Resources");
 
     await act(async () => setImage(store, "complete"));
-    expect(card.container.textContent).toContain(PRIVAVD_PAW_DESCRIPTION);
     expect(card.container.textContent).toContain("Resources");
     expect(card.container.textContent).toContain("Missing Microsoft.DesktopVirtualization/hostPools/write");
     expect(card.button("Deploy")!.disabled).toBe(true);
@@ -151,6 +119,10 @@ describe("PawDeployV2", () => {
     mocks.access.mockReturnValue({ status: "ready" });
     await card.rerender();
     expect(card.button("Deploy")!.disabled).toBe(false);
+
+    mocks.deployment.mockReturnValue(deployment({ done: true, status: "complete", summary: "Deployed" }));
+    await card.rerender();
+    expect(store.getSnapshot().cards.paw_deploy_v2).toMatchObject({ currentBaseCardStatus: "complete", currentStatus: "complete" });
     await card.unmount();
   });
 
@@ -167,11 +139,5 @@ describe("PawDeployV2", () => {
     await card.rerender();
     expect(link()).toBe("https://github.com/example/repo/actions/runs/42");
     await card.unmount();
-  });
-
-  it("syncs prerequisites and retains its public context", () => {
-    const blocked = reducer(initialState, { type: "sync", lifecycle: "blocked", unmetCardPrerequisites: [pawImageCardId] });
-    expect(blocked.baseCardContext).toMatchObject({ ...initialCardContext, unmetCardPrerequisites: [pawImageCardId] });
-    expect(reducer(blocked, { type: "sync", lifecycle: "ready", unmetCardPrerequisites: [] }).lifecycle).toBe("ready");
   });
 });

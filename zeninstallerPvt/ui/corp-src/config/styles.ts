@@ -15,13 +15,6 @@ export const borderTint = (borderColor: string, surfaceColor: string, percent: n
 
 export const borderHoverTint = (borderColor: string, surfaceColor: string) => borderTint(borderColor, surfaceColor, 20);
 
-// Slim "Refresh" text button used by every card that re-fetches remote state.
-export const refreshBtnSx = {
-  flexShrink: 0,
-  color: "text.muted",
-  "&:hover": { color: "text.secondary" },
-};
-
 export const warningMessageIconSx = {
   fontSize: 16,
   flexShrink: 0,

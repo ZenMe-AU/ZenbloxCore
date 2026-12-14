@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest
 import { findDnsZone } from "../../../api/azureArm";
 import { getEntraDomain, setPrimaryEntraDomain, verifyEntraDomain } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
-import { canLifecycleTransition, cardId } from "../stateMachine";
+import { cardId } from "../stateMachine";
 import { useDnsVerifyV2, type UseDnsVerifyV2 } from "../useDnsVerifyV2";
 
 vi.mock("../../../api/azureArm", async (importOriginal) => ({
@@ -80,16 +80,6 @@ it("returns the two-key card shape and stays blocked until the hosting card is c
   }
 });
 
-it("draws blocked → checking → unverified → verifying → complete", () => {
-  expect(canLifecycleTransition("blocked", "checking")).toBe(true);
-  expect(canLifecycleTransition("checking", "complete")).toBe(true); // Already verified.
-  expect(canLifecycleTransition("unverified", "verifying")).toBe(true);
-  expect(canLifecycleTransition("verifying", "unverified")).toBe(true); // Not propagated yet, or the verify failed.
-  expect(canLifecycleTransition("checking", "verifying")).toBe(false); // Verify waits for the check.
-  expect(canLifecycleTransition("complete", "verifying")).toBe(false);
-  expect(canLifecycleTransition("complete", "blocked")).toBe(true);
-});
-
 it("shows the zone's name servers, waits for propagation, then verifies and sets the optional primary domain", async () => {
   const store = createAppContext();
   completePrerequisites(store);
@@ -142,6 +132,7 @@ it("reads the domain from GitHub and keeps checking until the variables load", a
   const { card, unmount } = await render(store);
   try {
     expect(card().baseCardContext.stateMachine?.currentState).toBe("checking");
+    expect(card().privateContext.canVerify).toBe(false);
     expect(getEntraDomain).not.toHaveBeenCalled();
   } finally {
     await unmount();

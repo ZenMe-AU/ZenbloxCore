@@ -127,7 +127,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
             >
               <Typography color="text.secondary">
                 Enter your email to open GitHub signup in a new tab with it prefilled. Complete the remaining signup steps on GitHub, then return and connect
-                using Backend or Direct (PAT).
+                using Direct (PAT).
               </Typography>
               <TextField
                 label="Email address"

@@ -90,7 +90,7 @@ it("renders the registered prerequisite through BaseCard while blocked", async (
     await act(async () => root.render(
       <QueryClientProvider client={queryClient}>
         <ThemeProvider theme={theme}>
-          <RepoV2 appCtxStore={store} />
+          <RepoV2 appCtx={store} />
         </ThemeProvider>
       </QueryClientProvider>
     ));
@@ -329,7 +329,7 @@ it.each(["external", "local"])("detects a %s branch through the environment Refr
   try {
     await act(async () => root.render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={theme}><RepoV2 appCtxStore={store} /></ThemeProvider>
+        <ThemeProvider theme={theme}><RepoV2 appCtx={store} /></ThemeProvider>
       </QueryClientProvider>,
     ));
     await act(async () => container.querySelector<HTMLButtonElement>("#card-title-repo_v2 button")?.click());

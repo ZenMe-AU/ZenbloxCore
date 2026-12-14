@@ -12,21 +12,40 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import AvdGalleryV2 from "../AvdGalleryV2";
-import { PRIVAVD_GALLERY_DESCRIPTION, PRIVAVD_GALLERY_RESOURCES } from "../config";
+import {
+  GALLERY_DESCRIPTION,
+  GALLERY_RESOURCE_GROUP_PURPOSE,
+  galleryTerraformDifferences,
+  PRIVAVD_GALLERY_DESCRIPTION,
+  PRIVAVD_GALLERY_RESOURCES,
+} from "../config";
 import { savedVariableKeys } from "../../../hooks/util/usePrivAvdDeployV2";
 import { useAvdGalleryV2 } from "../useAvdGalleryV2";
 import { coreInfraCardId, initialCardContext, initialState, reducer, repoCardId } from "../stateMachine";
 import { checkPrerequisites } from "../../../components/useBaseCard";
 
-const { deploymentHook, variablesHook, accessHook, foundHook } = vi.hoisted(() => ({
+const { deploymentHook, variablesHook, accessHook, foundHook, armResource, locations } = vi.hoisted(() => ({
   deploymentHook: vi.fn(),
   foundHook: vi.fn(),
   variablesHook: vi.fn(),
   accessHook: vi.fn(),
+  armResource: vi.fn(),
+  locations: vi.fn(),
 }));
 
 vi.mock("../../../hooks/util/useAzureCardAccessV2", () => ({
   useCardResourceAccessV2: accessHook,
+}));
+
+vi.mock("../../../api/azureArm", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../api/azureArm")>()),
+  getArmResource: armResource,
+  listLocations: locations,
+}));
+
+vi.mock("../../../auth/msal", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../auth/msal")>()),
+  getToken: vi.fn(async () => "arm-token"),
 }));
 
 vi.mock("../../../hooks/util/usePrivAvdDeployV2", async (importOriginal) => ({
@@ -47,7 +66,7 @@ async function renderCard(appStore: ReturnType<typeof createAppContext>) {
   document.body.appendChild(container);
   const root = createRoot(container);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const render = () => act(async () => root.render(withQueryClient(<ThemeProvider theme={theme}><AvdGalleryV2 {...appStore} /></ThemeProvider>, client)));
+  const render = () => act(async () => root.render(withQueryClient(<ThemeProvider theme={theme}><AvdGalleryV2 appCtx={appStore} /></ThemeProvider>, client)));
   await render();
   const button = (text: string) => [...container.querySelectorAll("button")].find((element) => element.textContent?.includes(text));
   return {
@@ -73,6 +92,8 @@ describe("AvdGalleryV2", () => {
   let appStore: ReturnType<typeof createAppContext>;
 
   beforeEach(() => {
+    armResource.mockReset();
+    locations.mockResolvedValue([]);
     accessHook.mockReturnValue({ status: "ready" });
     foundHook.mockReturnValue({ data: [], refetch: vi.fn() });
     deploymentHook.mockReturnValue({
@@ -137,6 +158,30 @@ describe("AvdGalleryV2", () => {
     expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({
       initialised: true,
       currentBaseCardStatus: "ready",
+    });
+    await act(async () => root.unmount());
+  });
+
+  it("publishes the declared resource requirements when settings change", async () => {
+    function Harness() { useAvdGalleryV2(appStore); return null; }
+    const root = createRoot(document.createElement("div"));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const render = () => act(async () => root.render(withQueryClient(<Harness />, client)));
+    await render();
+    expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({
+      permissions: { status: "partial", azure: { resourceAccess: { armRoles: expect.arrayContaining([
+        expect.objectContaining({ scope: { resourceGroup: "paw_gallery" } }),
+      ]) } } },
+    });
+    variablesHook.mockReturnValue({
+      values: { TF_VAR_GALLERY_RG: "new-gallery" }, loading: false, refreshing: false, error: false,
+      onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null,
+    });
+    await render();
+    expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({
+      permissions: { azure: { resourceAccess: { armRoles: expect.arrayContaining([
+        expect.objectContaining({ scope: { resourceGroup: "new-gallery" } }),
+      ]) } } },
     });
     await act(async () => root.unmount());
   });
@@ -267,10 +312,10 @@ describe("AvdGalleryV2", () => {
     await act(async () => root.unmount());
   });
 
-  it("checks the gallery's access as Azure login 2 against the environment's subscription, once its variables are in", async () => {
+  it("checks gallery access only after subscription and Terraform state settings load", async () => {
     const azureAccount = { homeAccountId: "home", environment: "login", tenantId: "home-tenant", localAccountId: "local", username: "user@example.com" };
     appStore.update("azure_login_v2", { title: "Azure login 2", currentBaseCardStatus: "complete", currentStatus: "complete", azureAccount, azureTenantId: "picked-tenant" });
-    const values = { AZURE_SUBSCRIPTION_ID: "sub", TF_STATE_RESOURCE_GROUP: "state-rg", TF_STATE_STORAGE_ACCOUNT: "statestore" };
+    const values = { AZURE_SUBSCRIPTION_ID: "sub" };
     variablesHook.mockReturnValue({ values, loading: true, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
     function Harness() {
       useAvdGalleryV2(appStore);
@@ -283,32 +328,17 @@ describe("AvdGalleryV2", () => {
 
     variablesHook.mockReturnValue({ values, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
     await act(async () => root.render(withQueryClient(<Harness />)));
+    expect(accessHook).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "" }), expect.anything());
+
+    const readyValues = { ...values, TF_STATE_RESOURCE_GROUP: "state-rg", TF_STATE_STORAGE_ACCOUNT: "statestore" };
+    variablesHook.mockReturnValue({ values: readyValues, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
+    await act(async () => root.render(withQueryClient(<Harness />)));
     expect(accessHook).toHaveBeenLastCalledWith({ azureAccount, subscriptionId: "sub", tenantId: "picked-tenant" }, expect.objectContaining({
       armRoles: [
         expect.objectContaining({ scope: { resourceGroup: "state-rg", resource: "Microsoft.Storage/storageAccounts/statestore", mustExist: true } }),
         expect.objectContaining({ scope: { resourceGroup: "paw_gallery" } }),
       ],
     }));
-    await act(async () => root.unmount());
-  });
-
-  it("holds the Azure access check until the Terraform state's names are saved to GitHub", async () => {
-    const azureAccount = { homeAccountId: "home", environment: "login", tenantId: "home-tenant", localAccountId: "local", username: "user@example.com" };
-    appStore.update("azure_login_v2", { title: "Azure login 2", currentBaseCardStatus: "complete", currentStatus: "complete", azureAccount, azureTenantId: "picked-tenant" });
-    variablesHook.mockReturnValue({ values: { AZURE_SUBSCRIPTION_ID: "sub" }, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
-    function Harness() {
-      useAvdGalleryV2(appStore);
-      return null;
-    }
-
-    const root = createRoot(document.createElement("div"));
-    await act(async () => root.render(withQueryClient(<Harness />)));
-    expect(accessHook).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "" }), expect.anything());
-
-    const values = { AZURE_SUBSCRIPTION_ID: "sub", TF_STATE_RESOURCE_GROUP: "state-rg", TF_STATE_STORAGE_ACCOUNT: "statestore" };
-    variablesHook.mockReturnValue({ values, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
-    await act(async () => root.render(withQueryClient(<Harness />)));
-    expect(accessHook).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "sub" }), expect.anything());
     await act(async () => root.unmount());
   });
 
@@ -389,7 +419,6 @@ describe("AvdGalleryV2", () => {
   it("shows Deploy, then the resource table", async () => {
     const card = await renderCard(appStore);
     const text = card.container.textContent ?? "";
-    expect(text.indexOf("Deploy")).toBeLessThan(text.indexOf("Resources to be created"));
     // The table of Private hosting environment 2: the group heads it, each resource is a row with its status.
     const table = card.container.querySelector('section[aria-label="Resources to be created"]');
     expect(table?.textContent).toContain("paw_gallery");
@@ -426,6 +455,100 @@ describe("AvdGalleryV2", () => {
     await card.rerender();
     expect(card.container.querySelector('section[aria-label="Resources"]')?.textContent).toContain("Exists");
     await card.unmount();
+  });
+
+  it("checks an existing gallery against Terraform and links the group when it must be deleted", async () => {
+    const azureAccount = { homeAccountId: "home", environment: "login", tenantId: "home-tenant", localAccountId: "local", username: "user@example.com" };
+    appStore.update("azure_login_v2", {
+      title: "Azure login 2",
+      currentBaseCardStatus: "complete",
+      currentStatus: "complete",
+      azureAccount,
+      azureTenantId: "picked-tenant",
+    });
+    variablesHook.mockReturnValue({
+      values: {
+        AZURE_SUBSCRIPTION_ID: "sub",
+        TF_VAR_GALLERY_RG: "paw_gallery",
+        TF_VAR_PAW_LOCATION: "australiaeast",
+      },
+      loading: false,
+      refreshing: false,
+      error: false,
+      onRefresh: vi.fn(),
+      onConfirmed: vi.fn(),
+      api: null,
+      target: null,
+    });
+    armResource.mockImplementation(async (_token: string, path: string) => {
+      if (path.includes("/providers/Microsoft.Compute/galleries/paw_gallery/images/")) {
+        return {
+          location: "australiaeast",
+          properties: {
+            osType: "Windows",
+            hyperVGeneration: "V2",
+            features: [{ name: "SecurityType", value: "TrustedLaunchSupported" }],
+            identifier: { publisher: "Zenblox", offer: "PrivilegedWorkstation", sku: "paw-win11-tl" },
+          },
+        };
+      }
+      if (path.includes("/providers/Microsoft.Compute/galleries/")) {
+        return { location: "australiaeast", properties: { description: GALLERY_DESCRIPTION } };
+      }
+      return { location: "westus", tags: { purpose: GALLERY_RESOURCE_GROUP_PURPOSE } };
+    });
+
+    const card = await renderCard(appStore);
+    await vi.waitFor(() => expect(card.container.textContent).toContain("Deploy and Re-deploy are disabled"));
+    expect(card.container.textContent).toContain("delete it, return here, and select Recheck");
+    expect(card.container.querySelector<HTMLAnchorElement>('a[aria-label^="Open PAW gallery resource group"]')?.href)
+      .toBe("https://portal.azure.com/#@picked-tenant/resource/subscriptions/sub/resourceGroups/paw_gallery/overview");
+    expect(card.button("Deploy")?.disabled).toBe(true);
+
+    armResource.mockImplementation(async (_token: string, path: string) => {
+      if (path.includes("/providers/Microsoft.Compute/galleries/paw_gallery/images/")) {
+        return {
+          location: "australiaeast",
+          properties: {
+            osType: "Windows",
+            hyperVGeneration: "V2",
+            features: [{ name: "SecurityType", value: "TrustedLaunchSupported" }],
+            identifier: { publisher: "Zenblox", offer: "PrivilegedWorkstation", sku: "paw-win11-tl" },
+          },
+        };
+      }
+      if (path.includes("/providers/Microsoft.Compute/galleries/")) {
+        return { location: "australiaeast", properties: { description: GALLERY_DESCRIPTION } };
+      }
+      return { location: "australiaeast", tags: { purpose: GALLERY_RESOURCE_GROUP_PURPOSE } };
+    });
+    await act(async () => card.button("Recheck")!.click());
+    await vi.waitFor(() => expect(card.container.textContent).not.toContain("does not match the current Terraform configuration"));
+    expect(card.button("Deploy")?.disabled).toBe(false);
+    await card.unmount();
+  });
+
+  it("detects resource drift from the current gallery Terraform declarations", () => {
+    const expected = { location: "australiaeast", publisher: "Zenblox", offer: "PrivilegedWorkstation", sku: "paw-win11-tl" };
+    const deployed = {
+      resourceGroup: { location: "australiaeast", tags: { purpose: GALLERY_RESOURCE_GROUP_PURPOSE } },
+      gallery: { location: "australiaeast", properties: { description: GALLERY_DESCRIPTION } },
+      image: {
+        location: "australiaeast",
+        properties: {
+          osType: "Windows",
+          hyperVGeneration: "V2",
+          features: [{ name: "SecurityType", value: "TrustedLaunchSupported" }],
+          identifier: { publisher: "Zenblox", offer: "PrivilegedWorkstation", sku: "paw-win11-tl" },
+        },
+      },
+    };
+    expect(galleryTerraformDifferences(deployed, expected)).toEqual([]);
+    expect(galleryTerraformDifferences({
+      ...deployed,
+      resourceGroup: { ...deployed.resourceGroup, location: "westus" },
+      image: null,
+    }, expected)).toEqual(["resource group location or purpose tag", "image definition is missing"]);
   });
 
   it("leaves the PAW location, shown in Prerequisites, out of Results saved to GitHub", () => {

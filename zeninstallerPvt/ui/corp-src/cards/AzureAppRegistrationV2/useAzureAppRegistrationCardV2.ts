@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   createAppRegistration,
@@ -21,7 +21,7 @@ import { ensureScopeConsent, getMsal } from "../../auth/msal";
 import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
 import { APP_SCOPES } from "../../config/azureConfig";
 import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
-import { formatCardResourceAccessError, useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
+import { formatCardResourceAccessError, useCardResourceAccessV2, useRetryWhenAccessPasses, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { isConsentError } from "../../logic/consent";
 import { getFederatedCredential, getImmutableRepoSegment } from "../../logic/naming";
 import type { SetupStep } from "../../types";
@@ -314,6 +314,10 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
   const { status: rbacStatus, missingRoles: rbacMissingRoles, error: rbacError } = liveRbac;
   if (rbacError) console.error(`[${cardId}] RBAC check error:`, rbacError);
 
+  const { refetch: rediscover } = discoveryQuery;
+  useRetryWhenAccessPasses(managementAccess.status, discoveryQuery.isError, useCallback(() => void rediscover(), [rediscover]));
+  useRetryWhenAccessPasses(managementAccess.status, !!rbacError, liveRbac.recheck);
+
   // Name the field after the app GitHub holds, once per saved client id, so a re-run finds that app.
   const nameKey = account && savedClientId ? `${tenantId ?? ""}|${savedClientId}` : null;
   if (nameKey && namedFor !== nameKey && discoveryQuery.data) {
@@ -404,6 +408,7 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      permissions: { status: "partial", azure: { resourceAccess: azureAppRegistrationAccess() } },
       azureClientId: done ? savedClientId : null,
       planClientId: done ? savedPlanClientId : null,
     } satisfies SharedCard<typeof cardId>);

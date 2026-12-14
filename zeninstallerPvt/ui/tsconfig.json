@@ -19,6 +19,7 @@
   "exclude": [
     "corp-src/archive",
     "corp-src/test",
+    "corp-src/integration/test",
     "corp-src/cards/*/test",
     "**/*.test.ts",
     "**/*.test.tsx"

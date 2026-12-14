@@ -24,14 +24,6 @@ export const ORGANIZATION_SCOPES = ["https://graph.microsoft.com/Organization.Re
 // Granting Graph app roles to a service principal, as the stage permissions do.
 export const GRANT_CONSENT_SCOPES = ["https://graph.microsoft.com/AppRoleAssignment.ReadWrite.All", "https://graph.microsoft.com/Application.Read.All"];
 
-export const ACCESS_PASS_SCOPES = [
-  "https://graph.microsoft.com/User.ReadWrite.All",
-  "https://graph.microsoft.com/User-PasswordProfile.ReadWrite.All",
-  "https://graph.microsoft.com/UserAuthenticationMethod.ReadWrite.All",
-  "https://graph.microsoft.com/Policy.ReadWrite.AuthenticationMethod",
-  "https://graph.microsoft.com/GroupMember.Read.All",
-];
-
 export const AUTH_METHODS_POLICY_SCOPES = ["https://graph.microsoft.com/Policy.ReadWrite.AuthenticationMethod"]; // Which sign-in methods the tenant allows.
 
 export const GROUPS_SCOPES = ["https://graph.microsoft.com/Group.ReadWrite.All"];
