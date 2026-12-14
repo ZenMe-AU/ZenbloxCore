@@ -8,7 +8,7 @@ import { APP_SCOPES, CLAIMS_POLICY_SCOPES, GROUPS_SCOPES } from "../../config/az
 import type { CardResourceAccessRequest } from "../../types";
 
 export const AWS_SSO_V2_TITLE = "AWS App Registration" as const;
-export const AWS_SSO_ADMIN_GROUPS = ["PrivilegedAccounts", "PrivilegedAccountApproved"] as const;
+export const AWS_SSO_ADMIN_GROUPS = ["PrivilegedAccounts"] as const;
 export const AWS_SSO_SCOPES = [...APP_SCOPES, ...GROUPS_SCOPES, ...CLAIMS_POLICY_SCOPES] as const;
 
 // Claims policy needs Application Administrator.
