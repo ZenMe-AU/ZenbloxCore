@@ -231,10 +231,9 @@ Use `.tsx` for the hook file only if it contains JSX; otherwise use `.ts`. For e
   6. A default export of `CardEntrypoint`.
 - The card implementation module exposes only that default export. Keep `Intro`, panels, `CardContentMain`, and other implementation details private; do not add named exports for test access.
 - **CardEntrypoint must use CardEntrypointProps from BaseCard:** Import with `import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard"`. Declare the component as `function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement`. This shared interface ensures consistency across all cards and enables React to properly instantiate the component via JSX syntax (e.g., `<CardName appCtx={appContext} />`). Do not define a local Props interface or use arrow functions that bypass the standard pattern.
-- `PrerequisitesPanel` and `ResultsPanel` are optional. If implemented, both use the same destructured `UseCard` prop shape; neither creates another context contract or accepts pieces of the context as separate props.
-- Keep `CardEntrypoint` small: call the card hook, render BaseCard, and pass normal content as children. Do not put reducer logic or whole panel implementations in the entrypoint.
-- Pass `baseCardContext` to panels that need the standard BaseCard lifecycle or metadata.
-- Pass `privateContext` to card components that need internal query/UI state, commands, dispatch, or runtime services.
+- `PrerequisitesPanel` and `ResultsPanel` are optional. If implemented, both receive `privateContext` via `Pick<UseCard, "privateContext">`. Access `baseCardContext` and other state through `privateContext`.
+- Keep `CardEntrypoint` small: call the card hook, render BaseCard, and pass `privateContext` to child components. Do not put reducer logic or whole panel implementations in the entrypoint.
+- Pass `privateContext` to all card components that need internal query/UI state, commands, dispatch, or base card context metadata. `baseCardContext` is embedded within `privateContext`, accessible via `privateContext.baseCardContext`.
 - Compose normal card content in this order: intro, prerequisites panel, action content, results panel.
 - Prerequisites contain inputs and access/consent checks needed before an operation. Action content contains the operation button plus its run progress, step output, failures, and retry controls. Run output is not the Results panel.
 - Results contain persistent outputs, such as variables saved to the selected GitHub environment, along with their save/refresh controls and validation.
@@ -249,24 +248,34 @@ Use `.tsx` for the hook file only if it contains JSX; otherwise use `.ts`. For e
 - Always provide `blockedIntro={<Intro />}`. Use BaseCard's `blockedContent` and `loadingContent` slots rather than copying shared blocked/loading controls into each card.
 - State diagrams shown inside the card info panel should reflect the card's state graph. A custom diagram layout is optional; the default StateDiagram layout can be used when no card-specific arrangement is needed.
 
-Use the card hook's result type consistently for the optional panels and main content. In the example below, `UseCard` is a placeholder for that type; <CardName> names it `Use<CardName>`.
+### Card Component Props Contract
+
+All card components receive **`privateContext` as the single primary parameter**. It contains `baseCardContext`, `appContext`, `dispatch`, and all card-specific state. This keeps the component contract simple and maintains a single source of truth for card runtime state.
+
+**Component prop patterns:**
+- **Panels and main content:** Use `Pick<UseCard, "privateContext">` to receive only the private context. Access `baseCardContext` via `privateContext.baseCardContext`.
+- **Initialization (CardEntrypoint):** Still receives both `baseCardContext` and `privateContext` as separate properties from the hook during setup, before passing to BaseCard.
+
+In the example below, `UseCard` is a placeholder for that type; <CardName> names it `Use<CardName>`.
 
 ```tsx
-function PrerequisitesPanel({ baseCardContext, privateContext }: UseCard) {
+function PrerequisitesPanel({ privateContext }: Pick<UseCard, "privateContext">) {
+  const { baseCardContext, dispatch } = privateContext;
   // Optional component: prerequisite controls and lifecycle diagnostics.
 }
 
-function ResultsPanel({ baseCardContext, privateContext }: UseCard) {
+function ResultsPanel({ privateContext }: Pick<UseCard, "privateContext">) {
+  const { baseCardContext } = privateContext;
   // Optional component: read-only state/context diagnostics.
 }
 
-function CardContentMain({ baseCardContext, privateContext }: UseCard) {
+function CardContentMain({ privateContext }: Pick<UseCard, "privateContext">) {
   return (
     <>
       <Intro />
-      <PrerequisitesPanel baseCardContext={baseCardContext} privateContext={privateContext} />
+      <PrerequisitesPanel privateContext={privateContext} />
       {/* Card-specific action content */}
-      <ResultsPanel baseCardContext={baseCardContext} privateContext={privateContext} />
+      <ResultsPanel privateContext={privateContext} />
     </>
   );
 }
@@ -277,12 +286,16 @@ function CardContentMain({ baseCardContext, privateContext }: UseCard) {
  * React component that calls the card hook and renders BaseCard.
  * Uses CardEntrypointProps from BaseCard for consistency across all cards.
  * Type the entrypoint as a React component (function), not a bare function that returns ReactElement.
+ * 
+ * Note: CardEntrypoint receives baseCardContext and privateContext as separate properties
+ * from the hook for initialization only. All child components pass privateContext as the
+ * single prop, since baseCardContext is embedded within it.
  */
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = useCard(appCtx);
   return (
     <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} privateContext={card.privateContext}>
-      <CardContentMain baseCardContext={card.baseCardContext} privateContext={card.privateContext} />
+      <CardContentMain privateContext={card.privateContext} />
     </BaseCard>
   );
 }
