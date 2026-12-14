@@ -60,38 +60,35 @@ function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
   return (
     <>
       <Intro />
+      {galleryLocationCheck.status === "mismatch" && resourceGroupUrl && (
+        <Alert severity="warning">
+          <Typography variant="body2">
+            Deploy and Re-deploy are disabled because the existing PAW gallery resource group or package
+            storage account is in {galleryLocationCheck.actualLocation}, but the current configuration uses
+            {` ${galleryLocationCheck.configuredLocation}`}. Azure storage account names are globally unique.
+            Delete the {galleryLocationCheck.resourceGroupName} resource group, wait for deletion to finish, then return here and select
+            Recheck before deploying again.
+          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mt: 1 }}>
+            <ExternalLink href={resourceGroupUrl} label={`Open ${galleryLocationCheck.resourceGroupName} resource group in the Azure portal`}>
+              Open {galleryLocationCheck.resourceGroupName} resource group
+            </ExternalLink>
+            <Button size="small" onClick={() => void galleryLocationCheck.refresh()}>Recheck</Button>
+          </Box>
+        </Alert>
+      )}
+      {galleryLocationCheck.status === "error" && (
+        <Alert severity="error">
+          <Typography variant="body2">
+            Could not check the PAW gallery and package storage account locations: {galleryLocationCheck.error}
+            Deploy is disabled until this check succeeds.
+          </Typography>
+          <Button size="small" onClick={() => void galleryLocationCheck.refresh()}>Retry check</Button>
+        </Alert>
+      )}
       <PrivAvdDeployContent
-        prerequisites={
-          <>
-            {(access.status === "warning" || access.status === "error") && <AzureAccessCheck access={access} resourceAccess />}
-            {galleryLocationCheck.status === "mismatch" && resourceGroupUrl && (
-              <Alert severity="warning">
-                <Typography variant="body2">
-                  Deploy and Re-deploy are disabled because the existing PAW gallery resource group or package
-                  storage account is in {galleryLocationCheck.actualLocation}, but the current configuration uses
-                  {` ${galleryLocationCheck.configuredLocation}`}. Azure storage account names are globally unique.
-                  Delete the {galleryLocationCheck.resourceGroupName} resource group, wait for deletion to finish, then return here and select
-                  Recheck before deploying again.
-                </Typography>
-                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mt: 1 }}>
-                  <ExternalLink href={resourceGroupUrl} label={`Open ${galleryLocationCheck.resourceGroupName} resource group in the Azure portal`}>
-                    Open {galleryLocationCheck.resourceGroupName} resource group
-                  </ExternalLink>
-                  <Button size="small" onClick={() => void galleryLocationCheck.refresh()}>Recheck</Button>
-                </Box>
-              </Alert>
-            )}
-            {galleryLocationCheck.status === "error" && (
-              <Alert severity="error">
-                <Typography variant="body2">
-                  Could not check the PAW gallery and package storage account locations: {galleryLocationCheck.error}
-                  Deploy is disabled until this check succeeds.
-                </Typography>
-                <Button size="small" onClick={() => void galleryLocationCheck.refresh()}>Retry check</Button>
-              </Alert>
-            )}
-          </>
-        }
+        collapsePrerequisitesByDefault={galleryLocationCheck.status === "mismatch" || galleryLocationCheck.status === "error"}
+        prerequisites={(access.status === "warning" || access.status === "error") && <AzureAccessCheck access={access} resourceAccess />}
         resources={resources}
         privAvd={deployment}
         account={target?.account ?? null}

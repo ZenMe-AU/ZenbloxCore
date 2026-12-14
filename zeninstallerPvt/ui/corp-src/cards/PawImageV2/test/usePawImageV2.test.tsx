@@ -168,7 +168,7 @@ describe("PawImageV2", () => {
         TF_VAR_GALLERY_RG: "paw_gallery",
         TF_VAR_IMAGE_NAME: "PrivilegedWorkstation",
         TF_VAR_PAW_LOCATION: "australiaeast",
-        ...savedSettings,
+        TF_VAR_IMAGE_VERSION: "1.0",
       },
     });
     mocks.armResource.mockImplementation(async (_token: string, path: string) => {
@@ -181,13 +181,16 @@ describe("PawImageV2", () => {
     expect(card.container.textContent).toContain("australiaeast");
     expect(card.container.textContent).toContain("wait for deletion to finish");
     expect(card.button("Deploy")?.disabled).toBe(true);
+    const prerequisites = () => card.container.querySelector('[aria-expanded][aria-label$="prerequisites"]');
+    expect(prerequisites()?.getAttribute("aria-expanded")).toBe("false");
     expect(card.container.querySelector<HTMLAnchorElement>('a[aria-label^="Open paw_gallery resource group"]')?.href)
       .toBe("https://portal.azure.com/#@tenant/resource/subscriptions/sub/resourceGroups/paw_gallery/overview");
 
     mocks.armResource.mockResolvedValue({ location: "australiaeast" });
     await act(async () => card.button("Recheck")!.click());
     await vi.waitFor(() => expect(card.container.textContent).not.toContain("Deploy and Re-deploy are disabled"));
-    expect(card.button("Deploy")?.disabled).toBe(false);
+    expect(prerequisites()?.getAttribute("aria-expanded")).toBe("true");
+    expect(card.button("Deploy")?.disabled).toBe(true);
     await card.unmount();
   });
 
