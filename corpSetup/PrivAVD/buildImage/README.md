@@ -92,7 +92,10 @@ image definition must already exist.
     container `wingetrepo`), mints a
     read-only 1-year SAS URL and writes it into the shared `.env` as
     `TF_VAR_PACKAGE_URL`. It creates the account only if missing and reuses
-    it if it already exists. This package account is not managed by the PAW
+    it if it already exists. Before proceeding, it verifies the gallery
+    resource group and any existing package account use `TF_VAR_PAW_LOCATION`;
+    on a mismatch, stop, delete the gallery resource group, and rerun the
+    gallery deployment. This package account is not managed by the PAW
     Terraform configuration. Run once after make-packages-zip.ps1; the blob
     only needs re-uploading when the zip changes.
   - The build VM downloads the archive from that URL (PACKAGE_URL variable
