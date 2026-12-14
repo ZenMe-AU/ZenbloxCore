@@ -20,17 +20,22 @@ flowchart LR
     portal[Portal]
     api[Governance API and workflows]
     worker[Background worker]
-    directory[Entra directory]
+    entraConnector[Microsoft Entra connector]
     store[(Azure Table Storage)]
+  end
+  subgraph azureTenant[Azure Tenant]
+    entraPortal[Microsoft Entra ID portal]
+    graphApi[Microsoft Graph API]
   end
   owner -->|Review, attest or revoke owned-system assignments| portal
   manager -->|Provide required attestation for managed person's access| portal
   portal -->|Sessions, snapshots and commands| api
   api -->|Persist decisions and operations| store
   api -->|Queue revocation work| worker
-  worker -->|Remove assignment grant reasons and read back| directory
+  worker -->|Remove assignment grant reasons and read back| entraConnector
   worker -->|Persist operation outcomes| store
-  directory --> store
+  entraConnector <-->|Microsoft Graph requests and responses| graphApi
+  entraConnector --> store
 ```
 
 Internal and external users follow the same assignment-review workflow. The user type changes the identity and lifecycle context, not the System Owner's decision. When manager attestation is required, it is an additional decision and does not replace the System Owner's attestation or revocation decision. Other valid reasons for the same group or application-role membership are preserved when one assignment is revoked.
@@ -64,15 +69,31 @@ Connector coverage, read-back guarantees, and evidence retention must be defined
 
 ```mermaid
 flowchart TD
-  A[System owner selects an internal- or external-user assignment] --> B[Check active assignment and owned system]
+  subgraph zbig["zBig"]
+    A[System owner selects an internal- or external-user assignment]
+    B[Check active assignment and owned system]
+    C[Reject command]
+    D{Decision}
+    E[Record attestation]
+    F[Create revocation operation and remove this assignment's grant reasons]
+    V{Provider outcome and read-back verified?}
+    I[Mark revocation verified]
+    J[Keep operation open for reconciliation or eligible retry]
+    K[Record outcome as unverified]
+  end
+  subgraph target["Governed system, including Entra ID when applicable"]
+    H[Apply necessary entitlement changes and provide authoritative read-back]
+  end
+  A --> B
   B -->|Invalid| C[Reject command]
   B -->|Valid| D{Decision}
   D -->|Attest| E[Record attestation]
-  D -->|Revoke| F[Create revocation operation]
-  F --> H[Attempt to remove this assignment's grant reasons and read back]
-  H -->|Verified| I[Mark revocation verified]
-  H -->|Failed or unknown| J[Keep operation open for reconciliation or eligible retry]
-  H -->|Unsupported| K[Record outcome as unverified]
+  D -->|Revoke| F
+  F -->|Supported| H
+  F -->|Unsupported| K
+  H --> V
+  V -->|Verified| I
+  V -->|Failed or unknown| J
 ```
 
 Only this assignment's grant reasons are removed; other valid reasons for the same group or application role remain. An assignment without a provider-supported identity mapping remains unverified and must not be reported as a provider revocation.
@@ -81,11 +102,13 @@ Only this assignment's grant reasons are removed; other valid reasons for the sa
 
 ```mermaid
 flowchart TD
+  subgraph zbig["zBig"]
   A[Manager opens the managed person's assignment review] --> B[Resolve the subject identity and current managerIdentityId]
   B --> E[Record manager attestation separately]
   E --> F{System Owner decision also recorded?}
   F -->|No| G[Keep review pending]
   F -->|Yes| H[Mark required attestations complete]
+  end
 ```
 
 The authenticated internal user must match the subject identity's current `managerIdentityId`. Manager attestation is required only when the review specifies it, and it is additional to the System Owner's decision; it cannot authorize a grant, revoke an assignment, or replace owner review. A review is complete only after every required attestation is recorded.
@@ -94,11 +117,13 @@ The authenticated internal user must match the subject identity's current `manag
 
 ```mermaid
 flowchart TD
+  subgraph zbig["zBig"]
   A[IGA Administrator opens directory view for access review] --> B[API authorizes active identity]
   B --> C[Load tenant users, app-role definitions and assignments]
   C --> D[Resolve system and role display names]
   D --> E[Deduplicate displayed roles per user and role ID]
   E --> F[Show users and their displayed application roles]
+  end
 ```
 
 The view should distinguish effective role display from separate grant reasons and disclose connector coverage. It must not be presented as a complete inventory of target-system access unless the configured providers support that coverage. This administrative inspection supports the review but does not replace the manager's required attestation or the System Owner's decision.
@@ -116,4 +141,4 @@ The view should distinguish effective role display from separate grant reasons a
 - [External user process](external_user.md) and [internal user process](internal_user.md)
 - [User self-service process](user_self_service.md)
 - [Target system architecture](target_system_architecture.md)
-- [Documentation index](../README.md)
+- [Documentation index](../../README.md)

@@ -18,13 +18,18 @@ flowchart LR
     portal[Portal]
     api[API and workflow services]
     state[(Azure Table Storage and immutable evidence store)]
-    directory[Microsoft Entra and provider connectors]
+    entraConnector[Microsoft Entra and provider connectors]
+  end
+  subgraph azureTenant[Azure Tenant]
+    entraPortal[Microsoft Entra ID portal]
+    graphApi[Microsoft Graph API]
   end
   internal -->|View own requests and assignments| portal
   external -->|View own onboarding, requests and assignments| portal
   portal -->|Authenticated requests| api
   api -->|Load identity-scoped snapshots| state
-  api -->|Read directory-backed status| directory
+  api -->|Read directory-backed status| entraConnector
+  entraConnector <-->|Microsoft Graph requests and responses| graphApi
 ```
 
 ## 3. Interaction Table
@@ -39,11 +44,13 @@ flowchart LR
 
 ```mermaid
 flowchart TD
+  subgraph zbig["zBig"]
   A[Internal or external identity opens portal] --> B[API resolves tenant and active identity]
   B --> C[Load identity-scoped snapshots]
   C --> D[Show applicable identity, onboarding, requests, assignments and status]
   D --> E[Refresh after actions or background processing]
   E --> B
+  end
 ```
 
 The API scopes the snapshot to the active identity and its bound identity. External users can see invitation and onboarding status alongside governance requests and assignments; internal users see their identity and governance status. The portal does not promise a separate notification when an approval or background operation completes.

@@ -18,23 +18,28 @@ flowchart LR
     registry[System registry and approval policy]
     catalog[Role catalog]
     worker[Background workers]
-    directory[Microsoft Entra connector]
+    entraConnector[Microsoft Entra connector]
     store[(Azure Table Storage and immutable evidence store)]
   end
-  igaAdmin -->|Configure, curate, monitor and retry| portal
+  subgraph azureTenant[Azure Tenant]
+    entraPortal[Microsoft Entra ID portal]
+    graphApi[Microsoft Graph API]
+  end
+  igaAdmin -->|Configure, curate and monitor| portal
   owner -->|Configure ownership and approve user requests and system-role requests| portal
   requester -->|View assigned access and status| portal
   portal -->|Sessions, snapshots and commands| admin
   admin --> registry
   admin --> catalog
-  admin --> directory
+  admin --> entraConnector
   admin -->|Queue and process work| worker
-  worker -->|Provision and read back grants| directory
+  worker -->|Provision and read back grants| entraConnector
+  entraConnector <-->|Microsoft Graph requests and responses| graphApi
   registry --> store
   catalog --> store
   admin --> store
   worker --> store
-  directory --> store
+  entraConnector --> store
 ```
 
 ## 3. Interaction Tables
@@ -65,6 +70,7 @@ Provider and source integrations, permissions, and evidence retention are deploy
 
 ```mermaid
 flowchart TD
+  subgraph zbig["zBig"]
   A[IGA Administrator opens system administration] --> B[Create or edit governed system]
   B --> C[Specify system and service-principal information]
   C --> D[Assign one or more active System Owners]
@@ -72,11 +78,12 @@ flowchart TD
   E -->|No| G[Reject and correct or reload]
   E -->|Yes| H[Persist system and owners]
   H --> I[System is available for catalog configuration]
+  end
 ```
 
 ## 5. Controls and Limitations
 
-- The backend must enforce tenant and authenticated-identity scope, approval independence, ownership, eligibility and current policy. Identity assurance and authentication requirements are defined with the identity-provider design.
+- The backend must enforce tenant and authenticated-identity scope, approval independence (SoD), ownership, eligibility and current policy. Identity assurance and authentication requirements are defined with the identity-provider design.
 - User-submitted system-access-role requests receive one approval from an assigned System Owner independent from the requester; the requester cannot approve their own request. No additional approval stage applies to these requests.
 - System, ownership, catalog, approval policy and governance transactions are stored separately; changes across them are not one atomic transaction.
 - System-role removal checks specified governance records and does not prove that every onboarding or external access path is removed.
@@ -88,5 +95,5 @@ flowchart TD
 - [External user process](external_user.md) and [internal user process](internal_user.md)
 - [Access review process](access_review.md)
 - [User self-service process](user_self_service.md)
-- [Documentation index](../README.md)
+- [Documentation index](../../README.md)
 - [System Owner onboarding decisions](system_owner.md#so02-decide-onboarding-owner-stage)

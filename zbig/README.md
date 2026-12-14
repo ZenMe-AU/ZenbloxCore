@@ -2,27 +2,27 @@
 
 > **Fixture mode:** Security restrictions are intentionally relaxed for this fixture-only design. Justifications and timeouts are not required. Do not treat it as production-ready.
 
-The `docs/` folder contains the target-process and fixture specifications for zbig.
+The detailed target-process and fixture specifications are in `docs/Technical/`. The `docs/Design/` folder is for concise design rationale and callouts, not full technical detail.
 
 ## Source of Truth
 
-- [Target architecture](docs/target_system_architecture.md) defines the planned runtime, process identifiers Pxx, and architecture requirements.
-- [System and role model](docs/system_roles.md) defines systems, role mappings, and shared role workflows.
-- Shared processes are authoritative in [access review](docs/access_review.md) and [user self-service](docs/user_self_service.md).
+- [Target architecture](docs/Technical/target_system_architecture.md) defines the planned runtime, process identifiers Pxx, and architecture requirements.
+- [System and role model](docs/Technical/system_roles.md) defines systems, role mappings, and shared role workflows.
+- Shared processes are authoritative in [access review](docs/Technical/access_review.md) and [user self-service](docs/Technical/user_self_service.md).
 - Persona documents define the persona-specific entry points and limitations.
-- [Test fixtures](docs/test-fixtures.md) provides example data and happy-path scenarios; it does not establish additional rules.
+- [Test fixtures](docs/Technical/test-fixtures.md) provides example data and happy-path scenarios; it does not establish additional rules.
 
 ## Persona Processes
 
-- [External user](docs/external_user.md)
-- [Internal user](docs/internal_user.md)
-- [Manager](docs/manager.md)
-- [System owner](docs/system_owner.md)
-- [IGA administrator](docs/iga_administrator.md)
+- [External user](docs/Technical/external_user.md)
+- [Internal user](docs/Technical/internal_user.md)
+- [Manager](docs/Technical/manager.md)
+- [System owner](docs/Technical/system_owner.md)
+- [IGA administrator](docs/Technical/iga_administrator.md)
 
 ## Additional Processes
 
-- [Member association and selected External User retirement](docs/external_user_retirement.md)
+- [Member association and selected External User retirement](docs/Technical/external_user_retirement.md)
 
 ## Frontend Demo
 
@@ -42,9 +42,13 @@ The browser test uses Playwright Chromium. Install it once with `pnpm exec playw
 
 ## Demo Usage
 
-Use the persona selector to switch among the seeded internal users, external user, system owners and IGA administrator. The overview includes the selected identity's personal status. Navigation and records are scoped to the selected identity: internal users can create and inspect their submitted cases, system owners can decide and review work for their assigned systems, and administrators can monitor cases and operations. An administrator does not receive owner decision or review powers without ownership. External users see their own status and cannot create cases or open owner work queues.
+Use the persona selector to switch among the seeded internal users, external user, system owners and IGA administrator. The overview includes the selected identity's personal status. Navigation and records are scoped to the selected identity: internal users can create and inspect their submitted cases, system owners can decide and review work for their assigned systems, and administrators can monitor redacted case and operation summaries and event logs. IGA administrators can also add governed systems and assign active internal owners in **Systems & Owners**. Administrators do not receive full case details or owner decision/review powers solely by virtue of the admin persona. External users see their own status and cannot create cases or open owner work queues.
 
-After creating a case, open its case-specific simulated invitation link in the same tab. The invitee enters their profile and can then open their new External User's personal status. The link is a demo convenience, not an authenticated invitation or secure token, and no email is sent. Simulation data is stored per tab, so opening the link in a different tab or browser may not share subsequent changes. Approved and accepted cases create simulated fulfillment operations; assigned owners and administrators can exercise the operation controls.
+System creation is an add-only demo workflow. New systems are active but have no role catalog, so they cannot be requested until roles are configured separately. System and owner changes are stored in the current tab session and recorded in the simulated event log; they do not update a real directory or provider.
+
+After creating an external case, open its case-specific simulated invitation link in the same tab. The invitee enters their profile and can then open their new External User's personal status. The link is a demo convenience, not an authenticated invitation or secure token, and no email is sent. Simulation data is stored per tab, so opening the link in a different tab or browser may not share subsequent changes. Approved and accepted cases create simulated fulfillment operations; assigned owners and administrators can exercise available operation controls. Failed and unknown outcomes remain unresolved in this MVP and cannot be retried or reconciled from the demo.
+
+The **Manager attestations** view is available to an active, same-tenant internal identity designated as the subject's current manager/sponsor. It records a separate required manager attestation; it does not replace the System Owner decision or authorize a grant or revocation.
 
 The Audit trail records workflow attempts and their outcomes, actors, affected records and relevant simulated state changes. Administrators can see all events; other users see their own activity and relevant case activity, while owners can also see events for their assigned systems. System-specific details are filtered for owners, and review details are restricted to owners and administrators. Navigation and theme changes are not logged. The trail is retained when the fixture is reset and survives reloads in the same tab; a malformed stored snapshot may be unrecoverable.
 
@@ -54,16 +58,7 @@ New-case and invitation forms validate required fields and announce errors to as
 
 All authentication, email, directory writes, provider verification and audit evidence are simulated and must not be treated as production behavior.
 
-## Design Decision Convention
+## Documentation Organization
 
-- Record product decisions at the highest level where they apply.
-- Record delivery decisions alongside the SDLC activity they affect.
-- Keep a later, more specific decision below a higher-level one.
-- Re-group an accumulated decision list when it becomes difficult to scan.
-
-1. Design decisions are tracked as part of readme.md files within folders.
-2. Each design decision is recorded at the highest level where it makes sense, e.g. as few as possible decisions should be recorded at the top level.
-3. Sometimes a design decision is document generically at a high level, and more specific at a lower level.
-4. AI agents are encouraged to record design decisions during each session in the folders where they are working, this allow the design decisions to be recorded quickly and later elevated during higher level sessions.
-5. Code files should have the higher level functions at the top and the lower level support functions towards the bottom.
-6. When recording design decisions group them based on whether they relate to the final functional product, or if they relate to the SDLC delivery process. For example Product decisions, development team way of work decisions, test automation decisions, operational support and monitoring decisions, etc. You do not need to call out these headings, it should become clear from the content of the items grouped together as more decisions aggregate together. This may cause you to be considerate when adding new decisions to the list, and sometimes the list need to be re-grouped once it becomes too disorganised.
+- [Design guidance](docs/Design/README.md) defines the scope and conventions for concise design callouts.
+- Detailed architecture, process, implementation, and fixture specifications belong in `docs/Technical/`.

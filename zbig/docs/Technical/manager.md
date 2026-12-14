@@ -17,16 +17,24 @@ flowchart LR
     portal[Portal]
     api[API and workflow services]
     worker[Background worker]
+    entraConnector[Microsoft Entra connector]
     state[(Azure Table Storage and immutable evidence store)]
   end
+  subgraph azureTenant[Azure Tenant]
+    entraPortal[Microsoft Entra ID portal]
+    graphApi[Microsoft Graph API]
+  end
   internalUser -->|Request a manager change or, after manager-linking, perform manager activities| portal
-  external -->|Accept invitation, request a manager change and use assigned access| portal
+  external -->|Request a manager change and use assigned access| portal
+  external -->|Accept onboarding invitation| entraPortal
   owner -->|Decide system access and review owned-system assignments| portal
   portal -->|Authenticated snapshots and commands| api
   api -->|Create identity and set managerIdentityId from submitter| state
   api -->|Record proposed manager changes and approval decisions| state
   api -->|Persist cases, requests, decisions and operations| state
   api -->|Queue provisioning and verification| worker
+  api -->|Read invitation status and identity| entraConnector
+  entraConnector <-->|Microsoft Graph requests and responses| graphApi
   worker --> state
 ```
 
@@ -56,6 +64,7 @@ The two internal-user arrows represent the same person at different stages. Mana
 
 ```mermaid
 flowchart TD
+  subgraph zbig["zBig"]
   A[Internal or external identity requests a change to its own manager] --> B[Resolve authenticated subject and proposed Manager identity]
   B --> C{Subject scope and proposed Manager valid?}
   C -->|No| D[Reject request]
@@ -69,6 +78,7 @@ flowchart TD
   J -->|Yes| L[Apply managerIdentityId and increment relationship version]
   L --> M[Record attributable evidence]
   M --> N[Re-evaluate pending manager activities against current link]
+  end
 ```
 
 An internal or external identity may request a change only to its own manager relationship. The proposed `managerIdentityId` must identify a different, active internal identity in the same tenant. The current manager remains in effect while the request is pending and if the proposed manager rejects it. Only approval by the proposed Manager applies the change; the approval must be checked against the current relationship version so a stale request cannot overwrite a later change. A relationship change does not retroactively rewrite completed approvals or attestations and does not automatically remove grants; access changes use their own authorized workflows.
@@ -92,4 +102,4 @@ Shared process: [AR02: Manager Attests a Managed Person's Assignment](access_rev
 - [Internal User process](internal_user.md)
 - [System Owner process](system_owner.md)
 - [Access review process](access_review.md)
-- [Documentation index](../README.md)
+- [Documentation index](../../README.md)
