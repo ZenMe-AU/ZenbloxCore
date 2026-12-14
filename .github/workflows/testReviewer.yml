@@ -1,4 +1,4 @@
-name: Playwright Low-Token Smoke Test Reviewer
+name: Playwright testReviewer smoke test
 # Reviews Playwright tests for changed installer cards.
 
 on:
