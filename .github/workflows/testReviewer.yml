@@ -39,22 +39,22 @@ jobs:
       - name: Install Copilot CLI
         run: npm install -g @github/copilot
 
-      - name: Smoke Test
-        shell: pwsh
+      # - name: Smoke Test
+      #   shell: pwsh
+      #   env:
+      #     GITHUB_TOKEN: ${{ github.token }}
+      #     BASE_REF: ${{ github.event.before }}
+      #   run: ./agents/testReviewer.Copilot.Smoke.ps1
+
+      - name: Review changed installer cards
+          shell: pwsh
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.event.before }}
-        run: ./agents/testReviewer.Copilot.Smoke.ps1
-
-        # - name: Review changed installer cards
-        #   shell: pwsh
-        # env:
-        #   GITHUB_TOKEN: ${{ github.token }}
-        #   BASE_REF: ${{ github.event.before }}
-        # run: |
-        #     if ($env:BASE_REF -match '^0+$') {
-        #       throw 'Cannot determine a comparison commit for a new branch.'
-        #     }
-        #     ./agents/testReviewer.ps1 -BaseRef $env:BASE_REF
+        run: |
+            if ($env:BASE_REF -match '^0+$') {
+              throw 'Cannot determine a comparison commit for a new branch.'
+            }
+            ./agents/testReviewer.ps1 -BaseRef $env:BASE_REF
       
 
