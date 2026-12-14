@@ -50,6 +50,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
       ref: "PROD",
       inputs: { github_env_name: "PROD", dir: "CloudFront", plan_run_id: "101" },
     });
+    await expect(card.getByRole("button", { name: /Running\.\.\. 3m/ })).toBeVisible();
     await page.clock.fastForward(150_001);
     await expect(page.locator("#card-title-stage_GA_CloudFront .visually-hidden")).toHaveText("Complete");
     await expect(card.getByText("Last Deploy", { exact: true })).toBeVisible();

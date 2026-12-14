@@ -21,6 +21,7 @@ import {
 import {
   expandAzureLoginCardV2 as expandAzureLoginCard,
   expandAzureSubscriptionCardV2 as expandAzureSubscriptionCard,
+  waitForConfirmedAzureTenantV2,
 } from "../util/cardHelperV2.mts";
 
 test("Happy path", async ({ page, context }, testInfo) => {
@@ -118,8 +119,15 @@ test("Switching tenants resets subscription list", async ({ page, context }, tes
   const tenantSelect = azureLoginCard.getByRole("combobox", { name: "Tenant" });
   await expect(azureLoginCard.getByText("Loading tenants...", { exact: true })).toBeHidden();
   await tenantSelect.click();
-  await page.getByRole("option", { name: /Mock second tenant/ }).click();
+  await Promise.all([
+    page.waitForEvent("load"),
+    page.getByRole("option", { name: /Mock second tenant/ }).click(),
+  ]);
+  await expandAzureLoginCard(page);
+  expect(await waitForConfirmedAzureTenantV2(page)).toBe(mockSecondTenantId);
   await expect(tenantSelect).toContainText("Mock second tenant");
+  await expandAzureSubscriptionCard(page);
+  await openPanel(result.azureSubscriptionCard, "results");
   const subscriptionSelect = result.azureSubscriptionCard.getByRole("combobox");
   await expect(subscriptionSelect).toContainText("Mock second subscription");
   await expect(result.subscriptionVariableInput).toHaveValue(mockSecondSubscriptionId);
@@ -253,7 +261,9 @@ async function prepareMockAzureSubscription(
   });
   const azure = await installMockAzure(page, options.initialAzureState);
   await context.addInitScript((id) => {
-    sessionStorage.setItem("zeninstaller_arm_tenant_v2", id);
+    if (!sessionStorage.getItem("zeninstaller_arm_tenant_v2")) {
+      sessionStorage.setItem("zeninstaller_arm_tenant_v2", id);
+    }
   }, tenantId);
   await page.route(/\/corp-src\/auth\/msal\.ts(?:\?.*)?$/, (route) => route.fulfill({
     contentType: "application/javascript",
@@ -273,7 +283,8 @@ async function prepareMockAzureSubscription(
       const reject = async () => { throw new Error("Unexpected authentication redirect in subscription mock"); };
       export const getMsal = async () => ({ handleRedirectPromise: async () => null,
         getAllAccounts: () => [account], acquireTokenSilent: async () => ({ account, accessToken: "mock-token" }),
-        loginRedirect: reject, acquireTokenRedirect: reject, clearCache: async () => {} });
+        loginRedirect: async () => { window.location.reload(); },
+        acquireTokenRedirect: reject, clearCache: async () => {} });
       export const ensureScopeConsent = async () => false;
       export const getToken = async () => "mock-token";
       export const setActiveAzureIdentity = () => {};
