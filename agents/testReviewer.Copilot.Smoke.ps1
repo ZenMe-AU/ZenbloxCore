@@ -1,7 +1,5 @@
 $ErrorActionPreference = 'Stop'
 
-$ErrorActionPreference = 'Stop'
-
 # 1. Check that the runner can find Copilot CLI on PATH.
 $copilot = Get-Command copilot -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $copilot) {
