@@ -199,6 +199,7 @@ describe("AccessPassV2 UI", () => {
       targetUserId: "user-1",
       targetUserPrincipalName: "adm_test@example.com",
       actionType: "photoIdConfirmed",
+      actionDescription: "I confirm that I have verified the Photo ID of user Test User adm_test@example.com.",
     }));
     expect(mocks.logEvent).toHaveBeenNthCalledWith(2, "accessPassCreateButtonClicked", expect.objectContaining({
       actorUserPrincipalName: "manager@example.com",

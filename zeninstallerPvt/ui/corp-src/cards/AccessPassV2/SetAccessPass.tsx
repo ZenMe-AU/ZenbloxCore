@@ -71,7 +71,7 @@ export default function SetAccessPass(props: SetAccessPassProps) {
                     <Button variant="contained" color="warning" disabled={!canCreate || running} onClick={() => {
                       //TODO: Move logging code into createPass function.
                       const correlationId = crypto.randomUUID();
-                      logEvent("accessPassPhotoIdCheckboxToggled", { ...telemetryProperties, actionType: "photoIdConfirmed", actionDescription: "I confirm that I have verified the Photo ID of user <DisplayName> <UPN>.", correlationId });
+                      logEvent("accessPassPhotoIdCheckboxToggled", { ...telemetryProperties, actionType: "photoIdConfirmed", actionDescription: `I confirm that I have verified the Photo ID of user ${user.displayName} ${user.userPrincipalName}.`, correlationId });
                       logEvent("accessPassCreateButtonClicked", { ...telemetryProperties, actionType: "startCreatePass", actionDescription: "Start creating Temporary Access Pass.", correlationId });
                       void createPass();
                     }}>
