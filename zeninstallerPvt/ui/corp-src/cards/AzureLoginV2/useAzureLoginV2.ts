@@ -412,10 +412,12 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   useEffect(() => {
     if (initialTenantApplied.current || !initialTenantId || !account || !tenantsLoaded) return;
     initialTenantApplied.current = true;
+    // A completed redirect takes precedence over the tenant in the pre-redirect URL.
+    if (confirmedTenantId) return;
     const match = tenants.find((tenant) => tenant.tenantId.toLowerCase() === initialTenantId.toLowerCase())
       ?? findIgnoreCase(tenants, (tenant) => tenant.displayName, initialTenantId);
     dispatch({ type: "manual-tenant-changed", tenantId: match?.tenantId ?? initialTenantId });
-  }, [initialTenantId, account, tenantsLoaded, tenants]);
+  }, [initialTenantId, account, tenantsLoaded, tenants, confirmedTenantId]);
 
   // One MSAL client serves both Azure login cards, so this clears the original card's cached tokens too.
   const logout = useCallback(async () => {

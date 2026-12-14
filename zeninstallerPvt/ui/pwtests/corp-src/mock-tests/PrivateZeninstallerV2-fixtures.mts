@@ -36,6 +36,7 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
     initialVariables: {
       NAME: "pwtests",
       DNS: "pwtests.example.com",
+      AZURE_LOCATION: "australiaeast",
       AZURE_CLIENT_ID: clientId,
       AZURE_PLAN_CLIENT_ID: clientId,
       AZURE_TENANT_ID: mockTenantId,
@@ -113,6 +114,8 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
     if (request.method() === "GET") {
       if (path === "/v1.0/domains/pwtests.example.com") return route.fulfill({ json: { id: "pwtests.example.com", isVerified: true } });
       if (path === "/v1.0/me") return route.fulfill({ json: { id: "mock-user", userType: "Member", userPrincipalName: "mock@example.test" } });
+      if (path === "/v1.0/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/TemporaryAccessPass")
+        return route.fulfill({ json: { state: "enabled" } });
       if (path === "/v1.0/users" || path === "/v1.0/groups" || path === "/v1.0/me/directReports/microsoft.graph.user")
         return route.fulfill({ json: { value: [] } });
       if (path === "/v1.0/organization")
@@ -179,20 +182,24 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
       });
     if (/\/locations$/i.test(path))
       return route.fulfill({ json: { value: [{ name: "australiaeast", displayName: "Australia East", metadata: { regionType: "Physical" } }] } });
+    if (/\/providers\/Microsoft\.Web\/georegions$/i.test(path))
+      return route.fulfill({ json: { value: [{ name: "Australia East" }] } });
     if (/\/permissions$/i.test(path)) return route.fulfill({ json: { value: [{ actions: ["*"], notActions: [], dataActions: ["*"], notDataActions: [] }] } });
-    if (/\/roleAssignments$/i.test(path))
+    if (/\/roleAssignments$/i.test(path)) {
+      const principalId = /assignedTo\('([^']+)'\)/i.exec(url.searchParams.get("$filter") ?? "")?.[1] ?? mockServicePrincipalId;
       return route.fulfill({
         json: {
           value: [role, `/providers/Microsoft.Authorization/roleDefinitions/${mockReaderRoleId}`].map((id) => ({
             properties: {
               scope: `/subscriptions/${mockSubscriptionId}`,
               roleDefinitionId: id,
-              principalId: mockServicePrincipalId,
+              principalId,
               principalType: "ServicePrincipal",
             },
           })),
         },
       });
+    }
     if (/\/roleDefinitions\/[^/]+$/i.test(path))
       return route.fulfill({ json: { properties: { permissions: [{ actions: ["*"], notActions: [], dataActions: ["*"], notDataActions: [] }] } } });
     if (/\/providers\/Microsoft\.Storage\/storageAccounts$/i.test(path))

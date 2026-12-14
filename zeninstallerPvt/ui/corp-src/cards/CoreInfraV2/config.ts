@@ -22,6 +22,13 @@ type CoreNames = { resourceGroup: string; workspace: string; storageAccount: str
 // The private group holds the site storage and the backend.
 type PrivateNames = { resourceGroup: string; workspace: string; siteStorage: string; apiStorage: string; appInsights: string; webPubSub: string; functionApp: string; servicePlan: string };
 
+export const USER_READ_SCOPES = ["https://graph.microsoft.com/User.Read"]; // Reading the signed-in user's own profile.
+export const LOCATION_KEY = "AZURE_LOCATION";
+// Flex Consumption regions are listed by SKU.
+export type LocationService = { resourceType: `${string}/${string}` } | { appServiceSku: string };
+// Listed regions must offer all of these.
+export const LOCATION_SERVICES: readonly LocationService[] = [{ resourceType: "Microsoft.SignalRService/webPubSub" }, { appServiceSku: "FlexConsumption" }];
+
 // ─── To run the card ─────────────────────────────────────────────────────────
 
 const RESOURCE_PROVIDERS = ["Microsoft.OperationalInsights", "Microsoft.Insights", "Microsoft.Storage", "Microsoft.Network", "Microsoft.SignalRService", "Microsoft.Web"] as const;

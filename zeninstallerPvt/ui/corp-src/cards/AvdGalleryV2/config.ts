@@ -10,6 +10,9 @@ import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
 
 export const PRIVAVD_GALLERY_DIR = "initImageGallery";
 export const GALLERY_GROUP_DEFAULT = "paw_gallery";
+export const USER_READ_SCOPES = ["https://graph.microsoft.com/User.Read"]; // Reading the signed-in user's own profile.
+// Listed regions must offer all of these.
+export const LOCATION_SERVICES: readonly `${string}/${string}`[] = ["Microsoft.DesktopVirtualization/hostPools"];
 export const PRIVAVD_GALLERY_DESCRIPTION =
   "Creates the Azure Compute Gallery and the image definition the privileged access workstation image is published to.";
 export const PRIVAVD_GALLERY_RESOURCES = [
