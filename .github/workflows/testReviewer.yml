@@ -1,5 +1,4 @@
 name: Playwright testReviewer Copilot smoke test
-# name: Playwright testReviewer
 # Reviews Playwright tests for changed installer cards.
 
 on:
@@ -39,22 +38,13 @@ jobs:
       - name: Install Copilot CLI
         run: npm install -g @github/copilot
 
-      # - name: Smoke Test
-      #   shell: pwsh
-      #   env:
-      #     GITHUB_TOKEN: ${{ github.token }}
-      #     BASE_REF: ${{ github.event.before }}
-      #   run: ./agents/testReviewer.Copilot.Smoke.ps1
-
       - name: Review changed installer cards
-          shell: pwsh
+        shell: pwsh
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.event.before }}
         run: |
-            if ($env:BASE_REF -match '^0+$') {
-              throw 'Cannot determine a comparison commit for a new branch.'
-            }
-            ./agents/testReviewer.ps1 -BaseRef $env:BASE_REF
-      
-
+          if ($env:BASE_REF -match '^0+$') {
+            throw 'Cannot determine a comparison commit for a new branch.'
+          }
+          ./agents/testReviewer.ps1 -BaseRef $env:BASE_REF
