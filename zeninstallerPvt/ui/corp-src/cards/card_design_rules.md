@@ -19,7 +19,7 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 - BaseCard owns shared card presentation: expansion, status chrome, loading and blocked content, force-unlock display, and the card info panel.
 - `AppContext` is the only cross-card contract. A card explicitly publishes the smallest typed projection that another card needs. It owns the card registry and the typed shared data cards publish for other cards to consume, including titles and lifecycle/status needed for prerequisite discovery and checks.
 - `baseCardContext` is the public BaseCard state consumed by the entrypoint and card UI.
-- `privateContext` is the card-local runtime model: services, callbacks, local workflow/UI state, and the current AppContext snapshot. It is not the cross-card publication contract.
+- `useXXX` hook returns the card-local runtime model (services, callbacks, workflow/UI state, current AppContext snapshot); this hook return type is the private context of the hook, sometimes called `privateContext` as a variable name. It is not the cross-card publication contract.
 - Shared rules, especially prerequisite evaluation, have one implementation.
 - **Error handling:** Cards must log technical error message details to the browser console with enough card and operation context to diagnose the failure; exclude credentials, secrets and other sensitive data. Never display raw exception messages in the UI. Map errors through dedicated formatter functions in the card or an approved shared error-handling module to provide user-friendly, contextual messages appropriate for each error type.
 - **Correlation ID:** Create a correlation ID in the event handler of each user action that starts work, and pass it explicitly through state machine events, hook actions, API helpers, token requests and HTTP calls. Include it in every log and telemetry event. Introduce it in every card refactor. See [Correlation ID per User Action](../../../../Documentation/Decisions/correlation-id.md).- **Permission guidance:** Describe the access required and guide users to obtain or activate it through Entra or PIM when appropriate, without telling them to ask an administrator to perform the action. Do not imply that a role is eligible or activation is guaranteed.
@@ -40,18 +40,23 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 
 - **Workflow state:** Own card-specific events, transitions, and transition guards.
 - **Card ID and title constants:** Define `cardId` and `cardTitle` as top-level `const` values in the state machine file. Use these constants in all state configuration, logging, and cross-card identification. This ensures card identity can be changed in one place and is consistent for console debugging and error reporting.
-- **Public BaseCard projection:** Keep card ID, title, prerequisite IDs, unmet prerequisite IDs, summary, lifecycle, state-machine snapshot, and completion data under `baseCardContext`. `privateContext` references this projection; do not duplicate its fields there.
+- **Public BaseCard projection:** Keep card ID, title, prerequisite IDs, unmet prerequisite IDs, summary, lifecycle, state-machine snapshot, and completion data under `baseCardContext`. The hook return type (the private context of the hook) references this projection; do not duplicate its fields there.
 
-### Card hook
+### Card hook as the hook return type
 
+- **Hook return type:** Define the card hook's return type (e.g. `UseAccessPassV2`) in types.ts. This is the canonical contract for the card's local runtime state. The hook return type is the private context of the hook.
+- **Hook return contract:** The hook returns the hook return type directly (not wrapped). Components receive this hook return type (the private context of the hook), sometimes called `privateContext` as a variable name.
 - **Runtime wiring:** Subscribe to AppContext with `useSyncExternalStore`, evaluate prerequisites with the shared `checkPrerequisites` helper, and dispatch reducer events.
-- **Publication:** Publish the card's title, lifecycle/status, and typed cross-card projection after render.
-- **Return contract:** Return exactly `{ baseCardContext, privateContext }`.
-
-### Card `privateContext`
-
-- **Card-local model:** Own fetched collections, selections, loading/error flags, query projections, commands, callbacks, and dispatch. Include references to the current `baseCardContext` and AppContext snapshot, while continuing to pass the contexts separately where required.
+- **Card-local model:** The hook owns all fetched collections, selections, loading/error flags, query projections, commands, callbacks, and dispatch. Include references to the current `baseCardContext` and AppContext snapshot.
+- **State subset:** If a component (e.g. `State.card`) owns only a subset of the hook return type, use `Pick<HookReturnType, ...>` to derive from the canonical definition instead of duplicating shape.
+- **JSDoc per property:** Document each property with:
+  - What it represents (data, state, callback, etc.)
+  - Where it's set (which event, query result, computed value)
+  - Where it's implemented (which file/function)
+- **Function linking:** For callback properties, include `@see` JSDoc tags pointing to their implementation file and location.
+- **Publication:** Publish the card's title, lifecycle/status, and typed cross-card projection to AppContext after render.
 - **Publication boundary:** Private context is not shared automatically; only explicitly published AppContext data is available to other cards.
+- **Direct imports:** When importing the hook, perform direct import of any functions on the hook rather than destructuring them. This enables IDE navigation and clearer traceability.
 
 ### BaseCard
 
@@ -61,7 +66,7 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 
 ### Card components
 
-- **Card-specific UI:** Own panels, forms, actions, and domain presentation using `baseCardContext` plus any required `privateContext`.
+- **Card-specific UI:** Own panels, forms, actions, and domain presentation using `baseCardContext` plus the hook return type (the private context of the hook).
 
 ## Context and State
 
@@ -78,11 +83,11 @@ export type State = BaseCardState<Lifecycle> & {
 
 The `lifecycle` omission is intentional: the reducer stores the workflow lifecycle once, then `getBaseCardContext` projects it into the public context. Prerequisite IDs remain the shared `BaseCardContext` field; do not omit and redeclare them with a card-specific copy.
 
-`privateContext` is private by visibility, not by serialization. It may contain serializable card-internal UI/query data as well as callbacks and runtime services. Other cards must never depend on it. When another card needs a value, publish an intentional, typed projection through AppContext instead of moving that value into `baseCardContext`.
+`card` (the hook return type, the private context of the hook) is private by visibility, not by serialization. It may contain serializable card-internal UI/query data as well as callbacks and runtime services. Other cards must never depend on it. When another card needs a value, publish an intentional, typed projection through AppContext instead of moving that value into `baseCardContext`.
 
-BaseCard's card info appears below card content and contains independently collapsible state diagram, dependency diagram, and context sections. The context section stacks `privateContext` and `baseCardContext` beside `appContext`, with horizontal scrolling on narrow screens. Each uses `@uiw/react-json-view` with collapsible JSON nodes. The private viewer excludes `dispatch` and the separately displayed context references. Sensitive fields are redacted before display, including `SensitiveToken` values; card contexts must not expose credentials through unrecognised fields or error messages. ProtoCard's Results panel contains a placeholder for card-specific action output.
+BaseCard's card info appears below card content and contains independently collapsible state diagram, dependency diagram, and context sections. The context section stacks the hook return type (the private context of the hook) and `baseCardContext` beside `appContext`, with horizontal scrolling on narrow screens. Each uses `@uiw/react-json-view` with collapsible JSON nodes. The private viewer excludes `dispatch` and the separately displayed context references. Sensitive fields are redacted before display, including `SensitiveToken` values; card contexts must not expose credentials through unrecognised fields or error messages. ProtoCard's Results panel contains a placeholder for card-specific action output.
 
-TanStack Query owns server-state caching, deduplication, cancellation, and refresh status. The hook projects the query result needed by its own UI into `privateContext`; it publishes only stable cross-card output to AppContext after the card's workflow confirms that output.
+TanStack Query owns server-state caching, deduplication, cancellation, and refresh status. The hook projects the query result needed by its own UI into the hook return type (the private context of the hook); it publishes only stable cross-card output to AppContext after the card's workflow confirms that output.
 
 The shared `Lifecycle` union includes `forceUnlocked`. A card's graph should cover the states required by its workflow and any BaseCard display-state behavior it chooses to demonstrate. <CardName> includes `blocked -> forceUnlocked -> blocked` so its card info panel can describe the override. BaseCard owns the actual force-unlock UI state; it does not dispatch a force-unlock event into <CardName>'s reducer.
 
@@ -169,7 +174,7 @@ The card hook connects the pure state machine to React and AppContext:
 3. Call the shared `checkPrerequisites(appContext, baseCardContext)` and dispatch a sync event only when its result changes.
 4. If the workflow is loading, schedule the card's prerequisite-check event in an effect and cancel the timer on dependency changes or unmount.
 5. Publish the card's title, workflow status, and only the typed domain output required by other cards to AppContext in an effect.
-6. Return `{ baseCardContext, privateContext }` to the entrypoint.
+6. Return `{ baseCardContext, card }` to the entrypoint, where `card` is the hook return type (the private context of the hook).
 
 This is a two-key return contract, not a suggestion:
 
@@ -186,7 +191,7 @@ interface UseCard {
 return { baseCardContext, privateContext: { ...privateContext, baseCardContext, appContext } };
 ```
 
-Do not add card-specific fields beside `baseCardContext` or `privateContext`. A field used only by this card's component belongs in `privateContext`; a public serializable value belongs in `baseCardContext` (and, if needed by other cards, in the typed AppContext publication). This keeps component props uniform, makes ownership reviewable, and prevents legacy hook-shaped objects from entering migrated cards.
+Do not add card-specific fields beside `baseCardContext` or `privateContext`. A field used only by this card's component belongs in `privateContext` (the hook return type, the private context of the hook); a public serializable value belongs in `baseCardContext` (and, if needed by other cards, in the typed AppContext publication). This keeps component props uniform, makes ownership reviewable, and prevents legacy hook-shaped objects from entering migrated cards.
 
 For every migrated hook, assert the exact top-level shape in a test:
 
@@ -222,18 +227,26 @@ Use `.tsx` for the hook file only if it contains JSX; otherwise use `.ts`. For e
 
 **→ See [ProtoCard](/zeninstallerPvt/ui/corp-src/cards/ProtoCard/ProtoCard.tsx) for a complete working example of every pattern below.**
 
-- Every primary-design card implementation file follows ProtoCard's explicit top-level component shape and order:
+## Component Structure and Props Contract
+
+The card hook returns its type (e.g. `UseAccessPassV2`), which is the hook return type (the private context of the hook). Components receive this as a property, often named `card` or `privateContext`. All card components receive the hook return type as the single primary parameter. It contains `baseCardContext`, `appContext`, `dispatch`, and all card-specific state. This keeps the component contract simple and maintains a single source of truth for card runtime state.
+
+Every primary-design card implementation file follows ProtoCard's explicit top-level component shape and order:
   1. `Intro` for card-specific introduction content; every card must pass `<Intro />` to BaseCard as `blockedIntro`, so the intro remains visible when blocked. _(See ProtoCard.tsx: Intro)_
   2. `PrerequisitesPanel` when the card needs an editable prerequisite/lifecycle panel. _(See ProtoCard.tsx: PrerequisitesPanel)_
   3. `ResultsPanel` when the card needs a diagnostic/results panel. _(See ProtoCard.tsx: ResultsPanel)_
   4. `CardContentMain` to compose the intro, any panels, and the card's action content. _(See ProtoCard.tsx: CardContentMain)_
-  5. `CardEntrypoint` to call the card hook and wrap `CardContentMain` in BaseCard. Must be a proper React component with the shared `CardEntrypointProps` from BaseCard. _(See ProtoCard.tsx: CardEntrypoint)_
+  5. `CardEntrypoint` to call the card hook and wrap `CardContentMain` in BaseCard. _(See ProtoCard.tsx: CardEntrypoint)_
   6. A default export of `CardEntrypoint`.
-- The card implementation module exposes only that default export. Keep `Intro`, panels, `CardContentMain`, and other implementation details private; do not add named exports for test access.
-- **CardEntrypoint must use CardEntrypointProps from BaseCard:** Import with `import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard"`. Declare the component as `function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement`. This shared interface ensures consistency across all cards and enables React to properly instantiate the component via JSX syntax (e.g., `<CardName appCtx={appContext} />`). Do not define a local Props interface or use arrow functions that bypass the standard pattern.
-- `PrerequisitesPanel` and `ResultsPanel` are optional. If implemented, both receive `privateContext` via `Pick<UseCard, "privateContext">`. Access `baseCardContext` and other state through `privateContext`.
-- Keep `CardEntrypoint` small: call the card hook, render BaseCard, and pass `privateContext` to child components. Do not put reducer logic or whole panel implementations in the entrypoint.
-- Pass `privateContext` to all card components that need internal query/UI state, commands, dispatch, or base card context metadata. `baseCardContext` is embedded within `privateContext`, accessible via `privateContext.baseCardContext`.
+
+**Component responsibilities:**
+- **Panels and main content:** Use `Pick<UseCard, "privateContext">` to receive the hook return type (the private context of the hook). Access `baseCardContext` via `privateContext.baseCardContext`.
+- **CardEntrypoint:** Must use `CardEntrypointProps` from BaseCard. Import with `import BaseCard, { type CardEntrypointProps } from "../../components/BaseCard"`. Declare as `function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement`. This shared interface ensures consistency across all cards and enables React to properly instantiate the component via JSX syntax (e.g., `<CardName appCtx={appContext} />`). Keep it small: call the card hook, render BaseCard, and pass the hook return type (the private context of the hook) to child components. Do not put reducer logic or whole panel implementations in the entrypoint.
+- **PrerequisitesPanel and ResultsPanel:** Optional. If implemented, both receive the hook return type (the private context of the hook) via `Pick<UseCard, "privateContext">`. Access `baseCardContext` and other state through `privateContext`.
+- **Pass the hook return type to all card components** that need internal query/UI state, commands, dispatch, or base card context metadata. `baseCardContext` is embedded within the hook return type (the private context of the hook), accessible via `privateContext.baseCardContext`.
+- **Card-specific UI:** Own panels, forms, actions, and domain presentation using the hook return type (the private context of the hook).
+
+**Panel content guidelines:**
 - Compose normal card content in this order: intro, prerequisites panel, action content, results panel.
 - Prerequisites contain inputs and access/consent checks needed before an operation. Action content contains the operation button plus its run progress, step output, failures, and retry controls. Run output is not the Results panel.
 - Results contain persistent outputs, such as variables saved to the selected GitHub environment, along with their save/refresh controls and validation.
@@ -247,15 +260,9 @@ Use `.tsx` for the hook file only if it contains JSX; otherwise use `.ts`. For e
 - Keep card-specific UI in small components such as prerequisite panels, results, intro, and actions.
 - Always provide `blockedIntro={<Intro />}`. Use BaseCard's `blockedContent` and `loadingContent` slots rather than copying shared blocked/loading controls into each card.
 - State diagrams shown inside the card info panel should reflect the card's state graph. A custom diagram layout is optional; the default StateDiagram layout can be used when no card-specific arrangement is needed.
+- The card implementation module exposes only the default export (CardEntrypoint). Keep `Intro`, panels, `CardContentMain`, and other implementation details private; do not add named exports for test access.
 
-### Card Component Props Contract
-
-All card components receive **`privateContext` as the single primary parameter**. It contains `baseCardContext`, `appContext`, `dispatch`, and all card-specific state. This keeps the component contract simple and maintains a single source of truth for card runtime state.
-
-**Component prop patterns:**
-- **Panels and main content:** Use `Pick<UseCard, "privateContext">` to receive only the private context. Access `baseCardContext` via `privateContext.baseCardContext`.
-- **Initialization (CardEntrypoint):** Still receives both `baseCardContext` and `privateContext` as separate properties from the hook during setup, before passing to BaseCard.
-
+**Component example:**
 In the example below, `UseCard` is a placeholder for that type; <CardName> names it `Use<CardName>`.
 
 ```tsx
@@ -287,9 +294,9 @@ function CardContentMain({ privateContext }: Pick<UseCard, "privateContext">) {
  * Uses CardEntrypointProps from BaseCard for consistency across all cards.
  * Type the entrypoint as a React component (function), not a bare function that returns ReactElement.
  * 
- * Note: CardEntrypoint receives baseCardContext and privateContext as separate properties
- * from the hook for initialization only. All child components pass privateContext as the
- * single prop, since baseCardContext is embedded within it.
+ * Note: CardEntrypoint receives baseCardContext and the hook return type (the private context of the hook)
+ * as separate properties from the hook during setup. All child components pass the hook return type as
+ * the single prop (commonly named `privateContext`), since baseCardContext is embedded within it.
  */
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = useCard(appCtx);
@@ -315,15 +322,15 @@ When a panel is omitted, omit its function and its invocation from `CardContentM
 
 1. Define the card's domain lifecycle union and state graph.
 2. Define reducer state with one top-level workflow lifecycle and a `baseCardContext` containing only the standard BaseCard fields.
-3. Keep card-internal state, query projections, runtime dependencies, commands, and dispatch in `privateContext`.
+3. Keep card-internal state, query projections, runtime dependencies, commands, and dispatch in the hook return type (the private context of the hook).
 4. Implement a pure reducer, transition guard, summary projection, and card-specific events.
-5. Return exactly `{ baseCardContext, privateContext }`; move legacy top-level fields into `privateContext` and add an exact-shape assertion.
+5. Return exactly `{ baseCardContext, card }` where `card` is the hook return type (the private context of the hook); move legacy top-level fields into `card` and add an exact-shape assertion.
 6. Subscribe to AppContext in the card hook, call the existing shared prerequisite checker, and publish only explicitly shared typed outputs to AppContext.
 7. Ensure unmet prerequisite IDs are stored once in `baseCardContext` and drive blocked/ready transitions.
 8. Render the card through BaseCard, passing its AppContext snapshot and always providing `blockedIntro={<Intro />}`; add loading/content overrides only when needed.
 9. Remove duplicate card-level blocked panels and force-unlock handlers; BaseCard owns those shared behaviors.
 10. Add reducer/transition tests, BaseCard blocked/force-unlock tests, and UI tests for prerequisite selection, live AppContext updates, and normal content rendering.
-11. Verify no other card reads `privateContext` or card-specific fields from `baseCardContext`; cross-card dependencies must use AppContext.
+11. Verify no other card reads the hook return type (the private context of the hook) or card-specific fields from `baseCardContext`; cross-card dependencies must use AppContext.
 12. Verify the card publishes its actual workflow lifecycle, not BaseCard's temporary force-unlocked display state.
 
 ## Validation
