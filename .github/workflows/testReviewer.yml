@@ -1,4 +1,4 @@
-name: Playwright testReviewer Copilot smoke test
+name: Playwright testReviewer 
 # Reviews Playwright tests for changed installer cards.
 
 on:
