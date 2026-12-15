@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { Box, Typography } from "@mui/material";
+import { Alert, Box, Button, Typography } from "@mui/material";
 import { useMemo, type ReactElement } from "react";
 import type { AppContext } from "../../appContext";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
@@ -12,6 +12,7 @@ import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel
 import ExternalLink from "../../components/ExternalLink";
 import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
 import ViewLink from "../../components/ViewLink";
+import { getAzureResourceUrl } from "../../logic/consoleUrls";
 import { DEPLOY_WORKFLOW } from "../../hooks/util/usePrivAvdDeployV2";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
 import { PRIVAVD_IMAGE_DESCRIPTION, PRIVAVD_IMAGE_RESOURCES, galleryImageVersion, packageStorageAccount } from "./config";
@@ -37,7 +38,7 @@ function Action({ privateContext }: Pick<UsePawImageV2, "privateContext">) {
 
 function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
   void baseCardContext;
-  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken, vmSizes, vmSizesLoading, vmSizesError, vmSizePickerUrl, latestImageVersion, packageAccountName } = privateContext;
+  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken, vmSizes, vmSizesLoading, vmSizesError, vmSizePickerUrl, latestImageVersion, packageAccountName, galleryLocationCheck } = privateContext;
   const vmSizeOptions = useMemo(
     () => vmSizes.map((size) => ({ value: size.name, label: `${size.name.replace(/^Standard_/, "")} · ${size.vCpus} vCPU, ${size.memoryGb} GiB` })),
     [vmSizes],
@@ -53,10 +54,40 @@ function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
     : resource);
   const resources = [...configured, galleryImageVersion(latestImageVersion), ...(packageAccountName ? [packageStorageAccount(packageAccountName)] : [])];
   const target = variables.target;
+  const resourceGroupUrl = galleryLocationCheck.resourceGroupId
+    ? getAzureResourceUrl(tenantId, galleryLocationCheck.resourceGroupId)
+    : null;
   return (
     <>
       <Intro />
+      {galleryLocationCheck.status === "mismatch" && resourceGroupUrl && (
+        <Alert severity="warning">
+          <Typography variant="body2">
+            Deploy and Re-deploy are disabled because the existing PAW gallery resource group or package
+            storage account is in {galleryLocationCheck.actualLocation}, but the current configuration uses
+            {` ${galleryLocationCheck.configuredLocation}`}. Azure storage account names are globally unique.
+            Delete the {galleryLocationCheck.resourceGroupName} resource group, wait for deletion to finish, then return here and select
+            Recheck before deploying again.
+          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mt: 1 }}>
+            <ExternalLink href={resourceGroupUrl} label={`Open ${galleryLocationCheck.resourceGroupName} resource group in the Azure portal`}>
+              Open {galleryLocationCheck.resourceGroupName} resource group
+            </ExternalLink>
+            <Button size="small" onClick={() => void galleryLocationCheck.refresh()}>Recheck</Button>
+          </Box>
+        </Alert>
+      )}
+      {galleryLocationCheck.status === "error" && (
+        <Alert severity="error">
+          <Typography variant="body2">
+            Could not check the PAW gallery and package storage account locations: {galleryLocationCheck.error}
+            Deploy is disabled until this check succeeds.
+          </Typography>
+          <Button size="small" onClick={() => void galleryLocationCheck.refresh()}>Retry check</Button>
+        </Alert>
+      )}
       <PrivAvdDeployContent
+        collapsePrerequisitesByDefault={galleryLocationCheck.status === "mismatch" || galleryLocationCheck.status === "error"}
         prerequisites={(access.status === "warning" || access.status === "error") && <AzureAccessCheck access={access} resourceAccess />}
         resources={resources}
         privAvd={deployment}

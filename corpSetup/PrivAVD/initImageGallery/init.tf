@@ -15,6 +15,11 @@ provider "azurerm" {
   subscription_id = var.SUBSCRIPTION_ID
 }
 
+locals {
+  package_storage_account_hash = sha256(join("/", [var.SUBSCRIPTION_ID, var.GALLERY_RG]))
+  package_storage_account_name = "pawpkg${substr(local.package_storage_account_hash, 0, 18)}"
+}
+
 resource "azurerm_resource_group" "paw_image" {
   name     = var.GALLERY_RG
   location = var.PAW_LOCATION
@@ -22,6 +27,18 @@ resource "azurerm_resource_group" "paw_image" {
   tags = {
     purpose = "paw-golden-image"
   }
+}
+
+resource "azurerm_storage_account" "packages" {
+  name                     = local.package_storage_account_name
+  resource_group_name      = azurerm_resource_group.paw_image.name
+  location                 = azurerm_resource_group.paw_image.location
+  account_tier             = "Standard"
+  account_replication_type = "LRS"
+  account_kind             = "StorageV2"
+
+  # upload-packages.ps1 uses the account key for blob data-plane operations.
+  shared_access_key_enabled = true
 }
 
 # Packer's shared_image_gallery_destination only adds an image version - the

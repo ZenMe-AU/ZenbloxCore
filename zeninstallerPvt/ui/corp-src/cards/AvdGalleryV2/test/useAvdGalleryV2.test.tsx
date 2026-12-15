@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import AvdGalleryV2 from "../AvdGalleryV2";
-import { PRIVAVD_GALLERY_DESCRIPTION, PRIVAVD_GALLERY_RESOURCES } from "../config";
+import { avdGalleryAccess, PRIVAVD_GALLERY_DESCRIPTION, PRIVAVD_GALLERY_RESOURCES } from "../config";
 import { savedVariableKeys } from "../../../hooks/util/usePrivAvdDeployV2";
 import { useAvdGalleryV2 } from "../useAvdGalleryV2";
 import { coreInfraCardId, initialCardContext, initialState, reducer, repoCardId } from "../stateMachine";
@@ -75,6 +75,19 @@ vi.mock("../../../hooks/useGithubVariablesV2", async (importOriginal) => ({
 
 describe("AvdGalleryV2", () => {
   let appStore: ReturnType<typeof createAppContext>;
+
+  it("requests storage-account lifecycle and key access for gallery provisioning", () => {
+    const access = avdGalleryAccess("paw_gallery", { resourceGroup: "state-rg", storageAccount: "state-sa" });
+    const galleryRole = access.armRoles.find(({ scope }) => typeof scope === "object" && scope.resourceGroup === "paw_gallery");
+
+    expect(access.resourceProviders).toContain("Microsoft.Storage");
+    expect(galleryRole?.actions).toEqual(expect.arrayContaining([
+      "Microsoft.Storage/storageAccounts/read",
+      "Microsoft.Storage/storageAccounts/write",
+      "Microsoft.Storage/storageAccounts/delete",
+      "Microsoft.Storage/storageAccounts/listKeys/action",
+    ]));
+  });
 
   beforeEach(() => {
     accessHook.mockReturnValue({ status: "ready" });

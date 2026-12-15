@@ -7,8 +7,9 @@ Virtual Desktop deployment. Run it through the parent wrapper:
 ..\\build.ps1
 ```
 
-Configuration is loaded from the shared parent `.env` file. The gallery and
-image definition must already exist.
+Configuration is loaded from the shared parent `.env` file. The PAW Image
+Gallery Terraform deployment must have created the gallery, image definition,
+and package storage account before building.
 
 ## TODO
 
@@ -87,12 +88,16 @@ image definition must already exist.
     `C:\zenme\dependencies\wingetrepo-packages.zip` (excludes cp313/cp314
     wheels - dead weight for a CPython 3.12 image). Rerun it whenever the
     package folder changes.
-  - `upload-packages.ps1` uploads the zip to Azure Blob Storage (storage
-    account `pawpkg<hash>` derived from the subscription + gallery RG,
-    container `wingetrepo`), mints a
-    read-only 1-year SAS URL and writes it into the shared `.env` as
-    `TF_VAR_PACKAGE_URL`. Run once after make-packages-zip.ps1; the blob
-    only needs re-uploading when the zip changes.
+  - Terraform in `initImageGallery` creates the Azure Blob Storage account
+    `pawpkg<hash>` (derived from the subscription + gallery RG) with
+    `Standard_LRS` / `StorageV2`. `upload-packages.ps1` requires that account
+    to exist, creates the `wingetrepo` container if missing, uploads the zip,
+    mints a read-only 1-year SAS URL, and writes it into the shared `.env` as
+    `TF_VAR_PACKAGE_URL`. It verifies the gallery resource group and account
+    use `TF_VAR_PAW_LOCATION`; if the account is missing, rerun the PAW Image
+    Gallery Terraform deployment. If the location mismatches, delete the
+    gallery resource group and redeploy it. Run after make-packages-zip.ps1;
+    the blob only needs re-uploading when the zip changes.
   - The build VM downloads the archive from that URL (PACKAGE_URL variable
     -> provisioner environment var) over Azure's intra-Azure path -
     seconds, with progress output - and extracts it to `C:\packages`.

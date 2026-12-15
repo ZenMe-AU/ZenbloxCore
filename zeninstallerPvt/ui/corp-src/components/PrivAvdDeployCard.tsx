@@ -66,6 +66,7 @@ type PrivAvdDeployContentProps = Omit<PrivAvdDeployCardProps, "card"> & {
   tenantId: string | undefined; // Portal links open in this tenant.
   getAzureToken: AzureTokenGetter; // Looks the resources up in Azure.
   prerequisites?: ReactNode; // What else must hold before Deploy, e.g. the card's Azure access check; shown with the settings.
+  collapsePrerequisitesByDefault?: boolean;
 };
 
 // Keyed by the step ids in deployPrivAvd.yml.
@@ -158,6 +159,7 @@ export function PrivAvdDeployContent({
   tenantId,
   getAzureToken,
   prerequisites,
+  collapsePrerequisitesByDefault = false,
 }: PrivAvdDeployContentProps) {
   const { report } = privAvd;
   const { refreshResult, markClicked } = useRefreshIndicator(variables.refreshing, variables.error);
@@ -245,7 +247,7 @@ export function PrivAvdDeployContent({
   const settings = settingResources(resources);
   // Open while a setting isn't in GitHub yet, and Deploy waits for it; the user's own toggle wins.
   const settingsUnsaved = !variables.loading && unsavedSettingKeys(resources, variables.values).length > 0;
-  const prerequisitesOpen = prerequisitesToggled ?? settingsUnsaved;
+  const prerequisitesOpen = prerequisitesToggled ?? (settingsUnsaved && !collapsePrerequisitesByDefault);
   // Fill defaults only on first load
   const variablesScope = variables.target
     ? JSON.stringify([variables.target.account.id, variables.target.repository.name, variables.target.environment.name])
