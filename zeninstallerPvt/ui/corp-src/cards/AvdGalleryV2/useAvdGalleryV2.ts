@@ -25,12 +25,14 @@ import {
   githubLoginCardId,
   repoCardId,
 } from "./stateMachine";
-import { avdGalleryAccess, GALLERY_GROUP_DEFAULT, PRIVAVD_GALLERY_DIR, PRIVAVD_GALLERY_RESOURCES } from "./config";
-import { fetchDeployReports } from "./api";
+import { avdGalleryAccess, GALLERY_GROUP_DEFAULT, LOCATION_SERVICES, PRIVAVD_GALLERY_DIR, PRIVAVD_GALLERY_RESOURCES, USER_READ_SCOPES } from "./config";
+import { fetchDeployReports, getUsageLocation, listServiceLocations } from "./api";
+import { keepSupportedLocations, suggestAzureLocation } from "./location";
 
 export interface UseAvdGalleryV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
   privateContext: {
+    baseCardContext: UseAvdGalleryV2["baseCardContext"];
     appContext: ReturnType<AppContext["getSnapshot"]>;
     deployment: PrivAvdDeploy;
     variables: UseGithubVariablesV2;
@@ -43,6 +45,7 @@ export interface UseAvdGalleryV2 {
     locations: AzureLocation[]; // The subscription's regions for the PAW location; empty means the region is typed.
     locationsLoading: boolean;
     locationsError: string | null;
+    suggestedLocation: string; // Filled in until a region is saved.
   };
 }
 
@@ -100,13 +103,34 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
     enabled: !!azureAccount && !!subscriptionId,
     staleTime: Infinity,
     retry: false,
-    queryFn: () => listLocations(azureAccount!, subscriptionId, tenantId),
+    queryFn: async () => {
+      const [locations, ...supported] = await Promise.all([
+        listLocations(azureAccount!, subscriptionId, tenantId),
+        ...LOCATION_SERVICES.map((service) => listServiceLocations(azureAccount!, subscriptionId, service, tenantId).catch((error: unknown) => {
+          console.warn(`[${cardId}] couldn't read where a service is offered:`, service, error);
+          return null;
+        })),
+      ]);
+      return keepSupportedLocations(locations, supported);
+    },
   });
+  const countryQuery = useQuery({
+    queryKey: ["avd_gallery_v2", "country", azureAccount?.homeAccountId, tenantId],
+    enabled: !!azureAccount,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => getUsageLocation(azureAccount!, tenantId).catch((error: unknown) => {
+      console.warn(`[${cardId}] couldn't read the signed-in user's country:`, error);
+      return null;
+    }),
+  });
+  // Defaults fill once, so wait for it.
+  const suggestionLoading = !values.TF_VAR_PAW_LOCATION && (locationsQuery.isLoading || countryQuery.isLoading);
   const deployment = usePrivAvdDone(lastDeploy, PRIVAVD_GALLERY_RESOURCES, variables.loading ? null : values, getAzureToken);
   const missingSettings = unsavedSettingKeys(PRIVAVD_GALLERY_RESOURCES, values);
   const lifecycle = deriveLifecycle({
     unmet,
-    loading: deployment.status === "loading" || variables.loading || access.status === "checking",
+    loading: deployment.status === "loading" || variables.loading || access.status === "checking" || suggestionLoading,
     deploying: deployment.deploying,
     error: deployment.error,
     variablesError: variables.error,
@@ -141,7 +165,7 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
-      permissions: { status: "partial", azure: { resourceAccess: avdGalleryAccess(values.TF_VAR_GALLERY_RG || GALLERY_GROUP_DEFAULT, {
+      permissions: { status: "partial", azure: { tokenScopes: USER_READ_SCOPES, resourceAccess: avdGalleryAccess(values.TF_VAR_GALLERY_RG || GALLERY_GROUP_DEFAULT, {
         resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "",
       }) } },
     });
@@ -153,8 +177,10 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken,
       locations: locationsQuery.data ?? [], locationsLoading: locationsQuery.isLoading, locationsError: locationsQuery.error?.message ?? null,
+      suggestedLocation: suggestAzureLocation(countryQuery.data, locationsQuery.data),
     },
   };
 }

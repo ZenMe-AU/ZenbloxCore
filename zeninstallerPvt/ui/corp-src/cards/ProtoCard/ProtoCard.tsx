@@ -38,11 +38,9 @@
  */
 
 import { useState, type ReactElement } from "react";
-import JsonView from "@uiw/react-json-view";
-import { darkTheme } from "@uiw/react-json-view/dark";
-import { lightTheme } from "@uiw/react-json-view/light";
 import { Box, Button, TextField, Typography } from "@mui/material";
-import { useColorScheme } from "@mui/material/styles";
+import RefreshIcon from "@mui/icons-material/Refresh";
+import { alpha, useTheme } from "@mui/material/styles";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import type { BaseCardContext, Lifecycle } from "../../components/useBaseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
@@ -50,6 +48,7 @@ import ViewLink from "../../components/ViewLink";
 import { canTransition } from "./stateMachine";
 import type { UseProtoCard } from "./useProtoCard";
 import { useProtoCard } from "./useProtoCard";
+import { borderHoverTint } from "../../config/styles";
 
 const lifecycleNodes: { lifecycle: Lifecycle; label: string; x: number; y: number }[] = [
   { lifecycle: "loading", label: "Loading", x: 100, y: 150 },
@@ -93,6 +92,69 @@ function Intro() {
       </Typography>
     </>
   );
+}
+
+/**
+ * RIBBON BUTTON: Example Refresh Button
+ * ═════════════════════════════════════════════════════════════════
+ * Ribbon buttons are JSX functions that:
+ * - Receive { dispatch, appContext } as props
+ * - Decide their own visibility based on card state
+ * - Handle their own click logic and styling
+ * - Are completely independent and reusable
+ *
+ * This example shows a Refresh button that:
+ * - Only shows when card is in "ready" or "action" lifecycle states
+ * - Resets card to "ready" state on click
+ * - Styled to match the ribbon design (secondary variant)
+ */
+function RefreshButton({ dispatch, appContext }: { dispatch?: any; appContext?: any }) {
+  const theme = useTheme();
+
+  // Decide visibility: only show for certain lifecycle states
+  const shouldShow = appContext?.cards?.proto_ribbon?.currentStatus === "ready"
+    || appContext?.cards?.proto_ribbon?.currentStatus === "action";
+
+  if (!shouldShow) return null;
+
+  return (
+    <Button
+      variant="outlined"
+      size="medium"
+      startIcon={<RefreshIcon />}
+      onClick={() => {
+        dispatch?.({ type: "transition", lifecycle: "ready" });
+      }}
+      sx={{
+        flexShrink: 0,
+        borderColor: "divider",
+        color: "text.secondary",
+        textTransform: "none",
+        "&:hover": {
+          borderColor: "divider",
+          color: "text.primary",
+          background: (theme) => borderHoverTint(theme.palette.divider, theme.vars.palette.background.paper),
+        },
+        "&.Mui-focusVisible, &.Mui-focusVisible:hover": {
+          background: "transparent",
+          boxShadow: "none",
+        },
+      }}
+    >
+      Refresh
+    </Button>
+  );
+}
+
+/**
+ * RIBBON BUTTON: Open External Site
+ * ═════════════════════════════════════════════════════════════════
+ * Ribbon button that opens an external link.
+ * - Always visible
+ * - Styled to match the ribbon design
+ */
+function OpenExternalSiteButton() {
+  return <ViewLink href="http://localhost" label="Open External Site" />;
 }
 
 /**
@@ -256,15 +318,10 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseProtoCard) {
  * - User can toggle open/close manually; preference resets with new lifecycle
  *
  * OUTPUT CONTENT:
- * - Format: Stack privateContext and baseCardContext beside appContext in collapsible JSON viewers.
- * - Private JSON excludes dispatch and the separately displayed AppContext snapshot.
- *   ProtoCard has no card-local data yet, so its private JSON is an empty object.
- * - Example: baseCardContext, appContext, privateContext.results
+ * - Replace the placeholder with action results.
  * - NEVER log sensitive data (secrets, tokens) even if privateContext contains them
  */
-function ResultsPanel({ baseCardContext, privateContext }: UseProtoCard) {
-  const { appContext } = privateContext;
-  const { mode, systemMode } = useColorScheme();
+function ResultsPanel({ baseCardContext }: UseProtoCard) {
   const lifecycle = baseCardContext.lifecycle;
   const defaultOpen = lifecycle === "commit" || lifecycle === "complete" || lifecycle === "error";
   const [panel, setPanel] = useState({ lifecycle, open: defaultOpen });
@@ -272,51 +329,12 @@ function ResultsPanel({ baseCardContext, privateContext }: UseProtoCard) {
     setPanel({ lifecycle, open: defaultOpen });
   }
 
-  const contexts = [
-    { name: "privateContext", value: Object.fromEntries(Object.entries(privateContext).filter(([key]) => key !== "appContext" && key !== "dispatch")) },
-    { name: "baseCardContext", value: baseCardContext },
-    { name: "appContext", value: appContext },
-  ];
-
   return (
     <CollapsiblePanel label="Results" id="proto-card-results" open={panel.open} onToggle={() => setPanel((value) => ({ ...value, open: !value.open }))}>
       {/* ============================================================
           START RESULTS PANEL CONTENT HERE
           ============================================================ */}
-      <Box sx={{ overflowX: "auto" }}>
-        <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", minWidth: 540, gap: 2 }}>
-          {[contexts.slice(0, 2), contexts.slice(2)].map((column, index) => (
-            <Box key={index} sx={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-              {column.map(({ name, value }) => (
-                <Box key={name} role="region" aria-label={`${name} JSON`} sx={{ minWidth: 0 }}>
-                  <Typography component="h4" sx={{ fontWeight: 600, mb: 1 }}>{name}</Typography>
-                  <Box sx={{ p: 1, border: 1, borderColor: "divider", borderRadius: 1, overflow: "auto", typography: "caption" }}>
-                    <JsonView
-                      value={JSON.parse(JSON.stringify(value))}
-                      collapsed={1}
-                      displayDataTypes={false}
-                      shortenTextAfterLength={0}
-                      style={{ ...((mode === "system" ? systemMode : mode) === "light" ? lightTheme : darkTheme), backgroundColor: "transparent" }}
-                    >
-                      <JsonView.Arrow
-                        role="button"
-                        tabIndex={0}
-                        aria-label="Toggle JSON node"
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            event.currentTarget.click();
-                          }
-                        }}
-                      />
-                    </JsonView>
-                  </Box>
-                </Box>
-              ))}
-            </Box>
-          ))}
-        </Box>
-      </Box>
+      <Typography>Results will be shown here...</Typography>
       {/* ============================================================
           END RESULTS PANEL CONTENT HERE
           ============================================================ */}
@@ -384,12 +402,21 @@ function CardContentMain({ baseCardContext, privateContext }: UseProtoCard) {
  */
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const cardHook = useProtoCard(appCtx);
+  const { dispatch } = cardHook.privateContext;
+  const { appContext } = cardHook.privateContext;
+
   return (
     <BaseCard
       baseCardContext={cardHook.baseCardContext}
-      appContext={cardHook.privateContext.appContext}
+      appContext={appContext}
+      privateContext={cardHook.privateContext}
       blockedIntro={<Intro />}
-      action={<ViewLink href="http://localhost" label="Open External Site" />}
+      ribbonButtonsPanel={
+        <>
+          <RefreshButton dispatch={dispatch} appContext={appContext} />
+          <OpenExternalSiteButton />
+        </>
+      }
     >
       <CardContentMain baseCardContext={cardHook.baseCardContext} privateContext={cardHook.privateContext} />
     </BaseCard>

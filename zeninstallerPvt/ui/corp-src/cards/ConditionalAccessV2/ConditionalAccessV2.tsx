@@ -316,7 +316,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseConditionalAcce
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const { baseCardContext, privateContext } = useConditionalAccessV2(appCtx);
   return (
-    <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} blockedIntro={<Intro />}>
+    <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} privateContext={privateContext} blockedIntro={<Intro />}>
       <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />
     </BaseCard>
   );

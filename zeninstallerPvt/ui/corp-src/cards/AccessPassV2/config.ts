@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { CardResourceAccessRequest } from "../../types";
+import type { CardResourceAccessRequest } from "../../appContext";
 
 export const SIGNED_IN_USER_SCOPES = ["https://graph.microsoft.com/User.Read"];
 

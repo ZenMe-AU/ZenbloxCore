@@ -42,13 +42,14 @@ function Action({ privateContext }: Pick<UseAvdGalleryV2, "privateContext">) {
 
 function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
   void baseCardContext;
-  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken, locations, locationsLoading, locationsError } = privateContext;
+  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken, locations, locationsLoading, locationsError, suggestedLocation } = privateContext;
   // The location is picked from the subscription's regions, like Private hosting environment 2's.
   // Kept as one list between renders: the searchable box resets what is typed whenever its options change.
   const locationOptions = useMemo(() => locations.map((region) => ({ value: region.name, label: region.displayName })), [locations]);
   const resources = PRIVAVD_GALLERY_RESOURCES.map((resource) => resource.key === "TF_VAR_PAW_LOCATION"
     ? {
         ...resource,
+        defaultValue: suggestedLocation,
         options: locationOptions,
         optionsLoading: locationsLoading,
         optionsError: locationsError ? "Couldn't load the Azure region list — type the region name manually." : null,
@@ -101,7 +102,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = useAvdGalleryV2(appCtx);
   return (
-    <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} blockedIntro={<Intro />}
+    <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} privateContext={card.privateContext} blockedIntro={<Intro />}
       action={<Action privateContext={card.privateContext} />}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <CardContentMain baseCardContext={card.baseCardContext} privateContext={card.privateContext} />

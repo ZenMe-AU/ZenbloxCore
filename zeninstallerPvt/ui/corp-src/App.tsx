@@ -121,26 +121,9 @@ function AppDashboard() {
               boxShadow: (theme) => theme.palette.card.shadow,
             }}
           >
-            <CardIntro variant="body1" sx={{ lineHeight: 1.7, mb: 1 }}>
-              ZenInstaller helps you set up cloud resources for your organisation. Before you start, prepare:
-            </CardIntro>
-            <Box component="ol" sx={{ m: 0, pl: 3, color: "text.secondary" }}>
-              <Typography component="li" variant="body2" sx={{ lineHeight: 1.7 }}>
-                A personal email address.
-              </Typography>
-              <Typography component="li" variant="body2" sx={{ lineHeight: 1.7 }}>
-                A GitHub account with permission to create a repository in the account or organisation that will own it.
-              </Typography>
-              <Typography component="li" variant="body2" sx={{ lineHeight: 1.7 }}>
-                An organisation name and domain. You can register the domain with{" "}
-                <ExternalLink href="https://www.godaddy.com/" label="GoDaddy">
-                  GoDaddy
-                </ExternalLink>
-                {" "}or another provider.
-              </Typography>
-            </Box>
-            <CardIntro variant="body1" sx={{ lineHeight: 1.7, mt: 1, mb: 0 }}>
-              Complete the cards below in any order; each shows what it needs before it can run.
+            <CardIntro variant="body1" >
+              This ZenInstaller page creates the core of your secure cloud environment. It starts from an empty GitHub, Azure, and AWS account and creates the security essentials.
+              Complete the cards below from top to bottom, but you can skip any card and complete it later. The cards are orange when they are ready to be completed, gray when they wait for another card, and green when completed.
             </CardIntro>
           </Box>
 

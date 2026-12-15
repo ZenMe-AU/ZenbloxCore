@@ -69,7 +69,7 @@ export type PrivateContext = {
 
 export interface UseAzureAppRegistrationV2 {
   baseCardContext: BaseCardContext<Lifecycle>;
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseAzureAppRegistrationV2["baseCardContext"] };
 }
 
 const DEFAULT_APP_NAME = "zeninstaller-github";
@@ -417,6 +417,7 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       appName,
       setAppName,

@@ -28,14 +28,30 @@ function retryAfterMs(header: string | null): number | undefined {
 }
 
 // Shared by every Azure REST call, Graph and ARM alike — the base URL is the only difference.
-export async function azFetch(token: string, base: string, path: string, options?: RequestInit) {
+export async function azFetch(token: string, base: string, path: string, options?: RequestInit, correlationId?: string) {
+  let headers: HeadersInit = {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+    ...options?.headers,
+  };
+  if (correlationId !== undefined) {
+    if (!/^[0-9a-f]{32}$/.test(correlationId) || /^0+$/.test(correlationId)) {
+      throw new Error("Invalid W3C correlation ID");
+    }
+    let spanId: string;
+    do {
+      spanId = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    } while (/^0+$/.test(spanId));
+    const requestHeaders = new Headers(options?.headers);
+    if (!requestHeaders.has("Authorization")) requestHeaders.set("Authorization", `Bearer ${token}`);
+    if (!requestHeaders.has("Content-Type")) requestHeaders.set("Content-Type", "application/json");
+    requestHeaders.set("traceparent", `00-${correlationId}-${spanId}-01`);
+    requestHeaders.set("client-request-id", correlationId.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5"));
+    headers = requestHeaders;
+  }
   const res = await fetch(`${base}${path}`, {
     ...options,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      ...options?.headers,
-    },
+    headers,
   });
   if (!res.ok) {
     const body = await res.text().catch(() => "");

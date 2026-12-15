@@ -58,7 +58,7 @@ type PrivateContext = {
 
 export interface UseConditionalAccessV2 {
   baseCardContext: BaseCardContext<Lifecycle>;
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseConditionalAccessV2["baseCardContext"] };
 }
 
 export function useConditionalAccessV2(appStore: AppContext): UseConditionalAccessV2 {
@@ -186,6 +186,7 @@ export function useConditionalAccessV2(appStore: AppContext): UseConditionalAcce
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       statuses,
       names: directory?.names ?? {},

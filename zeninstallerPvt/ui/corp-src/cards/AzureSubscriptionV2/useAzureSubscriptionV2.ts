@@ -53,7 +53,7 @@ interface PrivateContext {
 
 export interface UseAzureSubscriptionV2 {
   baseCardContext: BaseCardContext<Lifecycle>;
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseAzureSubscriptionV2["baseCardContext"] };
 }
 
 // Maps a raw MSAL/AADSTS failure to user-facing text — never surface the raw trace/correlation-id blob.
@@ -185,13 +185,13 @@ export function useAzureSubscriptionV2(appStore: AppContext): UseAzureSubscripti
         : null,
       tenantId: done && selectedSubscription ? selectedSubscription.tenantId : null,
       subscriptionId: done && selectedSubscription ? selectedSubscription.id : null,
-      permissions: { status: "partial", azure: { tokenScopes: ARM_SCOPES } },
     } satisfies SharedCard<typeof cardId>);
   }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, done, selectedSubscription]);
 
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       tenantId,
       subscriptions,

@@ -138,7 +138,7 @@ function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   return (
     <BaseCard
       baseCardContext={card.baseCardContext}
-      appContext={card.privateContext.appContext}
+      appContext={card.privateContext.appContext} privateContext={card.privateContext}
       blockedIntro={<Intro />}
     >
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>

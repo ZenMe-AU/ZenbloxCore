@@ -24,7 +24,7 @@ export type PageSnapshotOptions = {
 
 // Returns sensitive identity fields contained by the supplied page or locator.
 export function sensitiveTextMasks(root: Page | Locator): Locator[] {
-  return [root.locator('[data-sensitive="true"]')]; //TODO: filter out items not visible on UI
+  return [root.locator('[data-sensitive="true"]').filter({ visible: true })];
 }
 
 // Normalizes arbitrary strings into stable snapshot path segments.
@@ -63,17 +63,22 @@ export async function expectSnapshot(page: Page, locator: Locator, testInfo: Tes
   await expect(locator).toBeVisible();
   if (testInfo.project.ignoreSnapshots) return;
 
+  // Settle collapse transitions before Playwright measures the screenshot bounds.
+  await expect.poll(() => locator.evaluate((element) =>
+    element.getAnimations({ subtree: true }).some((animation) =>
+      animation.playState === "running" && animation.effect?.getComputedTiming().iterations !== Infinity)),
+  { message: "Card animations must settle before snapshot capture" }).toBe(false);
+
   const relativeSnapshotPath = snapshotPath(testInfo, viewportName, snapshotName);
   const originalStyle = await locator.evaluate((element) => element.getAttribute("style"));
-  const screenshotStyle = await page.addStyleTag({
-    content: "html { scrollbar-width: none !important; } html::-webkit-scrollbar { display: none !important; }",
-  });
+  const maskAttribute = `data-snapshot-mask-${crypto.randomUUID()}`;
+  let screenshotStyle: Awaited<ReturnType<Page["addStyleTag"]>> | undefined;
 
   try {
     await locator.evaluate((element) => {
       const cardElement = element as HTMLElement;
-      cardElement.style.position = "fixed";
-      cardElement.style.inset = "0";
+      cardElement.style.position = "absolute";
+      cardElement.style.inset = "0 auto auto 0";
       cardElement.style.width = "100vw";
       cardElement.style.height = "auto";
       cardElement.style.maxWidth = "100vw";
@@ -83,15 +88,38 @@ export async function expectSnapshot(page: Page, locator: Locator, testInfo: Tes
       cardElement.style.borderRadius = "0";
     });
 
+    for (const mask of [...sensitiveTextMasks(locator), ...(options.mask ?? [])]) {
+      await mask.evaluateAll((elements, attribute) => {
+        for (const element of elements) element.setAttribute(attribute, "");
+      }, maskAttribute);
+    }
+
+    // Browser-painted redaction respects ancestor clipping, unlike screenshot mask rectangles.
+    screenshotStyle = await page.addStyleTag({
+      content: `
+        html { scrollbar-width: none !important; }
+        html::-webkit-scrollbar { display: none !important; }
+        [${maskAttribute}] {
+          background: black !important;
+          border-color: black !important;
+          color: transparent !important;
+          -webkit-text-fill-color: transparent !important;
+          text-shadow: none !important;
+          box-shadow: none !important;
+          filter: brightness(0) !important;
+        }
+      `,
+    });
     await expect(locator).toHaveScreenshot(relativeSnapshotPath, {
       animations: "disabled",
       caret: "hide",
       maxDiffPixelRatio: 0.02,
-      mask: [...sensitiveTextMasks(locator), ...(options.mask ?? [])],
-      maskColor: "rgb(0, 0, 0)",
     });
   } finally {
-    await screenshotStyle.evaluate((element) => element.parentNode?.removeChild(element));
+    await screenshotStyle?.evaluate((element) => element.parentNode?.removeChild(element));
+    await page.locator(`[${maskAttribute}]`).evaluateAll((elements, attribute) => {
+      for (const element of elements) element.removeAttribute(attribute);
+    }, maskAttribute);
     await locator.evaluate((element, style) => {
       if (style === null) {
         element.removeAttribute("style");

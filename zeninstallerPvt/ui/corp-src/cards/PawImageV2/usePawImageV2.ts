@@ -23,6 +23,7 @@ import { fetchDeployReports } from "./api";
 export interface UsePawImageV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
   privateContext: {
+    baseCardContext: UsePawImageV2["baseCardContext"];
     appContext: ReturnType<AppContext["getSnapshot"]>;
     deployment: PrivAvdDeploy;
     variables: UseGithubVariablesV2;
@@ -189,7 +190,7 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
   // Deploy is offered only where the graph lets the card move to action, once its Azure access check passed.
   const deployAllowed = canTransition(state, "action") && access.status === "ready"
     && galleryLocationCheckStatus !== "checking" && galleryLocationCheckStatus !== "mismatch" && galleryLocationCheckStatus !== "error";
-  return { baseCardContext, privateContext: { appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken,
+  return { baseCardContext, privateContext: { baseCardContext, appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken,
     vmSizes: vmSizesQuery.data ?? [], vmSizesLoading: vmSizesQuery.isLoading, vmSizesError: vmSizesQuery.error?.message ?? null,
     vmSizePickerUrl: subscriptionId && location ? getAzureVmSizePickerUrl(tenantId, subscriptionId, location, values.TF_VAR_BUILD_VM_SIZE ?? "") : null,
     latestImageVersion: latestVersionQuery.data ?? null,

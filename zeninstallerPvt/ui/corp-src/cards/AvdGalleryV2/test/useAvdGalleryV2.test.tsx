@@ -25,6 +25,10 @@ const { deploymentHook, variablesHook, accessHook, foundHook } = vi.hoisted(() =
   accessHook: vi.fn(),
 }));
 
+const { listLocations, listServiceLocations, getUsageLocation } = vi.hoisted(() => ({ listLocations: vi.fn(), listServiceLocations: vi.fn(), getUsageLocation: vi.fn() }));
+vi.mock("../../../api/azureArm", async (importOriginal) => ({ ...(await importOriginal<object>()), listLocations }));
+vi.mock("../api", async (importOriginal) => ({ ...(await importOriginal<object>()), getUsageLocation, listServiceLocations }));
+
 vi.mock("../../../hooks/util/useAzureCardAccessV2", () => ({
   useCardResourceAccessV2: accessHook,
 }));
@@ -405,6 +409,32 @@ describe("AvdGalleryV2", () => {
     const text = card.container.textContent ?? "";
     expect(text.indexOf("TF_VAR_PAW_LOCATION")).toBeLessThan(text.indexOf("Deploy"));
     expect(text.indexOf("Deploy")).toBeLessThan(text.indexOf("Resources to be created"));
+    await card.unmount();
+  });
+
+  it("fills the PAW location with the region for the signed-in user's country", async () => {
+    listLocations.mockResolvedValue([{ name: "australiaeast", displayName: "Australia East" }, { name: "japaneast", displayName: "Japan East" }, { name: "francecentral", displayName: "France Central" }]);
+    listServiceLocations.mockResolvedValue(["australiaeast", "japaneast"]);
+    let answer = (country: string) => void country;
+    getUsageLocation.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    appStore.update("azure_login_v2", {
+      title: "Azure Login", currentBaseCardStatus: "complete", currentStatus: "complete", azureTenantId: "tenant",
+      azureAccount: { homeAccountId: "home", environment: "login.windows.net", tenantId: "tenant", localAccountId: "local", username: "user@example.com" },
+    });
+    const target = appStore.getSnapshot().cards.repo_v2;
+    variablesHook.mockReturnValue({ values: { AZURE_SUBSCRIPTION_ID: "sub" }, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: target?.initialised ? target.githubRepository : null });
+    const card = await renderCard(appStore);
+    const field = () => card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_PAW_LOCATION");
+    expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({ currentStatus: "loading" });
+    expect(field()).toBeNull();
+    await act(async () => answer("JP"));
+    await vi.waitFor(() => expect(field()?.value).toMatch(/japan ?east/i));
+    // France Central has no host pools.
+    expect(listServiceLocations).toHaveBeenCalledWith(expect.anything(), "sub", "Microsoft.DesktopVirtualization/hostPools", "tenant");
+    await act(async () => card.container.querySelector<HTMLButtonElement>('button[aria-label="Open"]')!.click());
+    const offered = [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
+    expect(offered).toEqual(["Australia East (australiaeast)", "Japan East (japaneast)"]);
+    expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({ currentStatus: "configure" }); // Still the user's to save.
     await card.unmount();
   });
 

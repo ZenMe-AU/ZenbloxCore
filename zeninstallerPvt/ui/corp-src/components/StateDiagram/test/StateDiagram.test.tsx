@@ -89,8 +89,9 @@ it("shows and hides the read-only diagram from the BaseCard context menu", async
         await act(async () => (showItem as HTMLElement)?.click());
         expect(container.querySelector("#card-content-proto_card svg")).not.toBeNull();
         const cardContent = container.querySelector("#card-content-proto_card")!;
-        expect(cardContent.firstElementChild?.textContent).toContain("Card ID: proto_card");
-        expect(cardContent.firstElementChild?.nextElementSibling?.querySelector("svg")).not.toBeNull();
+        expect(cardContent.firstElementChild?.textContent).toContain("Card content");
+        expect(cardContent.lastElementChild?.textContent).toContain("Card ID: proto_card");
+        expect(cardContent.lastElementChild?.querySelector("svg")).not.toBeNull();
 
         await act(async () => title.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 30, clientY: 40 })));
         const hideItem = document.body.querySelector('[role="menuitemcheckbox"]');

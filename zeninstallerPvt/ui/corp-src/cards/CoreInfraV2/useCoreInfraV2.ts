@@ -31,11 +31,13 @@ import { ARM_SCOPES, AZURE_CLIENT_ID } from "../../config/azureConfig";
 import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { useProvisioning, type UseProvisioning } from "../../hooks/util/useProvisioning";
-import { getPrivateInstallerAppName } from "../../logic/naming";
+import { getCoreResourceGroupName, getPrivateInstallerAppName, PRIVATE_RESOURCE_GROUP } from "../../logic/naming";
 import { isSettled } from "../../logic/provisioning";
 import { getVariableDisplayName, isDomainName } from "../../logic/variables";
 import type { AzureAccount } from "../../types";
-import { coreInfraAccess, coreInfraGrants } from "./config";
+import { getResourceGroupLocation, getUsageLocation, listServiceLocations } from "./api";
+import { coreInfraAccess, coreInfraGrants, LOCATION_KEY, LOCATION_SERVICES, USER_READ_SCOPES } from "./config";
+import { keepSupportedLocations, suggestAzureLocation } from "./location";
 import { ENTRA_CUSTOM_DOMAINS_URL, getAppRegistrationUrl, getAzureResourceUrl } from "./consoleUrls";
 import { onForbidden } from "./provisioningParts";
 import { useTerraformStatePart, type UseTerraformStatePart } from "./useTerraformStatePart";
@@ -110,11 +112,10 @@ type PrivateContext = {
   creationAccess: CardResourceAccessV2; // One check for everything the four parts create.
   grantedAccess: CardResourceAccessV2; // The roles a run grants, checked only for a saved setup whose resources Azure all holds.
   location: string; // One region for every part.
-  setLocation: (location: string) => void;
-  editingLocation: boolean;
-  setEditingLocation: (editing: boolean) => void;
+  suggestedLocation: string | null; // Null once saved, or while loading.
   editingName: string | null; // The resource row whose name is open for editing.
   setEditingName: (rowKey: string | null) => void;
+  otherRegions: string[]; // Existing groups' regions that differ from location.
   locations: AzureLocation[];
   locationsLoading: boolean;
   locationsError: string | null;
@@ -135,7 +136,7 @@ type PrivateContext = {
 
 export interface UseCoreInfraV2 {
   baseCardContext: BaseCardContext<Lifecycle>;
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseCoreInfraV2["baseCardContext"] };
 }
 
 const queryRoot = "core_infra_v2";
@@ -428,16 +429,55 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   const dnsName = variableValues.DNS ?? "";
 
   const [state, dispatch] = useReducer(reducer, initialState);
-  const location = state.location;
-  const setLocation = (next: string) => dispatch({ type: "location-changed", location: next });
   // The subscription's regions; when the list fails to load, the region is typed by hand.
   const locationsQuery = useQuery({
     queryKey: [queryRoot, "locations", azureAccount?.homeAccountId, subscriptionId, tenantId],
     enabled: !!azureAccount && !!subscriptionId,
     staleTime: Infinity,
     retry: false,
-    queryFn: () => listLocations(azureAccount!, subscriptionId, tenantId),
+    queryFn: async () => {
+      const [locations, ...supported] = await Promise.all([
+        listLocations(azureAccount!, subscriptionId, tenantId),
+        ...LOCATION_SERVICES.map((service) => listServiceLocations(azureAccount!, subscriptionId, service, tenantId).catch((error: unknown) => {
+          console.warn(`[${cardId}] couldn't read where a service is offered:`, service, error);
+          return null;
+        })),
+      ]);
+      return keepSupportedLocations(locations, supported);
+    },
   });
+  const countryQuery = useQuery({
+    queryKey: [queryRoot, "country", azureAccount?.homeAccountId, tenantId],
+    enabled: !!azureAccount,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => getUsageLocation(azureAccount!, tenantId || undefined).catch((error: unknown) => {
+      console.warn(`[${cardId}] couldn't read the signed-in user's country:`, error);
+      return null;
+    }),
+  });
+  const savedLocation = variableValues[LOCATION_KEY]?.trim() ?? "";
+  // Run's region, then saved, then suggested.
+  const location = state.runLocation ?? (savedLocation || suggestAzureLocation(countryQuery.data, locationsQuery.data));
+  const locationChecking = !savedLocation && (countryQuery.isFetching || locationsQuery.isFetching);
+  const suggestedLocation = savedLocation || locationChecking || variables.loading ? null : location;
+  const groupRegionsQuery = useQuery({
+    queryKey: [queryRoot, "group-regions", azureAccount?.homeAccountId, subscriptionId, tenantId, corpName],
+    enabled: !!azureAccount && !!subscriptionId && !variables.loading,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      const names = [...(corpName ? [getCoreResourceGroupName(corpName)] : []), PRIVATE_RESOURCE_GROUP];
+      const regions = await Promise.all(names.map((name) => getResourceGroupLocation(azureAccount!, subscriptionId, name, tenantId).catch((error: unknown) => {
+        console.warn(`[${cardId}] couldn't read the region of ${name}:`, error);
+        return null;
+      })));
+      return [...new Set(regions.filter((region) => region !== null))];
+    },
+  });
+  // Typed regions can be display names.
+  const regionName = location.toLowerCase().replaceAll(" ", "");
+  const otherRegions = locationChecking || variables.loading ? [] : (groupRegionsQuery.data ?? []).filter((region) => region !== regionName);
 
   const target = { azureAccount, subscriptionId, tenantId, location };
   const infra = useTerraformStatePart({ ...target, corpName, spClientId, variableValues });
@@ -509,6 +549,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   if (!corpName) missing.push(getVariableDisplayName("NAME"));
   if (!dnsName) missing.push(getVariableDisplayName("DNS"));
   else if (!isDomainName(dnsName)) missing.push(`a valid ${getVariableDisplayName("DNS")}`);
+  if (suggestedLocation) missing.push(getVariableDisplayName(LOCATION_KEY));
   if (backend.runProblem?.id === "github") missing.push("GitHub repository and environment");
 
 
@@ -550,6 +591,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     missingSettings: missing,
     nameProblem,
     nameChecking,
+    locationChecking,
     setupMissing: grantsStatus === "warning" || identitiesMissing || (partsDone && !resourcesChecking && !resourcesConfirmed),
     runFinished: allSettled,
     verifying: !allSettled && savedSetup && (createDomain.checkingStatus || frontend.checking || resourcesChecking || grantsPending),
@@ -573,19 +615,21 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   }, [lifecycle]);
   // A failed run can be continued and complete re-runs, so those can run too; the settings and names still have to be settled.
   const runAllowed = canLifecycleTransition(lifecycle, "running") && missing.length === 0 && !nameProblem && !nameChecking
-    && !!location.trim() && !state.editingName && !state.editingLocation && creationAccess.status === "ready";
+    && !locationChecking && !state.editingName && creationAccess.status === "ready";
 
   // Consent is part of the access check, so the run starts straight away; after a failure it continues the same run, once settled it verifies all again.
   const run = async () => {
     if (!runAllowed) return;
-    dispatch({ type: "run-started" });
+    dispatch({ type: "run-started", location });
     await provisioning.run(!provisioning.started || allSettled);
   };
   // The backend saves nothing of its own, so it has nothing to forget. Azure is asked again what the last run left behind.
   const reset = () => {
+    dispatch({ type: "run-reset" });
     provisioning.reset();
     [infra, createDomain, frontend].forEach((part) => part.reset());
     void queryClient.invalidateQueries({ queryKey: [queryRoot, "inventory"] });
+    void queryClient.invalidateQueries({ queryKey: [queryRoot, "group-regions"] });
   };
 
   useEffect(() => {
@@ -594,7 +638,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
-      permissions: { status: "partial", azure: { resourceAccess: creationRequirements } },
+      permissions: { status: "partial", azure: { tokenScopes: USER_READ_SCOPES, resourceAccess: creationRequirements } },
       corpName: corpName || null,
       dnsName: dnsName || null,
       location: location || null,
@@ -604,6 +648,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       azureAccount,
       subscriptionId,
@@ -617,9 +662,8 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
       creationAccess,
       grantedAccess,
       location,
-      setLocation,
-      editingLocation: state.editingLocation,
-      setEditingLocation: (editing) => dispatch({ type: "location-editing-changed", editing }),
+      suggestedLocation,
+      otherRegions,
       editingName: state.editingName,
       setEditingName: (rowKey) => dispatch({ type: "name-editing-changed", rowKey }),
       locations: locationsQuery.data ?? [],

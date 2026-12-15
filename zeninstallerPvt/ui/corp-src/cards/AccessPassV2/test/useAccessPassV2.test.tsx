@@ -9,7 +9,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, type AppContext } from "../../../appContext";
 import { STORAGE_KEY, useAccessPassV2, type UseAccessPassV2 } from "../useAccessPassV2";
-import { ACCESS_PASS_SCOPES, SIGNED_IN_USER_SCOPES } from "../config";
 import { useSetAccessPass } from "../useSetAccessPass";
 import { cardAccess } from "../config";
 
@@ -114,10 +113,9 @@ describe("useAccessPassV2", () => {
     expect(latest.baseCardContext.stateMachine.currentState).toBe("complete");
     expect(latest.privateContext.users).toHaveLength(1);
     expect(mocks.listAccessPassUsers).toHaveBeenCalledWith(account, "tenant-1", expect.any(AbortSignal));
-    expect(store.getSnapshot().cards.access_pass_v2).toEqual({
-      initialised: true, title: "Access Pass", currentBaseCardStatus: "ready", currentStatus: "ready",
-      permissions: { status: "partial", azure: { resourceAccess: cardAccess } },
-    });
+    await waitFor(() => expect(store.getSnapshot().cards.access_pass_v2).toMatchObject({
+      initialised: true, currentBaseCardStatus: "complete", currentStatus: "complete",
+    }));
     expect(latest.privateContext).not.toHaveProperty("markCardComplete");
     expect(latest.privateContext).not.toHaveProperty("canMarkCardComplete");
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
@@ -135,13 +133,13 @@ describe("useAccessPassV2", () => {
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
     const retry = deferred<boolean>();
     mocks.isSignedInUserInAccessPassGroup.mockReturnValueOnce(retry.promise);
-    await act(async () => latest.privateContext.retryMembershipCheck());
+    await act(async () => latest.privateContext.refresh("test-correlation"));
     await waitFor(() => expect(latest.privateContext.membership).toBe("checking"));
     expect(latest.baseCardContext.done).toBe(false);
     await act(async () => retry.resolve(false));
     await waitFor(() => expect(latest.privateContext.membership).toBe("non-member"));
     expect(latest.baseCardContext.done).toBe(false);
-    await act(async () => latest.privateContext.retryMembershipCheck());
+    await act(async () => latest.privateContext.refresh("test-correlation"));
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
   });
 
@@ -257,8 +255,7 @@ describe("useAccessPassV2", () => {
     login(store);
     await render(store);
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
-    expect(latest.privateContext.usersError).toContain("Graph unavailable");
-    expect(latest.baseCardContext.summary).toBe("Unable to load Entra users; check prerequisites");
+    expect(latest.privateContext.issue?.kind).toBe("failed");
     expect(latest.privateContext.canSetAccessPass).toBe(false);
   });
 
@@ -268,21 +265,21 @@ describe("useAccessPassV2", () => {
     login(store);
     await render(store);
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
-    await waitFor(() => expect(latest.privateContext.resetPrerequisiteWarning).toContain("Access pass resets are unavailable"));
-    expect(latest.baseCardContext.summary).toBe("Internal privileged account validated");
+    await waitFor(() => expect(latest.privateContext.issue?.kind).toBe("role"));
+    expect(latest.baseCardContext.done).toBe(true);
     expect(latest.privateContext.canSetAccessPass).toBe(false);
     await act(async () => latestUser!.confirm());
     await act(async () => latestUser!.createPass());
     expect(mocks.ensureTemporaryAccessPassEnabled).not.toHaveBeenCalled();
     expect(mocks.resetUserPassword).not.toHaveBeenCalled();
-    await act(async () => latest.privateContext.retryResetPrerequisites());
+    await act(async () => latest.privateContext.refresh("test-correlation"));
     await waitFor(() => expect(latest.privateContext.canSetAccessPass).toBe(true));
-    expect(latest.privateContext.resetPrerequisiteWarning).toBeNull();
+    expect(latest.privateContext.issue).toBeNull();
     expect(latest.baseCardContext.lifecycle).toBe("complete");
     await confirm();
     expect(latestUser!.canCreate).toBe(true);
     mocks.getTemporaryAccessPassPolicyState.mockRejectedValueOnce(new Error("403 /policies/authenticationMethodsPolicy: Access denied"));
-    await act(async () => latest.privateContext.retryResetPrerequisites());
+    await act(async () => latest.privateContext.refresh("test-correlation"));
     await waitFor(() => expect(latest.privateContext.canSetAccessPass).toBe(false));
     expect(latestUser!.canCreate).toBe(false);
     await act(async () => latestUser!.createPass());
@@ -296,8 +293,8 @@ describe("useAccessPassV2", () => {
     await render(store);
     await waitFor(() => expect(latest.baseCardContext.lifecycle).toBe("complete"));
     mocks.listAccessPassUsers.mockRejectedValueOnce(new Error("User lookup failed"));
-    await act(async () => latest.privateContext.refresh());
-    await waitFor(() => expect(latest.privateContext.usersError).toContain("User lookup failed"));
+    await act(async () => latest.privateContext.refresh("test-correlation"));
+    await waitFor(() => expect(latest.privateContext.facts.users.status).toBe("failed"));
     expect(latest.privateContext.users).toHaveLength(1);
     expect(latest.privateContext.canSetAccessPass).toBe(false);
     await act(async () => latestUser!.confirm());
@@ -334,7 +331,7 @@ describe("useAccessPassV2", () => {
     await act(async () => { running = latestUser!.createPass(); });
     if (access === "group") mocks.isSignedInUserInAccessPassGroup.mockResolvedValue(false);
     else mocks.isSignedInUserInternalMember.mockResolvedValue(false);
-    await act(async () => latest.privateContext.retryMembershipCheck());
+    await act(async () => latest.privateContext.refresh("test-correlation"));
     await waitFor(() => expect(latest.privateContext.membership).toBe(access === "group" ? "non-member" : "external"));
     expect(latest.baseCardContext.done).toBe(false);
     await act(async () => { policy.resolve(false); await running; });

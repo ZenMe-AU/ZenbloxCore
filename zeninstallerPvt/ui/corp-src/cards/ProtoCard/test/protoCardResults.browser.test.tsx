@@ -30,8 +30,9 @@ it.each([1280, 390])("stacks local JSON contexts beside appContext with collapsi
     flushSync(() => root.render(<ThemeProvider theme={theme}><ProtoCard appCtx={store} /></ThemeProvider>));
     flushSync(() => container.querySelector<HTMLButtonElement>("#card-title-proto_card button")!.click());
     await expect.poll(() => container.querySelector<HTMLButtonElement>('[aria-controls="proto-card-results"]'), { timeout: 5000 }).not.toBeNull();
-    flushSync(() => container.querySelector<HTMLButtonElement>('[aria-controls="proto-card-results"]')!.click());
-    const columns = [...container.querySelectorAll<HTMLElement>('#proto-card-results [role="region"]')];
+    flushSync(() => container.querySelector("#card-title-proto_card")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 30, clientY: 40 })));
+    flushSync(() => document.body.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!.click());
+    const columns = [...container.querySelectorAll<HTMLElement>('#proto_card-info-contexts [role="region"]')];
     expect(columns.map((column) => column.getAttribute("aria-label"))).toEqual([
       "privateContext JSON", "baseCardContext JSON", "appContext JSON",
     ]);

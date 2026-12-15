@@ -11,7 +11,7 @@ import WarningNotice from "../WarningNotice";
 type Props = {
   membership: "non-member" | "external" | "error";
   membershipError: string | null;
-  onRetry: () => void;
+  onRetry?: () => void;
   onGrantConsent?: () => void;
 };
 
@@ -39,10 +39,12 @@ export default function InsufficientAccess({ membership, membershipError, onRetr
               {", then try again."}
             </Typography>
           )}
-          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
-            <Button size="small" variant="outlined" onClick={onRetry}>Retry Access Check</Button>
-            {onGrantConsent && <Button size="small" variant="text" onClick={onGrantConsent}>Grant Consent</Button>}
-          </Box>
+          {(onRetry || onGrantConsent) && (
+            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+              {onRetry && <Button size="small" variant="outlined" onClick={onRetry}>Retry Access Check</Button>}
+              {onGrantConsent && <Button size="small" variant="text" onClick={onGrantConsent}>Grant Consent</Button>}
+            </Box>
+          )}
         </Box>
       </WarningNotice>
     </Box>

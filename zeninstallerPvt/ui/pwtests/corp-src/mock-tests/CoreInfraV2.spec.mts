@@ -26,10 +26,24 @@ type CoreInfraMockOptions = {
   failRegionLookup?: boolean;
   failFirstResourceGroupPut?: boolean;
   reusedStorageResourceGroup?: string;
+  unsavedLocation?: boolean;
 };
 
 test("Happy path", async ({ page, context }, testInfo) => {
   await runHappyPath({ page, context }, testInfo);
+});
+
+test("Saves the suggested region before setup", async ({ page, context }, testInfo) => {
+  const viewportName = getViewportName(testInfo);
+  const { card, prepared } = await prepareCoreInfraCard(page, context, viewportName, { unsavedLocation: true });
+  const location = card.locator("#variable-AZURE_LOCATION");
+  await expect(location).toHaveValue("Australia East");
+  await expect(card.getByRole("button", { name: "Set the GitHub settings first", exact: true })).toBeDisabled();
+  expect(prepared.github.variables.AZURE_LOCATION).toBeUndefined();
+  await card.getByRole("button", { name: "Save 1 variable", exact: true }).click();
+  await expect.poll(() => prepared.github.variables.AZURE_LOCATION).toBe("australiaeast");
+  await expect(card.getByRole("button", { name: "Create private hosting environment", exact: true })).toBeEnabled();
+  await expectSnapshot(page, card, testInfo, "suggested-region-saved", viewportName);
 });
 
 test("Validates storage names and keeps unavailable names in the editor", async ({ page, context }, testInfo) => {
@@ -87,15 +101,14 @@ test("Reuses a visible storage account in its actual resource group", async ({ p
 test("Allows manual region entry when Azure region lookup fails", async ({ page, context }, testInfo) => {
   const viewportName = getViewportName(testInfo);
   test.setTimeout(240_000);
-  const { card, resourceWrites, unexpectedRequests } = await prepareCoreInfraCard(page, context, viewportName, {
+  const { card, prepared, resourceWrites, unexpectedRequests } = await prepareCoreInfraCard(page, context, viewportName, {
     failRegionLookup: true,
   });
   await saveCoreCompanyCode(card);
   await expect(card.getByText("Couldn't load Azure region list — type the region name manually.", { exact: true })).toBeVisible();
-  await card.getByRole("button", { name: "Edit Azure region" }).click();
-  await card.locator("#core-infra-v2-location").fill("westus2");
-  await card.getByRole("button", { name: "Confirm Azure region" }).click();
-  await expect(card.getByText(/Location:/)).toContainText("westus2");
+  await card.locator("#variable-AZURE_LOCATION").fill("westus2");
+  await card.getByRole("button", { name: "Save 1 variable", exact: true }).click();
+  await expect.poll(() => prepared.github.variables.AZURE_LOCATION).toBe("westus2");
   await card.getByRole("button", { name: "Create private hosting environment" }).click();
   await expect(card.getByText("Running...", { exact: true })).toBeHidden({ timeout: 180_000 });
   await expectCoreInfraComplete(card);
@@ -239,7 +252,7 @@ async function runHappyPath({ page, context }: { page: import("@playwright/test"
   await test.step("Open backend card where core infrastructure does not exist", async () => {
     await saveCoreCompanyCode(card);
     await expect(card.getByRole("button", { name: "Create private hosting environment" })).toBeEnabled();
-    await chooseAustraliaEast(card, page);
+    await expect(card.locator("#variable-AZURE_LOCATION")).toHaveValue("Australia East");
     await confirmStorageName(card);
     await expectSnapshot(page, card, testInfo, "not-setup-start", viewportName);
   });
@@ -362,6 +375,7 @@ async function prepareCoreInfraCard(
       AZURE_PLAN_CLIENT_ID: clientId,
       NAME: companyShortCode,
       DNS: "pwtests.example.com",
+      ...(options.unsavedLocation ? {} : { AZURE_LOCATION: "australiaeast" }),
     },
   });
   const azure = await installMockAzure(page, {
@@ -488,7 +502,9 @@ async function prepareCoreInfraCard(
   }
   const card = page.locator("#card-core_infra_v2");
   await openCoreInfraCard(card);
-  await expect(card.getByRole("button", { name: "Create private hosting environment", exact: true })).toBeEnabled({ timeout: 60_000 });
+  if (!options.unsavedLocation) {
+    await expect(card.getByRole("button", { name: "Create private hosting environment", exact: true })).toBeEnabled({ timeout: 60_000 });
+  }
   return { card, prepared, azureMock, resourceWrites, unexpectedRequests, getResourceGroupPutAttempts: () => resourceGroupPutAttempts };
 }
 
@@ -508,14 +524,6 @@ async function saveCoreCompanyCode(card: import("@playwright/test").Locator) {
   if (await saveButton.isVisible()) await saveButton.click();
   await expect(card.getByRole("button", { name: /^Save variables$/ })).toBeDisabled();
   await expect(companyInput).toHaveValue("pwtests");
-}
-
-async function chooseAustraliaEast(card: import("@playwright/test").Locator, page: Page) {
-  await card.getByRole("button", { name: "Edit Azure region" }).click();
-  await card.locator("#core-infra-v2-location").click();
-  await page.getByRole("option", { name: /Australia East.*australiaeast/i }).click();
-  await card.getByRole("button", { name: "Confirm Azure region" }).click();
-  await expect(card.getByText(/Location:/)).toContainText("Australia East");
 }
 
 async function runCoreInfrastructure(card: import("@playwright/test").Locator) {

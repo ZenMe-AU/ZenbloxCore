@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Box, Button, ButtonBase, CircularProgress, Collapse, Typography } from "@mui/material";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
@@ -12,15 +12,15 @@ import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
-import { SelectionRow } from "../../components/ResourceRows";
 import { DeploymentDetails, ProvisioningProgress, ResourceGroupList } from "../../components/ResourceProvisioning";
 import { warningMessageIconSx } from "../../config/styles";
 import { CORE_RESOURCE_GROUP_KEYS, CORP_NAME_KEYS, DEPLOYMENT_TERMINAL_KEYS, DNS_KEYS, PRIVATE_FRONTEND_KEYS, TFSTATE_BACKEND_KEYS } from "../../logic/variables";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
+import { LOCATION_KEY } from "./config";
 import { useCoreInfraV2, type UseCoreInfraV2 } from "./useCoreInfraV2";
 
 
-const CORE_ENVIRONMENT_KEYS = [...CORP_NAME_KEYS, ...DNS_KEYS, ...TFSTATE_BACKEND_KEYS, ...CORE_RESOURCE_GROUP_KEYS];
+const CORE_ENVIRONMENT_KEYS = [...CORP_NAME_KEYS, ...DNS_KEYS, LOCATION_KEY, ...TFSTATE_BACKEND_KEYS, ...CORE_RESOURCE_GROUP_KEYS];
 const CORE_ENVIRONMENT_HIDDEN_KEYS = [...TFSTATE_BACKEND_KEYS, ...CORE_RESOURCE_GROUP_KEYS];
 const PRIVATE_KEYS = [...PRIVATE_FRONTEND_KEYS, ...DEPLOYMENT_TERMINAL_KEYS];
 
@@ -48,14 +48,20 @@ function WarningNotice({ children }: { children: ReactNode }) {
 
 // The settings the run reads from GitHub, what a setup found on opening is missing, and the access the run needs.
 function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
-  const { infra, createDomain, creationAccess, grantedAccess, corpName, dnsName, variables, missing } = privateContext;
+  const { infra, createDomain, creationAccess, grantedAccess, corpName, dnsName, variables, missing, locations, locationsLoading, locationsError, location, suggestedLocation, otherRegions } = privateContext;
   const { resultMatches, containerName, result } = infra;
   const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   const [settingsToggled, setSettingsToggled] = useState<boolean | null>(null);
-  const settingsOpen = settingsToggled ?? !(corpName && dnsName);
+  const settingsOpen = settingsToggled ?? (!(corpName && dnsName) || !!suggestedLocation);
   const githubRepository = variables.target;
 
+  // New options would reset the typed text.
+  const locationOptions = useMemo(() => locations.map((region) => ({ value: region.name, label: region.displayName })), [locations]);
+
+  const regionLabel = (name: string) => locations.find((region) => region.name === name)?.displayName ?? name;
+
   const populate = {
+    ...(suggestedLocation ? { [LOCATION_KEY]: suggestedLocation } : {}),
     ...(result && resultMatches
       ? { TF_STATE_RESOURCE_GROUP: result.stateResourceGroup, TF_STATE_STORAGE_ACCOUNT: result.storageAccountName, TF_STATE_CONTAINER: containerName }
       : {}),
@@ -84,18 +90,32 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
             variables={variables}
             populate={Object.keys(populate).length ? populate : undefined}
             title="Prerequisites"
+            keyOptions={{ [LOCATION_KEY]: { options: locationOptions, loading: locationsLoading } }}
             keyHints={{
               NAME: (
                 <Typography variant="body2" color="text.secondary">
                   Used to build Azure resource names, for example acme-law and acmepvt.
                 </Typography>
               ),
+              ...(locationsError ? {
+                [LOCATION_KEY]: (
+                  <Typography variant="body2" color="text.secondary">
+                    Couldn't load Azure region list — type the region name manually.
+                  </Typography>
+                ),
+              } : {}),
             }}
             // A finished run saves the resource names straight away: stages read them from corp.env, not from here.
             autoSaveCounter={infra.runNonce + createDomain.runNonce}
             onAutoSaveResult={privateContext.reportAutoSave}
           />
         </CollapsiblePanel>
+      )}
+
+      {otherRegions.length > 0 && (
+        <WarningNotice>
+          Existing resource groups are in {otherRegions.map(regionLabel).join(", ")}, but Location is {regionLabel(location)}. New resources would be created in {regionLabel(location)}, splitting the setup across regions.
+        </WarningNotice>
       )}
 
       {grantsMissing && (
@@ -199,7 +219,7 @@ function ResultsPanel({ privateContext }: UseCoreInfraV2) {
 }
 
 function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
-  const { infra, createDomain, frontend, backend, provisioning: hosting, groups, location, locations, locationsLoading, locationsError, nameProblem, runAllowed, buttonMessage, buttonBusy, editingLocation, setEditingLocation, editingName, setEditingName } = privateContext;
+  const { infra, createDomain, frontend, backend, provisioning: hosting, groups, location, locations, nameProblem, runAllowed, buttonMessage, buttonBusy, editingName, setEditingName } = privateContext;
   const { started } = hosting;
   const created = infra.resultMatches && createDomain.done && [frontend, backend].every((part) => part.result && part.resultMatches);
   const rowOfTask = (taskId: string) => groups.flatMap((group) => group.rows).find((row) => row.taskIds.includes(taskId))?.key;
@@ -209,7 +229,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
       <Intro />
       <PrerequisitesPanel baseCardContext={baseCardContext} privateContext={privateContext} />
 
-      {/* The button and the one setting it needs come first; the resources and steps below are for reference. */}
+      {/* The rest below is for reference. */}
       <Box component="section" aria-label="Create" sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
           <Button
@@ -220,24 +240,8 @@ function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
           >
             {buttonMessage ? `${buttonMessage}${buttonBusy ? "…" : ""}` : privateContext.runLabel}
           </Button>
-          {/* One region for both groups: every part creates its resources there. Fixed once a run has created something. */}
-          {started ? (
-            <Typography color="text.muted">Location: {locations.find((region) => region.name === location)?.displayName ?? location}</Typography>
-          ) : (
-            <SelectionRow
-              id="core-infra-v2-location"
-              label="Location"
-              name="Azure region"
-              value={location}
-              onChange={privateContext.setLocation}
-              options={locations.map((region) => ({ value: region.name, label: region.displayName }))}
-              error={locationsError ? "Couldn't load Azure region list — type the region name manually." : null}
-              loading={locationsLoading}
-              placeholder="e.g. australiaeast"
-              editing={editingLocation}
-              setEditing={setEditingLocation}
-            />
-          )}
+          {/* Fixed once a run has started. */}
+          {started && <Typography color="text.muted">Location: {locations.find((region) => region.name === location)?.displayName ?? location}</Typography>}
           {started && !hosting.running && (
             <Button size="small" onClick={privateContext.reset} sx={{ color: "text.muted", "&:hover": { color: "primary.main" } }}>
               ↩ Start over
@@ -266,7 +270,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
 function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   const { baseCardContext, privateContext } = useCoreInfraV2(appCtx);
   return (
-    <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} blockedIntro={<Intro />}>
+    <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} privateContext={privateContext} blockedIntro={<Intro />}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
         <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />
       </Box>

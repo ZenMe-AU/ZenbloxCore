@@ -15,7 +15,7 @@ type Props = {
 export default function ViewLink({ href, label = "View" }: Props) {
   return (
     <Button
-      size="small"
+      size="medium"
       variant="outlined"
       href={href}
       target="_blank"

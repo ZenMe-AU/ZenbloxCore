@@ -4,22 +4,15 @@
  */
 
 import { useEffect, useReducer, useRef } from "react";
-import type { AppContext } from "../../appContext";
 import { isConsentError } from "../../logic/consent";
 import { generateRandomPassword } from "../../logic/password";
 import {
   createTemporaryAccessPassForUser, deleteUserAuthenticationMethod, ensureTemporaryAccessPassEnabled,
-  listUserAuthenticationMethods, resetUserPassword, type EntraUser,
+  listUserAuthenticationMethods, resetUserPassword,
 } from "./api";
 import { getAccessPassIdentity, getAuthMethodDeletePath, toTapErrorMessage } from "./logic";
-import { canTransition, createInitialState, isRunning, reducer, type StepId } from "./setAccessPassStateMachine";
-
-export type UseSetAccessPassProps = {
-  appStore: AppContext;
-  identity: NonNullable<ReturnType<typeof getAccessPassIdentity>>;
-  user: EntraUser;
-  enabled: boolean;
-};
+import { canTransition, createInitialState, isRunning, reducer } from "./setAccessPassStateMachine";
+import type { StepId, UseSetAccessPassProps } from "./types";
 
 export function useSetAccessPass({ appStore, identity, user, enabled }: UseSetAccessPassProps) {
   const [state, dispatch] = useReducer(reducer, user.id, createInitialState);
@@ -55,6 +48,7 @@ export function useSetAccessPass({ appStore, identity, user, enabled }: UseSetAc
       reportUiError("Verify the selected user's photo ID before creating an access pass");
       return;
     }
+    
     const run = new AbortController();
     runRef.current = run;
     const { account, tenantId } = identity;
@@ -99,8 +93,10 @@ export function useSetAccessPass({ appStore, identity, user, enabled }: UseSetAc
       const message = error instanceof Error ? error.message : String(error);
       console.error("accessPassV2WorkflowStepFailed", { userId: user.id, stepId, message });
       if (runRef.current === run && getAccessPassIdentity(appStore.getSnapshot())?.key === identity.key) {
+        const azureLogin = appStore.getSnapshot().cards.azure_login_v2;
+        const title = azureLogin?.initialised ? azureLogin.title : "Azure";
         dispatch({ type: "run-failed", error: isConsentError(message)
-          ? "Additional consent is required. Check the required permissions in Azure login 2, then try again." : toTapErrorMessage(error, stepId) });
+          ? `Additional consent is required. Check the required permissions in ${title}, then try again.` : toTapErrorMessage(error, stepId) });
       }
     } finally {
       if (runRef.current === run) runRef.current = null;

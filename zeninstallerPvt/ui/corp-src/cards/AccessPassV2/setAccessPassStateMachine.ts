@@ -3,19 +3,9 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { SetupStep } from "../../types";
-import type { AccessPassResult } from "./logic";
-
-export type StepId = "policy" | "removeMethods" | "rotatePassword" | "tap";
-export type Lifecycle = "ready" | "confirming" | StepId | "complete" | "error";
-export type State = {
-  lifecycle: Lifecycle;
-  userId: string;
-  photoIdConfirmed: boolean;
-  steps: SetupStep[];
-  pass: AccessPassResult | null;
-  error: string | null;
-};
+import type {
+  AccessPassStep, SetAccessPassEvent as Event, SetAccessPassLifecycle as Lifecycle, SetAccessPassState as State, StepId,
+} from "./types";
 
 export const stateGraph = {
   ready: { label: "Ready", transitions: ["confirming"] },
@@ -47,16 +37,6 @@ function transition(state: State, lifecycle: Lifecycle, changes: Partial<State> 
   return { ...state, ...changes, lifecycle };
 }
 
-export type Event =
-  | { type: "confirm" }
-  | { type: "photo-id"; confirmed: boolean }
-  | { type: "start" }
-  | { type: "step-finished"; stepId: Exclude<StepId, "tap">; status: "done" | "skipped"; detail: string }
-  | { type: "pass-created"; result: AccessPassResult }
-  | { type: "run-failed"; error: string }
-  | { type: "cancel" }
-  | { type: "ui-error"; error: string };
-
 export function reducer(state: State, event: Event): State {
   switch (event.type) {
     case "confirm":
@@ -65,7 +45,7 @@ export function reducer(state: State, event: Event): State {
       if (state.lifecycle !== "confirming") throw new Error("Photo ID can only be confirmed before starting the workflow");
       return { ...state, photoIdConfirmed: event.confirmed };
     case "start": {
-      const steps: SetupStep[] = [
+      const steps: AccessPassStep[] = [
         { id: "policy", label: "Ensure Temporary Access Pass Is Enabled", status: "running" },
         { id: "removeMethods", label: "Remove Existing Login Methods", status: "pending" },
         { id: "rotatePassword", label: "Randomize User Password", status: "pending" },

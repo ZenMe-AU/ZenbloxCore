@@ -57,7 +57,7 @@ type PrivateContext = {
 
 export interface UseDnsVerifyV2 {
   baseCardContext: BaseCardContext<Lifecycle>;
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseDnsVerifyV2["baseCardContext"] };
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "");
@@ -195,6 +195,7 @@ export function useDnsVerifyV2(appStore: AppContext): UseDnsVerifyV2 {
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       dnsName,
       checkingStatus,
