@@ -11,11 +11,13 @@ import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import ErrorText from "../../components/ErrorText";
+import ExternalLink from "../../components/ExternalLink";
 import ViewLink from "../../components/ViewLink";
 import WarningNotice from "../../components/WarningNotice";
 import { AWS_SSO_APP_NAME } from "../../config/awsConfig";
 import { AWS_VARIABLE_KEYS } from "../../logic/variables";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
+import { AWS_SSO_ADMIN_GROUPS } from "../AwsSsoV2/config";
 import { CREATE_STACK_URL, GITHUB_ROLE_OUTPUT, samlStackName } from "./config";
 import { useAwsSsoStackV2, type UseAwsSsoStackV2 } from "./useAwsSsoStackV2";
 
@@ -98,6 +100,7 @@ function CardContentMain({ privateContext }: UseAwsSsoStackV2) {
           </Box>
           <Box component="ol" sx={{ m: 0, pl: 2.5, color: "text.secondary" }}>
             <li>Download the template.</li>
+            <li>In the AWS Console created in the <b>AWS App Registration</b> card, navigate to the <b>CloudFormation</b> service.</li>
             <li>
               In CloudFormation, click <b>Create stack → With new resources</b>, upload the template and name the stack <code>{stackName}</code>. If the
               stack already exists, select it and choose <b>Update → Replace existing template</b> instead.
@@ -122,6 +125,13 @@ function CardContentMain({ privateContext }: UseAwsSsoStackV2) {
               AWS_ROLE_ARN: <Typography color="text.muted">The {GITHUB_ROLE_OUTPUT} value from the stack's Outputs tab. GitHub Actions use it to read AWS.</Typography>,
             }}
           />
+          <Typography color="text.secondary">
+            After this card, members of {AWS_SSO_ADMIN_GROUPS.join(", ")} can open {AWS_SSO_APP_NAME} from{" "}
+            <ExternalLink href="https://myapplications.microsoft.com/" label="Microsoft My Apps">
+              My Apps
+            </ExternalLink>{" "}
+            to reach the AWS Admin Console.
+          </Typography>
         </>
       )}
 

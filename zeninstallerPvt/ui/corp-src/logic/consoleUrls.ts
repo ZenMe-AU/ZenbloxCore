@@ -39,6 +39,10 @@ export function getEntraOverviewUrl(): string {
   return `${ENTRA}/#view/Microsoft_AAD_IAM/TenantOverview.ReactView`;
 }
 
+export function getAwsSsoAppRegistrationUrl(appId: string): string {
+  return `${AZURE_PORTAL}/#view/Microsoft_AAD_RegisteredApps/ApplicationMenuBlade/~/Overview/appId/${encodeURIComponent(appId)}`;
+}
+
 // Tenant-wide consent for everything the app declares — the one step the installer cannot do itself,
 // since granting consent needs a privilege the person running the cards may not have.
 export function getAdminConsentUrl(tenantId: string, clientId: string): string {

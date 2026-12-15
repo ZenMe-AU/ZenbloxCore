@@ -179,7 +179,7 @@ it("publishes complete when the existing app, certificate, and role claim are va
   const store = createAppContext();
   completePrerequisites(store);
   variables.values = { AWS_ACCOUNT_ID: "123456789012" };
-  vi.mocked(findAwsSsoApp).mockResolvedValue({ appObjectId: "app", spId: "sp" });
+  vi.mocked(findAwsSsoApp).mockResolvedValue({ appObjectId: "app", appId: "client-id", spId: "sp" });
   vi.mocked(getAwsSsoSigningCertificate).mockResolvedValue("CERTIFICATE");
   vi.mocked(hasAwsSsoRoleClaim).mockResolvedValue(true);
   const rendered = await render(store);
@@ -193,6 +193,8 @@ it("publishes complete when the existing app, certificate, and role claim are va
       currentBaseCardStatus: "complete",
       currentStatus: "complete",
     });
+    expect(rendered.card().privateContext.enterpriseApplicationUrl)
+      .toBe("https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationMenuBlade/~/Overview/appId/client-id");
   } finally {
     await rendered.unmount();
   }
@@ -202,7 +204,7 @@ it("runs the card-owned setup steps and publishes completion", async () => {
   const store = createAppContext();
   completePrerequisites(store);
   variables.values = { AWS_ACCOUNT_ID: "123456789012" };
-  vi.mocked(createAwsSsoApp).mockResolvedValue({ appObjectId: "app", spId: "sp" });
+  vi.mocked(createAwsSsoApp).mockResolvedValue({ appObjectId: "app", appId: "client-id", spId: "sp" });
   vi.mocked(addAwsSsoSigningCertificate).mockResolvedValue("CERTIFICATE");
   vi.mocked(ensureAwsSsoGroupAssignment).mockResolvedValue(true);
   const rendered = await render(store);
@@ -245,7 +247,7 @@ it("names the missing admin groups and holds setup back until every group exists
 
 it("isn't complete while the claim lacks a listed group", async () => {
   variables.values = { AWS_ACCOUNT_ID: "123456789012" };
-  vi.mocked(findAwsSsoApp).mockResolvedValue({ appObjectId: "app", spId: "sp" });
+  vi.mocked(findAwsSsoApp).mockResolvedValue({ appObjectId: "app", appId: "client-id", spId: "sp" });
   vi.mocked(getAwsSsoSigningCertificate).mockResolvedValue("CERTIFICATE");
   vi.mocked(hasAwsSsoRoleClaim).mockResolvedValue(false);
   const store = createAppContext();
@@ -255,6 +257,7 @@ it("isn't complete while the claim lacks a listed group", async () => {
     await act(async () => {
       await expect.poll(() => rendered.card().privateContext.precheck).toBe("ready");
     });
+    expect(rendered.card().privateContext.enterpriseApplicationUrl).toBeNull();
     expect(hasAwsSsoRoleClaim).toHaveBeenLastCalledWith(expect.anything(), "sp", {
       readOnly: expect.stringContaining("readonly"),
       admin: expect.stringContaining("admin"),
