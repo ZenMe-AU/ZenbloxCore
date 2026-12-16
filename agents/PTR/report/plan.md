@@ -23,6 +23,10 @@ agents/PTR/report/
 
 Run: `npx tsx agents/PTR/report/generateReport.ts` (no dependencies beyond Node built-ins).
 Optional args: `--in <manifest>` `--out <report.html>`; defaults resolve relative to the script.
+Pass `--markdown-out <report.md>` (or `-MarkdownOut` to `generateReport.ps1`) to also
+write a Markdown report from the same manifest. CI publishes it to the Actions run
+summary and keeps the HTML artifact. The report includes all manifest records, including
+earlier reviews; GitHub limits each step summary to 1 MiB.
 
 ### 1.1 Hosting step (last step of generateReport.ts)
 
