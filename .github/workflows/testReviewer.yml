@@ -51,9 +51,23 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Generate PTR report
+        id: ptr_report
         if: always()
         shell: pwsh
-        run: ./agents/PTR/report/generateReport.ps1 -NoHost
+        run: ./agents/PTR/report/generateReport.ps1 -NoHost -MarkdownOut (Join-Path $env:RUNNER_TEMP 'ptr-report.md')
+
+      - name: Publish PTR summary
+        if: ${{ always() && steps.ptr_report.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'ptr-report.md'
+          if ((Get-Item -LiteralPath $report).Length -ge 1MB) {
+            $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+            "# PTR Review Report`n`nThe report exceeds GitHub's 1 MiB summary limit. Download the ptr-report artifact from [this run]($url)." |
+              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
+          } else {
+            Get-Content -LiteralPath $report -Raw | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
+          }
 
       - name: Upload PTR report
         if: always()

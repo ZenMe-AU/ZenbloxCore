@@ -1,5 +1,5 @@
 // Generates report.html from reviewManifest.jsonl, then hosts the report folder.
-// Usage: npx tsx agents/PTR/report/generateReport.ts [--in <manifest>] [--out <report.html>] [--no-host]
+// Usage: npx tsx agents/PTR/report/generateReport.ts [--in <manifest>] [--out <report.html>] [--markdown-out <report.md>] [--no-host]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, basename, dirname, extname, relative } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -31,6 +31,7 @@ function arg(name: string): string | undefined {
 
 const inPath = resolve(arg('--in') ?? resolve(scriptDir, '../reviewManifest.jsonl'));
 const outPath = resolve(arg('--out') ?? resolve(scriptDir, 'report.html'));
+const markdownOut = arg('--markdown-out');
 const noHost = process.argv.includes('--no-host');
 
 const esc = (v: unknown): string =>
@@ -131,6 +132,48 @@ out.push('</section>', '');
 writeFileSync(outPath, out.join('\n'), 'utf8');
 
 const findings = items.reduce((n, i) => n + SEVERITIES.reduce((m, s) => m + i.counts[s], 0), 0);
+if (markdownOut) {
+  const text = (value: unknown) => esc(String(value ?? '').replace(/[\\`*_{}\[\]()#+.!|~-]/g, '\\$&').replace(/\r?\n/g, ' '));
+  const markdown = [
+    '# PTR Review Report',
+    '',
+    `Manifest report: ${items.length} components, ${findings} findings. This includes earlier reviews, not only this run.`,
+    '',
+  ];
+  for (const { r, suites, name } of items) {
+    markdown.push(`## ${text(name)}`, '',
+      `- **Path:** ${text(r.component.path)}`,
+      `- **Git hash:** ${text(r.component.gitHash)}`,
+      `- **Reviewed:** ${text(r.component.reviewTimestamp)}`,
+      `- **Method:** ${text(r.reviewMethod)}`, '');
+    for (const suite of suites) {
+      markdown.push(`### ${suiteTitle[suite.kind]}`, '');
+      if (suite.path) markdown.push(`- **Path:** ${text(suite.path)}`, `- **Git hash:** ${text(suite.gitHash)}`);
+      if (suite.findings.length) {
+        const original = suite.kind === 'integration' ? r.integrationTest : r.mockTest;
+        for (const finding of original?.findings ?? []) markdown.push(`- ${text(finding)}`);
+      } else {
+        markdown.push(suite.path ? '- No findings.' : '- No test suite recorded.');
+      }
+      markdown.push('');
+    }
+    if (r.generalfindings?.length) {
+      markdown.push('### General findings', '', ...r.generalfindings.map((finding) => `- ${text(finding)}`), '');
+    }
+    const coverage = r.coverage;
+    if (coverage) {
+      markdown.push('### Coverage', '');
+      if (coverage.comparison) markdown.push(`- **Comparison:** ${text(coverage.comparison)}`);
+      if (coverage.limitations) markdown.push(`- **Limitations:** ${text(coverage.limitations)}`);
+      for (const recommendation of coverage.recommendations ?? []) markdown.push(`- **Recommendation:** ${text(recommendation)}`);
+      for (const evidence of coverage.evidence ?? []) {
+        markdown.push(`- **Evidence:** ${text(evidence.path)}; captured ${text(evidence.capturedAt)}; entries: ${evidence.entries}; zero-count ranges: ${evidence.zeroCountRanges}`);
+      }
+      markdown.push('');
+    }
+  }
+  writeFileSync(resolve(markdownOut), markdown.join('\n'), 'utf8');
+}
 console.log(`Wrote ${relative(repoRoot, outPath)}: ${items.length} components, ${findings} findings${failed ? `, ${failed} bad line(s)` : ''}`);
 if (failed) process.exitCode = 1;
 
