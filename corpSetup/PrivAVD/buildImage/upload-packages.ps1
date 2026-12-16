@@ -10,6 +10,8 @@
 #   az login --tenant "x5fb0613-7977-455x-80xb-6aadac82424x"
 # and an active PIM role with Contributor/Owner on the gallery resource
 # group (same activation needed for builds).
+# The package storage account must already have been created by the
+# initImageGallery Terraform deployment; this script only uploads data.
 #
 # Why: bulk WinRM uploads (Packer file provisioner) hung the build twice -
 # a 68-file directory walk AND a single 53 MB zip. The build VM now
@@ -53,9 +55,25 @@ if (-not (Test-Path $zipPath)) {
     throw "Archive not found: $zipPath. Run make-packages-zip.ps1 first."
 }
 
-Write-Host ">> Ensuring storage account $accountName in $resourceGroup ($location)"
-az storage account create --subscription $subscription --name $accountName --resource-group $resourceGroup --location $location --sku Standard_LRS --kind StorageV2 --only-show-errors
-if ($LASTEXITCODE -ne 0) { throw "az storage account create failed. Is az logged in with an active PIM role? (az login --tenant 15fb0613-7977-4551-801b-6aadac824241)" }
+Write-Host ">> Checking resource group $resourceGroup location"
+$resourceGroupLocation = az group show --subscription $subscription --name $resourceGroup --query "location" --output tsv
+if ($LASTEXITCODE -ne 0) { throw "az group show failed for $resourceGroup. Confirm the resource group exists and Azure CLI is logged in." }
+$normalizeLocation = { param($value) ($value -replace '[^a-zA-Z0-9]', '').ToLowerInvariant() }
+$normalizedResourceGroupLocation = & $normalizeLocation $resourceGroupLocation
+$normalizedConfiguredLocation = & $normalizeLocation $location
+if ($normalizedResourceGroupLocation -ne $normalizedConfiguredLocation) {
+    throw "Resource group $resourceGroup is in '$resourceGroupLocation', but TF_VAR_PAW_LOCATION is '$location'. Delete the $resourceGroup resource group in the Azure portal, wait for deletion to finish, then rerun the PAW Gallery deployment."
+}
+
+Write-Host ">> Checking Terraform-managed storage account $accountName in resource group $resourceGroup ($location)"
+$accountLocation = az storage account show --subscription $subscription --name $accountName --resource-group $resourceGroup --query "primaryLocation" --output tsv
+if ($LASTEXITCODE -ne 0) {
+    throw "Could not read package storage account '$accountName' in '$resourceGroup'. Confirm the PAW Image Gallery Terraform deployment completed and az login has access, then retry."
+}
+$normalizedAccountLocation = & $normalizeLocation $accountLocation
+if ($normalizedAccountLocation -ne $normalizedConfiguredLocation) {
+    throw "Storage account $accountName is in '$accountLocation', but TF_VAR_PAW_LOCATION is '$location'. Delete the $resourceGroup resource group in the Azure portal, wait for deletion to finish, then rerun the PAW Gallery deployment."
+}
 
 Write-Host ">> Getting storage account key"
 $key = az storage account keys list --subscription $subscription --account-name $accountName --resource-group $resourceGroup --query "[0].value" --output tsv

@@ -15,7 +15,7 @@ import { useSetAccessPass } from "./useSetAccessPass";
 import type { SetAccessPassProps } from "./types";
 
 export default function SetAccessPass(props: SetAccessPassProps) {
-  const { user, identity, enabled, visible, baseCardContext } = props;
+  const { user, identity, enabled, visible, privateContext } = props;
   const { state, dispatch, confirm, createPass, running, canCreate } = useSetAccessPass(props);
   if (!visible) return null;
   const { pass, steps, error, photoIdConfirmed } = state;
@@ -31,7 +31,7 @@ export default function SetAccessPass(props: SetAccessPassProps) {
     actorUserPrincipalName: identity.account.username,
     targetUserId: user.id,
     targetUserPrincipalName: user.userPrincipalName,
-    cardId: baseCardContext.cardId,
+    cardId: privateContext.baseCardContext.cardId,
   };
   return (
     <>

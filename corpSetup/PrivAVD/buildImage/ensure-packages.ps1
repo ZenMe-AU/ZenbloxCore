@@ -1,7 +1,8 @@
 # Makes sure the offline package archive exists in Azure Blob Storage before
-# a build starts. If the blob is missing - storage account deleted to free
-# resources, SAS expired, or a fresh clone with an empty TF_VAR_PACKAGE_URL -
-# everything is rebuilt automatically:
+# a build starts. If the blob is missing, the SAS expired, or a fresh clone
+# has an empty TF_VAR_PACKAGE_URL, the archive/blob/SAS is rebuilt. The
+# storage account must already exist from the PAW Image Gallery Terraform
+# deployment; this script does not create infrastructure:
 #
 #   corpSetup/WingetRepo/dependencies  ->  make-packages-zip.ps1  ->  TEMP zip
 #   TEMP zip                           ->  upload-packages.ps1   ->  blob + fresh SAS -> .env
@@ -30,10 +31,10 @@ function Test-BlobReachable {
         $probe = Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing -TimeoutSec 15
         return ($probe.StatusCode -eq 200)
     } catch {
-        # DNS failure (account deleted), 404 (blob/account gone), 403 (SAS
-        # expired) - all mean "rebuild". A rebuild is harmless even if the
-        # failure was transient: upload --overwrite just re-uploads the same
-        # zip and mints a fresh SAS.
+        # A DNS failure may mean the account was deleted; rebuilding then
+        # fails explicitly in upload-packages.ps1 until Terraform recreates it.
+        # A 404 (missing blob) or 403 (expired SAS) is repaired by re-uploading
+        # the same zip and minting a fresh SAS.
         return $false
     }
 }

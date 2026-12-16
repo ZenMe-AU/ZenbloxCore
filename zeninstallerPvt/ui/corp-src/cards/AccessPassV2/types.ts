@@ -6,7 +6,7 @@
 import type { Dispatch } from "react";
 import type { AccountInfo } from "@azure/msal-browser";
 import type { AppContext, AppContextCardId } from "../../appContext";
-import type { BaseCardContext, BaseCardState } from "../../components/basecardlifecycle";
+import type { BaseCardContext } from "../../components/basecardlifecycle";
 import type { getBaseCardContext } from "./stateMachine";
 
 // ─── Microsoft Graph ──────────────────────────────────────────────────────────
@@ -35,16 +35,10 @@ export type AccessPassResult = { accessPassValue: string; tenantId: string; targ
 export type Lifecycle = "loading" | "blocked" | "ready" | "complete" | "error";
 export type Membership = "checking" | "member" | "non-member" | "external" | "error";
 
-export type PrivateContext = {
-  identityKey: string | null;
-  currentPage: number;
-  pageInput: string;
-  error: string | null;
-};
-
-export type State = BaseCardState<Lifecycle> & {
+export type State = {
+  lifecycle: Lifecycle;
   baseCardContext: Omit<BaseCardContext<Lifecycle>, "lifecycle"> & { unmetCardPrerequisites: AppContextCardId[] };
-  privateContext: PrivateContext;
+  privateContext: Pick<UseAccessPassV2, "identityKey" | "currentPage" | "pageInput" | "error">;
 };
 
 export type Event =
@@ -100,28 +94,52 @@ export type SetAccessPassEvent =
   | { type: "cancel" }
   | { type: "ui-error"; error: string };
 
-// ─── Hooks and components ─────────────────────────────────────────────────────
+export type UseAccessPassV2 = {
+  /** Set in state machine on prerequisite sync; identifies which user signed in. */
+  identityKey: string | null;
+  /** UI state: current page number. Set by "page" event in reducer. */
+  currentPage: number;
+  /** UI state: user input for page navigation. Set by "page-input" event in reducer. */
+  pageInput: string;
+  /** UI state: last action error message. Set by "ui-error" event in reducer. */
+  error: string | null;
+  /** Card lifecycle and metadata from state machine; includes prerequisites tracking. */
+  baseCardContext: BaseCardContext<Lifecycle>;
+  /** Current app context snapshot; includes card registry and other card states. */
+  appContext: ReturnType<AppContext["getSnapshot"]>;
+  /** State machine dispatch; use for page, page-input, ui-error events. */
+  dispatch: Dispatch<any>;
+  /** Signed-in identity from MSAL; null if prerequisites unmet. Fetched in hook via getAccessPassIdentity. */
+  identity: AccessPassIdentity | null;
+  /** List of users eligible for access pass. Fetched from Graph via listAccessPassUsers query. */
+  users: EntraUser[];
+  /** Loading state for users query. True while usersQuery.isFetching. */
+  usersLoading: boolean;
+  /** User's membership status in privileged group: checking|member|non-member|external|error. Computed from internalQuery + membershipQuery results. */
+  membership: Membership;
+  /** Computed status facts from queries: signedIn, membership, users, policy. Used by resolver to determine lifecycle and issue. */
+  facts: Facts;
+  /** True if user can create access pass: identity ready, users exist, users+policy queries ok. */
+  canSetAccessPass: boolean;
+  /** True while any fact query is in-flight (membership, users, policy). Used to show loading state. */
+  refreshing: boolean;
+  /** Total pages of users at PAGE_SIZE; computed from users.length. */
+  totalPages: number;
+  /** Array of 5 visible page numbers around currentPage; used to render pagination buttons. */
+  visiblePages: number[];
+  /** Privileged group ID from Graph; fetched via getUniqueAccessPassGroupId query. Null until query completes. */
+  privilegedGroupId: string | null;
+  /** @see getIssue from useAccessPassV2.ts */
+  getIssue: (facts: Facts) => Issue | null;
+  /** Trigger manual refresh of all queries (membership, users, policy, group ID). Pass correlation ID for logging. */
+  /** @see refresh function in useAccessPassV2.ts hook return */
+  refresh: (correlationId: string) => void;
+  /** Dispatch page event to router; validates pageInput and updates currentPage. */
+  /** @see goToPage function in useAccessPassV2.ts hook return */
+  goToPage: () => void;
+};
 
-export interface UseAccessPassV2 {
-  baseCardContext: ReturnType<typeof getBaseCardContext>;
-  privateContext: PrivateContext & {
-    baseCardContext: UseAccessPassV2["baseCardContext"];
-    appContext: ReturnType<AppContext["getSnapshot"]>;
-    dispatch: Dispatch<Event>;
-    identity: AccessPassIdentity | null;
-    users: EntraUser[];
-    usersLoading: boolean;
-    membership: Membership;
-    facts: Facts;
-    issue: Issue | null;
-    canSetAccessPass: boolean;
-    refreshing: boolean;
-    totalPages: number;
-    visiblePages: number[];
-    refresh: (correlationId: string) => void;
-    goToPage: () => void;
-  };
-}
+// ─── Hooks and components (see useAccessPassV2.ts for public API) ────────────────
 
 export type UseSetAccessPassProps = {
   appStore: AppContext;
@@ -130,6 +148,7 @@ export type UseSetAccessPassProps = {
   enabled: boolean;
 };
 
-export type SetAccessPassProps = UseSetAccessPassProps & UseAccessPassV2 & {
+export type SetAccessPassProps = UseSetAccessPassProps & {
+  privateContext: UseAccessPassV2;
   visible: boolean;
 };

@@ -25,7 +25,7 @@ export async function isSignedInUserInternalMember(account: AzureAccount, overri
 }
 
 
-async function getUniqueAccessPassGroupId(token: string, groupName: string, signal?: AbortSignal): Promise<string> {
+export async function getUniqueAccessPassGroupId(token: string, groupName: string, signal?: AbortSignal): Promise<string> {
   const filter = `displayName eq '${groupName.replace(/'/g, "''")}'`;
   const groups: { value?: { id: string }[]; "@odata.nextLink"?: string } =
     await gFetch(token, GRAPH, `/groups?$filter=${encodeURIComponent(filter)}&$select=id&$top=2`, { signal });

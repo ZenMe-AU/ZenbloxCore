@@ -11,6 +11,7 @@ import { Box, Typography } from "@mui/material";
 import { useColorScheme } from "@mui/material/styles";
 import type { AppContext } from "../../appContext";
 import type { BaseCardContext, StateGraph } from "../basecardlifecycle";
+import { serializeContext } from "./serializeContext";
 import CollapsiblePanel from "../CollapsiblePanel/CollapsiblePanel";
 import StateDiagram, { type StateDiagramLayout } from "../StateDiagram/StateDiagram";
 
@@ -58,28 +59,11 @@ function DependencyDiagramPanel<StateId extends string>({ baseCardContext, appCo
   );
 }
 
-function serializeContext(value: object): { value: object } | { error: string } {
-  try {
-    const json = JSON.stringify(value, (key, entry: unknown) => {
-      if (/(?:token|secret|password|credential|authorization|access.?pass.?value|temporary.?access.?pass)/i.test(key)) {
-        return "[REDACTED]";
-      }
-      return entry;
-    });
-    return { value: JSON.parse(json) as object };
-  } catch {
-    console.error("Card info context serialization failed.");
-    return { error: "This context cannot be displayed." };
-  }
-}
-
 function ContextsPanel<StateId extends string>({ baseCardContext, appContext, privateContext }: Props<StateId>) {
   const { mode, systemMode } = useColorScheme();
-  const privateData = privateContext && Object.fromEntries(
-    Object.entries(privateContext).filter(([key]) => key !== "appContext" && key !== "baseCardContext" && key !== "dispatch"),
-  );
+  const hookContextJson = baseCardContext.getHookContextJson?.();
   const contexts = [
-    { name: "privateContext", value: privateData },
+    { name: "hookContext", value: hookContextJson },
     { name: "baseCardContext", value: baseCardContext },
     { name: "appContext", value: appContext },
   ];

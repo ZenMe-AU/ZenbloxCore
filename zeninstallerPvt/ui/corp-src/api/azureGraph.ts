@@ -30,9 +30,9 @@ import type { AzureAccount, AzureTenant } from "../types";
  * MSA_NEEDS_TENANT for personal accounts before a tenant is chosen — callers fall back to
  * the tenant IDs the account already exposes (AzureAccount.tenantProfiles).
  */
-export async function listTenants(account: AzureAccount, overrideTenantId?: string): Promise<AzureTenant[]> {
+export async function listTenants(account: AzureAccount, overrideTenantId?: string, correlationId?: string): Promise<AzureTenant[]> {
   const token = await getToken(account, ARM_SCOPES, overrideTenantId);
-  const data = await gFetch(token, ARM, "/tenants?api-version=2022-12-01");
+  const data = await gFetch(token, ARM, "/tenants?api-version=2022-12-01", undefined, correlationId);
   return (data.value ?? []).map((t: { tenantId: string; displayName?: string; defaultDomain?: string }) => ({
     tenantId: t.tenantId,
     displayName: t.displayName || t.defaultDomain || t.tenantId,

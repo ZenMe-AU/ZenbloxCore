@@ -6,7 +6,7 @@
 import { useEffect, useReducer, type Dispatch } from "react";
 import type { AppContext } from "../../appContext";
 import { useCardAppContext } from "../../components/useBaseCard";
-import { getBaseCardContext, initialState, reducer, type Event } from "./stateMachine";
+import { cardId, getBaseCardContext, initialState, reducer, type Event } from "./stateMachine";
 
 export interface UseProtoCard {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
@@ -31,12 +31,12 @@ export function useProtoCard(appCtx: AppContext): UseProtoCard {
   }, [state.lifecycle, state.baseCardContext.prerequisiteIds, state.baseCardContext.unmetCardPrerequisites]);
   const baseCardContext = getBaseCardContext(state);
   useEffect(() => {
-    appCtx.update("proto_card", {
+    appCtx.update(cardId, {
       title: baseCardContext.title,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
     });
-  }, [appCtx, baseCardContext.title, baseCardContext.lifecycle, state.lifecycle]);
+  }, [appCtx, cardId, baseCardContext.title, baseCardContext.lifecycle, state.lifecycle]);
   return {
     baseCardContext,
     privateContext: { ...state.privateContext, baseCardContext, appContext, dispatch },

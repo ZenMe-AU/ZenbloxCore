@@ -5,6 +5,8 @@
 
 import { useEffect, useReducer } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { getArmResource, resourceGroupScope, storageAccountScope } from "../../api/azureArm";
+import { ARM_SCOPES } from "../../config/azureConfig";
 import type { AppContext } from "../../appContext";
 import type { AzureTokenGetter } from "../../auth/msal";
 import { useCardAppContext } from "../../components/useBaseCard";
@@ -37,6 +39,15 @@ export interface UsePawImageV2 {
     vmSizePickerUrl: string | null; // The portal's size picker for the same subscription and region; null until both are known.
     latestImageVersion: string | null; // The version the last build published; null before the first one.
     packageAccountName: string | null; // The storage account the build uploads its packages to; null until it is worked out.
+    galleryLocationCheck: {
+      status: "not-checked" | "checking" | "not-deployed" | "compliant" | "mismatch" | "error";
+      configuredLocation: string;
+      actualLocation: string | null;
+      resourceGroupName: string;
+      resourceGroupId: string | null;
+      error: string | null;
+      refresh: () => Promise<void>;
+    };
   };
 }
 
@@ -84,6 +95,46 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
     staleTime: Infinity,
     queryFn: () => packageStorageAccountName(subscriptionId, galleryGroup),
   });
+  const configuredLocation = values.TF_VAR_PAW_LOCATION ?? "";
+  const galleryLocationCheckEnabled = !!azureAccount && !variables.loading && !!subscriptionId && !!galleryGroup && !!configuredLocation;
+  const galleryLocationQuery = useQuery({
+    queryKey: ["paw_image_v2", "gallery_location", azureAccount?.homeAccountId, tenantId, subscriptionId, galleryGroup, configuredLocation, packageAccountQuery.data],
+    enabled: galleryLocationCheckEnabled && !!packageAccountQuery.data,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      const token = await getAzureToken(ARM_SCOPES);
+      const [resourceGroup, packageAccount] = await Promise.all([
+        getArmResource(token, `${resourceGroupScope(subscriptionId, galleryGroup)}?api-version=2021-04-01`),
+        getArmResource(token, `${storageAccountScope(subscriptionId, galleryGroup, packageAccountQuery.data!)}?api-version=2023-01-01`),
+      ]);
+      const normalizeLocation = (value: string | undefined) => (value ?? "").replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+      const expectedLocation = normalizeLocation(configuredLocation);
+      const resourceGroupMismatch = !!resourceGroup && normalizeLocation(resourceGroup.location) !== expectedLocation;
+      const packageAccountMismatch = !!packageAccount && normalizeLocation(packageAccount.location) !== expectedLocation;
+      const actualLocation = resourceGroupMismatch
+        ? resourceGroup.location ?? null
+        : packageAccountMismatch
+          ? packageAccount.location ?? null
+          : resourceGroup?.location ?? packageAccount?.location ?? null;
+      return {
+        resourceGroupExists: !!resourceGroup,
+        mismatch: resourceGroupMismatch || packageAccountMismatch,
+        actualLocation,
+      };
+    },
+  });
+  const galleryLocationCheckStatus = !galleryLocationCheckEnabled
+    ? "not-checked"
+    : packageAccountQuery.isLoading || galleryLocationQuery.isFetching
+      ? "checking"
+      : packageAccountQuery.isError || galleryLocationQuery.isError
+        ? "error"
+        : !galleryLocationQuery.data?.resourceGroupExists
+          ? "not-deployed"
+          : galleryLocationQuery.data.mismatch
+            ? "mismatch"
+            : "compliant";
   const imageName = values.TF_VAR_IMAGE_NAME ?? "";
   // Looked up again after each build.
   const latestVersionQuery = useQuery({
@@ -101,8 +152,13 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
   const builtResources = [...PRIVAVD_IMAGE_RESOURCES, galleryImageVersion(latestVersionQuery.data ?? null), ...(packageAccountQuery.data ? [packageStorageAccount(packageAccountQuery.data)] : [])];
   const deployment = usePrivAvdDone(lastDeploy, builtResources, variables.loading ? null : values, getAzureToken);
   const missingSettings = unsavedSettingKeys(PRIVAVD_IMAGE_RESOURCES, values);
-  const lifecycle = deriveLifecycle(unmet, deployment.status === "loading" || variables.loading || access.status === "checking",
-    deployment.deploying, variables.error, deployment.error, deployment.done, missingSettings);
+  const lifecycle = deriveLifecycle(unmet, deployment.status === "loading" || variables.loading || access.status === "checking"
+    || galleryLocationCheckStatus === "checking",
+    deployment.deploying, variables.error, deployment.error
+    ?? (galleryLocationCheckStatus === "error"
+      ? galleryLocationQuery.error?.message ?? packageAccountQuery.error?.message ?? "Could not check the PAW gallery location."
+      : null),
+    deployment.done, missingSettings);
   const unmetChanged = state.baseCardContext.unmetCardPrerequisites.length !== unmet.length
     || state.baseCardContext.unmetCardPrerequisites.some((id, index) => id !== unmet[index]);
   if (state.lifecycle !== lifecycle || unmetChanged) dispatch({ type: "sync", lifecycle, unmetCardPrerequisites: unmet });
@@ -114,7 +170,9 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
       : lifecycle === "action"
         ? "Building image..."
         : lifecycle === "error"
-          ? variables.error ? "Couldn't load GitHub variables" : deployment.error ?? "Image build failed"
+          ? variables.error ? "Couldn't load GitHub variables"
+            : galleryLocationCheckStatus === "error" ? `Couldn't check the PAW gallery location: ${galleryLocationQuery.error?.message ?? packageAccountQuery.error?.message ?? "unknown error"}`
+              : deployment.error ?? "Image build failed"
           : lifecycle === "configure"
             ? `Set ${missingSettings.join(", ")}`
             : deployment.summary;
@@ -130,10 +188,20 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
   }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle, galleryGroup, imageName]);
 
   // Deploy is offered only where the graph lets the card move to action, once its Azure access check passed.
-  const deployAllowed = canTransition(state, "action") && access.status === "ready";
+  const deployAllowed = canTransition(state, "action") && access.status === "ready"
+    && galleryLocationCheckStatus !== "checking" && galleryLocationCheckStatus !== "mismatch" && galleryLocationCheckStatus !== "error";
   return { baseCardContext, privateContext: { baseCardContext, appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken,
     vmSizes: vmSizesQuery.data ?? [], vmSizesLoading: vmSizesQuery.isLoading, vmSizesError: vmSizesQuery.error?.message ?? null,
     vmSizePickerUrl: subscriptionId && location ? getAzureVmSizePickerUrl(tenantId, subscriptionId, location, values.TF_VAR_BUILD_VM_SIZE ?? "") : null,
     latestImageVersion: latestVersionQuery.data ?? null,
-    packageAccountName: packageAccountQuery.data ?? null } };
+    packageAccountName: packageAccountQuery.data ?? null,
+    galleryLocationCheck: {
+      status: galleryLocationCheckStatus,
+      configuredLocation,
+      actualLocation: galleryLocationQuery.data?.actualLocation ?? null,
+      resourceGroupName: galleryGroup,
+      resourceGroupId: galleryLocationCheckEnabled ? resourceGroupScope(subscriptionId, galleryGroup) : null,
+      error: galleryLocationQuery.error?.message ?? packageAccountQuery.error?.message ?? null,
+      refresh: async () => { await galleryLocationQuery.refetch(); },
+    } } };
 }

@@ -152,13 +152,20 @@ export async function deployZipToFunctionApp(
 // ── Shared helpers ─────────────────────────────────────────────────────────────
 
 // ArmResource and armGet can move to azureArmHelper.ts later.
-type ArmResource = {
+export type ArmResource = {
   id?: string;
+  location?: string;
+  tags?: Record<string, string>;
   identity?: { principalId?: string };
   properties?: {
     provisioningState?: string;
     nameServers?: string[];
     TXTRecords?: { value: string[] }[];
+    description?: string;
+    osType?: string;
+    hyperVGeneration?: string;
+    features?: { name?: string; value?: string }[];
+    identifier?: { publisher?: string; offer?: string; sku?: string };
   };
 };
 
@@ -170,6 +177,10 @@ async function armGet(token: string, path: string): Promise<ArmResource | null> 
     if (err instanceof Error && err.message.startsWith("404")) return null;
     throw err;
   }
+}
+
+export async function getArmResource(token: string, path: string): Promise<ArmResource | null> {
+  return armGet(token, path);
 }
 
 // Polls fetchState until it returns "Succeeded". Throws on "Failed"/"Canceled" or timeout.
@@ -444,7 +455,7 @@ export async function findResourceGroupOf(token: string, subscriptionId: string,
 
 // Whether ARM has anything at this path; a 404 means no.
 export async function armExists(token: string, path: string): Promise<boolean> {
-  return !!await armGet(token, path);
+  return !!await getArmResource(token, path);
 }
 
 export function formatAzureAccessError(error: unknown): string {

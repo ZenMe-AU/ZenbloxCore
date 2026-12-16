@@ -8,8 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, type AppContext } from "../../../appContext";
-import { STORAGE_KEY, useAccessPassV2 } from "../useAccessPassV2";
-import type { UseAccessPassV2 } from "../types";
+import { STORAGE_KEY, useAccessPassV2, type UseAccessPassV2 } from "../useAccessPassV2";
 import { useSetAccessPass } from "../useSetAccessPass";
 import { cardAccess } from "../config";
 

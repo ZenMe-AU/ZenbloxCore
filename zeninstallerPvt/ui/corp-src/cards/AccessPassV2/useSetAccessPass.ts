@@ -93,8 +93,10 @@ export function useSetAccessPass({ appStore, identity, user, enabled }: UseSetAc
       const message = error instanceof Error ? error.message : String(error);
       console.error("accessPassV2WorkflowStepFailed", { userId: user.id, stepId, message });
       if (runRef.current === run && getAccessPassIdentity(appStore.getSnapshot())?.key === identity.key) {
+        const azureLogin = appStore.getSnapshot().cards.azure_login_v2;
+        const title = azureLogin?.initialised ? azureLogin.title : "Azure";
         dispatch({ type: "run-failed", error: isConsentError(message)
-          ? "Additional consent is required. Check the required permissions in Azure login 2, then try again." : toTapErrorMessage(error, stepId) });
+          ? `Additional consent is required. Check the required permissions in ${title}, then try again.` : toTapErrorMessage(error, stepId) });
       }
     } finally {
       if (runRef.current === run) runRef.current = null;

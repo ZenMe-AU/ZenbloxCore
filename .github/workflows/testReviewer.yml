@@ -1,4 +1,4 @@
-name: Playwright testReviewer Copilot smoke test
+name: Playwright testReviewer 
 # Reviews Playwright tests for changed installer cards.
 
 on:
@@ -48,3 +48,16 @@ jobs:
             throw 'Cannot determine a comparison commit for a new branch.'
           }
           ./agents/testReviewer.ps1 -BaseRef $env:BASE_REF
+          exit $LASTEXITCODE
+
+      - name: Generate PTR report
+        if: always()
+        shell: pwsh
+        run: ./agents/PTR/report/generateReport.ps1 -NoHost
+
+      - name: Upload PTR report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ptr-report
+          path: agents/PTR/report/report.html

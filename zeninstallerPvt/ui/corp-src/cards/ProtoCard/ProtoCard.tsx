@@ -39,6 +39,8 @@
 
 import { useState, type ReactElement } from "react";
 import { Box, Button, TextField, Typography } from "@mui/material";
+import RefreshIcon from "@mui/icons-material/Refresh";
+import { alpha, useTheme } from "@mui/material/styles";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import type { BaseCardContext, Lifecycle } from "../../components/useBaseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
@@ -46,6 +48,7 @@ import ViewLink from "../../components/ViewLink";
 import { canTransition } from "./stateMachine";
 import type { UseProtoCard } from "./useProtoCard";
 import { useProtoCard } from "./useProtoCard";
+import { borderHoverTint } from "../../config/styles";
 
 const lifecycleNodes: { lifecycle: Lifecycle; label: string; x: number; y: number }[] = [
   { lifecycle: "loading", label: "Loading", x: 100, y: 150 },
@@ -89,6 +92,69 @@ function Intro() {
       </Typography>
     </>
   );
+}
+
+/**
+ * RIBBON BUTTON: Example Refresh Button
+ * ═════════════════════════════════════════════════════════════════
+ * Ribbon buttons are JSX functions that:
+ * - Receive { dispatch, appContext } as props
+ * - Decide their own visibility based on card state
+ * - Handle their own click logic and styling
+ * - Are completely independent and reusable
+ *
+ * This example shows a Refresh button that:
+ * - Only shows when card is in "ready" or "action" lifecycle states
+ * - Resets card to "ready" state on click
+ * - Styled to match the ribbon design (secondary variant)
+ */
+function RefreshButton({ dispatch, appContext }: { dispatch?: any; appContext?: any }) {
+  const theme = useTheme();
+
+  // Decide visibility: only show for certain lifecycle states
+  const shouldShow = appContext?.cards?.proto_ribbon?.currentStatus === "ready"
+    || appContext?.cards?.proto_ribbon?.currentStatus === "action";
+
+  if (!shouldShow) return null;
+
+  return (
+    <Button
+      variant="outlined"
+      size="medium"
+      startIcon={<RefreshIcon />}
+      onClick={() => {
+        dispatch?.({ type: "transition", lifecycle: "ready" });
+      }}
+      sx={{
+        flexShrink: 0,
+        borderColor: "divider",
+        color: "text.secondary",
+        textTransform: "none",
+        "&:hover": {
+          borderColor: "divider",
+          color: "text.primary",
+          background: (theme) => borderHoverTint(theme.palette.divider, theme.vars.palette.background.paper),
+        },
+        "&.Mui-focusVisible, &.Mui-focusVisible:hover": {
+          background: "transparent",
+          boxShadow: "none",
+        },
+      }}
+    >
+      Refresh
+    </Button>
+  );
+}
+
+/**
+ * RIBBON BUTTON: Open External Site
+ * ═════════════════════════════════════════════════════════════════
+ * Ribbon button that opens an external link.
+ * - Always visible
+ * - Styled to match the ribbon design
+ */
+function OpenExternalSiteButton() {
+  return <ViewLink href="http://localhost" label="Open External Site" />;
 }
 
 /**
@@ -336,12 +402,21 @@ function CardContentMain({ baseCardContext, privateContext }: UseProtoCard) {
  */
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const cardHook = useProtoCard(appCtx);
+  const { dispatch } = cardHook.privateContext;
+  const { appContext } = cardHook.privateContext;
+
   return (
     <BaseCard
       baseCardContext={cardHook.baseCardContext}
-      appContext={cardHook.privateContext.appContext} privateContext={cardHook.privateContext}
+      appContext={appContext}
+      privateContext={cardHook.privateContext}
       blockedIntro={<Intro />}
-      action={<ViewLink href="http://localhost" label="Open External Site" />}
+      ribbonButtonsPanel={
+        <>
+          <RefreshButton dispatch={dispatch} appContext={appContext} />
+          <OpenExternalSiteButton />
+        </>
+      }
     >
       <CardContentMain baseCardContext={cardHook.baseCardContext} privateContext={cardHook.privateContext} />
     </BaseCard>
