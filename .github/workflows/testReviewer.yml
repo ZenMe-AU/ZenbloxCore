@@ -3,6 +3,7 @@ name: Playwright testReviewer
 
 on:
   push:
+    branches: Awan-testReviewer
 
 permissions:
   contents: read
