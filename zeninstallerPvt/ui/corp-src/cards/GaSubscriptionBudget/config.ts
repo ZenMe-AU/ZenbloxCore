@@ -5,6 +5,7 @@
 
 import type { GaCardDefinition } from "../../components/baseGithubActions/types";
 import { AZURE_VARIABLE_KEYS, readWrite } from "../../components/baseGithubActions/gaConfig";
+import { APP_SCOPES } from "../../config/azureConfig";
 
 export const GA_SUBSCRIPTION_BUDGET_CARD_ID = "GA_SubscriptionBudget" as const;
 // corpSetup/SubscriptionBudget/run.js reads this GitHub variable.
@@ -24,7 +25,7 @@ export const GA_SUBSCRIPTION_BUDGET_DEFINITION = {
   description: "Sets a spending budget on the Azure subscription and emails the contacts you list when costs approach it.",
   workflowId: "plan.yml",
   deployWorkflowId: "deploy.yml",
-  planAccess: { resourceProviders: ["Microsoft.Consumption"], graphPermissions: [] },
+  planAccess: { resourceProviders: ["Microsoft.Consumption"], graphPermissions: [], appConsent: APP_SCOPES },
   deployAccess: () => ({
     resourceProviders: [],
     appConsent: [],

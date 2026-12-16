@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GaReport } from "../types";
+import type { CardResourceAccessRequest, GaReport } from "../types";
 import type { UseDeploymentPlan } from "../useDeploymentPlan";
 import theme from "../../../theme";
 import { createAppContext, SensitiveToken, type AppContext } from "../../../appContext";
@@ -25,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   plan: {} as Partial<UseDeploymentPlan>,
   planPermissions: { ready: true, missing: [] as string[] | null, error: null as string | null },
   planAccessStatus: "ready",
+  planConsent: [] as string[],
+  planApp: {} as { id?: string; error?: string },
+  accessRequest: vi.fn(),
   providerStatus: "ready",
   unregisteredProviders: [] as string[],
   unregisteredManagementProviders: [] as string[],
@@ -60,25 +63,28 @@ vi.mock("../useDeploymentPlan", () => ({
 
 vi.mock("../../../hooks/util/useAzurePermissions", () => ({
   useAzurePermissions: () => ({ ...mocks.planPermissions, granting: false, grant: vi.fn() }),
-  useServicePrincipalId: () => ({ id: "plan-app-object-id", error: null }),
+  useServicePrincipalId: () => mocks.planApp,
 }));
 
 vi.mock("../../../hooks/util/useAzureCardAccess", () => ({
-  useCardResourceAccess: (_target: unknown, request: { armRoles: readonly { objectId?: string }[] }) => ({
-    status: request.armRoles.some((role) => role.objectId) ? mocks.planAccessStatus : mocks.unregisteredManagementProviders.length ? "warning" : "ready",
-    error: null,
-    failureKind: null,
-    retry: vi.fn(),
-    check: vi.fn(),
-    reportFailure: vi.fn(),
-    missingRoles: null,
-    missingEntra: null,
-    unregisteredProviders: request.armRoles.some((role) => role.objectId) ? [] : mocks.unregisteredManagementProviders,
-    registeringProviders: false,
-    registerProviders: vi.fn(),
-    missingConsent: [],
-    grantConsent: vi.fn(),
-  }),
+  useCardResourceAccess: (_target: unknown, request: CardResourceAccessRequest) => {
+    mocks.accessRequest(request);
+    return {
+      status: request.armRoles.some((role) => role.objectId) ? mocks.planAccessStatus : mocks.unregisteredManagementProviders.length ? "warning" : "ready",
+      error: null,
+      failureKind: null,
+      retry: vi.fn(),
+      check: vi.fn(),
+      reportFailure: vi.fn(),
+      missingRoles: null,
+      missingEntra: null,
+      unregisteredProviders: request.armRoles.some((role) => role.objectId) ? [] : mocks.unregisteredManagementProviders,
+      registeringProviders: false,
+      registerProviders: vi.fn(),
+      missingConsent: isPlanCheck(request) ? mocks.planConsent : [],
+      grantConsent: vi.fn(),
+    };
+  },
 }));
 
 vi.mock("../../../hooks/util/useProviderRegistration", () => ({
@@ -120,6 +126,11 @@ import { GA_CLOUDFRONT_CARD_ID } from "../../../cards/GaCloudFront/config";
 import GaSubscriptionBudget from "../../../cards/GaSubscriptionBudget/GaSubscriptionBudget";
 import { GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_DEFINITION } from "../../../cards/GaSubscriptionBudget/config";
 import { useBaseGithubActionsMachine, type UseBaseGithubActions } from "../useBaseGithubActionsMachine";
+import { APP_SCOPES } from "../../../config/azureConfig";
+
+// Only the plan check asks for the app consent.
+const isPlanCheck = (request: CardResourceAccessRequest) => request.appConsent.includes(APP_SCOPES[0]);
+const lastPlanRequest = () => mocks.accessRequest.mock.calls.map(([request]) => request as CardResourceAccessRequest).filter(isPlanCheck).at(-1);
 
 const account = { id: 1, login: "owner", type: "Organization" as const, htmlUrl: "https://github.example/owner" };
 const githubSession = { token: new SensitiveToken("v2-token"), mode: "direct" as const };
@@ -222,6 +233,8 @@ describe("GA cards", () => {
     mocks.plan = plan();
     mocks.planPermissions = { ready: true, missing: [], error: null };
     mocks.planAccessStatus = "ready";
+    mocks.planConsent = [];
+    mocks.planApp = { id: "plan-app-object-id" };
     mocks.providerStatus = "ready";
     mocks.unregisteredProviders = [];
     mocks.unregisteredManagementProviders = [];
@@ -251,6 +264,7 @@ describe("GA cards", () => {
     expect(Object.keys(onCard.mock.lastCall![0])).toEqual(["baseCardContext", "privateContext"]);
     expect(appCtx.getSnapshot().cards[GA_SUBSCRIPTION_BUDGET_CARD_ID]).toMatchObject({
       permissions: { status: "partial", azure: {
+        tokenScopes: APP_SCOPES,
         planApplicationGraphPermissions: GA_SUBSCRIPTION_BUDGET_DEFINITION.planAccess.graphPermissions,
         resourceAccess: GA_SUBSCRIPTION_BUDGET_DEFINITION.deployAccess(mocks.variables),
       } },
@@ -451,5 +465,28 @@ describe("GA cards", () => {
     const cancelled = await renderCard();
     root = cancelled.root;
     expect(cancelled.container.textContent).toContain("Cancelled");
+  });
+
+  it("checks consent before the plan app is found, without checking any roles", async () => {
+    mocks.planApp = {};
+    root = (await renderCard()).root;
+
+    expect(lastPlanRequest()).toMatchObject({ appConsent: APP_SCOPES, armRoles: [] });
+  });
+
+  it("leaves out the roles whose variables aren't known, instead of checking the signed-in user", async () => {
+    mocks.variables = { ...mocks.variables, TF_STATE_STORAGE_ACCOUNT: "" };
+    root = (await renderCard()).root;
+
+    expect(lastPlanRequest()?.armRoles).toEqual([{ scope: "subscription", objectId: "plan-app-object-id", actions: ["*/read"] }]);
+  });
+
+  it("asks for missing consent instead of showing the failed plan app lookup", async () => {
+    mocks.planConsent = APP_SCOPES;
+    mocks.planApp = { error: "invalid_grant: AADSTS65001" };
+    const card = await renderCard();
+    root = card.root;
+
+    expect(card.container.textContent).not.toContain("AADSTS65001");
   });
 });
