@@ -28,6 +28,33 @@ $resolverEnd = $source.IndexOf('if (-not $componentRelativePath)', $resolverStar
 if ($resolverStart -lt 0 -or $resolverEnd -lt 0) { throw 'Could not locate component discovery.' }
 $resolveComponent = [scriptblock]::Create($source.Substring($resolverStart, $resolverEnd - $resolverStart))
 
+$parserStart = $source.IndexOf('$reviewText = ($reviewOutput | Out-String).Trim()')
+$parserEnd = $source.IndexOf('if ($componentRelativePath) {', $parserStart)
+if ($parserStart -lt 0 -or $parserEnd -lt 0) { throw 'Could not locate review output parsing.' }
+$parseReview = [scriptblock]::Create($source.Substring($parserStart, $parserEnd - $parserStart) + "`n" + '$findings')
+$json = '{"mockFindings":["Example finding"],"integrationFindings":[],"generalFindings":[]}'
+$fence = [string]::new([char]96, 3)
+foreach ($reviewOutput in @(
+    $json
+    "Review commentary`n${fence}json`n$json`n${fence}"
+)) {
+    $findings = & $parseReview
+    if ($findings.mockFindings.Count -ne 1 -or $findings.mockFindings[0] -ne 'Example finding') {
+        throw 'Review parsing must preserve findings.'
+    }
+}
+foreach ($reviewOutput in @(
+    ''
+    "Review commentary`n$json"
+    "${fence}json`n{invalid}`n${fence}"
+    "${fence}json`n$json`n${fence}`n${fence}json`n$json`n${fence}"
+    '{"mockFindings":"bad","integrationFindings":[],"generalFindings":[]}'
+)) {
+    $rejected = $false
+    try { $null = & $parseReview } catch { $rejected = $true }
+    if (-not $rejected) { throw 'Invalid or ambiguous review output must be rejected.' }
+}
+
 $stub = @'
 param([int]$TestExitCode, [string]$LogPath)
 $ErrorActionPreference = 'Stop'
@@ -114,7 +141,7 @@ try {
         if (-not $rejected) { throw "Missing or ambiguous mapping must fail for $($case.Card)." }
         if ($case.Extra) { Remove-Item -LiteralPath (Join-Path $mockDirectory $case.Extra) }
     }
-    Write-Host '2 verification tests and 5 mapping checks passed (no Copilot requests or Playwright runs).'
+    Write-Host '7 parser checks, 2 verification tests, and 5 mapping checks passed (no Copilot requests or Playwright runs).'
 }
 finally {
     if (Test-Path -LiteralPath $mappingRoot) {

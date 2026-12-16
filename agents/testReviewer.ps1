@@ -356,15 +356,38 @@ finally {
 if ($reviewExitCode -ne 0) {
     exit $reviewExitCode
 }
-if ([string]::IsNullOrWhiteSpace(($reviewOutput | Out-String))) {
-    throw 'PTR returned no review output; cannot start test development.'
+
+$reviewText = ($reviewOutput | Out-String).Trim()
+if ([string]::IsNullOrWhiteSpace($reviewText)) {
+    throw 'PTR returned no review output.'
 }
+
 try {
-    $findings = ($reviewOutput | Out-String) | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+    # Parse the full response when PTR returns raw JSON.
+    $findings = ConvertFrom-Json -InputObject $reviewText -AsHashtable -ErrorAction Stop
 }
 catch {
-    throw "PTR did not return valid JSON: $($_.Exception.Message)"
+    # Copilot can include commentary around a fenced JSON response.
+    $jsonFencePattern = '(?im)^[ \t]*```json[ \t]*\r?\n(?<json>[\s\S]*?)^[ \t]*```[ \t]*\r?$'
+    $jsonBlocks = [regex]::Matches($reviewText, $jsonFencePattern)
+
+    if ($jsonBlocks.Count -ne 1) {
+        throw "PTR output was not raw JSON. Expected exactly one fenced JSON block and found $($jsonBlocks.Count)."
+    }
+
+    $jsonText = $jsonBlocks[0].Groups['json'].Value.Trim()
+    if ([string]::IsNullOrWhiteSpace($jsonText)) {
+        throw 'PTR returned an empty fenced JSON block.'
+    }
+
+    try {
+        $findings = ConvertFrom-Json -InputObject $jsonText -AsHashtable -ErrorAction Stop
+    }
+    catch {
+        throw "PTR returned invalid JSON inside its fenced block. $($_.Exception.Message)"
+    }
 }
+
 if ($findings -isnot [System.Collections.IDictionary]) {
     throw 'PTR must return a JSON object containing the findings arrays.'
 }
