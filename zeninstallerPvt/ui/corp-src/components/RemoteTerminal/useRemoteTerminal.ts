@@ -130,6 +130,15 @@ export function useRemoteTerminal(opts: {
     term.options.disableStdin = true;
   };
 
+  // Any failure that ends the session: hang up and delete it, keeping the transcript and the reason on screen.
+  const fail = useCallback((message: string) => {
+    disconnect(0);
+    freezeTerminal();
+    setStatus("error");
+    setError(message);
+    setDeviceCode(null);
+  }, [disconnect]);
+
   /*
    * Full teardown, including the xterm instance. Only for the two cases where this session is
    * genuinely being replaced or thrown away — a new start(), or the card unmounting — since
@@ -212,8 +221,7 @@ export function useRemoteTerminal(opts: {
   const scheduleReconnect = () => {
     if (stoppedRef.current) return;
     if (attemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
-      setStatus("error");
-      setError("Lost the terminal connection. Deploy again to start a new session.");
+      fail("Lost the terminal connection. Deploy again to start a new session.");
       return;
     }
     attemptsRef.current += 1;
@@ -239,9 +247,7 @@ export function useRemoteTerminal(opts: {
 
     const webPubSubUrl = parseWebPubSubUrl(clientUrl);
     if (!webPubSubUrl) {
-      disconnect(0);
-      setStatus("error");
-      setError("The terminal relay returned an invalid connection URL.");
+      fail("The terminal relay returned an invalid connection URL.");
       return;
     }
 
@@ -259,8 +265,7 @@ export function useRemoteTerminal(opts: {
       }
       if (parsed.kind === "ack") {
         if (!parsed.success) {
-          setStatus("error");
-          setError("Could not join the terminal session");
+          fail("Could not join the terminal session");
           return;
         }
         joinedRef.current = true;
@@ -329,15 +334,14 @@ export function useRemoteTerminal(opts: {
     } catch (e) {
       console.error("Failed to start the remote login session:", e);
       if (credsRef.current !== creds || stoppedRef.current) return false;
-      setStatus("error");
-      setError(e instanceof Error ? e.message : "Failed to start the remote login session");
+      fail(e instanceof Error ? e.message : "Failed to start the remote login session");
       return false;
     }
 
     if (credsRef.current !== creds || stoppedRef.current) return false;
     await connectRef.current();
     return true;
-  }, [sendToGroup, stop, teardown]);
+  }, [fail, sendToGroup, stop, teardown]);
 
   useEffect(() => teardown, [teardown]);
 
