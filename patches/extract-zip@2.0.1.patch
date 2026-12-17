@@ -1,0 +1,14 @@
+diff --git a/index.js b/index.js
+--- a/index.js
++++ b/index.js
+@@ -95,6 +95,10 @@ class Extractor {
+     const IFDIR = 16384
+     const IFLNK = 40960
+     const symlink = (mode & IFMT) === IFLNK
++    if (symlink) {
++      throw new Error(`Symlink entry "${entry.fileName}" is not allowed`)
++    }
++
+     let isDir = (mode & IFMT) === IFDIR
+ 
+     // Failsafe, borrowed from jsZip
