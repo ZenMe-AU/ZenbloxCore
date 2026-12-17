@@ -40,7 +40,7 @@ test("Suggests a supported location for the user's country", async ({ page, cont
     return route.fallback();
   });
   await page.reload();
-  await expect(page.locator("#card-title-core_infra_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator("#card-title-core_infra_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   const card = page.locator("#card-avd_gallery_v2");
   await expandCard(card);
   const location = card.locator("#variable-TF_VAR_PAW_LOCATION");
@@ -62,7 +62,7 @@ test("Suggests a supported location for the user's country", async ({ page, cont
 test("An empty location blocks deployment", async ({ page, context }, testInfo) => {
   test.setTimeout(180_000);
   const { dispatches, github, unexpected } = await prepareInstallerCards(page, context, { emptyLocations: true });
-  await expect(page.locator("#card-title-core_infra_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator("#card-title-core_infra_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   const card = page.locator("#card-avd_gallery_v2");
   await expandCard(card);
   await card.getByRole("button", { name: "Prerequisites" }).click();
@@ -82,7 +82,7 @@ test("An empty location blocks deployment", async ({ page, context }, testInfo) 
 async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestInfo) {
   test.setTimeout(180_000);
   const { dispatches, unexpected } = await prepareInstallerCards(page, context);
-  await expect(page.locator("#card-title-core_infra_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator("#card-title-core_infra_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   const card = page.locator("#card-avd_gallery_v2");
   await expandCard(card);
   await expect(card.getByRole("row").filter({ hasText: "Compute gallery" })).toContainText("paw_gallery");
@@ -103,7 +103,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
     await page.reload();
     const reloaded = page.locator("#card-avd_gallery_v2");
     await expandCard(reloaded);
-    await expect(page.locator("#card-title-avd_gallery_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 120_000 });
+    await expect(page.locator("#card-title-avd_gallery_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
     await expect(reloaded.getByText("Last Deploy", { exact: true })).toBeVisible();
     await expect(reloaded.getByRole("button", { name: "Re-deploy", exact: true })).toBeEnabled();
     expect(unexpected).toEqual([]);

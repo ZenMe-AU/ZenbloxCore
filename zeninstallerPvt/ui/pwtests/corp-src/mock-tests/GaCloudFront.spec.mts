@@ -17,7 +17,7 @@ test("Happy path", async ({ page, context }, testInfo) => {
 
 test("Requires the AWS SSO stack before planning", async ({ page, context }, testInfo) => {
   const { card, unexpected, dispatches } = await prepare(page, context, false);
-  await expect(page.locator("#card-title-aws_sso_stack_v2 svg[data-testid='CheckCircleIcon']")).not.toBeVisible();
+  await expect(page.locator("#card-title-aws_sso_stack_v2 .visually-hidden")).not.toHaveText("Complete");
   await expect(card.getByRole("button", { name: /AWS Single Sign-on Stack/ })).toBeVisible();
   await expect(card.getByRole("region", { name: "Plan", exact: true })).toHaveCount(0);
   expect(dispatches).toEqual([]);
@@ -52,7 +52,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
     });
     await expect(card.getByRole("button", { name: /Running\.\.\. 3m/ })).toBeVisible();
     await page.clock.fastForward(150_001);
-    await expect(page.locator("#card-title-stage_GA_CloudFront svg[data-testid='CheckCircleIcon']")).toBeVisible();
+    await expect(page.locator("#card-title-stage_GA_CloudFront .visually-hidden")).toHaveText("Complete");
     await expect(card.getByText("Last Deploy", { exact: true })).toBeVisible();
     expect(unexpected).toEqual([]);
     await expectSnapshot(page, card, testInfo, "end", viewport, { mask: [card.locator(".xterm").locator("../..")] });
@@ -156,9 +156,9 @@ async function prepare(page: Page, context: BrowserContext, awsReady: boolean) {
   });
   await page.reload();
   for (const id of ["repo_v2", "azure_subscription_v2", "azure_app_registration_v2", "core_infra_v2"]) {
-    await expect(page.locator(`#card-title-${id} svg[data-testid='CheckCircleIcon']`)).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator(`#card-title-${id} .visually-hidden`)).toHaveText("Complete", { timeout: 60_000 });
   }
-  if (awsReady) await expect(page.locator("#card-title-aws_sso_stack_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 60_000 });
+  if (awsReady) await expect(page.locator("#card-title-aws_sso_stack_v2 .visually-hidden")).toHaveText("Complete", { timeout: 60_000 });
   const card = page.locator("#card-stage_GA_CloudFront");
   await expandCard(card);
   if (awsReady) {

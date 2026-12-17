@@ -374,7 +374,7 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
       });
     if (method === "GET" && lower.startsWith(`/subscriptions/${mockSubscriptionId.toLowerCase()}/resourcegroups/`))
       return route.fulfill({
-        json: { id: path, location: "australiaeast", identity: { principalId: "mock-function-principal" }, properties: { provisioningState: "Succeeded", TXTRecords: [] } },
+        json: { id: path, identity: { principalId: "mock-function-principal" }, properties: { provisioningState: "Succeeded", TXTRecords: [] } },
       });
     if (method === "POST" && /\/sites\/[^/]+\/config\/appsettings\/list$/i.test(path)) return route.fulfill({ json: { properties: {} } });
     if (method === "POST" && lower.endsWith("/checknameavailability")) return route.fulfill({ json: { nameAvailable: true } });
@@ -409,7 +409,7 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
   url.search = new URLSearchParams({ account: "mock-user", repo, env: "PROD", tenant: mockTenantId, subscription: mockSubscriptionId }).toString();
   await page.goto(url.toString());
   for (const id of ["github_login_v2", "repo_v2", "azure_login_v2", "azure_subscription_v2"]) {
-    await expect(page.locator(`#card-title-${id} svg[data-testid='CheckCircleIcon']`), `${id} must be complete`).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator(`#card-title-${id} .visually-hidden`), `${id} must be complete`).toHaveText("Complete", { timeout: 60_000 });
   }
   return { github, writes, dispatches, unexpected };
 }

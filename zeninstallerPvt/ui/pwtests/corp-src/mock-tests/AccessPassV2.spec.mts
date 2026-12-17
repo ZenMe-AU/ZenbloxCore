@@ -59,7 +59,7 @@ test("Requires photo-ID confirmation before creating a pass", async ({ page, con
 
 test("Keeps access-pass controls locked without Azure login", async ({ page, context }, testInfo) => {
   const { card, viewportName } = await prepare(page, context, testInfo, false, false);
-  await expect(page.locator("#card-title-azure_login_v2 svg[data-testid='RadioButtonUncheckedIcon']")).toBeVisible();
+  await expect(page.locator("#card-azure_login_v2 .visually-hidden")).toHaveText("Ready");
   await expect(card.getByRole("button", { name: "Access Pass", exact: true })).toHaveCount(0);
   await expect(card.getByText(/The following prerequisites are incomplete/i)).toBeVisible();
   await expectSnapshot(page, card, testInfo, "azure-login-required", viewportName);
@@ -76,7 +76,7 @@ test("Keeps the card complete while reset prerequisites fail", async ({ page, co
   for (const target of [user, manager]) {
     await expect(card.getByRole("row").filter({ hasText: target.displayName }).getByRole("button", { name: "Access Pass", exact: true })).toBeDisabled();
   }
-  await expect(card.locator("h3 svg[data-testid='CheckCircleIcon']")).toBeVisible();
+  await expect(card.locator(".visually-hidden").first()).toHaveText("Complete");
   await expect(card.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   expect(writes).toEqual([]);
   expect(unexpectedRequests).toEqual([]);
@@ -127,10 +127,10 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
   await page.goto(url.toString());
   const card = page.locator("#card-access_pass_v2");
   await expandCard(card);
-  const azureLoginTitle = page.locator("#card-title-azure_login_v2");
+  const azureLoginStatus = page.locator("#card-azure_login_v2 .visually-hidden");
   if (authenticated) {
-    await expect(azureLoginTitle.locator("svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 120_000 });
-    await expect(card.locator("h3 svg[data-testid='CheckCircleIcon']")).toBeVisible();
+    await expect(azureLoginStatus).toHaveText("Complete", { timeout: 120_000 });
+    await expect(card.locator(".visually-hidden").first()).toHaveText("Complete");
     const usersToggle = card.getByRole("button", { name: "User accounts", exact: true });
     await expect(usersToggle).toHaveAttribute("aria-expanded", "false");
     await usersToggle.click();
@@ -139,11 +139,11 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
     await expect(userRow).toBeVisible({ timeout: 120_000 });
     if (policyAccess) await expect(userRow.getByRole("button", { name: "Access Pass", exact: true })).toBeEnabled();
     else await expect(userRow.getByRole("button", { name: "Access Pass", exact: true })).toBeDisabled();
-    await expect(card.locator("h3 svg[data-testid='CheckCircleIcon']")).toBeVisible();
+    await expect(card.locator(".visually-hidden").first()).toHaveText("Complete");
     await expect(card.getByRole("button", { name: /Mark Card/ })).toHaveCount(0);
     await expect(card.locator("#access-pass-v2-photo-id-mock-managed-user")).toHaveCount(0);
   } else {
-    await expect(azureLoginTitle.locator("svg[data-testid='RadioButtonUncheckedIcon']")).toBeVisible();
+    await expect(azureLoginStatus).toHaveText("Ready");
   }
   if (snapshotStart) await expectSnapshot(page, card, testInfo, "start", viewportName);
   return { card, viewportName, writes, unexpectedRequests };

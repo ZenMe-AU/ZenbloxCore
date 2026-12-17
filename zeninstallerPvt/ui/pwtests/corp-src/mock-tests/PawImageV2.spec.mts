@@ -16,7 +16,7 @@ test("Happy path", async ({ page, context }, testInfo) => {
 test("An empty image version cannot be saved or deployed", async ({ page, context }, testInfo) => {
   test.setTimeout(180_000);
   const { github, dispatches, unexpected } = await prepareInstallerCards(page, context, { galleryReady: true });
-  await expect(page.locator("#card-title-avd_gallery_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator("#card-title-avd_gallery_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   const card = page.locator("#card-paw_image_v2");
   await expandCard(card);
   await expect(card.getByRole("button", { name: "Deploy", exact: true })).toBeEnabled({ timeout: 60_000 });
@@ -34,7 +34,7 @@ test("An empty image version cannot be saved or deployed", async ({ page, contex
 async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestInfo) {
   test.setTimeout(180_000);
   const { github, dispatches, unexpected } = await prepareInstallerCards(page, context, { galleryReady: true });
-  await expect(page.locator("#card-title-avd_gallery_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator("#card-title-avd_gallery_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   const card = page.locator("#card-paw_image_v2");
   await expandCard(card);
   await card.getByRole("button", { name: "View prerequisites", exact: true }).click();
@@ -56,7 +56,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
     await page.reload();
     const reloaded = page.locator("#card-paw_image_v2");
     await expandCard(reloaded);
-    await expect(page.locator("#card-title-paw_image_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 120_000 });
+    await expect(page.locator("#card-title-paw_image_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
     await expect(reloaded.getByText("Last Deploy", { exact: true })).toBeVisible();
     await expect(reloaded.getByRole("button", { name: "Re-deploy", exact: true })).toBeEnabled();
     expect(unexpected).toEqual([]);
