@@ -15,7 +15,7 @@ $activePtd = $ast.Find({
 if ($activePtd) { throw 'PTD setup, calls, and repair retries must remain commented out.' }
 $workflowStart = $source.IndexOf('# Verification workflow: run the selected spec once, without PTD repairs.')
 if ($workflowStart -lt 0) { throw 'Could not locate the reviewer verification workflow.' }
-foreach ($name in @('Get-HeaderComponentPath', 'Get-CardMockSpec')) {
+foreach ($name in @('Get-BlobHash', 'Get-HeaderComponentPath', 'Get-CardMockSpec', 'Save-Review', 'Update-ReviewManifest')) {
     $definition = $ast.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -141,7 +141,59 @@ try {
         if (-not $rejected) { throw "Missing or ambiguous mapping must fail for $($case.Card)." }
         if ($case.Extra) { Remove-Item -LiteralPath (Join-Path $mockDirectory $case.Extra) }
     }
-    Write-Host '7 parser checks, 2 verification tests, and 5 mapping checks passed (no Copilot requests or Playwright runs).'
+    git init -q $mappingRoot
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create fixture Git repository.' }
+    $utf8 = [System.Text.UTF8Encoding]::new($false)
+    $mockTestDir = $mockDirectory
+    $integrationTestDir = Join-Path $uiRoot 'pwtests\corp-src\integration-tests'
+    $null = New-Item -ItemType Directory -Path $integrationTestDir -Force
+    $manifestPath = Join-Path $mappingRoot 'manifest.jsonl'
+    $component = Join-Path $accessDirectory 'AccessPassV2.tsx'
+    $record = @{
+        component = @{ path = "$accessCard/AccessPassV2.tsx"; gitHash = (Get-BlobHash $component) }
+        mockTest = @{ path = 'zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AccessPassV2.spec.mts'; gitHash = (Get-BlobHash $accessSpec); findings = @('Keep until reviewed') }
+        integrationTest = @{ path = ''; gitHash = ''; findings = @() }
+    }
+    $deleted = @{ component = @{ path = "$accessCard/Deleted.tsx"; gitHash = 'old' } }
+    $general = @{ component = @{ path = 'General'; gitHash = '' } }
+    $lines = @($record, $deleted, $general) | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 20 -Compress }
+    [System.IO.File]::WriteAllLines($manifestPath, [string[]]$lines, $utf8)
+    $null = Update-ReviewManifest
+    $saved = @(Get-Content -LiteralPath $manifestPath | ForEach-Object { ConvertFrom-Json -InputObject $_ -AsHashtable })
+    if ($saved.Count -ne 2 -or $saved[1].component.path -ne 'General' -or $saved[0].stale) {
+        throw 'Missing component cleanup must preserve current and General records.'
+    }
+    [System.IO.File]::WriteAllText($accessSpec, 'changed test')
+    $stale = @(Update-ReviewManifest)
+    $saved = Get-Content -LiteralPath $manifestPath | Select-Object -First 1 | ConvertFrom-Json -AsHashtable
+    if ($stale.Count -ne 1 -or $stale[0] -ne $accessCard -or -not $saved.stale -or $saved.mockTest.findings[0] -ne 'Keep until reviewed') {
+        throw 'A changed test must queue a stale review without losing findings.'
+    }
+    [System.IO.File]::WriteAllText($accessSpec, '// No header required')
+    $null = Update-ReviewManifest
+    $saved = Get-Content -LiteralPath $manifestPath | Select-Object -First 1 | ConvertFrom-Json -AsHashtable
+    if ($saved.Contains('stale')) { throw 'Restoring the reviewed files must clear staleness.' }
+    [System.IO.File]::WriteAllText((Join-Path $integrationTestDir 'AccessPassV2.spec.mts'), 'new counterpart')
+    $stale = @(Update-ReviewManifest)
+    if ($stale.Count -ne 1) { throw 'A new counterpart must make the review stale.' }
+    $record.integrationTest.path = 'zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AccessPassV2.spec.mts'
+    $record.integrationTest.gitHash = Get-BlobHash (Join-Path $integrationTestDir 'AccessPassV2.spec.mts')
+    $record.mockTest.findings = @('New finding')
+    Save-Review $record.component.path (ConvertTo-Json -InputObject $record -Depth 20 -Compress)
+    $stale = @(Update-ReviewManifest)
+    $saved = @(Get-Content -LiteralPath $manifestPath | ForEach-Object { ConvertFrom-Json -InputObject $_ -AsHashtable })
+    $updated = $saved | Where-Object { $_.component.path -eq $record.component.path }
+    if ($stale.Count -ne 0 -or $updated.Contains('stale') -or $updated.mockTest.findings[0] -ne 'New finding') {
+        throw 'A successful review must replace stale findings and clear staleness.'
+    }
+    $invalid = "{invalid}`n"
+    [System.IO.File]::WriteAllText($manifestPath, $invalid, $utf8)
+    $rejected = $false
+    try { $null = Update-ReviewManifest } catch { $rejected = $true }
+    if (-not $rejected -or [System.IO.File]::ReadAllText($manifestPath) -ne $invalid) {
+        throw 'Invalid manifest must fail without modifying it.'
+    }
+    Write-Host 'Reviewer parser, verification, mapping, and manifest maintenance tests passed (no Copilot requests or Playwright runs).'
 }
 finally {
     if (Test-Path -LiteralPath $mappingRoot) {

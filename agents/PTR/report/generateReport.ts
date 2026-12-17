@@ -1,6 +1,6 @@
 // Generates report.html from reviewManifest.jsonl, then hosts the report folder.
 // Usage: npx tsx agents/PTR/report/generateReport.ts [--in <manifest>] [--out <report.html>] [--markdown-out <report.md>] [--no-host]
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, basename, dirname, extname, relative } from 'node:path';
 import { spawn } from 'node:child_process';
 
@@ -21,6 +21,7 @@ interface Record {
   mockTest?: Suite;
   generalfindings?: string[];
   reviewMethod?: string;
+  stale?: boolean;
   coverage?: { evidence?: Evidence[]; comparison?: string; limitations?: string; recommendations?: string[] };
 }
 
@@ -96,6 +97,7 @@ for (const { r, suites, counts, max, name } of items) {
   out.push(`<dt>Git hash</dt><dd>${esc(c.gitHash)}</dd>`);
   out.push(`<dt>Reviewed</dt><dd>${esc(c.reviewTimestamp)}</dd>`);
   out.push(`<dt>Method</dt><dd>${esc(r.reviewMethod)}</dd>`);
+  if (r.stale) out.push('<dt>Status</dt><dd>Stale: reviewed files have changed; re-review required.</dd>');
   out.push('</dl>');
   for (const s of suites) {
     out.push(`<section data-suite="${s.kind}" data-path="${esc(s.path)}" data-git-hash="${esc(s.gitHash)}">`);
@@ -129,7 +131,11 @@ for (const { r, suites, counts, max, name } of items) {
   out.push('</article>');
 }
 out.push('</section>', '');
-writeFileSync(outPath, out.join('\n'), 'utf8');
+const html = out.join('\n');
+const withoutGeneratedTime = (content: string) => content.replace(/(<section id="ptr-report" data-generated=")[^"]*"/, '$1"');
+if (!existsSync(outPath) || withoutGeneratedTime(readFileSync(outPath, 'utf8')) !== withoutGeneratedTime(html)) {
+  writeFileSync(outPath, html, 'utf8');
+}
 
 const findings = items.reduce((n, i) => n + SEVERITIES.reduce((m, s) => m + i.counts[s], 0), 0);
 if (markdownOut) {
@@ -146,6 +152,7 @@ if (markdownOut) {
       `- **Git hash:** ${text(r.component.gitHash)}`,
       `- **Reviewed:** ${text(r.component.reviewTimestamp)}`,
       `- **Method:** ${text(r.reviewMethod)}`, '');
+    if (r.stale) markdown.push('**Stale:** Reviewed files have changed; re-review required.', '');
     for (const suite of suites) {
       markdown.push(`### ${suiteTitle[suite.kind]}`, '');
       if (suite.path) markdown.push(`- **Path:** ${text(suite.path)}`, `- **Git hash:** ${text(suite.gitHash)}`);
