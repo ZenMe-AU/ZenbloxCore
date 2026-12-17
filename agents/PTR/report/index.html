@@ -197,7 +197,7 @@ button, input, select { font: inherit; color: inherit; }
       return {
         path: a.dataset.component, name: a.dataset.name, group: a.dataset.group || 'other',
         gitHash: a.dataset.gitHash, reviewed: a.dataset.reviewed, max: a.dataset.maxSeverity,
-        method: meta.Method || '', counts, total: SEVERITIES.reduce((n, s) => n + counts[s], 0), suites, coverage,
+        method: meta.Method || '', status: meta.Status || '', counts, total: SEVERITIES.reduce((n, s) => n + counts[s], 0), suites, coverage,
       };
     });
     return { items, generated: root.dataset.generated, source: root.dataset.source };
@@ -327,6 +327,7 @@ button, input, select { font: inherit; color: inherit; }
         el('dt', { text: 'Git hash' }), el('dd', {}, copyable(short(it.gitHash), it.gitHash)),
         el('dt', { text: 'Reviewed' }), el('dd', { text: fmtDate(it.reviewed) }),
         el('dt', { text: 'Method' }), el('dd', { class: 'wide', text: it.method }),
+        it.status ? [el('dt', { text: 'Status' }), el('dd', { class: 'wide', text: it.status })] : null,
         it.suites.map((s) => [el('dt', { text: SUITE_SHORT[s.kind] }), suiteRow(s)])));
     const content = el('div', { class: 'content' }, it.suites.map((s) => suiteGroup(s, it)), coverageGroup(it));
     detail.replaceChildren(header, content);
