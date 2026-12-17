@@ -3,7 +3,7 @@ name: Playwright testReviewer
 
 on:
   push:
-    branches: Awan-testReviewer
+    branches: [JakeProtocard, Awan-testReviewer]
 
 permissions:
   contents: write
