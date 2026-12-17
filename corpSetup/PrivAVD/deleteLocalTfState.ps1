@@ -1,7 +1,10 @@
 # This script deletes Terraform State files in the local folder and subfolder, it doesn't touch remote files.
+# It backs them up first with backupLocalTfState.ps1 (outside the repository) and
+# stops if the backup fails. -NoBackup skips that.
 [CmdletBinding()]
 param(
-    [switch]$Force
+    [switch]$Force,
+    [switch]$NoBackup
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,6 +31,11 @@ if (-not $Force) {
         Write-Host "Terraform state deletion cancelled."
         return
     }
+}
+
+if (-not $NoBackup) {
+    $backup = & (Join-Path $PSScriptRoot 'backupLocalTfState.ps1') | Select-Object -Last 1
+    Write-Host "Backup: $backup"
 }
 
 $stateFiles | Remove-Item -Force

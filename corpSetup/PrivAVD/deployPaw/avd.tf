@@ -6,8 +6,8 @@ data "azuread_group" "paw_login" {
 data "azurerm_shared_image_version" "paw" {
   name                = var.IMAGE_VERSION
   image_name          = var.IMAGE_NAME
-  gallery_name        = var.GALLERY_RG
-  resource_group_name = var.GALLERY_RG
+  gallery_name        = var.IMAGE_GALLERY_NAME
+  resource_group_name = var.IMAGE_GALLERY_NAME
 }
 
 resource "azurerm_resource_group" "avd" {
@@ -26,12 +26,17 @@ resource "azurerm_virtual_desktop_host_pool" "pooled" {
   load_balancer_type       = "BreadthFirst"
   start_vm_on_connect      = true
   validate_environment     = false
-  custom_rdp_properties    = "targetisaadjoined:i:1;enablerdsaadauth:i:1;redirectclipboard:i:1;"
-  # Session hosts still reach the broker/gateway through the connection
-  # private endpoint (private_link.tf); clients may also use the public
-  # gateway (windows.app from anywhere). VMs keep zero inbound exposure
-  # (AVD reverse-connect).
-  public_network_access = "Enabled"
+  custom_rdp_properties    = "targetisaadjoined:i:1;enablerdsaadauth:i:1;redirectclipboard:i:${var.CLIPBOARD_MODE == "off" ? 0 : 1};drivestoredirect:s:;usbdevicestoredirect:s:;redirectprinters:i:0;redirectcomports:i:0;"
+  # Redirection is pinned rather than left to Microsoft defaults (COM ports
+  # are ON by default): no local drives, USB devices, printers or COM ports in
+  # the session. Phones/cameras (MTP/PTP, also ON by default) and the clipboard
+  # DIRECTION are enforced on the session host by
+  # scripts/Set-PawRedirectionPolicy.ps1 (CLIPBOARD_MODE).
+  # Session hosts reach the broker/gateway ONLY through the connection
+  # private endpoint (private_link.tf); clients still connect from anywhere
+  # (windows.app). VMs keep zero inbound exposure (AVD reverse-connect).
+  # After changing this on a running host, restart its RDAgentBootLoader.
+  public_network_access = "EnabledForClientsOnly"
   tags                  = var.TAGS
 }
 
@@ -98,15 +103,17 @@ resource "azurerm_virtual_desktop_scaling_plan" "pooled" {
   location            = azurerm_resource_group.avd.location
   resource_group_name = azurerm_resource_group.avd.name
   time_zone           = var.TIMEZONE
-  description         = "Deallocates the PAW session host whenever it has no active sessions."
+  description         = "Deallocates the PAW session host when it has no sessions; Start VM on Connect starts it for a user."
   tags                = var.TAGS
 
   schedule {
-    name                                 = "daily"
-    days_of_week                         = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-    ramp_up_start_time                   = "00:00"
-    ramp_up_load_balancing_algorithm     = "BreadthFirst"
-    ramp_up_minimum_hosts_percent        = 1
+    name                             = "daily"
+    days_of_week                     = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    ramp_up_start_time               = "00:00"
+    ramp_up_load_balancing_algorithm = "BreadthFirst"
+    # 0 = the schedule never starts a host by itself (1 started it every night
+    # at 00:00 for half an hour); Start VM on Connect starts it for a user.
+    ramp_up_minimum_hosts_percent        = 0
     ramp_up_capacity_threshold_percent   = 1
     peak_start_time                      = "00:15"
     peak_load_balancing_algorithm        = "BreadthFirst"

@@ -78,7 +78,7 @@ not imported automatically.
 State is remote, in the storage account from `TF_STATE_*` (see
 `tfBackend.ps1`), so runs from different machines and GitHub runners share it:
 
-- Gallery: blob `privavd-gallery-<TF_VAR_GALLERY_RG>.tfstate`
+- Gallery: blob `privavd-gallery-<TF_VAR_IMAGE_GALLERY_NAME>.tfstate`
 - PAW: blob `privavd-paw.tfstate`, one Terraform workspace per PAW resource
   group (stored as `privavd-paw.tfstateenv:<resource group>`)
 
@@ -89,7 +89,7 @@ each command from its folder and answer `yes` when Terraform asks to copy:
 
 ```powershell
 cd initImageGallery
-terraform init -migrate-state @(& ..\tfBackend.ps1 -Key "privavd-gallery-<TF_VAR_GALLERY_RG>.tfstate")
+terraform init -migrate-state @(& ..\tfBackend.ps1 -Key "privavd-gallery-<TF_VAR_IMAGE_GALLERY_NAME>.tfstate")
 cd ..\deployPaw
 terraform init -migrate-state @(& ..\tfBackend.ps1 -Key privavd-paw.tfstate)
 ```
@@ -104,6 +104,17 @@ generated local administrator password:
 .\deleteLocalTfState.ps1
 ```
 
+This deletes local `terraform.tfstate` and backup files beneath this folder. It
+does not delete Azure or Entra resources. It affects both gallery and PAW local
+state when those files exist, for every PAW workspace at once.
+
+It first copies them with `.\backupLocalTfState.ps1` to
+`<your profile>\ZenbloxTfStateBackups\PrivAVD-<date-time>\` (same folder layout,
+each copy checked by SHA256, `manifest.txt` lists them) and stops if that fails;
+`-NoBackup` skips it. Run `.\backupLocalTfState.ps1` on its own at any time;
+`-Destination <folder>` picks another place, never inside the repository. To
+restore one stack, copy its folder back to the same place here. The backups hold
+secrets: keep them private.
 It does not delete Azure or Entra resources, and it does not touch the remote
 state.
 
@@ -161,9 +172,11 @@ PAW network policy.
 - Image versions are immutable; each build publishes a new version.
 - New PAW deployments are born locked: no default outbound access, an NSG
   egress allow-list of Microsoft service tags, an AVD Private Link connection
-  private endpoint, and a host pool restricted to `EnabledForSessionHostsOnly`.
-  Windows Update still works over the `AzureCloud` tag with Delivery
-  Optimization in HTTP-only mode.
+  private endpoint, and a host pool set to `EnabledForClientsOnly` (session
+  hosts reach AVD only through the private endpoint). Since 2026-12 the
+  allow-list names only what AVD needs (no `AzureCloud`, so no GitHub or other
+  Azure-hosted sites). Windows Update content is not reachable: patch by
+  rebuilding the image (see the restrictions list).
 - Image builds use a Trusted Launch gallery definition; session hosts boot
   with Secure Boot and vTPM enabled.
 - Deallocation is used for cost control and does not mean deletion.
