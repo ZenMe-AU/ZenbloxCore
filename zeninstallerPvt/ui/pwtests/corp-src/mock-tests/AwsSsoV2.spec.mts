@@ -15,7 +15,7 @@ test("Happy path", async ({ page, context }, testInfo) => {
 
 test("An invalid AWS account ID keeps setup disabled", async ({ page, context }, testInfo) => {
   const { unexpected } = await prepareInstallerCards(page, context, { awsAccountId: "123" });
-  await expect(page.locator("#card-title-create_admin_users_v2 .visually-hidden")).toHaveText("Complete", { timeout: 60_000 });
+  await expect(page.locator("#card-title-create_admin_users_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 60_000 });
   const card = page.locator("#card-aws_sso_v2");
   await expandCard(card);
   await expect(card.getByRole("textbox", { name: "AWS_ACCOUNT_ID" })).toHaveValue("123");
@@ -28,7 +28,7 @@ test("An invalid AWS account ID keeps setup disabled", async ({ page, context },
 async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestInfo) {
   test.setTimeout(180_000);
   const { github, writes, unexpected } = await prepareInstallerCards(page, context, { awsAccountId: "" });
-  await expect(page.locator("#card-title-create_admin_users_v2 .visually-hidden")).toHaveText("Complete", { timeout: 60_000 });
+  await expect(page.locator("#card-title-create_admin_users_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 60_000 });
   const card = page.locator("#card-aws_sso_v2");
   await expandCard(card);
   await expect(card.getByRole("textbox", { name: "AWS_ACCOUNT_ID" })).toHaveValue("");
@@ -47,7 +47,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
 
   await test.step("Configure the AWS enterprise app", async () => {
     await card.getByRole("button", { name: "Set up AWS sign-in" }).click();
-    await expect(page.locator("#card-title-aws_sso_v2 .visually-hidden")).toHaveText("Complete", { timeout: 60_000 });
+    await expect(page.locator("#card-title-aws_sso_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 60_000 });
     await expect(card.getByText("Send the AWS roles in the SAML sign-in", { exact: true })).toBeVisible();
     expect(writes.filter((write) => write.path.endsWith("/appRoleAssignedTo"))).toHaveLength(2);
     const policy = writes.find((write) => write.path.endsWith("/claimsPolicy"));

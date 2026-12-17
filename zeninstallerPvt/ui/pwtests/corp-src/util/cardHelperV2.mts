@@ -8,10 +8,12 @@ import { CORP_URL } from "../../testInit";
 
 export async function expandCard(card: Locator) {
   await expect(card).toBeVisible();
-  const toggle = card.locator('button[aria-label][aria-expanded][aria-controls^="card-content-"]');
+  const toggle = card.locator('h3 button[aria-expanded][aria-controls^="card-content-"]');
   await expect(toggle).toHaveAttribute("aria-expanded", /^(true|false)$/);
-  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(async () => {
+    if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
 }
 
 async function expandV2Card(page: Page, id: string) {
@@ -32,9 +34,9 @@ export async function waitForConfirmedAzureTenantV2(page: Page): Promise<string>
   const result = await page.waitForFunction(
     ({ origin, pathname }) => {
       const url = new URL(window.location.href);
-      const status = document.querySelector("#card-azure_login_v2 .visually-hidden")?.textContent?.trim();
+      const complete = document.querySelector("#card-title-azure_login_v2 svg[data-testid='CheckCircleIcon']");
       const tenant = url.searchParams.get("tenant")?.trim();
-      return url.origin === origin && url.pathname.replace(/\/$/, "") === pathname.replace(/\/$/, "") && status === "Complete" && tenant ? tenant : false;
+      return url.origin === origin && url.pathname.replace(/\/$/, "") === pathname.replace(/\/$/, "") && complete && tenant ? tenant : false;
     },
     { origin: expected.origin, pathname: expected.pathname },
     { timeout: 180_000 }

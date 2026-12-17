@@ -18,12 +18,12 @@ test("A role ARN for another account does not complete the stack", async ({ page
     awsReady: true,
     roleArn: "arn:aws:iam::999999999999:role/zeninstaller-github",
   });
-  await expect(page.locator("#card-title-aws_sso_v2 .visually-hidden")).toHaveText("Complete", { timeout: 60_000 });
+  await expect(page.locator("#card-title-aws_sso_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 60_000 });
   const card = page.locator("#card-aws_sso_stack_v2");
   await expandCard(card);
   await expect(card.getByRole("button", { name: "Regenerate the template" })).toBeVisible({ timeout: 60_000 });
   await expect(card.getByRole("alert", { name: /That is not the GitHubRoleArn output/ })).toBeAttached();
-  await expect(page.locator("#card-title-aws_sso_stack_v2 .visually-hidden")).not.toHaveText("Complete");
+  await expect(page.locator("#card-title-aws_sso_stack_v2 svg[data-testid='CheckCircleIcon']")).not.toBeVisible();
   expect(unexpected).toEqual([]);
   await expectSnapshot(page, card, testInfo, "wrong-account-role", getViewportName(testInfo));
 });
@@ -31,7 +31,7 @@ test("A role ARN for another account does not complete the stack", async ({ page
 async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestInfo) {
   test.setTimeout(180_000);
   const { github, writes, unexpected } = await prepareInstallerCards(page, context, { awsReady: true });
-  await expect(page.locator("#card-title-aws_sso_v2 .visually-hidden")).toHaveText("Complete", { timeout: 60_000 });
+  await expect(page.locator("#card-title-aws_sso_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 60_000 });
   const card = page.locator("#card-aws_sso_stack_v2");
   await expandCard(card);
   await expect(card.getByRole("button", { name: "Regenerate the template" })).toBeVisible({ timeout: 60_000 });
@@ -52,7 +52,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
     await card.getByRole("textbox", { name: "AWS_ROLE_ARN" }).fill(arn);
     await card.getByRole("button", { name: "Save 1 variable" }).click();
     await expect.poll(() => github.variables.AWS_ROLE_ARN).toBe(arn);
-    await expect(page.locator("#card-title-aws_sso_stack_v2 .visually-hidden")).toHaveText("Complete");
+    await expect(page.locator("#card-title-aws_sso_stack_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible();
     expect(writes.some((write) => JSON.stringify(write.body).includes(arn))).toBe(true);
     expect(unexpected).toEqual([]);
     await expectSnapshot(page, card, testInfo, "end", viewport);

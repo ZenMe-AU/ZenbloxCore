@@ -19,7 +19,7 @@ test("Requires the GitHub OAuth client ID before building the frontend", async (
   await page.goto(setup.url);
   const card = page.locator("#card-private_zeninstaller_v2");
   await expandCard(card);
-  await expect(page.locator("#card-title-core_infra_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
+  await expect(page.locator("#card-title-core_infra_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 120_000 });
   const frontend = card.locator("#card-private_zeninstaller_v2_frontend");
   await expect(frontend.getByText(/Set VITE_GITHUB_CLIENT_ID on this environment first/)).toBeVisible();
   await expect(frontend.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
@@ -35,7 +35,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
   await mockConditionalAccessReads(page);
   await page.goto(setup.url);
   for (const id of ["github_login_v2", "repo_v2", "azure_login_v2", "azure_subscription_v2", "azure_app_registration_v2", "core_infra_v2"]) {
-    await expect(page.locator(`#card-title-${id} .visually-hidden`)).toHaveText("Complete", { timeout: 120_000 });
+    await expect(page.locator(`#card-title-${id} svg[data-testid='CheckCircleIcon']`)).toBeVisible({ timeout: 120_000 });
   }
   const card = page.locator("#card-private_zeninstaller_v2");
   await expandCard(card);

@@ -88,7 +88,7 @@ test("Continues from saved prerequisites through app registration", async ({ pag
   const repoName = `mock-app-saved-prerequisites-${viewportName.toLowerCase()}`;
   const prepared = await prepareMockAppRegistrationCard(page, context, repoName);
   const subscription = await expandAzureSubscriptionCardV2(page);
-  await expect(subscription.locator("#card-title-azure_subscription_v2 .visually-hidden")).toHaveText("Complete");
+  await expect(subscription.locator("#card-title-azure_subscription_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible();
   await expect(subscription.getByRole("combobox", { name: "Mock subscription" })).toHaveCount(1, { timeout: 60_000 });
 
   await completeAppRegistrationPrerequisites(page, repoName, "Mock subscription");
@@ -327,7 +327,7 @@ async function runHappyPath({ page, context }: { page: import("@playwright/test"
   const { github, azure, appRegistrationCard } = prepared;
   await expect(appRegistrationCard.getByRole("button", { name: "Create app registration", exact: true })).toBeVisible();
   const azureLoginCard = await expandAzureLoginCard(page);
-  await expect(azureLoginCard.getByRole("combobox", { name: /^Tenant\b/ })).toBeDisabled();
+  await expect(azureLoginCard.getByRole("combobox", { name: /Select your Azure tenant/i })).toBeDisabled();
   await expect(azureLoginCard.getByRole("link", { name: /Show page to get Tenant ID/ })).toHaveCount(0);
 
   await test.step("Create new app registration and grant access", async () => {

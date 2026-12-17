@@ -121,7 +121,7 @@ async function prepare(page: Page, context: BrowserContext, contact: string) {
   });
   await page.reload();
   for (const id of ["repo_v2", "azure_subscription_v2", "azure_app_registration_v2", "core_infra_v2"]) {
-    await expect(page.locator(`#card-title-${id} .visually-hidden`)).toHaveText("Complete", { timeout: 60_000 });
+    await expect(page.locator(`#card-title-${id} svg[data-testid='CheckCircleIcon']`)).toBeVisible({ timeout: 60_000 });
   }
   const card = page.locator("#card-stage_GA_SubscriptionBudget");
   await expandCard(card);

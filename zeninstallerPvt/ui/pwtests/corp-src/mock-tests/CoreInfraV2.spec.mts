@@ -498,7 +498,7 @@ async function prepareCoreInfraCard(
   expect(prepared.github.variables.AZURE_CLIENT_ID).toBeTruthy();
   expect(prepared.github.variables.AZURE_PLAN_CLIENT_ID).toBe(prepared.github.variables.AZURE_CLIENT_ID);
   for (const id of ["github_login_v2", "repo_v2", "azure_login_v2", "azure_subscription_v2", "azure_app_registration_v2"]) {
-    await expect(page.locator(`#card-title-${id} .visually-hidden`), `${id} must be complete`).toHaveText("Complete", { timeout: 60_000 });
+    await expect(page.locator(`#card-title-${id} svg[data-testid='CheckCircleIcon']`), `${id} must be complete`).toBeVisible({ timeout: 60_000 });
   }
   const card = page.locator("#card-core_infra_v2");
   await openCoreInfraCard(card);

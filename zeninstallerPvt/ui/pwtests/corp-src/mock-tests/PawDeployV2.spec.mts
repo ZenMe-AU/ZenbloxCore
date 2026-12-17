@@ -36,7 +36,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
   });
   await test.step("Read the PAW deployment result", async () => {
     await page.clock.runFor(60_001);
-    await expect(page.locator("#card-title-paw_deploy_v2 .visually-hidden")).toHaveText("Complete", { timeout: 60_000 });
+    await expect(page.locator("#card-title-paw_deploy_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 60_000 });
     await expect(card.getByText("Last Deploy", { exact: true })).toBeVisible();
     expect(setup.dispatches).toEqual(["deployPrivAvd.yml"]);
     expect(setup.unexpected).toEqual([]);
@@ -82,7 +82,7 @@ async function prepare(page: Page, context: BrowserContext) {
     "avd_gallery_v2",
     "paw_image_v2",
   ]) {
-    await expect(page.locator(`#card-title-${id} .visually-hidden`)).toHaveText("Complete", { timeout: 120_000 });
+    await expect(page.locator(`#card-title-${id} svg[data-testid='CheckCircleIcon']`)).toBeVisible({ timeout: 120_000 });
   }
   const card = page.locator("#card-paw_deploy_v2");
   await expandCard(card);

@@ -28,7 +28,7 @@ test("An empty tenant list permits manual tenant confirmation", async ({ page },
   await signInMockAzureLoginV2(page, card);
   await expect(card.getByText(/Signed in as/i)).toBeVisible();
   await expect(card.getByText("Loading tenants...", { exact: true })).toBeHidden();
-  const tenantIdInput = card.getByRole("textbox", { name: "Tenant", exact: true });
+  const tenantIdInput = card.getByRole("textbox", { name: /Select your Azure tenant/i });
   await expect(tenantIdInput).toBeVisible();
   const confirmButton = card.getByRole("button", { name: "Confirm tenant" });
   await expect(confirmButton).toBeDisabled();
@@ -41,7 +41,7 @@ test("An empty tenant list permits manual tenant confirmation", async ({ page },
   expect(await confirmedTenant).toBe(mockTenantId);
 });
 
-test("Restores the selected tenant from the URL", async ({ page }, testInfo) => {
+test("Prefills the tenant from the URL without confirming it", async ({ page }, testInfo) => {
   const viewportName = getViewportName(testInfo);
   await installMockAzureLoginV2(page);
   const url = new URL(CORP_URL);
@@ -53,14 +53,11 @@ test("Restores the selected tenant from the URL", async ({ page }, testInfo) => 
   await expect(username).toBeVisible();
   await expect(username).toContainText(/\S/);
   await expect(card.getByRole("combobox", { name: "Tenant" })).toContainText("Mock tenant");
-  const tenantId = await waitForConfirmedAzureTenantV2(page);
-  expect(tenantId).toBe(mockTenantId);
-  await card.getByRole("combobox", { name: "Tenant" }).click();
-  await page.getByRole("option").filter({ hasText: tenantId }).click();
-  expect(await waitForConfirmedAzureTenantV2(page)).toBe(tenantId);
+  await expect(card.locator("h3 svg[data-testid='CheckCircleIcon']")).not.toBeVisible();
+  await expect(card.getByRole("link", { name: "Consent granted (opens in new tab)", exact: true })).toHaveCount(0);
   const subscriptionCard = await expandAzureSubscriptionCardV2(page);
   await expect(subscriptionCard.getByText(/The following prerequisites are incomplete/)).toBeVisible();
-  await expect(subscriptionCard.getByRole("button", { name: "Azure Login (azure_login_v2)", exact: true })).toHaveCount(0);
+  await expect(subscriptionCard.getByRole("button", { name: "Azure Login (azure_login_v2)", exact: true })).toBeVisible();
   await expectSnapshot(page, card, testInfo, "tenant-restored", viewportName);
 });
 
@@ -89,7 +86,7 @@ test("Failed consent checks keep the card and downstream prerequisites incomplet
   await card.getByRole("combobox", { name: "Tenant" }).click();
   await returnFromMockAzureRedirect(page, () => page.getByRole("option", { name: /Mock tenant/ }).click());
   await expect(card.getByText("Couldn't check Azure consent. Check your sign-in and try again.", { exact: true })).toBeVisible();
-  await expect(card.locator(".visually-hidden").first()).not.toHaveText("Complete");
+  await expect(card.locator("h3 svg[data-testid='CheckCircleIcon']")).not.toBeVisible();
   await expect(card.getByText("✓ Consent granted", { exact: true })).toHaveCount(0);
   await expect(card.getByRole("button", { name: "Continue without consent", exact: true })).toHaveCount(0);
   await expect(card.getByRole("button", { name: "Grant consent", exact: true })).toHaveCount(0);
@@ -133,8 +130,8 @@ async function runHappyPath({ page }: { page: import("@playwright/test").Page },
     await expect(card.getByText("mock-user@example.com", { exact: true })).toBeVisible();
     await expect(card.getByText("Loading tenants...", { exact: true })).toBeHidden();
     const tenantSelect = card.getByRole("combobox", { name: "Tenant" });
-    await expect(card.getByRole("combobox", { name: /^Tenant\b/ })).toBeVisible();
-    const tenantHelp = card.getByRole("link", { name: "Find your Tenant ID in Microsoft Entra (opens in new tab)", exact: true });
+    await expect(card.getByRole("combobox", { name: /Select your Azure tenant/i })).toBeVisible();
+    const tenantHelp = card.getByRole("link", { name: "Find your Tenant ID in Microsoft Entra ID (opens in new tab)", exact: true });
     await expect(tenantHelp).toHaveAttribute("href", "https://portal.azure.com/#view/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/~/Overview");
     await expect(tenantHelp).toHaveAttribute("target", "_blank");
     const confirmedTenant = waitForConfirmedAzureTenantV2(page);

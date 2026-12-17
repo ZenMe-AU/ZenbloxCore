@@ -263,14 +263,17 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
         if (redirectError && !stale()) setConsentRequestError(redirectFailed
           ? "The consent request couldn't be completed. Review your access or activate an eligible role in PIM, then try again."
           : "The consent request couldn't be completed. Check your connection and sign-in, then try again.");
-        if (!stale()) dispatch({
-          type: "session-restored",
-          account: acc,
-          prefilledTenantId: prefill ?? PINNED_TENANT_ID ?? "",
-          selectedTenantId: selectedTenant,
-          consentFailed: redirectError && matchesRedirect,
-          consentSkipped: restoredSkip,
-        });
+        if (!stale()) {
+          if (savedTenant || restoredSkip) initialTenantApplied.current = true;
+          dispatch({
+            type: "session-restored",
+            account: acc,
+            prefilledTenantId: prefill ?? PINNED_TENANT_ID ?? "",
+            selectedTenantId: selectedTenant,
+            consentFailed: redirectError && matchesRedirect,
+            consentSkipped: restoredSkip,
+          });
+        }
       } catch {
         console.error("Azure Login: session restoration failed");
         if (!stale()) dispatch({ type: "session-failed" });
@@ -353,6 +356,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   const selectTenant = useCallback(
     (tenantId: string, fromUser = false) => {
       const tid = tenantId.trim();
+      initialTenantApplied.current = true;
       setConsentRequestError(null);
       sessionStorage.removeItem(CONSENT_SKIP_KEY);
       if (fromUser) {
@@ -625,7 +629,10 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       login,
       logout,
       refresh,
-      setManualTenantId: (tenantIdValue) => dispatch({ type: "manual-tenant-changed", tenantId: tenantIdValue }),
+      setManualTenantId: (tenantIdValue) => {
+        initialTenantApplied.current = true;
+        dispatch({ type: "manual-tenant-changed", tenantId: tenantIdValue });
+      },
       selectTenant,
       consent: getConsentState(projectedState),
       consentScopes,

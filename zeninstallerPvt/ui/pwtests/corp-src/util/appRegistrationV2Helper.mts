@@ -9,7 +9,7 @@ import { checkRepoExists, chooseExistingRepo, createNewRepo, waitForMainBranch }
 import { expandAzureLoginCardV2, expandAzureSubscriptionCardV2, expandRepoCardV2, waitForConfirmedAzureTenantV2 } from "./cardHelperV2.mts";
 
 export async function expectCardComplete(page: Page, id: string): Promise<void> {
-  await expect(page.locator(`#card-title-${id} .visually-hidden`), `${id} must be complete`).toHaveText("Complete", { timeout: 120_000 });
+  await expect(page.locator(`#card-title-${id} svg[data-testid='CheckCircleIcon']`), `${id} must be complete`).toBeVisible({ timeout: 120_000 });
 }
 
 export async function completeAppRegistrationPrerequisites(page: Page, repoName: string, subscription: string, options: { requireExistingRepo?: boolean } = {}): Promise<void> {
@@ -33,7 +33,7 @@ export async function completeAppRegistrationPrerequisites(page: Page, repoName:
   const createBranch = repoCard.getByRole("button", { name: "Create New Branch: PROD", exact: true });
   const missingBranch = repoCard.getByRole("status").getByText('No branch found matching environment "PROD".', { exact: true });
   await expect.poll(async () => await missingBranch.isVisible() ||
-    (await page.locator("#card-title-repo_v2 .visually-hidden").textContent())?.trim() === "Complete", {
+    await page.locator("#card-title-repo_v2 svg[data-testid='CheckCircleIcon']").isVisible(), {
     timeout: 60_000,
     message: "PROD branch state did not finish loading",
   }).toBe(true);

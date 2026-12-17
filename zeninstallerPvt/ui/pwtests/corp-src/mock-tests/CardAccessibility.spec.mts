@@ -59,8 +59,9 @@ test.describe("Installer accessibility", () => {
   test("long collapsed summaries do not change card height or accessible name", async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.goto(CORP_URL);
+    await expect(page.getByRole("button", { name: "Next step: Azure Login", exact: true })).toBeVisible();
 
-    const longSummary = "Signed in with " + "a-very-long-account-name ".repeat(8);
+    const longSummary = "Signed in with " + "a-very-long-account-name ".repeat(8).trimEnd();
     const githubCard = page.locator("#card-github_login_v2");
     const summary = githubCard.locator("h3 button span[title]").nth(1);
     await summary.evaluate((element, text) => {
@@ -84,7 +85,7 @@ test.describe("Installer accessibility", () => {
     await expect(page.getByText("0 of 20 tasks complete", { exact: true })).toHaveCount(0);
     const progressHeader = progressLabel.locator("..");
     await expect(progressHeader).toHaveCSS("display", "flex");
-    await expect(progressHeader.getByRole("button", { name: "Next step: GitHub Login 2" })).toBeVisible();
+    await expect(progressHeader.getByRole("button", { name: "Next step: Azure Login", exact: true })).toBeVisible();
     await expect(progressHeader.locator("..")).toHaveCSS("margin-bottom", "8px");
     await expect(page.getByRole("progressbar", { name: "Deployment setup progress" })).toBeVisible();
     const intro = page.locator("#installer-intro");
@@ -94,11 +95,11 @@ test.describe("Installer accessibility", () => {
     await expect(page.locator("#card-core_infra_v2 h3 button")).toHaveAccessibleName(/^Private Zeninstaller environment\b/);
     await expect(page.locator("#card-remote_terminal_infra, #card-private_frontend_infra, #card-create_domain")).toHaveCount(0);
 
-    const nextStep = page.getByRole("button", { name: "Next step: GitHub Login 2" });
+    const nextStep = page.getByRole("button", { name: "Next step: Azure Login", exact: true });
     await expect(nextStep).toBeVisible();
     await nextStep.click();
-    await expect(page.locator("#card-github_login_v2 h3 button")).toHaveAttribute("aria-expanded", "true");
-    await expect(page.locator("#card-github_login_v2 h3 button")).toBeFocused();
+    await expect(page.locator("#card-azure_login_v2 h3 button")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("#card-azure_login_v2 h3 button")).toBeFocused();
   });
 
   test("prerequisite jumps focus the destination and preserve the origin", { tag: "@ux-smoke" }, async ({ page }) => {
@@ -303,7 +304,7 @@ test.describe("Installer accessibility", () => {
     await page.goto(CORP_URL);
     const card = page.locator("#card-dns_verify_v2");
     const toggle = card.locator("h3").getByRole("button");
-    await expect(page.locator("#card-title-dns_verify_v2 .visually-hidden")).toHaveText("Blocked");
+    await expect(page.locator("#card-title-dns_verify_v2 svg[data-testid='BlockIcon']")).toBeVisible();
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(card.getByText(/The following prerequisites are incomplete/)).toBeVisible();

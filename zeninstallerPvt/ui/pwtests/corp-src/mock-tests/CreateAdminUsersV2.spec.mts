@@ -122,8 +122,8 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
   const card = page.locator("#card-create_admin_users_v2");
   await expandCard(card);
   if (authenticated) {
-    await expect(page.locator("#card-azure_login_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
-    await expect(page.locator("#card-azure_subscription_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
+    await expect(page.locator("#card-title-azure_login_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 120_000 });
+    await expect(page.locator("#card-title-azure_subscription_v2 svg[data-testid='CheckCircleIcon']")).toBeVisible({ timeout: 120_000 });
     await expect(card.getByRole("button", { name: "Add user", exact: true })).toBeVisible({ timeout: 120_000 });
   }
   if (snapshotStart) await expectSnapshot(page, card, testInfo, "start", viewportName);
