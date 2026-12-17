@@ -19,7 +19,7 @@ export const GA_CLOUDFRONT_STAGE = {
   cardId: GA_CLOUDFRONT_CARD_ID,
   prerequisiteIds: ["repo_v2", "core_infra_v2", "azure_subscription_v2", "azure_app_registration_v2", "aws_sso_stack_v2"],
   dir: "CloudFront",
-  label: "GA AWS CloudFront distribution",
+  label: "AWS CloudFront GA",
   description: "Builds and hosts the corporate login app in S3, then serves it through CloudFront with DNS and HTTPS. Lambda@Edge functions protect requests using Entra sign-in.",
   workflowId: "plan.yml",
   deployWorkflowId: "deploy.yml",

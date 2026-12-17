@@ -3,12 +3,12 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getAzureAccessFailureKind, type AzureAccessFailureKind } from "../../logic/azureAccessFailure";
 import { formatAzureAccessError } from "../../api/azureArm";
 import { ensureEntraActions } from "../../api/azureGraph";
-import { ensureScopeConsent } from "../../auth/msal";
+import { ensureScopeConsent, hasScopeConsent } from "../../auth/msal";
 import { scopeResource } from "../../logic/consent";
 import { MissingAccessError } from "../../logic/azureAccess";
 import { ROLE_READ_SCOPES } from "../../config/azureConfig";
@@ -25,12 +25,17 @@ function formatGraphAccessError(error: unknown): string {
 
 function formatMissingEntraRolesError(error: MissingAccessError): string {
   console.error("[Missing Entra Roles Access Error]", error);
+  if (error.permissions.some((permission) => ROLE_READ_SCOPES.includes(permission))) {
+    return "Microsoft Entra roles couldn't be checked because the installer is missing admin consent for RoleManagement.Read.Directory. Ask your tenant administrator to grant this permission to the installer app, then recheck. This does not mean your Entra role is missing.";
+  }
   
-  const permissionsList = error.permissions?.length
-    ? `Required permissions:\n${error.permissions.map((p) => `• ${p}`).join("\n")}`
-    : "Required permissions are unavailable.";
-  
-  return `Your Microsoft Entra role doesn't have the required permissions to perform this action.\n\n${permissionsList}\n\nContact your tenant administrator to request or activate the necessary role, then recheck.`;
+  const need = error.role
+    ? `To continue, you need the ${error.role} role or the following equivalent permissions in Microsoft Entra:`
+    : "To continue, you need the following permissions in Microsoft Entra:";
+  const ask = error.role
+    ? "Ask an administrator to assign it to you, or activate it in PIM if you're eligible, then click Recheck Entra roles."
+    : "Ask an administrator to assign you a role that has them, or activate one in PIM if you're eligible, then click Recheck Entra roles.";
+  return [need, error.permissions.map((permission) => `• ${permission}`).join("\n"), ask].join("\n\n");
 }
 
 export function formatCardResourceAccessError(error: unknown): string {
@@ -73,10 +78,12 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
   // All four kinds run to the end so every gap shows at once; only a check that can't run throws.
   const findGaps = useCallback(async (account: NonNullable<AzureTarget["azureAccount"]>, subscription: string, tenant?: string): Promise<Gaps> => {
     const request = JSON.parse(requestKey) as CardResourceAccessRequest;
+    // Unreadable roles are a consent gap.
+    const rolesReadable = !request.entraRoles.length || await hasScopeConsent(account, ROLE_READ_SCOPES, tenant);
     // Azure and Entra are asked at once.
     const [found, missingEntra] = await Promise.all([
       ensureCardResourceAccess(account, subscription, request, tenant),
-      request.entraRoles.length
+      request.entraRoles.length && rolesReadable
         ? ensureEntraActions(account, request.entraRoles, tenant).then(() => null, (err: unknown) => {
           if (err instanceof MissingAccessError) return formatMissingEntraRolesError(err);
           throw err;
@@ -85,7 +92,7 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
     ]);
     return {
       missingRoles: found?.missingRoles ?? null, missingEntra, unregisteredProviders: found?.unregisteredProviders ?? [],
-      missingConsent: found?.missingConsent ?? [], needsElevation: found?.needsElevation ?? false,
+      missingConsent: [...found?.missingConsent ?? [], ...(rolesReadable ? [] : ROLE_READ_SCOPES)], needsElevation: found?.needsElevation ?? false,
     };
   }, [requestKey]);
 
@@ -170,17 +177,12 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
     const scopes = missingConsent.filter((scope) => scopeResource(scope) === scopeResource(missingConsent[0]));
     void ensureScopeConsent(azureAccount, scopes, tenantId).then((redirecting) => redirecting || rerun(), reportFailure);
   };
-  // Recheck is a click, so it may redirect to grant the Entra role read scope; the automatic check stays silent.
-  const retry = () => {
-    if (!request.entraRoles.length || !azureAccount) return rerun();
-    void ensureScopeConsent(azureAccount, ROLE_READ_SCOPES, tenantId).then((redirecting) => redirecting || rerun(), reportFailure);
-  };
   const warning = current ? gapsMessage(current) : "";
   return {
     ...access,
     // A gap is a warning: the card stays blocked until it's fixed, but nothing failed. A check that couldn't run is an error.
     ...(currentFailure ? { status: "error" as const, error: currentFailure } : warning ? { status: "warning" as const, error: warning } : {}),
-    retry,
+    retry: rerun,
     check,
     reportFailure,
     missingRoles,
@@ -198,3 +200,13 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
 }
 
 export type CardResourceAccessV2 = ReturnType<typeof useCardResourceAccessV2>;
+
+// Only the turn to passing retries, else it loops.
+export function useRetryWhenAccessPasses(accessStatus: string, failed: boolean, retry: () => void) {
+  const passed = accessStatus === "ready";
+  const wasPassed = useRef(passed);
+  useEffect(() => {
+    if (passed && !wasPassed.current && failed) retry();
+    wasPassed.current = passed;
+  }, [passed, failed, retry]);
+}

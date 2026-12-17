@@ -33,6 +33,10 @@ function GithubLoginAction({ login }: { login?: string }) {
   return <ViewLink href={login ? getGithubUserUrl(login) : GITHUB_LOGIN_URL} label={login ? "Open GitHub profile" : "Open GitHub sign-in"} />;
 }
 
+function GithubProfileButton({ privateContext }: { privateContext: UseGithubLoginV2['privateContext'] }) {
+  return <GithubLoginAction login={privateContext.account?.login} />;
+}
+
 export function CardContentMain({ privateContext }: UseGithubLoginV2) {
   const {
     loggingIn: authLoading,
@@ -127,7 +131,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
             >
               <Typography color="text.secondary">
                 Enter your email to open GitHub signup in a new tab with it prefilled. Complete the remaining signup steps on GitHub, then return and connect
-                using Backend or Direct (PAT).
+                using Direct (PAT).
               </Typography>
               <TextField
                 label="Email address"
@@ -258,15 +262,19 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
   );
 }
 
+function GithubSignupButton() {
+  return <ViewLink href={GITHUB_SIGNUP_URL} label="Sign up" />;
+}
+
 const CardEntrypoint = ({ appCtx }: CardEntrypointProps): ReactElement => {
   const card = useGithubLoginV2(appCtx);
   const { baseCardContext, privateContext } = card;
   return (
     <BaseCard
       baseCardContext={baseCardContext}
-      appContext={privateContext.appContext}
+      appContext={privateContext.appContext} privateContext={privateContext}
       blockedIntro={<Intro />}
-      action={<GithubLoginAction login={privateContext.account?.login} />}
+      ribbonButtonsPanel={<GithubProfileButton privateContext={privateContext} />}
     >
       <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />
     </BaseCard>

@@ -15,6 +15,7 @@ import type {
 import type { GithubAccount, GithubEnvironment, GithubRepositoryOption } from "./types";
 
 export const cardId = "repo_v2" as const;
+export const cardTitle = "Repository & environment" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -32,7 +33,7 @@ export const githubLoginCardId = "github_login_v2" satisfies BaseCardContext["ca
 
 export const initialCardContext = {
   cardId,
-  title: "Repository & environment 2",
+  title: cardTitle,
   prerequisiteIds: [githubLoginCardId],
 } satisfies Omit<BaseCardContext<Lifecycle>, "lifecycle">;
 

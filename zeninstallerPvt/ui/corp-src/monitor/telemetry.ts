@@ -27,6 +27,7 @@ export const logPageView = (name: string, properties?: Record<string, unknown>) 
 
 export const logEvent = (eventName: string, properties?: Record<string, unknown>) => {
   const actionType = "click";
+  const actionDescription = "";
   const parentId = "UnknownParent";
   const pageName = document.title || window.location.pathname;
   const appInsights = getAppInsights();
@@ -41,6 +42,7 @@ export const logEvent = (eventName: string, properties?: Record<string, unknown>
       pageName,
       parentId,
       actionType,
+      actionDescription,
       user_Id: userId,
       session_Id: sessionId,
       operation_Id: operationId,

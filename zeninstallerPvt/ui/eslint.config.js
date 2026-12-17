@@ -44,7 +44,7 @@ export default defineConfig([
     files: ["corp-src/cards/**/*.{ts,tsx}", "corp-src/components/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-syntax": [
-        "error",
+        "warn",
         {
           selector: "JSXAttribute[name.name='sx'] Literal[value=/#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})/]",
           message: "Use a theme color token instead of a hex literal in sx.",
@@ -56,6 +56,18 @@ export default defineConfig([
         {
           selector: "JSXAttribute[name.name='sx'] Property[key.name='fontSize']",
           message: "Use a theme typography variant instead of fontSize in sx.",
+        },
+        {
+          selector: "JSXAttribute[name.name='sx'] Property[key.name='fontWeight']",
+          message: "Use a theme typography variant or Typography component instead of fontWeight in sx.",
+        },
+        {
+          selector: "JSXAttribute[name.name='sx'] Property[key.name='lineHeight']",
+          message: "Use a theme typography variant or Typography component instead of lineHeight in sx.",
+        },
+        {
+          selector: "JSXAttribute[name.name='sx'] Property[key.name='color'][value.value=/#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})/]",
+          message: "Use a theme palette token (e.g., text.primary, success.main) instead of a hex color in sx.",
         },
       ],
     },

@@ -37,7 +37,7 @@ test("An empty tenant list permits manual tenant confirmation", async ({ page },
   await expectSnapshot(page, card, testInfo, "manual-tenant-ready", viewportName);
   const confirmedTenant = waitForConfirmedAzureTenantV2(page);
   expect(await Promise.race([confirmedTenant.then(() => false), page.waitForTimeout(300).then(() => true)])).toBe(true);
-  await confirmButton.click();
+  await returnFromMockAzureRedirect(page, () => confirmButton.click());
   expect(await confirmedTenant).toBe(mockTenantId);
 });
 
@@ -60,7 +60,7 @@ test("Restores the selected tenant from the URL", async ({ page }, testInfo) => 
   expect(await waitForConfirmedAzureTenantV2(page)).toBe(tenantId);
   const subscriptionCard = await expandAzureSubscriptionCardV2(page);
   await expect(subscriptionCard.getByText(/The following prerequisites are incomplete/)).toBeVisible();
-  await expect(subscriptionCard.getByRole("button", { name: "Azure login 2 (azure_login_v2)", exact: true })).toHaveCount(0);
+  await expect(subscriptionCard.getByRole("button", { name: "Azure Login (azure_login_v2)", exact: true })).toHaveCount(0);
   await expectSnapshot(page, card, testInfo, "tenant-restored", viewportName);
 });
 
@@ -79,6 +79,39 @@ test("Signs out current user", async ({ page }, testInfo) => {
   await expandAzureLoginCard(page);
   await expect(card.getByText(/Signed in as/i)).toHaveCount(0);
   await expect(card.getByRole("button", { name: "Sign in with Azure", exact: true })).toBeVisible();
+});
+
+test("Failed consent checks keep the card and downstream prerequisites incomplete", async ({ page }) => {
+  await installMockAzureLoginV2(page, mockTenants, true);
+  await page.goto(CORP_URL);
+  const card = await expandAzureLoginCard(page);
+  await signInMockAzureLoginV2(page, card);
+  await card.getByRole("combobox", { name: "Tenant" }).click();
+  await returnFromMockAzureRedirect(page, () => page.getByRole("option", { name: /Mock tenant/ }).click());
+  await expect(card.getByText("Couldn't check Azure consent. Check your sign-in and try again.", { exact: true })).toBeVisible();
+  await expect(card.locator(".visually-hidden").first()).not.toHaveText("Complete");
+  await expect(card.getByText("✓ Consent granted", { exact: true })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Continue without consent", exact: true })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Grant consent", exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("zeninstaller_consent_redirect_v2"))).toBeNull();
+  const subscriptionCard = await expandAzureSubscriptionCardV2(page);
+  await expect(subscriptionCard.getByRole("button", { name: "Azure Login (azure_login_v2)", exact: true })).toBeVisible();
+});
+
+test("Happy path: changing tenants confirms consent after returning from Microsoft", async ({ page }) => {
+  await installMockAzureLoginV2(page);
+  await page.goto(CORP_URL);
+  const card = await expandAzureLoginCard(page);
+  await signInMockAzureLoginV2(page, card);
+  await card.getByRole("combobox", { name: "Tenant" }).click();
+  await returnFromMockAzureRedirect(page, () => page.getByRole("option", { name: /Mock tenant/ }).click());
+  expect(await waitForConfirmedAzureTenantV2(page)).toBe(mockTenantId);
+  await card.getByRole("combobox", { name: "Tenant" }).click();
+  await returnFromMockAzureRedirect(page, () => page.getByRole("option", { name: /Mock second tenant/ }).click());
+  expect(await waitForConfirmedAzureTenantV2(page)).toBe(mockSecondTenantId);
+  await expect(card.getByRole("combobox", { name: "Tenant" })).toContainText("Mock second tenant");
+  await expect(card.getByRole("link", { name: "Consent granted (opens in new tab)", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("zeninstaller_consent_redirect_v2"))).toBeNull();
 });
 
 async function runHappyPath({ page }: { page: import("@playwright/test").Page }, testInfo: import("@playwright/test").TestInfo): Promise<void> {
@@ -106,7 +139,7 @@ async function runHappyPath({ page }: { page: import("@playwright/test").Page },
     await expect(tenantHelp).toHaveAttribute("target", "_blank");
     const confirmedTenant = waitForConfirmedAzureTenantV2(page);
     await tenantSelect.click();
-    await page.getByRole("option", { name: /Mock tenant/ }).click();
+    await returnFromMockAzureRedirect(page, () => page.getByRole("option", { name: /Mock tenant/ }).click());
     await expect(tenantSelect).toContainText("Mock tenant");
     await expect(card.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
     await expect(card.getByRole("button", { name: "Sign in with Azure", exact: true })).toHaveCount(0);
@@ -115,7 +148,7 @@ async function runHappyPath({ page }: { page: import("@playwright/test").Page },
   });
 }
 
-async function installMockAzureLoginV2(page: Page, tenants = mockTenants) {
+async function installMockAzureLoginV2(page: Page, tenants = mockTenants, missingConsent = false) {
   await installMockAzure(page, { tenants });
   await page.route(/\/corp-src\/auth\/msal\.ts(?:\?.*)?$/, (route) => route.fulfill({
     contentType: "application/javascript",
@@ -128,7 +161,10 @@ async function installMockAzureLoginV2(page: Page, tenants = mockTenants) {
       export const reportSessionExpired = () => {};
       export const sessionExpiry = { subscribe: () => () => {}, getSnapshot: () => null };
       export const renewSession = async () => {};
-      export const getToken = async () => "mock-token";
+      export const getToken = async (_account, scopes = []) => {
+        if (${missingConsent} && scopes.some(scope => !scope.includes("management.azure.com"))) throw new Error("Mock consent unavailable");
+        return "mock-token";
+      };
       export const hasScopeConsent = async () => true;
       export const ensureScopeConsent = async () => false;
       export const setActiveAzureIdentity = () => {};
@@ -141,7 +177,7 @@ async function installMockAzureLoginV2(page: Page, tenants = mockTenants) {
       export const getMsal = async () => ({ handleRedirectPromise: async () => null,
         getAllAccounts: () => signedIn() ? [account] : [],
         acquireTokenSilent: async ({ account: selectedAccount } = {}) => ({ account: selectedAccount ?? account, accessToken: "mock-token" }),
-        loginRedirect: async () => { sessionStorage.setItem(signedInKey, "true"); },
+        loginRedirect: async () => { sessionStorage.setItem(signedInKey, "true"); window.location.reload(); },
         acquireTokenRedirect: async () => ({}),
         clearCache: async () => { sessionStorage.removeItem(signedInKey); } });
       export const getMsToken = async () => signedIn() ? "mock-token" : null;
@@ -155,8 +191,11 @@ async function installMockAzureLoginV2(page: Page, tenants = mockTenants) {
 }
 
 async function signInMockAzureLoginV2(page: Page, card: Locator) {
-  await card.getByRole("button", { name: "Sign in with Azure", exact: true }).click();
-  await page.reload();
-  await expandAzureLoginCard(page);
+  await returnFromMockAzureRedirect(page, () => card.getByRole("button", { name: "Sign in with Azure", exact: true }).click());
   await expect(card.getByText(/Signed in as/i)).toBeVisible();
+}
+
+async function returnFromMockAzureRedirect(page: Page, action: () => Promise<void>) {
+  await Promise.all([page.waitForEvent("load"), action()]);
+  await expandAzureLoginCard(page);
 }

@@ -7,12 +7,13 @@
 
 import type { AdminPair, EntraUser } from "../../api/azureGraph";
 import { createRandomUuid } from "../../logic/randomUuid";
+import { createRowId, type RowId } from "./rowId";
 
 // A manager of the same kind: another admin in this list (their matching account), or an existing Entra user.
-export type ManagerChoice = { kind: "row"; key: string } | ({ kind: "entra" } & EntraUser);
+export type ManagerChoice = { kind: "row"; key: RowId } | ({ kind: "entra" } & EntraUser);
 
 export type AdminRow = {
-  key: string;
+  key: RowId;
   givenName: string; // Legal name, as on the passport.
   surname: string;
   mobile: string;
@@ -28,7 +29,7 @@ export type AdminRow = {
 export type ResolvedAdmin = { displayName: string; username: string; privilegedUsername: string; privilegedDisplayName: string };
 
 // An admin whose two accounts a run finished, shaped like an existing admin.
-export type CreatedAdmin = AdminPair & { key: string };
+export type CreatedAdmin = AdminPair & { key: RowId };
 
 const toUpnPart = (name: string) =>
   name.normalize("NFD").replace(/\p{M}/gu, "").trim().split(/\s+/).join(".").replace(/[^A-Za-z0-9._-]/g, "");
@@ -49,7 +50,7 @@ const USERNAME = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/i;
 const MOBILE = /^\+?[0-9][0-9 ()-]{5,19}$/;
 
 export const newAdmin = (): AdminRow => ({
-  key: createRandomUuid(),
+  key: createRowId(),
   givenName: "",
   surname: "",
   mobile: "",
@@ -72,9 +73,9 @@ export function rowUpns(a: AdminRow, defaultDomain: string): string[] {
 }
 
 // Each row with a UPN an earlier row already uses: that UPN, before the @, as typed, and the earlier row's number.
-export function duplicateUpns(admins: AdminRow[]): Record<string, { upn: string; row: number }> {
+export function duplicateUpns(admins: AdminRow[]): Partial<Record<RowId, { upn: string; row: number }>> {
   const seen = new Map<string, number>();
-  const duplicates: Record<string, { upn: string; row: number }> = {};
+  const duplicates: Partial<Record<RowId, { upn: string; row: number }>> = {};
   admins.forEach((a, i) => {
     const r = resolveAdmin(a);
     const names = [r.username, r.privilegedUsername].map((n) => n.trim()).filter(Boolean);
@@ -86,8 +87,8 @@ export function duplicateUpns(admins: AdminRow[]): Record<string, { upn: string;
 }
 
 // Whether the row's managers, followed through rows in this list, reach the target row.
-export function reportsTo(admins: AdminRow[], key: string, target: string): boolean {
-  const seen = new Set<string>();
+export function reportsTo(admins: AdminRow[], key: RowId, target: RowId): boolean {
+  const seen = new Set<RowId>();
   for (let row = admins.find((admin) => admin.key === key); row && !seen.has(row.key); ) {
     seen.add(row.key);
     const pick = row.manager;

@@ -10,7 +10,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { findAwsSsoApp, getAwsSsoSigningCertificate } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
 import { checkPrerequisites } from "../../../components/useBaseCard";
-import { awsSsoCardId, cardId, initialCardContext, initialState, reducer, repoCardId } from "../stateMachine";
+import { awsSsoCardId, cardId, initialCardContext, repoCardId } from "../stateMachine";
 import { useAwsSsoStackV2 } from "../useAwsSsoStackV2";
 
 const variableState = vi.hoisted(() => ({
@@ -96,33 +96,27 @@ beforeEach(() => {
   vi.mocked(findAwsSsoApp).mockResolvedValue({ spId: "service-principal" } as never);
   vi.mocked(getAwsSsoSigningCertificate).mockResolvedValue("CERTIFICATE");
 });
-
-it("returns the exact card shape and stays blocked until v2 prerequisites are complete", async () => {
+it("keeps the exact card shape while moving from blocked to actionable", async () => {
   const store = createAppContext();
+  variableState.values = { AWS_ACCOUNT_ID: "123456789012" };
   const rendered = await render(store);
   try {
     expect(Object.keys(rendered.card())).toEqual(["baseCardContext", "privateContext"]);
     expect(rendered.card().baseCardContext).toMatchObject({
       cardId,
       lifecycle: "blocked",
+      prerequisiteIds: [awsSsoCardId, repoCardId],
       unmetCardPrerequisites: [awsSsoCardId, repoCardId],
       done: false,
     });
     expect(checkPrerequisites(store.getSnapshot(), initialCardContext)).toEqual([awsSsoCardId, repoCardId]);
-  } finally {
-    await rendered.unmount();
-  }
-});
 
-it("builds the template and remains actionable until the stack output is saved", async () => {
-  const store = createAppContext();
-  completePrerequisites(store);
-  variableState.values = { AWS_ACCOUNT_ID: "123456789012" };
-  const rendered = await render(store);
-  try {
     await act(async () => {
+      completePrerequisites(store);
       await expect.poll(() => rendered.card().baseCardContext.lifecycle).toBe("action");
     });
+    expect(rendered.card().baseCardContext.prerequisiteIds).toEqual([awsSsoCardId, repoCardId]);
+    expect(rendered.card().baseCardContext.unmetCardPrerequisites).toEqual([]);
     expect(rendered.card().privateContext.template).toContain("CERTIFICATE");
     expect(rendered.card().privateContext.template).toContain("environment:PROD");
     expect(rendered.card().baseCardContext.done).toBe(false);
@@ -181,14 +175,4 @@ it("surfaces missing certificates and query failures without fabricating complet
   } finally {
     await failed.unmount();
   }
-});
-
-it("keeps prerequisite ids while syncing lifecycle state", () => {
-  const next = reducer(initialState, {
-    type: "sync",
-    lifecycle: "action",
-    unmetCardPrerequisites: [],
-  });
-  expect(next.baseCardContext.prerequisiteIds).toEqual([awsSsoCardId, repoCardId]);
-  expect(next.baseCardContext.unmetCardPrerequisites).toEqual([]);
 });

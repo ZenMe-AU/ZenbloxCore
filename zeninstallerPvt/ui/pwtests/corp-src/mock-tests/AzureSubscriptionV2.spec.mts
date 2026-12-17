@@ -21,6 +21,7 @@ import {
 import {
   expandAzureLoginCardV2 as expandAzureLoginCard,
   expandAzureSubscriptionCardV2 as expandAzureSubscriptionCard,
+  waitForConfirmedAzureTenantV2,
 } from "../util/cardHelperV2.mts";
 
 test("Happy path", async ({ page, context }, testInfo) => {
@@ -91,7 +92,9 @@ test("No subscriptions for tenant", async ({ page, context }, testInfo) => {
       ],
     },
   });
-  await expect(result.azureSubscriptionCard.getByRole("status").getByText("No subscriptions found for this account.", { exact: true })).toBeVisible();
+  await expect(result.azureSubscriptionCard.getByRole("button", { name: "Collapse prerequisites" })).toHaveAttribute("aria-expanded", "true");
+  await expect(result.azureSubscriptionCard.getByRole("button", { name: "View results" })).toHaveAttribute("aria-expanded", "false");
+  await expect(result.azureSubscriptionCard.getByRole("status").getByText("No enabled subscriptions are available to this account in the selected tenant.", { exact: false })).toBeVisible();
   await expect(result.azureSubscriptionCard.getByRole("combobox")).toHaveCount(0);
   await expectSnapshot(page, result.azureSubscriptionCard, testInfo, "no-subscription-access", viewportName);
 });
@@ -116,8 +119,15 @@ test("Switching tenants resets subscription list", async ({ page, context }, tes
   const tenantSelect = azureLoginCard.getByRole("combobox", { name: "Tenant" });
   await expect(azureLoginCard.getByText("Loading tenants...", { exact: true })).toBeHidden();
   await tenantSelect.click();
-  await page.getByRole("option", { name: /Mock second tenant/ }).click();
+  await Promise.all([
+    page.waitForEvent("load"),
+    page.getByRole("option", { name: /Mock second tenant/ }).click(),
+  ]);
+  await expandAzureLoginCard(page);
+  expect(await waitForConfirmedAzureTenantV2(page)).toBe(mockSecondTenantId);
   await expect(tenantSelect).toContainText("Mock second tenant");
+  await expandAzureSubscriptionCard(page);
+  await openPanel(result.azureSubscriptionCard, "results");
   const subscriptionSelect = result.azureSubscriptionCard.getByRole("combobox");
   await expect(subscriptionSelect).toContainText("Mock second subscription");
   await expect(result.subscriptionVariableInput).toHaveValue(mockSecondSubscriptionId);
@@ -181,6 +191,7 @@ test("Failed variable writes allow retry", async ({ page, context }, testInfo) =
   });
   await page.reload();
   const reloadedCard = await expandAzureSubscriptionCard(page);
+  await openPanel(reloadedCard, "results");
   await expect(reloadedCard.getByRole("textbox", { name: "AZURE_TENANT_ID", exact: true })).toHaveValue(mockTenantId);
   await expect(reloadedCard.getByRole("textbox", { name: "AZURE_SUBSCRIPTION_ID", exact: true })).toHaveValue(mockSubscriptionId);
   await expectSnapshot(page, reloadedCard, testInfo, "variables-persist-after-retry", viewportName);
@@ -194,6 +205,7 @@ async function runHappyPath({ page, context }: { page: import("@playwright/test"
 
   await test.step("Saving prefilled Azure subscription variables", async () => {
     await expect(azureSubscriptionCard.getByText("Loading subscriptions...")).toBeHidden();
+    await openPanel(azureSubscriptionCard, "prerequisites");
     await expect(azureSubscriptionCard.getByRole("link", { name: "Change on Azure login →", exact: true })).toBeVisible();
     const subscriptionSelect = azureSubscriptionCard.getByRole("combobox");
     await expect(subscriptionSelect).toBeVisible();
@@ -215,11 +227,18 @@ async function runHappyPath({ page, context }: { page: import("@playwright/test"
     await expectSnapshot(page, azureSubscriptionCard, testInfo, "end", viewportName);
     await page.reload();
     const persistedCard = await expandAzureSubscriptionCard(page);
+    await openPanel(persistedCard, "results");
     await expect(persistedCard.getByRole("textbox", { name: "AZURE_TENANT_ID", exact: true })).toHaveValue(mockTenantId);
     await expect(persistedCard.getByRole("textbox", { name: "AZURE_SUBSCRIPTION_ID", exact: true })).toHaveValue(mockSubscriptionId);
     await expect(persistedCard.getByRole("button", { name: "Save variables" })).toBeDisabled();
     await expectSnapshot(page, persistedCard, testInfo, "persisted-after-reload", viewportName);
   });
+}
+
+async function openPanel(card: import("@playwright/test").Locator, name: "prerequisites" | "results") {
+  const toggle = card.locator(`[aria-controls="azure-subscription-v2-${name}"]`);
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
 }
 
 async function prepareMockAzureSubscription(
@@ -242,7 +261,9 @@ async function prepareMockAzureSubscription(
   });
   const azure = await installMockAzure(page, options.initialAzureState);
   await context.addInitScript((id) => {
-    sessionStorage.setItem("zeninstaller_arm_tenant_v2", id);
+    if (!sessionStorage.getItem("zeninstaller_arm_tenant_v2")) {
+      sessionStorage.setItem("zeninstaller_arm_tenant_v2", id);
+    }
   }, tenantId);
   await page.route(/\/corp-src\/auth\/msal\.ts(?:\?.*)?$/, (route) => route.fulfill({
     contentType: "application/javascript",
@@ -262,7 +283,8 @@ async function prepareMockAzureSubscription(
       const reject = async () => { throw new Error("Unexpected authentication redirect in subscription mock"); };
       export const getMsal = async () => ({ handleRedirectPromise: async () => null,
         getAllAccounts: () => [account], acquireTokenSilent: async () => ({ account, accessToken: "mock-token" }),
-        loginRedirect: reject, acquireTokenRedirect: reject, clearCache: async () => {} });
+        loginRedirect: async () => { window.location.reload(); },
+        acquireTokenRedirect: reject, clearCache: async () => {} });
       export const ensureScopeConsent = async () => false;
       export const getToken = async () => "mock-token";
       export const setActiveAzureIdentity = () => {};
@@ -276,8 +298,12 @@ async function prepareMockAzureSubscription(
   const azureSubscriptionCard = await expandAzureSubscriptionCard(page);
   await expect(azureSubscriptionCard.getByText("Loading subscriptions...", { exact: true })).toBeHidden();
   await expect(azureSubscriptionCard.getByRole("combobox").or(
-    azureSubscriptionCard.getByRole("status").getByText("No subscriptions found for this account.", { exact: true }),
+    azureSubscriptionCard.getByRole("status").getByText("No enabled subscriptions are available to this account in the selected tenant.", { exact: false }),
   )).toBeVisible();
+  if (await azureSubscriptionCard.getByRole("combobox").isVisible()) {
+    await expect(azureSubscriptionCard.getByRole("region", { name: "Actions" }).getByRole("combobox")).toBeVisible();
+    await openPanel(azureSubscriptionCard, "results");
+  }
   const tenantVariableInput = azureSubscriptionCard.getByRole("textbox", { name: "AZURE_TENANT_ID", exact: true });
   const subscriptionVariableInput = azureSubscriptionCard.getByRole("textbox", { name: "AZURE_SUBSCRIPTION_ID", exact: true });
   return {

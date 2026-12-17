@@ -15,6 +15,7 @@ test("Happy path", async ({ page, context }, testInfo) => {
 
 test("Requires the GitHub OAuth client ID before building the frontend", async ({ page, context }, testInfo) => {
   const setup = await preparePrivateMocks(page, context, { missingClient: true });
+  await mockConditionalAccessReads(page);
   await page.goto(setup.url);
   const card = page.locator("#card-private_zeninstaller_v2");
   await expandCard(card);
@@ -31,6 +32,7 @@ test("Requires the GitHub OAuth client ID before building the frontend", async (
 
 async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestInfo) {
   const setup = await preparePrivateMocks(page, context);
+  await mockConditionalAccessReads(page);
   await page.goto(setup.url);
   for (const id of ["github_login_v2", "repo_v2", "azure_login_v2", "azure_subscription_v2", "azure_app_registration_v2", "core_infra_v2"]) {
     await expect(page.locator(`#card-title-${id} .visually-hidden`)).toHaveText("Complete", { timeout: 120_000 });
@@ -58,4 +60,10 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
     expect(setup.unexpected).toEqual([]);
     await expectSnapshot(page, card, testInfo, "end", viewport);
   });
+}
+
+async function mockConditionalAccessReads(page: Page) {
+  await page.route(/^https:\/\/graph\.microsoft\.com\/v1\.0\/(?:identity\/conditionalAccess\/policies|devices)(?:\?.*)?$/, (route) =>
+    route.request().method() === "GET" ? route.fulfill({ json: { value: [] } }) : route.fallback()
+  );
 }

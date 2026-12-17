@@ -10,8 +10,11 @@ import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
 
 export const PRIVAVD_GALLERY_DIR = "initImageGallery";
 export const GALLERY_GROUP_DEFAULT = "paw_gallery";
+export const USER_READ_SCOPES = ["https://graph.microsoft.com/User.Read"]; // Reading the signed-in user's own profile.
+// Listed regions must offer all of these.
+export const LOCATION_SERVICES: readonly `${string}/${string}`[] = ["Microsoft.DesktopVirtualization/hostPools"];
 export const PRIVAVD_GALLERY_DESCRIPTION =
-  "Creates the Azure Compute Gallery and the image definition the privileged access workstation image is published to.";
+  "Creates the Azure Compute Gallery, image definition, and package storage account used to build and publish the privileged access workstation image.";
 export const PRIVAVD_GALLERY_RESOURCES = [
   {
     key: "TF_VAR_GALLERY_RG",
@@ -53,7 +56,7 @@ export const PRIVAVD_GALLERY_RESOURCES = [
   },
 ] as const satisfies readonly PrivAvdResource[];
 
-export const AVD_GALLERY_V2_TITLE = "PAW image gallery 2";
+export const AVD_GALLERY_V2_TITLE = "PAW Image Gallery" as const;
 
 // Terraform's azurerm backend, without use_azuread_auth, reads the state storage account's key.
 const tfStateKeyAccess = (resourceGroup: string, storageAccount: string): ArmRole => ({
@@ -63,14 +66,26 @@ const tfStateKeyAccess = (resourceGroup: string, storageAccount: string): ArmRol
 
 // What initImageGallery runs as: the gallery's group, the gallery (named after the group) and its image definition, with Terraform state in Core infra 2's storage.
 export const avdGalleryAccess = (galleryGroup: string, state: { resourceGroup: string; storageAccount: string }): CardResourceAccessRequest => ({
-  resourceProviders: ["Microsoft.Compute"],
-  appConsent: [],
+  resourceProviders: ["Microsoft.Compute", "Microsoft.Storage"] as const,
+  appConsent: [] as const,
   armRoles: [
     tfStateKeyAccess(state.resourceGroup, state.storageAccount),
     {
       scope: { resourceGroup: galleryGroup },
-      actions: readWrite("Microsoft.Resources/subscriptions/resourceGroups", "Microsoft.Compute/galleries", "Microsoft.Compute/galleries/images"),
+      actions: [
+        ...readWrite(
+          "Microsoft.Resources/subscriptions/resourceGroups",
+          "Microsoft.Compute/galleries",
+          "Microsoft.Compute/galleries/images",
+          "Microsoft.Storage/storageAccounts",
+        ),
+        "Microsoft.Resources/subscriptions/resourceGroups/delete",
+        "Microsoft.Compute/galleries/delete",
+        "Microsoft.Compute/galleries/images/delete",
+        "Microsoft.Storage/storageAccounts/delete",
+        "Microsoft.Storage/storageAccounts/listKeys/action",
+      ],
     },
   ],
-  entraRoles: [],
+  entraRoles: [] as const,
 });

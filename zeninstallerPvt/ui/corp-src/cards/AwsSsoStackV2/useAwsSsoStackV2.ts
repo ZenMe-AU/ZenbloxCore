@@ -10,9 +10,10 @@ import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
 import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
 import { AWS_SSO_APP_NAME, isAwsAccountId } from "../../config/awsConfig";
+import { APP_SCOPES } from "../../config/azureConfig";
 import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { getFederatedSubject } from "../../logic/naming";
-import { PIPELINE } from "../../logic/pipeline";
+import { PIPELINE } from "./pipeline";
 import {
   cardId,
   deriveLifecycle,
@@ -40,7 +41,7 @@ type PrivateContext = {
 
 export interface UseAwsSsoStackV2 {
   baseCardContext: BaseCardContext<Lifecycle> & { done: boolean };
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseAwsSsoStackV2["baseCardContext"] };
 }
 
 function errorText(error: unknown): string {
@@ -124,12 +125,14 @@ export function useAwsSsoStackV2(appStore: AppContext): UseAwsSsoStackV2 {
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
       roleArn: savedRoleArn || null,
+      permissions: { status: "partial", azure: { tokenScopes: APP_SCOPES } },
     } satisfies SharedCard<typeof cardId>);
   }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, savedRoleArn]);
 
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       tenantId,
       template,

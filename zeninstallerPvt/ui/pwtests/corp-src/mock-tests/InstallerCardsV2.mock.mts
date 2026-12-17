@@ -25,6 +25,7 @@ const groupIds: Record<string, string> = {
   PrivilegedAccounts: "group-privileged",
   PrivilegedAccountApproved: "group-approved",
   ResourceGroupDeployer: "group-deployer",
+  BreakGlassUsers: "group-break-glass",
 };
 const mockApplicationReadAllPermissionId = "9a5d68dd-52b0-4cc2-bd40-abcf44ac3a30";
 const mockAwsRoleClaim = (accountId: string, tenantId: string, access: "admin" | "readonly") =>
@@ -61,6 +62,7 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
     initialVariables: {
       NAME: "pwtests",
       DNS: "pwtests.example.com",
+      AZURE_LOCATION: "australiaeast",
       AZURE_TENANT_ID: mockTenantId,
       VITE_AZURE_TENANT_ID: mockTenantId,
       AZURE_SUBSCRIPTION_ID: mockSubscriptionId,
@@ -177,7 +179,7 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
     }
     if (["POST", "PATCH"].includes(method) && path.startsWith(`/repos/mock-user/${repo}/environments/PROD/variables`)) {
       const body = request.postDataJSON() as { name?: string; value?: string };
-      if (["AWS_ACCOUNT_ID", "AWS_ROLE_ARN", "TF_VAR_IMAGE_VERSION"].includes(body.name ?? "")) {
+      if (["AWS_ACCOUNT_ID", "AWS_ROLE_ARN", "TF_VAR_IMAGE_VERSION", "TF_VAR_PAW_LOCATION"].includes(body.name ?? "")) {
         writes.push({ method, path, body });
         return route.fallback();
       }
@@ -192,6 +194,16 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
     const path = url.pathname;
     const method = request.method();
     const filter = url.searchParams.get("$filter") ?? "";
+    if (method === "POST" && path === "/v1.0/directoryObjects/getByIds") {
+      expect(request.postDataJSON()).toMatchObject({ types: ["user", "group"] });
+      return route.fulfill({ json: { value: [] } });
+    }
+    if (method === "GET" && ["/v1.0/identity/conditionalAccess/policies", "/v1.0/devices"].includes(path))
+      return route.fulfill({ json: { value: [] } });
+    if (method === "GET" && path === "/v1.0/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/TemporaryAccessPass")
+      return route.fulfill({ json: { state: "enabled" } });
+    if (method === "GET" && /^\/v1\.0\/groups\/[^/]+\/members\/microsoft\.graph\.user$/.test(path))
+      return route.fulfill({ json: { value: [] } });
     if (method === "GET" && path === "/v1.0/groups") {
       const name = /displayName eq '([^']+)'/.exec(filter)?.[1] ?? "";
       return route.fulfill({ json: { value: groupIds[name] ? [{ id: groupIds[name], displayName: name }] : [] } });
@@ -314,6 +326,8 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
           value: options.emptyLocations ? [] : [{ name: "australiaeast", displayName: "Australia East", metadata: { regionType: "Physical" } }],
         },
       });
+    if (method === "GET" && lower.endsWith("/providers/microsoft.web/georegions"))
+      return route.fulfill({ json: { value: [{ name: "Australia East" }] } });
     if (method === "GET" && lower.endsWith("/providers/microsoft.compute/skus"))
       return route.fulfill({
         json: {

@@ -1,0 +1,104 @@
+name: Playwright testReviewer 
+# Reviews Playwright tests for changed installer cards.
+
+on:
+  push:
+    branches: [JakeProtocard, Awan-testReviewer]
+
+permissions:
+  contents: write
+  copilot-requests: write
+
+jobs:
+  review:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+  
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ^24.22.1
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Install Copilot CLI
+        run: npm install -g @github/copilot
+
+      - name: Review changed installer cards
+        id: ptr_review
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.event.before }}
+        run: |
+          if ($env:BASE_REF -match '^0+$') {
+            throw 'Cannot determine a comparison commit for a new branch.'
+          }
+          ./agents/testReviewer.ps1 -BaseRef $env:BASE_REF
+          exit $LASTEXITCODE
+
+      - name: Generate PTR report
+        id: ptr_report
+        if: always()
+        shell: pwsh
+        run: ./agents/PTR/report/generateReport.ps1 -NoHost -MarkdownOut (Join-Path $env:RUNNER_TEMP 'ptr-report.md')
+
+      - name: Publish PTR summary
+        if: ${{ always() && steps.ptr_report.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'ptr-report.md'
+          if ((Get-Item -LiteralPath $report).Length -ge 1MB) {
+            $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+            "# PTR Review Report`n`nThe report exceeds GitHub's 1 MiB summary limit. Download the ptr-report artifact from [this run]($url)." |
+              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
+          } else {
+            Get-Content -LiteralPath $report -Raw | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
+          }
+
+      - name: Commit PTR results
+        if: ${{ always() && steps.ptr_review.outcome != 'skipped' && steps.ptr_report.outcome == 'success' }}
+        shell: pwsh
+        env:
+          REVIEWED_SHA: ${{ github.sha }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected staged changes; refusing to commit PTR results.' }
+          git add -- agents/PTR/reviewManifest.jsonl agents/PTR/report/report.html
+          if ($LASTEXITCODE -ne 0) { throw 'Could not stage PTR results.' }
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) { Write-Host 'No PTR changes to commit.'; exit 0 }
+          if ($LASTEXITCODE -ne 1) { throw 'Could not inspect staged PTR changes.' }
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $head -ne $env:REVIEWED_SHA) { throw 'Checkout no longer matches the reviewed commit.' }
+          git commit -m "chore: update PTR review results" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not commit PTR results.' }
+          $target = "refs/heads/$env:TARGET_BRANCH"
+          git push "--force-with-lease=${target}:$env:REVIEWED_SHA" origin "HEAD:$target"
+          if ($LASTEXITCODE -ne 0) { throw 'Branch changed or push was rejected; rerun the review on the latest commit.' }
+
+      - name: Upload PTR report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ptr-report
+          path: agents/PTR/report/report.html

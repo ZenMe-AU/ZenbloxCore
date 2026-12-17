@@ -34,6 +34,7 @@ declare module "@mui/material/styles" {
   interface TypographyVariants {
     fieldLabel: CSSProperties;
     sectionLabel: CSSProperties;
+    intro: CSSProperties;
     technical: CSSProperties;
     technicalBody: CSSProperties;
   }
@@ -41,11 +42,13 @@ declare module "@mui/material/styles" {
   interface TypographyVariantsOptions {
     fieldLabel?: CSSProperties;
     sectionLabel?: CSSProperties;
+    intro?: CSSProperties;
     technical?: CSSProperties;
     technicalBody?: CSSProperties;
   }
 
   interface TypeText {
+    heading: string;
     muted: string;
   }
 
@@ -62,6 +65,7 @@ declare module "@mui/material/Typography" {
   interface TypographyPropsVariantOverrides {
     fieldLabel: true;
     sectionLabel: true;
+    intro: true;
     technical: true;
     technicalBody: true;
   }
@@ -80,9 +84,9 @@ const theme = createTheme({
           contrastText: "#ffffff",
         },
         secondary: {
-          light: "#f1f5f9",
-          main: "#e2e8f0",
-          dark: "#cbd5e1",
+          light: "#b6c8e0",
+          main: "#829aa0",
+          dark: "#748d93",
           contrastText: "#0f172a",
         },
         error: {
@@ -110,7 +114,8 @@ const theme = createTheme({
           contrastText: "#ffffff",
         },
         text: {
-          primary: "#0f172a",
+          heading: "#0f172a",
+          primary: "#475569",
           secondary: "#475569",
           muted: "#64748b",
           disabled: "#64748b",
@@ -175,10 +180,10 @@ const theme = createTheme({
           contrastText: "#101820",
         },
         secondary: {
-          light: "#475569",
-          main: "#354448",
-          dark: "#2d3e42",
-          contrastText: "#e7edef",
+          light: "#9cb8df",
+          main: "#6994a0",
+          dark: "#5f8b97",
+          contrastText: "#101820",
         },
         error: {
           light: "#fca5a5",
@@ -205,7 +210,8 @@ const theme = createTheme({
           contrastText: "#101820",
         },
         text: {
-          primary: "#e7edef",
+          heading: "#e7edef",
+          primary: "#b3c0c3",
           secondary: "#b3c0c3",
           muted: "#9aa9ac",
           disabled: "#819195",
@@ -270,23 +276,26 @@ const theme = createTheme({
       fontSize: "1rem",
       fontWeight: 600,
       lineHeight: 1.3,
+      color: "var(--mui-palette-text-heading)",
     },
     h2: {
       fontSize: "0.875rem",
       fontWeight: 600,
       lineHeight: 1.35,
+      color: "var(--mui-palette-text-heading)",
     },
     h3: {
       fontSize: "0.75rem",
       fontWeight: 600,
       lineHeight: 1.4,
+      color: "var(--mui-palette-text-heading)",
     },
     body1: {
       fontSize: "1rem",
       lineHeight: 1.55,
     },
     body2: {
-      fontSize: "0.875rem",
+      fontSize: "1rem",
       lineHeight: 1.5,
     },
     caption: {
@@ -305,11 +314,16 @@ const theme = createTheme({
       lineHeight: 1.4,
       color: "var(--mui-palette-text-secondary)",
     },
+    intro: {
+      fontSize: "1rem",
+      lineHeight: 1.7,
+      color: "var(--mui-palette-text-secondary)",
+    },
     sectionLabel: {
       fontSize: "1rem",
       fontWeight: 700,
       lineHeight: 1.4,
-      color: "var(--mui-palette-text-primary)",
+      color: "var(--mui-palette-text-heading)",
     },
     technical: {
       fontFamily: "monospace",
@@ -342,37 +356,36 @@ const theme = createTheme({
           borderRadius: 6,
           ...theme.typography.button,
           lineHeight: 1.25,
+          "&.refresh-button": { flexShrink: 0 },
+          "& .refresh-button__icon": { stroke: "currentColor", strokeWidth: 0.7, strokeLinejoin: "round" },
         }),
-        contained: ({ theme }) => ({
-          backgroundImage: `linear-gradient(135deg, ${theme.palette.primary.main}, ${theme.palette.primary.dark})`,
-          "&:hover": {
-            backgroundImage: `linear-gradient(135deg, ${theme.palette.primary.dark}, #1e40af)`,
-          },
-          "&.Mui-disabled": {
-            backgroundImage: "none",
-            backgroundColor: theme.vars.palette.action.disabledBackground,
-            color: theme.vars.palette.text.disabled,
-          },
-        }),
+        contained: ({ theme, ownerState }) => {
+          const p = theme.vars.palette[ownerState.color === "inherit" || !ownerState.color ? "primary" : ownerState.color];
+          return {
+            backgroundImage: `linear-gradient(135deg, ${p.main}, ${p.dark})`,
+            "&:hover": { backgroundImage: "none", backgroundColor: p.dark },
+            "&.Mui-disabled": {
+              backgroundImage: "none",
+              backgroundColor: theme.vars.palette.action.disabledBackground,
+              color: theme.vars.palette.text.disabled,
+            },
+          };
+        },
       },
       variants: [
         {
-          props: { color: "error", variant: "contained" },
-          style: ({ theme }) => ({
-            color: theme.palette.error.contrastText,
-            backgroundImage: `linear-gradient(135deg, ${theme.palette.error.light}, ${theme.palette.error.main})`,
-            "&:hover": {
-              backgroundImage: `linear-gradient(135deg, ${theme.palette.error.main}, ${theme.palette.error.dark})`,
-            },
-          }),
-        },
-        {
           props: { color: "secondary", variant: "contained" },
           style: ({ theme }) => ({
-            color: theme.palette.secondary.contrastText,
-            backgroundImage: `linear-gradient(135deg, ${theme.palette.secondary.light}, ${theme.palette.secondary.main})`,
+            backgroundImage: "none",
+            backgroundColor: theme.vars.palette.background.paper,
+            color: theme.vars.palette.text.secondary,
+            border: `1px solid ${theme.vars.palette.divider}`,
+            boxShadow: "none",
             "&:hover": {
-              backgroundImage: `linear-gradient(135deg, ${theme.palette.secondary.main}, ${theme.palette.secondary.dark})`,
+              backgroundImage: "none",
+              backgroundColor: theme.vars.palette.background.default,
+              borderColor: theme.vars.palette.text.disabled,
+              boxShadow: "none",
             },
           }),
         },

@@ -10,7 +10,6 @@ import { ensureEntraActions } from "../../api/azureGraph";
 import { ensureScopeConsent } from "../../auth/msal";
 import { scopeResource } from "../../logic/consent";
 import { MissingAccessError } from "../../logic/azureAccess";
-import { ROLE_READ_SCOPES } from "../../config/azureConfig";
 import { ensureCardResourceAccess, useAccessElevation, useSubscriptionAccess, type CardAccessGaps } from "./useAzureAccessCheck";
 import { useProviderRegistration } from "./useProviderRegistration";
 import type { AzureTarget, CardResourceAccessRequest } from "../../types";
@@ -130,19 +129,13 @@ export function useCardResourceAccess(target: AzureTarget, request: CardResource
     const scopes = missingConsent.filter((scope) => scopeResource(scope) === scopeResource(missingConsent[0]));
     void ensureScopeConsent(azureAccount, scopes, tenantId).then((redirecting) => redirecting || rerun(), reportFailure);
   };
-  // Recheck is a click, so it may redirect to grant the Entra role read scope; the automatic check stays silent.
-  const retry = () => {
-    if (!request.entraRoles.length || !azureAccount) return rerun();
-    void ensureScopeConsent(azureAccount, ROLE_READ_SCOPES, tenantId).then((redirecting) => redirecting || rerun(), reportFailure);
-  };
   // TODO: merge result, failure, gaps and registering into one state machine.
   const warning = current ? gapsMessage(current) : "";
   return {
     ...access,
-    // ...(currentFailure ? { status: "error" as const, error: currentFailure.message, failureKind: currentFailure.failureKind } : {}),
     // A gap is a warning: the card stays blocked until it's fixed, but nothing failed. A check that couldn't run is an error.
-    ...(currentFailure ? { status: "error" as const, error: currentFailure } : warning ? { status: "warning" as const, error: warning } : {}),
-    retry,
+    ...(currentFailure && failure ? { status: "error" as const, error: currentFailure, failureKind: failure.failureKind } : warning ? { status: "warning" as const, error: warning } : {}),
+    retry: rerun,
     check,
     reportFailure,
     missingRoles,

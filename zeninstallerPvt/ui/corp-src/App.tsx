@@ -10,9 +10,7 @@ import ProtoCard from "./cards/ProtoCard/ProtoCard";
 import { useGithubVariablesCacheSession } from "./hooks/useGithubVariablesV2";
 import { INITIAL_URL_PARAMS } from "./hooks/useUrlStateManager";
 import GaCloudFront from "./cards/GaCloudFront/GaCloudFront";
-import { GA_CLOUDFRONT_CARD_ID, GA_CLOUDFRONT_STAGE } from "./cards/GaCloudFront/config";
 import GaSubscriptionBudget from "./cards/GaSubscriptionBudget/GaSubscriptionBudget";
-import { GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE } from "./cards/GaSubscriptionBudget/config";
 
 import Header from "./components/Header";
 import Footer from "./components/Footer";
@@ -33,26 +31,15 @@ import AwsSsoStackV2 from "./cards/AwsSsoStackV2/AwsSsoStackV2";
 import AvdGalleryV2 from "./cards/AvdGalleryV2/AvdGalleryV2";
 import PawImageV2 from "./cards/PawImageV2/PawImageV2";
 import PawDeployV2 from "./cards/PawDeployV2/PawDeployV2";
+import ConditionalAccessV2 from "./cards/ConditionalAccessV2/ConditionalAccessV2";
+import { cardId as progressGoal } from "./cards/ConditionalAccessV2/stateMachine";
 
 import { withAITracking } from "@microsoft/applicationinsights-react-js";
 import { reactPlugin } from "./monitor/applicationInsights";
 import { createAppContext } from "./appContext";
+import { getAppProgress } from "./appProgress";
 
 // ─── App ──────────────────────────────────────────────────────────────────────
-
-const PROGRESS_CARDS = [
-  ["github_login_v2", "GitHub Login 2"],
-  ["repo_v2", "Repository & environment 2"],
-  ["azure_login_v2", "Azure login 2"],
-  ["azure_subscription_v2", "Choose Azure subscription 2"],
-  ["azure_app_registration_v2", "Azure app registration 2"],
-  ["core_infra_v2", "Private hosting environment 2"],
-  ["dns_verify_v2", "Verify DNS domain 2"],
-  ["create_admin_users_v2", "Create admin users 2"],
-  ["private_zeninstaller_v2", "Private Zeninstaller 2"],
-  [GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE.label],
-  [GA_CLOUDFRONT_CARD_ID, GA_CLOUDFRONT_STAGE.label],
-] as const;
 
 function AppDashboard() {
   const [appCtxStore] = useState(() => createAppContext(Object.fromEntries(INITIAL_URL_PARAMS.entries())));
@@ -68,15 +55,21 @@ function AppDashboard() {
     });
   };
 
-  const progressCards = PROGRESS_CARDS.map(([id, title]) => ({
-    id,
-    title,
-    lifecycle: appContext.cards[id]?.initialised ? appContext.cards[id].currentBaseCardStatus : "loading",
-  }));
+  const { cards: progressCards, missing, error: progressError, registering, refreshingTitles } = getAppProgress(appContext, progressGoal);
   const completedCount = progressCards.filter((item) => item.lifecycle === "complete").length;
-  const uninitialisedCards = PROGRESS_CARDS.filter(([id]) => !appContext.cards[id]?.initialised);
-  const activeRefreshingCards = progressCards.filter((item) => item.lifecycle === "loading");
-  const refreshActive = uninitialisedCards.length > 0 || activeRefreshingCards.length > 0;
+  const missingKey = missing.join(", ");
+  const [unregisteredKey, setUnregisteredKey] = useState("");
+  useEffect(() => {
+    if (!missingKey || registering || refreshingTitles.length > 0) {
+      const timer = window.setTimeout(() => setUnregisteredKey(""), 0);
+      return () => window.clearTimeout(timer);
+    }
+    const timer = window.setTimeout(() => setUnregisteredKey(missingKey), 750);
+    return () => window.clearTimeout(timer);
+  }, [missingKey, registering, refreshingTitles.length]);
+  const missingTimedOut = !!missingKey && missingKey === unregisteredKey;
+  const graphError = progressError ?? (missingTimedOut ? `Cards did not register: ${missingKey}.` : null);
+  const refreshActive = (missing.length > 0 && !missingTimedOut) || registering || refreshingTitles.length > 0;
   const [refreshHold, setRefreshHold] = useState(true);
   const [startupRefreshComplete, setStartupRefreshComplete] = useState(false);
   // ponytail: temporary quiet-period hold because card state is published in effects one card at a time.
@@ -92,11 +85,12 @@ function AppDashboard() {
     }, startupRefreshComplete ? 300 : 750);
     return () => window.clearTimeout(timer);
   }, [refreshActive, startupRefreshComplete]);
+  useEffect(() => {
+    if (graphError) console.error("Deployment progress dependency error:", graphError);
+  }, [graphError]);
   const refreshing = refreshActive || refreshHold;
-  const refreshingCardTitles = Array.from(new Set([
-    ...uninitialisedCards.map(([, title]) => title),
-    ...activeRefreshingCards.map((item) => item.title),
-  ]));
+  const refreshingCardTitles = [...new Set(refreshingTitles)];
+  if (missing.length > 0 || registering) refreshingCardTitles.push("Waiting for cards to register");
   const nextStep = progressCards.find((item) => !["complete", "blocked", "loading", "unavailable"].includes(item.lifecycle));
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -127,26 +121,9 @@ function AppDashboard() {
               boxShadow: (theme) => theme.palette.card.shadow,
             }}
           >
-            <CardIntro variant="body1" sx={{ lineHeight: 1.7, mb: 1 }}>
-              ZenInstaller helps you set up cloud resources for your organisation. Before you start, prepare:
-            </CardIntro>
-            <Box component="ol" sx={{ m: 0, pl: 3, color: "text.secondary" }}>
-              <Typography component="li" variant="body2" sx={{ lineHeight: 1.7 }}>
-                A personal email address.
-              </Typography>
-              <Typography component="li" variant="body2" sx={{ lineHeight: 1.7 }}>
-                A GitHub account with permission to create a repository in the account or organisation that will own it.
-              </Typography>
-              <Typography component="li" variant="body2" sx={{ lineHeight: 1.7 }}>
-                An organisation name and domain. You can register the domain with{" "}
-                <ExternalLink href="https://www.godaddy.com/" label="GoDaddy">
-                  GoDaddy
-                </ExternalLink>
-                {" "}or another provider.
-              </Typography>
-            </Box>
-            <CardIntro variant="body1" sx={{ lineHeight: 1.7, mt: 1, mb: 0 }}>
-              Complete the cards below in any order; each shows what it needs before it can run.
+            <CardIntro variant="body1" >
+              This ZenInstaller page creates the core of your secure cloud environment. It starts from an empty GitHub, Azure, and AWS account and creates the security essentials.
+              Complete the cards below from top to bottom, but you can skip any card and complete it later. The cards are orange when they are ready to be completed, gray when they wait for another card, and green when completed.
             </CardIntro>
           </Box>
 
@@ -161,6 +138,8 @@ function AppDashboard() {
                     <Typography role="status" aria-live="polite" color="text.muted" sx={{ fontWeight: 500, textAlign: "right", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {refreshingCardTitles.length > 0 ? refreshingCardTitles.join(", ") : "Finalising refreshed state"}
                     </Typography>
+                  ) : graphError ? (
+                    <Typography role="alert" color="error">Unable to calculate progress. Check the browser console for details.</Typography>
                   ) : (
                     <Button
                       size="small"
@@ -173,8 +152,8 @@ function AppDashboard() {
                     </Button>
                   )}
                 </Box>
-                <LinearProgress
-                  aria-label={refreshing ? `Refreshing latest state for ${refreshingCardTitles.join(", ")}` : "Deployment setup progress"}
+                {!graphError || refreshing ? <LinearProgress
+                  aria-label={refreshing ? `Refreshing latest state${refreshingCardTitles.length ? ` for ${refreshingCardTitles.join(", ")}` : ""}` : "Deployment setup progress"}
                   variant={refreshing ? "indeterminate" : "determinate"}
                   value={refreshing ? undefined : (completedCount / progressCards.length) * 100}
                   sx={{
@@ -186,7 +165,7 @@ function AppDashboard() {
                       "& .MuiLinearProgress-bar": { backgroundColor: "text.disabled" },
                     }),
                   }}
-                />
+                /> : null}
               </Box>
 
               <GithubLoginV2 appCtx={appCtxStore} />
@@ -209,6 +188,7 @@ function AppDashboard() {
 
               <GaSubscriptionBudget appCtx={appCtxStore} />
               <GaCloudFront appCtx={appCtxStore} />
+              <ConditionalAccessV2 appCtx={appCtxStore} />
 
               {/* ProtoCard: Pass protocard=true in URL to show it at the end of the card list. */}
               {INITIAL_URL_PARAMS.get("protocard") === "true" && <ProtoCard appCtx={appCtxStore} />}

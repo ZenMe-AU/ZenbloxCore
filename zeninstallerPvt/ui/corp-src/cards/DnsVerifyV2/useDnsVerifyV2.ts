@@ -14,6 +14,7 @@ import { AZURE_CLIENT_ID } from "../../config/azureConfig";
 import { useGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { isConsentError } from "../../logic/consent";
 import { isDomainName } from "../../logic/variables";
+import { cardAccess } from "./config";
 import {
   azureLoginCardId,
   canLifecycleTransition,
@@ -56,7 +57,7 @@ type PrivateContext = {
 
 export interface UseDnsVerifyV2 {
   baseCardContext: BaseCardContext<Lifecycle>;
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseDnsVerifyV2["baseCardContext"] };
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "");
@@ -187,12 +188,14 @@ export function useDnsVerifyV2(appStore: AppContext): UseDnsVerifyV2 {
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      permissions: { status: "partial", azure: { resourceAccess: cardAccess } },
     } satisfies SharedCard<typeof cardId>);
   }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle]);
 
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       dnsName,
       checkingStatus,

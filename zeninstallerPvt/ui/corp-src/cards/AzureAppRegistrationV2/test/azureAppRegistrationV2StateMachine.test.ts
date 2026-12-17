@@ -91,6 +91,26 @@ it("projects lifecycle and summary from state-machine state", () => {
   });
 });
 
+it("treats a read denied for a known access gap as a prerequisite, and any other failed read as an error", () => {
+  const status = (managementAccessStatus: string) => getBaseCardContext(initialState, {
+    unmetCardPrerequisites: [],
+    blockedSummary: "",
+    prerequisitesMet: true,
+    checkingMessage: null,
+    managementAccessStatus,
+    discoveryError: "403 Forbidden",
+    rbacStatus: "idle",
+    rbacError: "403 Forbidden",
+    differsFromGithub: false,
+    verified: false,
+    planClientIdMismatch: false,
+    hasSavedClientId: false,
+  });
+
+  expect(status("warning")).toMatchObject({ lifecycle: "ready", summary: "Missing Azure permissions to continue" });
+  expect(status("ready").lifecycle).toBe("error");
+});
+
 it("stores no lifecycle: it is derived", () => {
   expect(initialState).not.toHaveProperty("lifecycle");
 });

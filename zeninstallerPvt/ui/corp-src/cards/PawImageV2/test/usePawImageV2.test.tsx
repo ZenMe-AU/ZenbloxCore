@@ -12,10 +12,25 @@ import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import PawImageV2 from "../PawImageV2";
 import { PRIVAVD_IMAGE_DESCRIPTION, packageStorageAccountName } from "../config";
-import { avdGalleryCardId, cardId, initialCardContext, initialState, reducer } from "../stateMachine";
+import { avdGalleryCardId, cardId } from "../stateMachine";
 import { usePawImageV2 } from "../usePawImageV2";
 
-const mocks = vi.hoisted(() => ({ deployment: vi.fn(), variables: vi.fn(), access: vi.fn(), vmSizes: vi.fn(), latestVersion: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  deployment: vi.fn(),
+  variables: vi.fn(),
+  access: vi.fn(),
+  vmSizes: vi.fn(),
+  latestVersion: vi.fn(),
+  armResource: vi.fn(),
+}));
+vi.mock("../../../api/azureArm", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../api/azureArm")>()),
+  getArmResource: mocks.armResource,
+}));
+vi.mock("../../../auth/msal", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../auth/msal")>()),
+  getToken: vi.fn(async () => "arm-token"),
+}));
 vi.mock("../azure", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../azure")>()),
   listTrustedLaunchVmSizes: mocks.vmSizes,
@@ -85,7 +100,7 @@ async function renderCard(store: ReturnType<typeof createAppContext>) {
   const root = createRoot(container);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const render = () => act(async () => root.render(
-    <QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><PawImageV2 {...store} /></ThemeProvider></QueryClientProvider>,
+    <QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><PawImageV2 appCtx={store} /></ThemeProvider></QueryClientProvider>,
   ));
   await render();
   const button = (text: string) => [...container.querySelectorAll("button")].find((element) => element.textContent?.includes(text));
@@ -108,6 +123,7 @@ describe("PawImageV2", () => {
     mocks.deployment.mockReturnValue(deployment());
     mocks.variables.mockReturnValue(variables);
     mocks.access.mockReturnValue({ status: "ready" });
+    mocks.armResource.mockReset().mockResolvedValue(null);
     store = createAppContext();
   });
 
@@ -138,6 +154,44 @@ describe("PawImageV2", () => {
     await hook.rerender();
     expect(hook.card().privateContext.deployAllowed).toBe(true);
     await hook.unmount();
+  });
+
+  it("blocks the image build and links to paw_gallery when its location differs", async () => {
+    setGithubTarget(store);
+    setAzureLogin(store);
+    setGallery(store, "complete");
+    mocks.variables.mockReturnValue({
+      ...variables,
+      target,
+      values: {
+        AZURE_SUBSCRIPTION_ID: "sub",
+        TF_VAR_GALLERY_RG: "paw_gallery",
+        TF_VAR_IMAGE_NAME: "PrivilegedWorkstation",
+        TF_VAR_PAW_LOCATION: "australiaeast",
+        TF_VAR_IMAGE_VERSION: "1.0",
+      },
+    });
+    mocks.armResource.mockImplementation(async (_token: string, path: string) => {
+      if (path.includes("/providers/Microsoft.Storage/storageAccounts/")) return { location: "eastus2" };
+      return { location: "eastus2" };
+    });
+    const card = await renderCard(store);
+    await vi.waitFor(() => expect(card.container.textContent).toContain("Deploy and Re-deploy are disabled"));
+    expect(card.container.textContent).toContain("eastus2");
+    expect(card.container.textContent).toContain("australiaeast");
+    expect(card.container.textContent).toContain("wait for deletion to finish");
+    expect(card.button("Deploy")?.disabled).toBe(true);
+    const prerequisites = () => card.container.querySelector('[aria-expanded][aria-label$="prerequisites"]');
+    expect(prerequisites()?.getAttribute("aria-expanded")).toBe("false");
+    expect(card.container.querySelector<HTMLAnchorElement>('a[aria-label^="Open paw_gallery resource group"]')?.href)
+      .toBe("https://portal.azure.com/#@tenant/resource/subscriptions/sub/resourceGroups/paw_gallery/overview");
+
+    mocks.armResource.mockResolvedValue({ location: "australiaeast" });
+    await act(async () => card.button("Recheck")!.click());
+    await vi.waitFor(() => expect(card.container.textContent).not.toContain("Deploy and Re-deploy are disabled"));
+    expect(prerequisites()?.getAttribute("aria-expanded")).toBe("true");
+    expect(card.button("Deploy")?.disabled).toBe(true);
+    await card.unmount();
   });
 
   it("holds the Azure access check until the gallery's names are saved to GitHub", async () => {
@@ -376,12 +430,6 @@ describe("PawImageV2", () => {
     await card.rerender();
     expect(link()).toBe("https://github.com/example/repo/actions/runs/42");
     await card.unmount();
-  });
-
-  it("syncs prerequisites and retains its public context", () => {
-    const blocked = reducer(initialState, { type: "sync", lifecycle: "blocked", unmetCardPrerequisites: [avdGalleryCardId] });
-    expect(blocked.baseCardContext).toMatchObject({ ...initialCardContext, unmetCardPrerequisites: [avdGalleryCardId] });
-    expect(reducer(blocked, { type: "sync", lifecycle: "ready", unmetCardPrerequisites: [] }).baseCardContext.unmetCardPrerequisites).toEqual([]);
   });
 });
 

@@ -5,6 +5,39 @@
 
 import type { Lifecycle } from "./components/basecardlifecycle";
 
+// ─── Card access ──────────────────────────────────────────────────────────────
+
+// Where an ArmRole's actions are checked; a resource Azure doesn't have yet is checked at its nearest existing parent.
+export type ArmScope = "tenant" | "subscription" | Readonly<{
+  resourceGroup: string;
+  resource?: string; // under the group's providers, e.g. "Microsoft.Storage/storageAccounts/name/blobServices/default"
+  // true: use the group Azure already has the top-level resource in; a path such as "Microsoft.Web/sites/name": use that resource's group; else resourceGroup
+  locate?: boolean | string;
+  mustExist?: boolean; // fail instead of falling back when the resource doesn't exist
+}>;
+// Checked under its parent resource and in the same group; path is relative, e.g. "blobServices/default".
+// dataActions are data-plane actions such as reading table entities, checked at the same scope.
+export type ArmChild = Readonly<{ path: string; actions: readonly string[]; dataActions?: readonly string[]; children?: readonly ArmChild[] }>;
+// objectId is the Entra object id of the user, group or service principal whose role assignments are checked at scope; leave it out to check the signed-in user. Children inherit it.
+// createActions are checked at the subscription only while the scope's resource doesn't exist, e.g. its checkNameAvailability.
+export type ArmRole = Readonly<{ scope: ArmScope; objectId?: string; actions: readonly string[]; dataActions?: readonly string[]; createActions?: readonly string[]; children?: readonly ArmChild[] }>;
+
+// What a card needs; each card's config lists every field, empty when unused.
+export type CardResourceAccessRequest = Readonly<{
+  // Resource providers registered on the subscription before deploying.
+  // Azure portal: Subscriptions > (subscription) > Settings > Resource providers.
+  resourceProviders: readonly string[];
+  // Delegated scopes beyond sign-in the user must consent to (not checked yet).
+  // Entra admin center: Entra ID > Enterprise apps > (this installer) > Permissions > Grant admin consent.
+  appConsent: readonly string[];
+  // Azure actions per scope: "tenant", "subscription", a resource group, or a resource in one.
+  // Azure portal: (scope) > Access control (IAM) > Add role assignment; "tenant" is Management groups > Tenant Root Group.
+  armRoles: readonly ArmRole[];
+  // Entra actions the signed-in user needs.
+  // Entra admin center: Entra ID > Roles & admins > (role) > Add assignments.
+  entraRoles: readonly string[];
+}>;
+
 export class SensitiveToken {
   readonly #value: string;
 
@@ -24,14 +57,26 @@ export type AppContextCardId = Extract<keyof SharedCardDataById, string>;
 
 type SharedData<Card extends AppContextCardId> = SharedCardDataById[Card];
 
+export type CardPermissions = Readonly<{
+  status: "not-declared" | "partial";
+  azure?: Readonly<{
+    tokenScopes?: readonly string[];
+    resourceAccess?: CardResourceAccessRequest;
+    planApplicationGraphPermissions?: readonly string[];
+  }>;
+  github?: Readonly<{ oauthScopes: readonly string[] }>;
+  aws?: Readonly<{ iamActions: readonly string[] }>;
+}>;
+
 export type SharedCard<Card extends AppContextCardId> = Readonly<{
   title: string;
   currentBaseCardStatus: Lifecycle;
   currentStatus: string;
-  prerequisiteIds?: readonly (AppContextCardId | "")[]; // The card's own direct prerequisites, so checkPrerequisites can walk the whole tree; omitted means none.
+  permissions?: CardPermissions;
+  prerequisiteIds?: readonly (AppContextCardId | "")[]; // Direct prerequisites; publish [] for a known leaf.
 } & SharedData<Card>>;
 
-type CardEntry<Card extends AppContextCardId> = Readonly<{ initialised: false }> | (Readonly<{ initialised: true }> & SharedCard<Card>);
+type CardEntry<Card extends AppContextCardId> = Readonly<{ initialised: false }> | (Readonly<{ initialised: true; permissions: CardPermissions }> & SharedCard<Card>);
 type CardEntryMap = { [Card in AppContextCardId]?: CardEntry<Card> };
 type SharedSnapshot = Readonly<{
   cards: Readonly<CardEntryMap>;
@@ -107,6 +152,7 @@ export function createAppContext(urlParams: Readonly<Record<string, string>> = {
       const entry: CardEntry<Card> = {
         initialised: true,
         ...shared,
+        permissions: shared.permissions ?? { status: "not-declared" },
       };
       if (!current) {
         publish({ type: "added", cardId }, { initialised: false });

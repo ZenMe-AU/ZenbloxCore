@@ -149,11 +149,13 @@ export function getBaseCardContext(state: State, status: {
   hasSavedClientId: boolean;
 }): BaseCardContext<Lifecycle> {
   const failedStep = state.steps.find((step) => step.status === "error");
+  // A read denied for a known access gap is a prerequisite, not an error.
+  const accessGap = status.managementAccessStatus === "warning";
   const lifecycle = deriveLifecycle({
     prerequisitesMet: status.prerequisitesMet,
     running: state.activeRunId !== null,
     checking: !!status.checkingMessage,
-    failed: !!failedStep || status.managementAccessStatus === "error" || !!status.rbacError || !!status.discoveryError,
+    failed: !!failedStep || status.managementAccessStatus === "error" || (!accessGap && (!!status.rbacError || !!status.discoveryError)),
     unsaved: status.differsFromGithub,
     verified: status.verified,
   });
@@ -168,7 +170,7 @@ export function getBaseCardContext(state: State, status: {
     ready: status.rbacStatus === "sp-not-found" ? "Not found in the selected tenant — recreate it"
       : status.rbacStatus === "missing-role" ? "Missing access on the selected subscription"
       : status.planClientIdMismatch ? "AZURE_PLAN_CLIENT_ID doesn't match AZURE_CLIENT_ID"
-      : status.managementAccessStatus === "warning" ? "Missing Azure permissions to continue"
+      : status.managementAccessStatus === "warning" ? "Insufficient permissions to continue"
       : status.hasSavedClientId ? "Re-run app registration" : "Create app registration",
     complete: "App registration ready",
   } satisfies Record<Lifecycle, string>)[lifecycle];

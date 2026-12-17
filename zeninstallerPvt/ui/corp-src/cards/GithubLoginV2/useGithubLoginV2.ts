@@ -381,8 +381,10 @@ export function useGithubLoginV2(appStore: AppContext) {
   useEffect(() => {
     appStore.update(cardId, {
       title: initialCardContext.title,
+      prerequisiteIds: initialCardContext.prerequisiteIds,
       currentBaseCardStatus: toBaseCardLifecycle(lifecycle),
       currentStatus: lifecycle,
+      permissions: { status: "partial", github: { oauthScopes: GITHUB_SCOPES.split(" ") } },
       githubAccount: account,
       githubToken: session?.token ?? null,
       githubMode: session?.mode ?? null,
@@ -396,7 +398,7 @@ export function useGithubLoginV2(appStore: AppContext) {
   } satisfies BaseCardContext<GithubLoginV2Lifecycle>;
   return {
     baseCardContext,
-    privateContext: { ...privateContext, appContext },
+    privateContext: { ...privateContext, baseCardContext, appContext },
   };
 }
 

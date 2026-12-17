@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getEntraLicence,
@@ -11,6 +11,7 @@ import {
   getSignedInUser,
   getUserByUpn,
   listAdminPairs,
+  listGroupUsers,
   listUsersByEmployeeId,
   listVerifiedDomainsViaOrganization,
   searchUsers,
@@ -22,13 +23,14 @@ import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
 import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
 import { AZURE_CLIENT_ID } from "../../config/azureConfig";
-import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
+import { useCardResourceAccessV2, useRetryWhenAccessPasses, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { useGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { isConsentError } from "../../logic/consent";
 import type { SetupStep } from "../../types";
-import { ADMIN_GROUPS, PIM_OPTION, PRIVILEGED_ACCOUNT_GROUPS, USER_ACCOUNT_GROUPS, createAdminUsersAccess, licenceAllows, type LicenceState, type RoleTarget } from "./config";
+import { ADMIN_GROUPS, BREAK_GLASS_GROUP, PIM_OPTION, PIM_VARIABLE, PRIVILEGED_ACCOUNT_GROUPS, USER_ACCOUNT_GROUPS, createAdminUsersAccess, licenceAllows, type LicenceState, type RoleTarget } from "./config";
 import { adminRowErrors, adminRowIssues, adminRowWarnings, duplicateUpns, errorText, isUntouched, newAdmin, rowUpns, withoutCreated, type AdminRow, type FoundAccount, type RowIssue, type WaitingAdmin } from "./logic";
 import { adminUsersSteps, runAdminUsers } from "./steps";
+import { type RowId } from "./rowId";
 import {
   azureLoginCardId,
   canLifecycleTransition,
@@ -47,21 +49,24 @@ import {
 // After a run, Entra is read again this long after it; an admin it still doesn't list after the last read is unlisted.
 const RECHECK_DELAYS_MS = [3000, 10000, 30000];
 
-type Directory = { missingGroups: string[]; existingAdmins: AdminPair[]; signedInUser: EntraUser };
+type Directory = { missingGroups: string[]; existingAdmins: AdminPair[]; signedInUser: EntraUser; breakGlassMembers: EntraUser[] };
 
 type PrivateContext = {
   appContext: ReturnType<AppContext["getSnapshot"]>;
   admins: AdminRow[];
-  rowErrors: Record<string, string>; // Each row's first problem; rowIssues has them all.
-  rowIssues: Record<string, RowIssue[]>; // Every problem, with its field and few words for the header.
-  rowWarnings: Record<string, string>; // A row reusing accounts Entra already has, confirmed as this person.
-  duplicateUpns: Record<string, { upn: string; row: number }>; // A row whose UPN an earlier row already uses.
+  rowErrors: Partial<Record<RowId, string>>; // Each row's first problem; rowIssues has them all.
+  rowIssues: Partial<Record<RowId, RowIssue[]>>; // Every problem, with its field and few words for the header.
+  rowWarnings: Partial<Record<RowId, string>>; // A row reusing accounts Entra already has, confirmed as this person.
+  duplicateUpns: Partial<Record<RowId, { upn: string; row: number }>>; // A row whose UPN an earlier row already uses.
   takenUpns: Map<string, FoundAccount>; // The accounts Entra already has under the rows' UPNs, by lowercase UPN.
-  addAdmin: () => string; // Returns the new row's key.
-  updateAdmin: (key: string, patch: Partial<Omit<AdminRow, "key">>) => void;
-  removeAdmin: (key: string) => void;
+  addAdmin: () => RowId; // Returns the new row's key.
+  updateAdmin: (key: RowId, patch: Partial<Omit<AdminRow, "key">>) => void;
+  removeAdmin: (key: RowId) => void;
   searchUsers: (query: string) => Promise<EntraUser[]>; // For the manager picker.
   signedInUser: EntraUser | null; // Every user account's default manager; null until read.
+  breakGlassUsers: EntraUser[]; // BreakGlassUsers' members after the run.
+  breakGlassChanges: { add: EntraUser[]; remove: EntraUser[] }; // What that changes in the group.
+  setBreakGlassUsers: (users: EntraUser[]) => void;
   domains: VerifiedDomain[] | null; // The tenant's verified domains; null until read.
   defaultDomain: string; // The corp domain once verified, otherwise the tenant's primary; empty until the domains are read.
   missingGroups: string[] | null; // Null until Entra was read.
@@ -75,6 +80,7 @@ type PrivateContext = {
   roleTarget: RoleTarget; // Who holds PrivilegedAccounts' Global Administrator.
   usePim: boolean; // PrivilegedAccounts' roles are eligible rather than active.
   setUsePim: (pim: boolean) => void;
+  pimSaveError: string | null; // Saving the PIM choice failed.
   access: CardResourceAccessV2;
   steps: SetupStep[];
   running: boolean;
@@ -87,7 +93,7 @@ type PrivateContext = {
 
 export interface UseCreateAdminUsersV2 {
   baseCardContext: BaseCardContext<Lifecycle>;
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseCreateAdminUsersV2["baseCardContext"] };
 }
 
 const messageOf = (error: unknown) => (error ? errorText(error) : null);
@@ -114,6 +120,17 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
   // The user's input.
   const [admins, setAdmins] = useState<AdminRow[]>(() => [newAdmin()]);
   const [pimChoice, setUsePim] = useState<boolean | null>(null);
+  const [breakGlassPick, setBreakGlassUsers] = useState<EntraUser[] | null>(null);
+  const [pimSaveError, setPimSaveError] = useState<string | null>(null);
+  // Saved to GitHub on run.
+  const savedPim = variables.values[PIM_VARIABLE];
+  const savePim = (pim: boolean) => {
+    const { api, target } = variables;
+    if (!api || !target || savedPim === String(pim)) return;
+    setPimSaveError(null);
+    void (savedPim ? api.updateVariable : api.createVariable)(target.account, target.repository.name, PIM_VARIABLE, String(pim), target.environment.name)
+      .then(() => variables.onConfirmed(PIM_VARIABLE, String(pim)), (failure: unknown) => setPimSaveError(errorText(failure)));
+  };
   const addAdmin = () => {
     const admin = newAdmin();
     setAdmins((previous) => [...previous, admin]);
@@ -139,12 +156,21 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
         listAdminPairs(azureAccount!, { user: USER_ACCOUNT_GROUPS, privileged: PRIVILEGED_ACCOUNT_GROUPS }, tid),
         getSignedInUser(azureAccount!, tid),
       ]);
-      return { missingGroups: ADMIN_GROUPS.filter((_, index) => !found[index]).map((group) => group.name), existingAdmins, signedInUser };
+      const breakGlassGroup = found[ADMIN_GROUPS.findIndex((group) => group.name === BREAK_GLASS_GROUP)];
+      const breakGlassMembers = breakGlassGroup ? await listGroupUsers(azureAccount!, breakGlassGroup.id, tid) : [];
+      return { missingGroups: ADMIN_GROUPS.filter((_, index) => !found[index]).map((group) => group.name), existingAdmins, signedInUser, breakGlassMembers };
     },
   });
   const missingGroups = directoryQuery.data?.missingGroups ?? null;
   const existingAdmins = directoryQuery.data?.existingAdmins ?? null;
   const signedInUser = directoryQuery.data?.signedInUser ?? null;
+  const breakGlassMembers = directoryQuery.data?.breakGlassMembers ?? [];
+  const breakGlassUsers = breakGlassPick
+    ?? [...breakGlassMembers, ...(signedInUser && !breakGlassMembers.some((member) => member.id === signedInUser.id) ? [signedInUser] : [])];
+  const breakGlassChanges = {
+    add: breakGlassUsers.filter((user) => !breakGlassMembers.some((member) => member.id === user.id)),
+    remove: breakGlassMembers.filter((member) => !breakGlassUsers.some((user) => user.id === member.id)),
+  };
   const directoryError = messageOf(directoryQuery.error);
 
   // The licence, which selects the role-assignment mode and PIM, and the verified domains; both need the same permission.
@@ -204,7 +230,7 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
   // ─── Derived ────────────────────────────────────────────────────────────────
 
   const roleTarget: RoleTarget = licenceAllows("p1", entraLicence) ? "group" : "users";
-  const usePim = licenceAllows(PIM_OPTION.needs, entraLicence) && (pimChoice ?? true);
+  const usePim = licenceAllows(PIM_OPTION.needs, entraLicence) && (pimChoice ?? savedPim !== "false");
   const access = useCardResourceAccessV2({ azureAccount, subscriptionId, tenantId: tid }, createAdminUsersAccess(usePim));
   // Their accounts exist, so they count as existing while Entra doesn't list them yet.
   const waitingAdmins = state.created.filter((createdAdmin) => !existingAdmins?.some((pair) => pair.user.id === createdAdmin.user.id));
@@ -218,6 +244,9 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
   const error = directoryError && !isConsentError(directoryError) ? directoryError : null;
   const licenceError = tenantError && !isConsentError(tenantError) ? tenantError : null;
 
+  const { refetch: reread } = directoryQuery;
+  useRetryWhenAccessPasses(access.status, directoryQuery.isError, useCallback(() => void reread(), [reread]));
+
   const prerequisitesMet = !!prerequisites;
   const status = deriveStatus(state, {
     prerequisitesMet,
@@ -225,6 +254,7 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
     configured: !!AZURE_CLIENT_ID,
     checking: directoryQuery.isPending || tenantQuery.isPending || access.status === "checking" || access.status === "idle",
     accessFailed: access.status === "error",
+    accessGap: access.status === "warning",
     readError: error,
     missingGroups,
     adminsToAdd: admins.filter((admin) => !isUntouched(admin)).length,
@@ -253,7 +283,8 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
   // steps.ts does the work; the reducer keeps the checklist and the consent flag.
   const run = async () => {
     if (!canRun || !azureAccount || !tenantId || !signedInUser) return;
-    const input = { azureAccount, tenantId, subscriptionId, admins, defaultDomain, signedInUser, roleTarget, usePim, takenUpns };
+    const input = { azureAccount, tenantId, subscriptionId, admins, defaultDomain, signedInUser, breakGlass: breakGlassChanges, roleTarget, usePim, takenUpns };
+    savePim(usePim);
     dispatch({ type: "run-started", steps: adminUsersSteps(input).map((step) => ({ ...step, status: "pending" as const })) });
     const updateStep = (stepId: string, stepStatus: SetupStep["status"], detail?: string) => dispatch({ type: "step-updated", stepId, status: stepStatus, detail });
     const fail = (stepId: string, failure: unknown) => {
@@ -292,12 +323,14 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      permissions: { status: "partial", azure: { resourceAccess: createAdminUsersAccess(usePim) } },
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, usePim]);
 
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       admins,
       rowErrors,
@@ -310,6 +343,9 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
       removeAdmin,
       searchUsers: findUsers,
       signedInUser,
+      breakGlassUsers,
+      breakGlassChanges,
+      setBreakGlassUsers,
       domains,
       defaultDomain,
       missingGroups,
@@ -323,6 +359,7 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
       roleTarget,
       usePim,
       setUsePim,
+      pimSaveError,
       access,
       steps: state.steps,
       running: state.running,

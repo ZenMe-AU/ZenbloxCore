@@ -9,9 +9,11 @@ import type { RoleAssignment } from "../types";
 export class MissingAccessError extends Error {
   name = "MissingAccessError";
   permissions: readonly string[]; // Missing permissions: Azure scopes or Entra role actions; structured for UI formatting.
-  constructor(message: string, permissions: readonly string[] = []) {
+  role?: string; // A built-in Entra role that covers the missing actions.
+  constructor(message: string, permissions: readonly string[] = [], role?: string) {
     super(message);
     this.permissions = permissions;
+    this.role = role;
   }
 }
 

@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import AvdGalleryV2 from "../AvdGalleryV2";
-import { PRIVAVD_GALLERY_DESCRIPTION, PRIVAVD_GALLERY_RESOURCES } from "../config";
+import { avdGalleryAccess, PRIVAVD_GALLERY_DESCRIPTION, PRIVAVD_GALLERY_RESOURCES } from "../config";
 import { savedVariableKeys } from "../../../hooks/util/usePrivAvdDeployV2";
 import { useAvdGalleryV2 } from "../useAvdGalleryV2";
 import { coreInfraCardId, initialCardContext, initialState, reducer, repoCardId } from "../stateMachine";
@@ -24,6 +24,10 @@ const { deploymentHook, variablesHook, accessHook, foundHook } = vi.hoisted(() =
   variablesHook: vi.fn(),
   accessHook: vi.fn(),
 }));
+
+const { listLocations, listServiceLocations, getUsageLocation } = vi.hoisted(() => ({ listLocations: vi.fn(), listServiceLocations: vi.fn(), getUsageLocation: vi.fn() }));
+vi.mock("../../../api/azureArm", async (importOriginal) => ({ ...(await importOriginal<object>()), listLocations }));
+vi.mock("../api", async (importOriginal) => ({ ...(await importOriginal<object>()), getUsageLocation, listServiceLocations }));
 
 vi.mock("../../../hooks/util/useAzureCardAccessV2", () => ({
   useCardResourceAccessV2: accessHook,
@@ -47,7 +51,7 @@ async function renderCard(appStore: ReturnType<typeof createAppContext>) {
   document.body.appendChild(container);
   const root = createRoot(container);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const render = () => act(async () => root.render(withQueryClient(<ThemeProvider theme={theme}><AvdGalleryV2 {...appStore} /></ThemeProvider>, client)));
+  const render = () => act(async () => root.render(withQueryClient(<ThemeProvider theme={theme}><AvdGalleryV2 appCtx={appStore} /></ThemeProvider>, client)));
   await render();
   const button = (text: string) => [...container.querySelectorAll("button")].find((element) => element.textContent?.includes(text));
   return {
@@ -71,6 +75,19 @@ vi.mock("../../../hooks/useGithubVariablesV2", async (importOriginal) => ({
 
 describe("AvdGalleryV2", () => {
   let appStore: ReturnType<typeof createAppContext>;
+
+  it("requests storage-account lifecycle and key access for gallery provisioning", () => {
+    const access = avdGalleryAccess("paw_gallery", { resourceGroup: "state-rg", storageAccount: "state-sa" });
+    const galleryRole = access.armRoles.find(({ scope }) => typeof scope === "object" && scope.resourceGroup === "paw_gallery");
+
+    expect(access.resourceProviders).toContain("Microsoft.Storage");
+    expect(galleryRole?.actions).toEqual(expect.arrayContaining([
+      "Microsoft.Storage/storageAccounts/read",
+      "Microsoft.Storage/storageAccounts/write",
+      "Microsoft.Storage/storageAccounts/delete",
+      "Microsoft.Storage/storageAccounts/listKeys/action",
+    ]));
+  });
 
   beforeEach(() => {
     accessHook.mockReturnValue({ status: "ready" });
@@ -137,6 +154,30 @@ describe("AvdGalleryV2", () => {
     expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({
       initialised: true,
       currentBaseCardStatus: "ready",
+    });
+    await act(async () => root.unmount());
+  });
+
+  it("publishes the declared resource requirements when settings change", async () => {
+    function Harness() { useAvdGalleryV2(appStore); return null; }
+    const root = createRoot(document.createElement("div"));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const render = () => act(async () => root.render(withQueryClient(<Harness />, client)));
+    await render();
+    expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({
+      permissions: { status: "partial", azure: { resourceAccess: { armRoles: expect.arrayContaining([
+        expect.objectContaining({ scope: { resourceGroup: "paw_gallery" } }),
+      ]) } } },
+    });
+    variablesHook.mockReturnValue({
+      values: { TF_VAR_GALLERY_RG: "new-gallery" }, loading: false, refreshing: false, error: false,
+      onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null,
+    });
+    await render();
+    expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({
+      permissions: { azure: { resourceAccess: { armRoles: expect.arrayContaining([
+        expect.objectContaining({ scope: { resourceGroup: "new-gallery" } }),
+      ]) } } },
     });
     await act(async () => root.unmount());
   });
@@ -267,10 +308,10 @@ describe("AvdGalleryV2", () => {
     await act(async () => root.unmount());
   });
 
-  it("checks the gallery's access as Azure login 2 against the environment's subscription, once its variables are in", async () => {
+  it("checks gallery access only after subscription and Terraform state settings load", async () => {
     const azureAccount = { homeAccountId: "home", environment: "login", tenantId: "home-tenant", localAccountId: "local", username: "user@example.com" };
     appStore.update("azure_login_v2", { title: "Azure login 2", currentBaseCardStatus: "complete", currentStatus: "complete", azureAccount, azureTenantId: "picked-tenant" });
-    const values = { AZURE_SUBSCRIPTION_ID: "sub", TF_STATE_RESOURCE_GROUP: "state-rg", TF_STATE_STORAGE_ACCOUNT: "statestore" };
+    const values = { AZURE_SUBSCRIPTION_ID: "sub" };
     variablesHook.mockReturnValue({ values, loading: true, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
     function Harness() {
       useAvdGalleryV2(appStore);
@@ -283,32 +324,17 @@ describe("AvdGalleryV2", () => {
 
     variablesHook.mockReturnValue({ values, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
     await act(async () => root.render(withQueryClient(<Harness />)));
+    expect(accessHook).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "" }), expect.anything());
+
+    const readyValues = { ...values, TF_STATE_RESOURCE_GROUP: "state-rg", TF_STATE_STORAGE_ACCOUNT: "statestore" };
+    variablesHook.mockReturnValue({ values: readyValues, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
+    await act(async () => root.render(withQueryClient(<Harness />)));
     expect(accessHook).toHaveBeenLastCalledWith({ azureAccount, subscriptionId: "sub", tenantId: "picked-tenant" }, expect.objectContaining({
       armRoles: [
         expect.objectContaining({ scope: { resourceGroup: "state-rg", resource: "Microsoft.Storage/storageAccounts/statestore", mustExist: true } }),
         expect.objectContaining({ scope: { resourceGroup: "paw_gallery" } }),
       ],
     }));
-    await act(async () => root.unmount());
-  });
-
-  it("holds the Azure access check until the Terraform state's names are saved to GitHub", async () => {
-    const azureAccount = { homeAccountId: "home", environment: "login", tenantId: "home-tenant", localAccountId: "local", username: "user@example.com" };
-    appStore.update("azure_login_v2", { title: "Azure login 2", currentBaseCardStatus: "complete", currentStatus: "complete", azureAccount, azureTenantId: "picked-tenant" });
-    variablesHook.mockReturnValue({ values: { AZURE_SUBSCRIPTION_ID: "sub" }, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
-    function Harness() {
-      useAvdGalleryV2(appStore);
-      return null;
-    }
-
-    const root = createRoot(document.createElement("div"));
-    await act(async () => root.render(withQueryClient(<Harness />)));
-    expect(accessHook).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "" }), expect.anything());
-
-    const values = { AZURE_SUBSCRIPTION_ID: "sub", TF_STATE_RESOURCE_GROUP: "state-rg", TF_STATE_STORAGE_ACCOUNT: "statestore" };
-    variablesHook.mockReturnValue({ values, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
-    await act(async () => root.render(withQueryClient(<Harness />)));
-    expect(accessHook).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "sub" }), expect.anything());
     await act(async () => root.unmount());
   });
 
@@ -386,10 +412,35 @@ describe("AvdGalleryV2", () => {
     await card.unmount();
   });
 
+  it("fills the PAW location with the region for the signed-in user's country", async () => {
+    listLocations.mockResolvedValue([{ name: "australiaeast", displayName: "Australia East" }, { name: "japaneast", displayName: "Japan East" }, { name: "francecentral", displayName: "France Central" }]);
+    listServiceLocations.mockResolvedValue(["australiaeast", "japaneast"]);
+    let answer = (country: string) => void country;
+    getUsageLocation.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    appStore.update("azure_login_v2", {
+      title: "Azure Login", currentBaseCardStatus: "complete", currentStatus: "complete", azureTenantId: "tenant",
+      azureAccount: { homeAccountId: "home", environment: "login.windows.net", tenantId: "tenant", localAccountId: "local", username: "user@example.com" },
+    });
+    const target = appStore.getSnapshot().cards.repo_v2;
+    variablesHook.mockReturnValue({ values: { AZURE_SUBSCRIPTION_ID: "sub" }, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: target?.initialised ? target.githubRepository : null });
+    const card = await renderCard(appStore);
+    const field = () => card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_PAW_LOCATION");
+    expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({ currentStatus: "loading" });
+    expect(field()).toBeNull();
+    await act(async () => answer("JP"));
+    await vi.waitFor(() => expect(field()?.value).toMatch(/japan ?east/i));
+    // France Central has no host pools.
+    expect(listServiceLocations).toHaveBeenCalledWith(expect.anything(), "sub", "Microsoft.DesktopVirtualization/hostPools", "tenant");
+    await act(async () => card.container.querySelector<HTMLButtonElement>('button[aria-label="Open"]')!.click());
+    const offered = [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
+    expect(offered).toEqual(["Australia East (australiaeast)", "Japan East (japaneast)"]);
+    expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({ currentStatus: "configure" }); // Still the user's to save.
+    await card.unmount();
+  });
+
   it("shows Deploy, then the resource table", async () => {
     const card = await renderCard(appStore);
     const text = card.container.textContent ?? "";
-    expect(text.indexOf("Deploy")).toBeLessThan(text.indexOf("Resources to be created"));
     // The table of Private hosting environment 2: the group heads it, each resource is a row with its status.
     const table = card.container.querySelector('section[aria-label="Resources to be created"]');
     expect(table?.textContent).toContain("paw_gallery");

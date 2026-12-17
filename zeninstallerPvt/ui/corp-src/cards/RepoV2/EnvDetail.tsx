@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { Box, ButtonBase, CircularProgress, Typography } from "@mui/material";
+import { Box, Button, CircularProgress, Typography } from "@mui/material";
 import LockIcon from "@mui/icons-material/Lock";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
@@ -125,45 +125,24 @@ export default function EnvDetail({
             {filteredEnvs.map((env) => {
               const isSelected = selectedEnv?.id === env.id;
               return (
-                <ButtonBase
+                <Button
                   key={env.id}
+                  variant="contained"
+                  color={isSelected ? "primary" : "secondary"}
                   disabled={lockedByPR}
                   onClick={() => !lockedByPR && onEnvChange(isSelected ? null : env)}
                   aria-pressed={isSelected}
                   aria-label={`${env.name}${isSelected && lockedByPR ? " from pull request" : ""}`}
-                  sx={{
-                    display: isSelected || !lockedByPR ? "inline-flex" : "none",
-                    alignItems: "center",
-                    gap: 0.75,
-                    minHeight: 32,
-                    px: 1.5,
-                    py: 0.5,
-                    borderRadius: 0.75,
-                    border: "1px solid",
-                    borderColor: isSelected ? "primary.main" : "divider",
-                    backgroundColor: isSelected ? "primary.main" : "background.paper",
-                    color: isSelected ? "primary.contrastText" : "text.secondary",
-                    fontWeight: isSelected ? 700 : 400,
-                    typography: "button",
-                    lineHeight: 1.25,
-                    userSelect: "none",
-                    transition: "all 0.15s",
-                    "&:hover": !lockedByPR
-                      ? {
-                          borderColor: isSelected ? "primary.dark" : "text.disabled",
-                          backgroundColor: isSelected ? "primary.dark" : "background.default",
-                        }
-                      : {},
-                  }}
+                  startIcon={isSelected && lockedByPR ? <LockIcon aria-hidden="true" /> : undefined}
+                  sx={{ display: isSelected || !lockedByPR ? "inline-flex" : "none" }}
                 >
-                  {isSelected && lockedByPR && <LockIcon aria-hidden="true" sx={{ typography: "caption" }} />}
                   {env.name}
                   {isSelected && lockedByPR && (
                     <Typography component="span" sx={{ opacity: 0.75, ml: 0.25 }}>
                       from PR
                     </Typography>
                   )}
-                </ButtonBase>
+                </Button>
               );
             })}
           </Box>

@@ -11,7 +11,7 @@ import { expandCard } from "../util/cardHelperV2.mts";
 import { installMockAzure, installMockGitHubV2, installRelayNetworkGuard, mockTenantId, mockSubscriptionId } from "../util/mockTestHelperV2.mts";
 
 test("Happy path", async ({ page, context }, testInfo) => {
-  const { card, viewportName, github, azure, mockState, unexpectedRequests } = await prepare(page, context, testInfo);
+  const { card, viewportName, github, azure, mockState, unexpectedRequests, pimWrites } = await prepare(page, context, testInfo);
 
   await test.step("Complete the administrator details", async () => {
     await card.getByRole("textbox", { name: "First name", exact: true }).fill("Alex");
@@ -26,13 +26,14 @@ test("Happy path", async ({ page, context }, testInfo) => {
     await card.getByRole("button", { name: "Create groups and admin accounts", exact: true }).click();
     await expect(card.getByText("Running...", { exact: true })).toBeHidden({ timeout: 120_000 });
     await expect(card.getByRole("button", { name: "Start over" })).toBeVisible();
-    await expect.poll(() => mockState.groups.size).toBe(3);
+    await expect.poll(() => mockState.groups.size).toBe(4);
     await expect.poll(() => mockState.users.length).toBe(2);
-    expect([...mockState.groups.keys()].sort()).toEqual(["PrivilegedAccountApproved", "PrivilegedAccounts", "ResourceGroupDeployer"].sort());
+    expect([...mockState.groups.keys()].sort()).toEqual(["BreakGlassUsers", "PrivilegedAccountApproved", "PrivilegedAccounts", "ResourceGroupDeployer"].sort());
     expect(mockState.users.map(({ userPrincipalName }) => userPrincipalName).sort()).toEqual(["Alex.Mock@example.test", "adm_Alex.Mock@example.test"]);
     expect(mockState.users.map(({ managerId }) => managerId)).toEqual(["mock-operator", "mock-user-1"]);
     expect([...mockState.memberships].sort()).toEqual(
       [
+        `${mockState.groups.get("BreakGlassUsers")!.id}:mock-operator`,
         `${mockState.groups.get("PrivilegedAccountApproved")!.id}:mock-user-1`,
         `${mockState.groups.get("PrivilegedAccounts")!.id}:mock-operator`,
         `${mockState.groups.get("PrivilegedAccounts")!.id}:mock-user-2`,
@@ -40,11 +41,13 @@ test("Happy path", async ({ page, context }, testInfo) => {
     );
     expect(mockState.roleAssignments).toBe(1);
     expect(mockState.graphWrites.filter((write) => write.startsWith("PUT /v1.0/users/"))).toHaveLength(2);
-    expect(mockState.graphWrites.filter((write) => write.includes("/members/$ref"))).toHaveLength(3);
+    expect(mockState.graphWrites.filter((write) => write.includes("/members/$ref"))).toHaveLength(4);
     expect(mockState.graphWrites).toContain("POST /v1.0/groups");
     expect(mockState.graphWrites).toContain("POST /v1.0/users");
     expect(azure.roleAssignmentWrites).toHaveLength(2);
     expect(github.variables).toEqual(expect.objectContaining({ AZURE_TENANT_ID: mockTenantId, AZURE_SUBSCRIPTION_ID: mockSubscriptionId }));
+    await expect.poll(() => github.variables.TF_VAR_ENABLE_PIM).toBe("false");
+    expect(pimWrites).toEqual([{ name: "TF_VAR_ENABLE_PIM", value: "false" }]);
     expect(unexpectedRequests).toEqual([]);
     await expectSnapshot(page, card, testInfo, "accounts-created", viewportName);
   });
@@ -57,7 +60,7 @@ test("Removes an extra row without submitting incomplete account details", async
   await card.getByRole("button", { name: "Add user", exact: true }).click();
   await expect(card.getByText("2 to add", { exact: false })).toBeVisible();
   await card.getByRole("button", { name: "Remove user 2", exact: true }).click();
-  await expect(card.getByText("1 to add", { exact: false })).toBeVisible();
+  await expect(card.getByText("1 to add · 1 incomplete", { exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: "Create groups and admin accounts", exact: true })).toBeDisabled();
   await expectSnapshot(page, card, testInfo, "incomplete-row-removed", viewportName);
 });
@@ -86,11 +89,19 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
   });
   const azure = await installMockAzure(page);
   const mockState = createAdminGraphState();
+  const pimWrites: unknown[] = [];
   await installAdminGraphMock(page, mockState);
   await installAzureAuth(context, authenticated);
   await page.route(`${GITHUB_API_URL}/**`, async (route) => {
-    if (["POST", "PUT", "PATCH", "DELETE"].includes(route.request().method())) {
-      throw new Error(`Unexpected GitHub write request blocked: ${route.request().method()} ${route.request().url()}`);
+    const request = route.request();
+    if (request.method() === "POST" && new URL(request.url()).pathname === `/repos/mock-user/${repoName}/environments/PROD/variables`) {
+      const body = request.postDataJSON();
+      expect(body).toEqual({ name: "TF_VAR_ENABLE_PIM", value: "false" });
+      pimWrites.push(body);
+      return route.fallback();
+    }
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method())) {
+      throw new Error(`Unexpected GitHub write request blocked: ${request.method()} ${request.url()}`);
     }
     return route.fallback();
   });
@@ -116,7 +127,7 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
     await expect(card.getByRole("button", { name: "Add user", exact: true })).toBeVisible({ timeout: 120_000 });
   }
   if (snapshotStart) await expectSnapshot(page, card, testInfo, "start", viewportName);
-  return { card, viewportName, github, azure, mockState, unexpectedRequests };
+  return { card, viewportName, github, azure, mockState, unexpectedRequests, pimWrites };
 }
 
 function createAdminGraphState() {
@@ -154,6 +165,11 @@ async function installAdminGraphMock(page: Page, state: ReturnType<typeof create
       state.groups.set(group.displayName, group);
       state.graphWrites.push(`${method} ${path}`);
       return json(group, 201);
+    }
+    const groupUsers = path.match(/^\/v1\.0\/groups\/([^/]+)\/members\/microsoft\.graph\.user$/);
+    if (method === "GET" && groupUsers) {
+      const users = [{ id: "mock-operator", displayName: "Mock Operator", userPrincipalName: "operator@example.test" }, ...state.users];
+      return json({ value: users.filter((user) => state.memberships.has(`${groupUsers[1]}:${user.id}`)) });
     }
     if (method === "GET" && path === "/v1.0/users") {
       const upn = filter.match(/userPrincipalName eq '([^']+)'/)?.[1];

@@ -35,7 +35,7 @@ import {
   repoCardId,
   type Lifecycle,
 } from "./stateMachine";
-import { AWS_SSO_ADMIN_GROUPS, AWS_SSO_SCOPES, awsRoleClaim } from "./config";
+import { AWS_SSO_ADMIN_GROUPS, AWS_SSO_SCOPES, awsRoleClaim, cardAccess } from "./config";
 
 type Precheck = "checking" | "needs-consent" | "needs-group" | "ready";
 
@@ -57,7 +57,7 @@ type PrivateContext = {
 
 export interface UseAwsSsoV2 {
   baseCardContext: BaseCardContext<Lifecycle> & { done: boolean };
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseAwsSsoV2["baseCardContext"] };
 }
 
 function errorText(error: unknown): string {
@@ -96,11 +96,11 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
     staleTime: Infinity,
     retry: false,
     queryFn: async (): Promise<{ precheck: Precheck; done: boolean; missingGroups: string[] }> => {
-      if (!(await hasScopeConsent(account!, AWS_SSO_SCOPES, tenantId!))) {
+      if (!(await hasScopeConsent(account!, [...AWS_SSO_SCOPES], tenantId!))) {
         return { precheck: "needs-consent", done: false, missingGroups: [] };
       }
-      const groups = await Promise.all(AWS_SSO_ADMIN_GROUPS.map((name) => getGroupByName(account!, name, tenantId!)));
-      const missingGroups = AWS_SSO_ADMIN_GROUPS.filter((_, index) => !groups[index]);
+      const groups = await Promise.all([...AWS_SSO_ADMIN_GROUPS].map((name) => getGroupByName(account!, name, tenantId!)));
+      const missingGroups = [...AWS_SSO_ADMIN_GROUPS].filter((_, index) => !groups[index]);
       const app = await findAwsSsoApp(account!, AWS_SSO_APP_NAME, tenantId!);
       const done = !!app && missingGroups.length === 0
         && !!(await getAwsSsoSigningCertificate(account!, app.spId, tenantId!))
@@ -150,7 +150,7 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
   }, [precheckQuery]);
   const grant = useCallback(async () => {
     if (!account || !tenantId) return;
-    if (!(await ensureScopeConsent(account, AWS_SSO_SCOPES, tenantId))) {
+    if (!(await ensureScopeConsent(account, [...AWS_SSO_SCOPES], tenantId))) {
       await precheckQuery.refetch();
     }
   }, [account, tenantId, precheckQuery]);
@@ -221,12 +221,14 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      permissions: { status: "partial", azure: { resourceAccess: cardAccess } },
     } satisfies SharedCard<typeof cardId>);
   }, [appStore, baseCardContext.lifecycle, baseCardContext.prerequisiteIds, baseCardContext.title, lifecycle]);
 
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       variables,
       steps: visibleSteps,

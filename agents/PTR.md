@@ -62,10 +62,14 @@ Here are examples of issue types that may fit into this category:
 2. Verify that the happy path asserts the target card is unlocked and its relevant controls are visible before exercising its API-mocked behavior. Locked-state or missing-prerequisite tests must remain separate edge cases and must not substitute for the target card's happy path.
 
 ## Code coverage
-1. Aggregate code coverage is recorded at `pwtest-results/coverage-report/coverage-report.json`. Diagnostic per-test LCOV reports are recorded at `monocart-report/coverage/.cache`.
-2. When reviewing tests, use the per-test reports to identify which lines and branches are exercised by the integration and mock tests, and use the aggregate report to understand total suite coverage. Compare both reports before recommending additional coverage.
-3. Record coverage findings in the review manifest. Recommend an edge-case scenario only when coverage data establishes that it exercises a distinct, currently uncovered path or branch; do not recommend a scenario already covered by the other test or one that adds assertions without improving code coverage. 
-4. If coverage data is missing or does not establish a gap, do not claim that a proposed edge case will improve coverage.
+1. Use the active Playwright coverage fixture: UI test files should import `test` and `expect` from the workspace `.playwright/viewportFixture.mjs`. That fixture wraps the page fixture, starts and stops V8 JavaScript coverage, and sends each capture to Monocart.
+2. Run targeted coverage collection from the UI workspace package, for example `cd zeninstallerPvt/ui && pnpm test:pw -- pwtests/corp-src/mock-tests/AzureLoginV2.spec.mts`. The `test:pw:coverage` script is not a separate collection mode; it currently runs the same Playwright command.
+3. Discover artifacts below the workspace package, not from a fixed repository-root assumption. For the current UI workspace, the aggregate report is `zeninstallerPvt/ui/pwtest-results/coverage/coverage-report.json` with HTML at `zeninstallerPvt/ui/pwtest-results/coverage/index.html`. The Monocart test report is `pwtest-results/report.json` or `pwtest-results/report.html` beneath the same package working directory. Use `find . -path '*/pwtest-results/coverage/coverage-report.json' -o -path '*/pwtest-results/coverage/index.html'` to discover it for monorepo work.
+4. Do not look for `monocart-report/coverage/.cache` or per-test LCOV files: the current configuration does not create that directory or those reports. Monocart currently exposes a global aggregate V8 report, plus the raw `coverage-data.js` and JSON.
+5. Read `coverage-report.json` for the aggregate summary and `files[].sourcePath`, `summary`, `data.lines`, and `data.branches` entries. `report.json` may contain coverage as a global artifact, but it is not a per-test LCOV report; do not attribute uncovered or covered lines to individual tests from that file alone.
+6. To compare integration and mock test coverage, run the relevant suites or test files as separate invocations and save or compare their aggregate reports. If a suite name or spec filename alone cannot establish an exercised branch, inspect the source report data or rerun the targeted suite before recommending a gap.
+7. Record coverage findings in the review manifest. Recommend an edge-case scenario only when coverage data establishes a distinct uncovered path or branch; do not recommend a scenario already covered by another test or a scenario that only adds assertions.
+8. If coverage data is missing, malformed, stale, or does not establish a gap, do not claim that an edge case improves coverage. Report the coverage collection limitation instead.
 
 ## Code quality
 All reviews should include reviews of the code quality of the in-scope components and tests.
@@ -82,6 +86,12 @@ This agent maintains a review manifest called reviewManifest.jsonl in the review
 Git blob SHA (called gitHash in the manifest) is used to identify whether a file has changed since its last review. It is obtained using: git hash-object "file path"
 After inserting new reviews, any old review of the same file is deleted, so that the manifest always contain max one review per UI component.
 As lines are written to the manifest, the review findings are also output to the review session.
+
+`agents/testReviewer.ps1` saves its scripted, source-only review and records hashes of the reviewed files. It identifies its limited review method and requires `jq`; PTD editing is disabled. If a counterpart spec is absent, its path and hash are empty. Specs without an identifiable installer card cannot be recorded.
+
+In changed-card mode the script removes records for missing installer card component files, preserving the `General` record and records outside that scope. It selects cards from changes against `BaseRef` (HEAD by default) and untracked card files, not from manifest hash or staleness checks. Existing findings and stale markers remain unchanged until a successful review replaces the record. Only mock specs run automatically; missing or ambiguous mock mappings require attention.
+
+The Actions workflow regenerates the report and commits the manifest and HTML report directly to the triggering branch, retaining previous records when a review fails. It refuses to push if the branch has moved since the reviewed commit. The branch must allow the workflow token to write; if the push fails, rerun against the latest commit.
 
 The review manifest contains at least the following JSON on each line with content as explained in the example below. If the schema description below changes, leave the old lines in the manifest in their old format, they will be replaced by the new format as updated test reviews are run.
 ```

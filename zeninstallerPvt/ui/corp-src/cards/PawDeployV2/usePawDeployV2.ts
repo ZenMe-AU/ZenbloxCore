@@ -18,6 +18,7 @@ import { fetchDeployReports } from "./api";
 export interface UsePawDeployV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
   privateContext: {
+    baseCardContext: UsePawDeployV2["baseCardContext"];
     appContext: ReturnType<AppContext["getSnapshot"]>;
     deployment: PrivAvdDeploy;
     variables: UseGithubVariablesV2;
@@ -90,10 +91,17 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
+      permissions: { status: "partial", azure: { resourceAccess: pawDeployAccess({
+        hostPool: values.TF_VAR_HOST_POOL_NAME || HOST_POOL_DEFAULT,
+        galleryGroup,
+        imageName,
+        enablePim: values.TF_VAR_ENABLE_PIM === "true",
+      }, { resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "" }) } },
     });
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle,
+    values.TF_VAR_HOST_POOL_NAME, values.TF_VAR_ENABLE_PIM, galleryGroup, imageName, values.TF_STATE_RESOURCE_GROUP, values.TF_STATE_STORAGE_ACCOUNT]);
 
   // Deploy is offered only where the graph lets the card move to action, once its Azure access check passed.
   const deployAllowed = canTransition(state, "action") && access.status === "ready";
-  return { baseCardContext, privateContext: { appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken } };
+  return { baseCardContext, privateContext: { baseCardContext, appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken } };
 }

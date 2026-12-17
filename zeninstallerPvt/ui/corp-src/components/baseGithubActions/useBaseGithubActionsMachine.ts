@@ -21,6 +21,7 @@ import { createInitialState, getBaseCardContext, reducer } from "./stateMachine"
 export interface UseBaseGithubActions {
   baseCardContext: BaseCardContext<Lifecycle> & { done: boolean };
   privateContext: BaseGithubActionsAccessContext & {
+    baseCardContext: UseBaseGithubActions["baseCardContext"];
     appContext: ReturnType<AppContext["getSnapshot"]>;
     stageDef: StageDefinition;
     stage: Stage;
@@ -126,8 +127,12 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, stageDef: StageD
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
+      permissions: { status: "partial", azure: {
+        resourceAccess: stageDef.deployAccess(variables.values),
+        planApplicationGraphPermissions: stageDef.planAccess.graphPermissions,
+      } },
     });
-  }, [appCtx, stageDef.cardId, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle]);
+  }, [appCtx, stageDef, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle, variables.values]);
 
   const trackDeploy = !deployDisabled && effectiveStatus === "success" && stage.runId && selectedEnv
     ? async (start: (isCurrent: () => boolean) => Promise<boolean>) => { await plan.deployStage(stageDef.dir, start); }
@@ -137,6 +142,7 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, stageDef: StageD
     baseCardContext,
     privateContext: {
       ...access,
+      baseCardContext,
       appContext,
       stageDef,
       stage,

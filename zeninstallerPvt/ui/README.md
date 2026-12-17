@@ -1,4 +1,4 @@
-# ZBDeployUi
+# ZenInstaller
 
 ## Design decisions
 
@@ -32,6 +32,13 @@ Current UI behaviour, styling and accessibility guidance, verification results a
 26. Backend and frontend build cards distinguish the latest successful artifact from a newer failed build, link to the failed workflow run, and prioritize active checks, builds, deployments, and errors over version-comparison status. The Core Infra card identifies a missing company short code, and pending pipeline stages use the actionable summary "Get updated plan".
 27. Deployment-card severity reflects the failure cause: known authentication or permission blockers are actionable warnings, inability to verify access is an error, and failed build/deploy attempts remain errors. A saved app-registration result is complete only when its variables and access checks are valid for the current target; activity takes precedence over saved completion.
 28. The UI has two base card designs: [BaseCard](corp-src/components/BaseCard.tsx) is the primary design, and [BaseGithubActions](corp-src/components/baseGithubActions/BaseGithubActions.tsx) is the specialised design for GitHub Actions deployment stages and uses BaseCard for its card presentation. Prefer the [ProtoCard](corp-src/cards/ProtoCard/ProtoCard.tsx) pattern with BaseCard for new cards; its implementation and the [card design rules](corp-src/cards/card_design_rules.md) describe the standard. Use BaseGithubActions for the specialised GitHub Actions stage workflow.
+29. AI agents MUST NOT change user-facing text without first checking with the developer and receiving clear guidance or approval. The developer may instead ask the agent to mark the text with a TODO: and proposed new text. Agents do not have permission to change user-facing text without clear guidance.
+
+## Entra access rechecks
+
+Azure Login completes when every published delegated permission is available for the signed-in user in the selected tenant, or when the user chooses to continue after a consent failure. The selected tenant ID does not guarantee tenant verification or access. Tenant confirmation requests the currently published permissions. User-specific consent is sufficient; organisation-wide consent is not required or inspected. The card does not request `Directory.Read.All` solely to inspect organisation grants. Microsoft still enforces administrator approval for permissions that require it. See the [Azure Login V2 decisions](corp-src/cards/AzureLoginV2/README.md).
+
+**Recheck Entra roles** and **Recheck resource access** only repeat silent access checks; they never initiate a consent redirect. If `RoleManagement.Read.Directory` has not been admin-consented for the installer app, roles cannot be verified. The card explains that a tenant administrator must grant the permission before rechecking, rather than claiming the user lacks an Entra role or sending them to "Need admin approval". The [card design rules](corp-src/cards/card_design_rules.md#appcontext) require consent-authority checks except for the [Azure Login V2 consent request standard](corp-src/cards/AzureLoginV2/README.md), which instead requires advance notice and recovery guidance.
 
 ## Access Pass password-reset authorization
 
@@ -47,18 +54,22 @@ Successful Access Pass rows use a subtle green tint mixed with the active theme'
 
 `corp-src/cards/AccessPassV2` implements the [prototype contract](corp-src/cards/ProtoCard/card_prototype_design.md) and is displayed alongside the original Access Pass card. Use **Azure login 2** to confirm its account and tenant; it consumes that card's typed AppContext publication, not the original login hook.
 
-Its reducer owns photo-ID confirmation, the ordered Graph workflow, delivery/completion flags, and pagination. Its hook returns exactly `{ baseCardContext, privateContext }`, uses TanStack Query for managed users and restored-pass validation, and publishes only lifecycle metadata to AppContext. Pass values never enter AppContext or BaseCardContext. BaseCard owns blocked content, force-unlock presentation and the card info; force unlocking does not authorize creation.
+The user list includes all users in the selected tenant, across every Graph result page, without filtering by manager, account-name prefix, user type or target group membership. Card completion requires internal status and **PrivilegedAccounts** membership; Graph enforces the operator's permissions for access-pass actions on the selected target. Results are deduplicated by user ID and sorted by display name.
 
-The V2 card uses its own account-and-tenant-scoped local storage key, `zeninstaller_corp_access_pass_v2`, and validates saved passes before showing them. It does not share results, confirmation flags or checkbox IDs with the original card. An account/tenant change clears the current private workflow and prevents further steps in an in-flight run; already completed Graph operations cannot be rolled back.
+Its card reducer owns prerequisites, the resolved lifecycle and pagination only; a pure resolver in `status.ts` decides the lifecycle and the single prerequisite issue. See [ARCHITECTURE.md](corp-src/cards/AccessPassV2/ARCHITECTURE.md). Its hook returns exactly `{ baseCardContext, privateContext }`, uses TanStack Query for tenant users and operator membership checks, and publishes only card lifecycle metadata to AppContext. Each card-local `SetAccessPass` component owns its own state machine, photo-ID confirmation, ordered Graph workflow, errors and pass result. Different users can run concurrently; duplicate starts for the same user are blocked. User workflow transitions never change the card lifecycle or Results panel. Pass values never enter AppContext or BaseCardContext. BaseCard owns blocked content, force-unlock presentation and the card info; force unlocking does not authorize creation.
 
-The bottom readiness message is shown when the card content is visible unless a non-internal-user or membership-error warning is displayed. **Mark Card Complete** is a manual toggle, available after Azure login 2 whenever no access pass workflow is running and the signed-in user is a verified internal tenant member. It does not require any managed users or individual user completion. Non-internal users see a warning directly above the bottom button; pending or failed membership checks prevent marking complete, with a retry action on failure. Click **Mark Card Incomplete** to undo it; undoing completion does not require internal membership.
+Pass values, photo-ID confirmation, workflow steps and pagination remain in memory and reset on page reload. Collapsing the user list or changing pages keeps user state machines mounted, including running workflows and results. A failed user refresh hides the stale list and prevents new actions without discarding existing user machines. The obsolete `zeninstaller_corp_access_pass_v2` local storage entry, including any legacy per-user results, is removed when the card mounts; completion is no longer stored. Reloading does not revoke passes or undo Graph operations already performed. An account/tenant change clears user workflows, aborts outstanding requests and prevents further steps or retries; already accepted Graph operations cannot be rolled back.
 
-Card completion is saved for the selected account and tenant. Its saved flag remains through user-list changes, delivery changes, pass creation and refreshes, but the card only reports complete while internal membership is verified. Changing the signed-in account or tenant resets the active completion state. The message is static guidance, not the result of an automated verification.
+During initial card loading, a successful internal tenant-member and **PrivilegedAccounts** check automatically completes the card, collapses User accounts and opens Results. The user can reopen User accounts without interrupting any workflows. The single **Refresh** button in its heading reloads users, the reset-prerequisite policy and internal **PrivilegedAccounts** access together. Other accounts can still perform access-pass actions, subject to Graph permissions. Completion does not require any listed users or individual user completion. Pending or failed membership checks prevent completion until a Refresh succeeds. Prerequisites shows at most one issue, chosen by priority: missing consent, missing Entra role (activate one through PIM), other failed check, disabled Temporary Access Pass policy, then non-member. Raw Graph error bodies are logged to the browser console with the correlation ID of the Refresh click; the card never shows them. There is no manual completion button.
+
+The card reports complete only while internal status and PrivilegedAccounts membership are verified for the current account and tenant. Pending, failed or revoked access drops completion; a successful retry restores it automatically. Reloading or changing the signed-in account or tenant checks access again. Completion validates the operator's internal privileged membership, not backup-administrator access or delivery of individual passes.
+
+Reset prerequisites are checked separately with a read-only Temporary Access Pass policy request. A failed check shows the single issue in Prerequisites and disables each `SetAccessPass` component's action and creation buttons; it does not change verified card completion. Refresh rechecks it without modifying the policy or prompting for consent. A disabled policy is reported in Prerequisites; the confirmed workflow can still enable it if Graph permits. Reading the policy does not prove write permissions for a particular target: Graph still authorizes method deletion, password reset and pass creation individually.
 
 Focused validation:
 
 ```powershell
-pnpm exec vitest run --project unit corp-src\cards\AccessPassV2\test\accessPassV2StateMachine.test.ts corp-src\cards\AccessPassV2\test\useAccessPassV2.test.tsx corp-src\cards\AccessPass\test\useAccessPassCard.test.tsx corp-src\test\basecardlifecycle.test.ts
+pnpm exec vitest run --project unit corp-src\cards\AccessPassV2\test\status.test.ts corp-src\cards\AccessPassV2\test\accessPassV2StateMachine.test.ts corp-src\cards\AccessPassV2\test\setAccessPassStateMachine.test.ts corp-src\cards\AccessPassV2\test\useAccessPassV2.test.tsx corp-src\cards\AccessPassV2\test\api.test.ts
 pnpm exec vitest run --project web corp-src\cards\AccessPassV2\test\accessPassV2.browser.test.tsx
 ```
 
@@ -66,7 +77,7 @@ pnpm exec vitest run --project web corp-src\cards\AccessPassV2\test\accessPassV2
 
 - Stable UI test hooks and the muted-title-only axe exception above remain part of the test contract; no axe rules are disabled.
 - Vitest uses the `unit` (jsdom) and `web` (Chromium) projects. The root Playwright configuration retains the existing Chromium project; setting `UX_BROWSERS=1` enables `ux-firefox` and `ux-webkit`, restricted to tagged `@ux-smoke` cases in the accessibility spec. Existing Chromium snapshot baselines are not shared across engines.
-- Card-specific Vitest tests live in each card's `test` folder; shared and cross-card tests remain in `corp-src/test`. Neither is included in the TypeScript build.
+- Card and component unit tests live in their owner's `test` folder; subsystem unit tests live in the subsystem's `test` folder and cross-cutting unit tests in `corp-src/integration/test`. Browser tests and snapshots may remain in `corp-src/test`. Tests are not included in the TypeScript build.
 - `BASE_URL` overrides the Playwright test URL and web-server readiness URL/port consistently. Responsive smoke screenshots are retained artifacts, not replacement snapshot baselines. Capture expanded cards after their collapse transition has completed.
 - Scheme-sensitive browser assertions wait for observable computed styles to settle rather than relying on fixed sleeps.
 - See [UI_UX.md verification](UI_UX.md#10-verification-map) for dated results, reproducible opt-in commands and known test/lint limitations. Automated checks do not replace manual platform or assistive-technology validation.
@@ -74,7 +85,7 @@ pnpm exec vitest run --project web corp-src\cards\AccessPassV2\test\accessPassV2
 ## Known accessibility follow-ups
 
 - Manual keyboard-only deployment, screen-reader, 200% zoom, and Windows high-contrast/reduced-motion checks remain outstanding. Focusable explanations and input descriptions are implemented, but their real assistive-technology behaviour still needs validation.
-- A broader touch-target redesign and confirmations for destructive actions remain deferred product decisions.
+- A broader touch-target redesign remains outstanding; card design must accommodate finger touch. Confirmations for destructive actions remain a deferred product decision.
 
 ## Other follow-ups
 

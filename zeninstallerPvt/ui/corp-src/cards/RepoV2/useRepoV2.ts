@@ -29,7 +29,7 @@ interface PrivateContext {
 
 export interface UseRepoV2 {
   baseCardContext: BaseCardContext<Lifecycle>;
-  privateContext: PrivateContext;
+  privateContext: PrivateContext & { baseCardContext: UseRepoV2["baseCardContext"] };
 }
 
 export function useRepoV2(appStore: AppContext): UseRepoV2 {
@@ -139,6 +139,7 @@ export function useRepoV2(appStore: AppContext): UseRepoV2 {
   return {
     baseCardContext,
     privateContext: {
+      baseCardContext,
       appContext,
       repo: githubRepo,
       env,

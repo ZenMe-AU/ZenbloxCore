@@ -12,17 +12,17 @@ const DOCS_BASE = import.meta.env.VITE_DOCS_URL ?? "";
 export const GITHUB_OAUTH_DOC = `${DOCS_BASE}/Allow_access_to_GitHub`;
 export const GITHUB_OAUTH_NEW_APP = "https://github.com/settings/applications/new";
 
-const RESOURCE_PROVIDERS: readonly string[] = [];
-const ENTRA_ROLES: readonly string[] = [];
+const RESOURCE_PROVIDERS = [] as const;
+const ENTRA_ROLES = [] as const;
 
 const backendArmRoles = (functionApp: string): readonly ArmRole[] => [
   {
     scope: { resourceGroup: PRIVATE_RESOURCE_GROUP, resource: `Microsoft.Web/sites/${functionApp}`, locate: true, mustExist: true },
-    actions: ["Microsoft.Web/sites/read", "Microsoft.Web/sites/publish/action", "Microsoft.Web/sites/deployments/read"],
+    actions: ["Microsoft.Web/sites/read", "Microsoft.Web/sites/publish/action", "Microsoft.Web/sites/deployments/read"] as const,
     children: [
       {
-        path: "config/appsettings",
-        actions: ["Microsoft.Web/sites/config/list/action", "Microsoft.Web/sites/config/write"],
+        path: "config/appsettings" as const,
+        actions: ["Microsoft.Web/sites/config/list/action", "Microsoft.Web/sites/config/write"] as const,
       },
     ],
   },
@@ -36,8 +36,8 @@ const webArmRoles = (storageAccount: string): readonly ArmRole[] => [
       "Microsoft.Storage/storageAccounts/read",
       "Microsoft.Storage/storageAccounts/blobServices/containers/read",
       "Microsoft.Storage/storageAccounts/blobServices/containers/write",
-    ],
-    dataActions: ["Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"],
+    ] as const,
+    dataActions: ["Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"] as const,
   },
 ];
 
@@ -49,8 +49,8 @@ export const zeninstallerPvtAccess = (storageAccount: string, functionApp: strin
   entraRoles: ENTRA_ROLES,
 });
 
-export const BACKEND_BUILD_WORKFLOW = "buildBackend.yml";
-export const WEB_BUILD_WORKFLOW = "buildFrontend.yml";
+export const BACKEND_BUILD_WORKFLOW = "buildBackend.yml" as const;
+export const WEB_BUILD_WORKFLOW = "buildFrontend.yml" as const;
 
 // The build takes a couple of minutes; these are the gaps between checks for its report.
-export const POLL_DELAYS_MS = [30_000, 30_000, 45_000, 60_000, 60_000, 90_000];
+export const POLL_DELAYS_MS = [30_000, 30_000, 45_000, 60_000, 60_000, 90_000] as const;

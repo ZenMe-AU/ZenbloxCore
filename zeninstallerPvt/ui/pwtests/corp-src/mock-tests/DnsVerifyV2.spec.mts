@@ -61,6 +61,7 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
     initialVariables: {
       NAME: companyCode,
       DNS: dnsName,
+      AZURE_LOCATION: "australiaeast",
       AZURE_TENANT_ID: mockTenantId,
       AZURE_SUBSCRIPTION_ID: mockSubscriptionId,
       VITE_AZURE_TENANT_ID: mockTenantId,
@@ -71,7 +72,7 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
       TF_STATE_STORAGE_ACCOUNT: "zbcorepwtestsstor",
       TF_STATE_CONTAINER: "terraformstate",
       CORE_RESOURCE_GROUP: "zbcore-pwtests-rg",
-      WEBPUBSUB_ENDPOINT: "https://mock.webpubsub.azure.com",
+      WEBPUBSUB_ENDPOINT: "mock.webpubsub.azure.com",
       WEBPUBSUB_CLIENT_ID: "mock-pipeline-client",
       WEBPUBSUB_TENANT_ID: mockTenantId,
       VITE_API_URL: "https://mock-api.azurewebsites.net",
@@ -271,9 +272,7 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
   await expect(page.locator("#card-azure_login_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   await expect(page.locator("#card-azure_subscription_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   await expect(page.locator("#card-azure_app_registration_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
-  await expect(page.locator("#card-core_infra_v2").getByRole("button", { name: /^Private hosting environment 2 .* Complete$/ })).toBeVisible({
-    timeout: 120_000,
-  });
+  await expect(page.locator("#card-title-core_infra_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
   await expandCard(card);
   await expect(card.getByRole("button", { name: "Verify domain now", exact: true })).toBeVisible({ timeout: 120_000 });
   if (snapshotStart) await expectSnapshot(page, card, testInfo, "start", viewportName);

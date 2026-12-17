@@ -18,9 +18,10 @@ $packerTemplate = Join-Path $PSScriptRoot "paw-image.pkr.hcl"
 $imageVersion = "$TF_VAR_IMAGE_VERSION.$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())"
 
 # Self-heal the offline package blob: ensure-packages.ps1 probes the SAS URL
-# and rebuilds everything from corpSetup/WingetRepo/dependencies (zip ->
-# storage account -> blob -> fresh SAS -> .env) if the blob is missing,
-# unreachable, or the storage account was deleted. No manual upload step.
+# and rebuilds the package archive/blob/SAS from
+# corpSetup/WingetRepo/dependencies if the blob is missing, unreachable, or
+# its SAS expired. The PAW Image Gallery Terraform deployment must provision
+# the storage account first.
 & (Join-Path $PSScriptRoot 'ensure-packages.ps1')
 
 # ensure-packages.ps1 may have (re)written .env - re-read the URL it wrote.

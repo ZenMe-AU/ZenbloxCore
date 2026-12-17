@@ -46,6 +46,9 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
 
 async function prepare(page: Page, context: BrowserContext) {
   const setup = await preparePrivateMocks(page, context);
+  await page.route(/^https:\/\/graph\.microsoft\.com\/v1\.0\/(?:identity\/conditionalAccess\/policies|devices)(?:\?.*)?$/, (route) =>
+    route.request().method() === "GET" ? route.fulfill({ json: { value: [] } }) : route.fallback()
+  );
   let session = "";
   await page.route(/\/terminal\/(?:register|negotiate|session\/[^/?]+)(?:\?.*)?$/, async (route) => {
     const request = route.request();
