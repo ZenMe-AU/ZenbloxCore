@@ -4,7 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchGaReport, registerSession, triggerRemoteLogin, triggerWorkflow } from "../api";
+import { fetchGaReport, triggerRemoteLogin, triggerWorkflow } from "../api";
 import { SensitiveToken } from "../../../appContext";
 
 vi.mock("../../../auth/msal", () => ({ requireMsToken: vi.fn().mockResolvedValue("ms-token") }));
@@ -91,12 +91,13 @@ describe("GA card API", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("uses only Microsoft credentials for terminal registration", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
-    vi.stubGlobal("fetch", fetchMock);
-    sessionStorage.setItem(authRecordKey, JSON.stringify({ mode: "direct", token: "old-token" }));
-    await registerSession({ sessionId: "session", accessToken: "terminal-token" });
-    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ "Zb.Msal.Authorization": "Bearer ms-token" });
-    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty("Zb.Github.Authorization");
-  });
+  // Deprecated: Moved to ../../RemoteTerminal/test/remoteTerminalApi.test.ts; kept for reference.
+  // it("uses only Microsoft credentials for terminal registration", async () => {
+  //   const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+  //   vi.stubGlobal("fetch", fetchMock);
+  //   sessionStorage.setItem(authRecordKey, JSON.stringify({ mode: "direct", token: "old-token" }));
+  //   await registerSession({ sessionId: "session", accessToken: "terminal-token" });
+  //   expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ "Zb.Msal.Authorization": "Bearer ms-token" });
+  //   expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty("Zb.Github.Authorization");
+  // });
 });
