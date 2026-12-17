@@ -15,7 +15,7 @@ $activePtd = $ast.Find({
 if ($activePtd) { throw 'PTD setup, calls, and repair retries must remain commented out.' }
 $workflowStart = $source.IndexOf('# Verification workflow: run the selected spec once, without PTD repairs.')
 if ($workflowStart -lt 0) { throw 'Could not locate the reviewer verification workflow.' }
-foreach ($name in @('Get-BlobHash', 'Get-HeaderComponentPath', 'Get-CardMockSpec', 'Save-Review', 'Update-ReviewManifest')) {
+foreach ($name in @('Get-HeaderComponentPath', 'Get-CardMockSpec', 'Update-ReviewManifest')) {
     $definition = $ast.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -141,51 +141,50 @@ try {
         if (-not $rejected) { throw "Missing or ambiguous mapping must fail for $($case.Card)." }
         if ($case.Extra) { Remove-Item -LiteralPath (Join-Path $mockDirectory $case.Extra) }
     }
-    git init -q $mappingRoot
-    if ($LASTEXITCODE -ne 0) { throw 'Could not create fixture Git repository.' }
     $utf8 = [System.Text.UTF8Encoding]::new($false)
-    $mockTestDir = $mockDirectory
-    $integrationTestDir = Join-Path $uiRoot 'pwtests\corp-src\integration-tests'
-    $null = New-Item -ItemType Directory -Path $integrationTestDir -Force
-    $manifestPath = Join-Path $mappingRoot 'manifest.jsonl'
-    $component = Join-Path $accessDirectory 'AccessPassV2.tsx'
+    $fixtureAgents = Join-Path $mappingRoot 'agents'
+    $fixturePtr = Join-Path $fixtureAgents 'PTR'
+    $null = New-Item -ItemType Directory -Path $fixturePtr -Force
+    $fixtureScript = Join-Path $fixtureAgents 'testReviewer.ps1'
+    Copy-Item -LiteralPath $script -Destination $fixtureScript
+    $manifestPath = Join-Path $fixturePtr 'reviewManifest.jsonl'
     $record = @{
-        component = @{ path = "$accessCard/AccessPassV2.tsx"; gitHash = (Get-BlobHash $component) }
-        mockTest = @{ path = 'zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AccessPassV2.spec.mts'; gitHash = (Get-BlobHash $accessSpec); findings = @('Keep until reviewed') }
-        integrationTest = @{ path = ''; gitHash = ''; findings = @() }
+        component = @{ path = "$accessCard/AccessPassV2.tsx"; gitHash = 'outdated' }
+        mockTest = @{ path = 'zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AccessPassV2.spec.mts'; gitHash = 'outdated'; findings = @('Keep until reviewed') }
+        stale = $true
     }
     $deleted = @{ component = @{ path = "$accessCard/Deleted.tsx"; gitHash = 'old' } }
     $general = @{ component = @{ path = 'General'; gitHash = '' } }
     $lines = @($record, $deleted, $general) | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 20 -Compress }
     [System.IO.File]::WriteAllLines($manifestPath, [string[]]$lines, $utf8)
-    $null = Update-ReviewManifest
+    [System.IO.File]::WriteAllText((Join-Path $mockDirectory 'AccessPassV2.spec.ts'), '')
+    git init -q $mappingRoot
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create fixture Git repository.' }
+    git -C $mappingRoot add .
+    if ($LASTEXITCODE -ne 0) { throw 'Could not stage fixture files.' }
+    git -C $mappingRoot -c user.name=ReviewerTest -c user.email=reviewer@example.invalid commit -q -m 'Create reviewer fixture' -m 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>'
+    if ($LASTEXITCODE -ne 0) { throw 'Could not commit fixture files.' }
+
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $fixtureScript -BaseRef HEAD 2>&1
+    if ($LASTEXITCODE -ne 0 -or ($output | Out-String) -notmatch 'No changed installer card files found') {
+        throw "Unchanged cards must not be reviewed, even if the manifest has stale hashes.`n$($output | Out-String)"
+    }
     $saved = @(Get-Content -LiteralPath $manifestPath | ForEach-Object { ConvertFrom-Json -InputObject $_ -AsHashtable })
-    if ($saved.Count -ne 2 -or $saved[1].component.path -ne 'General' -or $saved[0].stale) {
-        throw 'Missing component cleanup must preserve current and General records.'
+    if ($saved.Count -ne 2 -or $saved[1].component.path -ne 'General' -or
+        -not $saved[0].stale -or $saved[0].mockTest.findings[0] -ne 'Keep until reviewed') {
+        throw 'Missing component cleanup must preserve stale and General records.'
     }
-    [System.IO.File]::WriteAllText($accessSpec, 'changed test')
-    $stale = @(Update-ReviewManifest)
-    $saved = Get-Content -LiteralPath $manifestPath | Select-Object -First 1 | ConvertFrom-Json -AsHashtable
-    if ($stale.Count -ne 1 -or $stale[0] -ne $accessCard -or -not $saved.stale -or $saved.mockTest.findings[0] -ne 'Keep until reviewed') {
-        throw 'A changed test must queue a stale review without losing findings.'
+
+    $newCard = Join-Path $uiRoot 'corp-src\cards\NewCard'
+    $null = New-Item -ItemType Directory -Path $newCard -Force
+    [System.IO.File]::WriteAllText((Join-Path $newCard 'NewCard.tsx'), '')
+    [System.IO.File]::WriteAllText((Join-Path $accessDirectory 'AccessPassV2.tsx'), 'changed')
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $fixtureScript -BaseRef HEAD 2>&1
+    if ($LASTEXITCODE -ne 1 -or ($output | Out-String) -notmatch 'Expected one mock spec for .*NewCard' -or
+        ($output | Out-String) -notmatch 'Expected one mock spec for .*AccessPassV2') {
+        throw "Tracked and untracked card changes must still be selected for review.`n$($output | Out-String)"
     }
-    [System.IO.File]::WriteAllText($accessSpec, '// No header required')
-    $null = Update-ReviewManifest
-    $saved = Get-Content -LiteralPath $manifestPath | Select-Object -First 1 | ConvertFrom-Json -AsHashtable
-    if ($saved.Contains('stale')) { throw 'Restoring the reviewed files must clear staleness.' }
-    [System.IO.File]::WriteAllText((Join-Path $integrationTestDir 'AccessPassV2.spec.mts'), 'new counterpart')
-    $stale = @(Update-ReviewManifest)
-    if ($stale.Count -ne 1) { throw 'A new counterpart must make the review stale.' }
-    $record.integrationTest.path = 'zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AccessPassV2.spec.mts'
-    $record.integrationTest.gitHash = Get-BlobHash (Join-Path $integrationTestDir 'AccessPassV2.spec.mts')
-    $record.mockTest.findings = @('New finding')
-    Save-Review $record.component.path (ConvertTo-Json -InputObject $record -Depth 20 -Compress)
-    $stale = @(Update-ReviewManifest)
-    $saved = @(Get-Content -LiteralPath $manifestPath | ForEach-Object { ConvertFrom-Json -InputObject $_ -AsHashtable })
-    $updated = $saved | Where-Object { $_.component.path -eq $record.component.path }
-    if ($stale.Count -ne 0 -or $updated.Contains('stale') -or $updated.mockTest.findings[0] -ne 'New finding') {
-        throw 'A successful review must replace stale findings and clear staleness.'
-    }
+
     $invalid = "{invalid}`n"
     [System.IO.File]::WriteAllText($manifestPath, $invalid, $utf8)
     $rejected = $false

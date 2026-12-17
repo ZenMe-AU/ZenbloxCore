@@ -162,7 +162,6 @@ function Update-ReviewManifest {
     }
     try {
         $records = [System.Collections.Generic.List[string]]::new()
-        $staleDirectories = [System.Collections.Generic.List[string]]::new()
         $changed = $false
         foreach ($line in [System.IO.File]::ReadAllLines($manifestPath)) {
             if ([string]::IsNullOrWhiteSpace($line)) { continue }
@@ -175,51 +174,11 @@ function Update-ReviewManifest {
             $path = $record.component.path
             if ($path -cmatch '^zeninstallerPvt/ui/corp-src/cards/([^/]+)/[^/]+(?:/[^/]+)*\.(tsx?|mts)$' -and
                 -not $path.Contains('/../') -and -not $path.Contains('/./')) {
-                $cardDirectory = "zeninstallerPvt/ui/corp-src/cards/$($Matches[1])"
                 $component = Join-Path $repoRoot $path
                 if (-not (Test-Path -LiteralPath $component -PathType Leaf -ErrorAction Stop)) {
                     Write-Host "Removing review for missing component: $path"
                     $changed = $true
                     continue
-                }
-                $stale = (Get-BlobHash $component) -ne $record.component.gitHash
-                foreach ($suiteName in @('mockTest', 'integrationTest')) {
-                    $suite = $record[$suiteName]
-                    if ($suite -and $suite.path) {
-                        $suitePath = [System.IO.Path]::GetFullPath($suite.path, $repoRoot)
-                        $relativeSuite = [System.IO.Path]::GetRelativePath($repoRoot, $suitePath)
-                        if ([System.IO.Path]::IsPathRooted($relativeSuite) -or $relativeSuite -match '^(\.\.[\\/]|$)') {
-                            throw "Invalid test path in review manifest: $($suite.path)"
-                        }
-                        if (-not (Test-Path -LiteralPath $suitePath -PathType Leaf -ErrorAction Stop)) {
-                            $stale = $true
-                        }
-                        elseif ((Get-BlobHash $suitePath) -ne $suite.gitHash) {
-                            $stale = $true
-                        }
-                    }
-                    foreach ($pair in @(
-                        @{ Source = 'mockTest'; Other = 'integrationTest'; Directory = $integrationTestDir }
-                        @{ Source = 'integrationTest'; Other = 'mockTest'; Directory = $mockTestDir }
-                    )) {
-                        if ($record[$pair.Source].path -and -not $record[$pair.Other].path) {
-                            $counterpart = Join-Path $pair.Directory (Split-Path -Leaf $record[$pair.Source].path)
-                            if (Test-Path -LiteralPath $counterpart -PathType Leaf -ErrorAction Stop) { $stale = $true }
-                        }
-                    }
-                }
-                if ($stale) {
-                    $staleDirectories.Add($cardDirectory)
-                    if ($record.stale -ne $true) {
-                        $record.stale = $true
-                        $line = ConvertTo-Json -InputObject $record -Depth 100 -Compress
-                        $changed = $true
-                    }
-                }
-                elseif ($record.Contains('stale')) {
-                    $record.Remove('stale')
-                    $line = ConvertTo-Json -InputObject $record -Depth 100 -Compress
-                    $changed = $true
                 }
             }
             $records.Add($line)
@@ -228,7 +187,6 @@ function Update-ReviewManifest {
             [System.IO.File]::WriteAllLines($tempPath, $records, $utf8)
             [System.IO.File]::Move($tempPath, $manifestPath, $true)
         }
-        return $staleDirectories
     }
     finally {
         if (Test-Path -LiteralPath $tempPath) { Remove-Item -LiteralPath $tempPath -Force }
@@ -261,7 +219,7 @@ if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
     }
 
     # A change anywhere inside a card's folder selects that card once.
-    $staleDirectories = @(Update-ReviewManifest)
+    Update-ReviewManifest
     $cardDirectories = @(
         ($trackedChanges + $untrackedFiles) |
             ForEach-Object {
@@ -269,9 +227,9 @@ if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
                     $Matches[1]
                 }
             } |
-            Where-Object { Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Container }
+            Where-Object { Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Container } |
+            Sort-Object -Unique
     )
-    $cardDirectories = @(($cardDirectories + $staleDirectories) | Sort-Object -Unique)
 
     if ($cardDirectories.Count -eq 0) {
         Write-Host 'No changed installer card files found.'
@@ -300,11 +258,6 @@ if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
         if ($LASTEXITCODE -ne 0) {
             $itemsNeedingAttention.Add($spec.Name)
         }
-    }
-
-    $remainingStale = @(Update-ReviewManifest)
-    if ($remainingStale.Count -gt 0) {
-        $itemsNeedingAttention.AddRange([string[]]$remainingStale)
     }
 
     if ($itemsNeedingAttention.Count -gt 0) {
