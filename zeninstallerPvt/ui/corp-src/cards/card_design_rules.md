@@ -1,6 +1,6 @@
 # Card Design Standards
 
-## AI Agents, DO NOT CHANGE THIS FILE without first verifying the required changes with a human and obtaining design approval.
+## AI Agents, DO NOT CHANGE THIS FILE without first proposing any required changes with a human and obtaining design approval.
 
 **🔵 START HERE: Prefer [ProtoCard](./ProtoCard/ProtoCard.tsx) as your template when building new cards with BaseCard.**
 ProtoCard demonstrates all standards in this document with detailed developer directives. Copy its structure, follow its component pattern, and study its inline comments for each section.
@@ -13,9 +13,8 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 
 ## Design Goals
 
-- Each card owns its workflow state machine and domain behavior.
-- Follow domain-driven boundaries: card folders are bounded modules; card-specific domain behavior and dependencies remain inside the owning card unless a cross-card boundary is explicitly required.
-- Shared code is used only in rare situations and requires explicit approval. Do not move card-specific behavior into shared components, hooks, utilities, or types for convenience or anticipated reuse.
+- The application follows a modular, domain-driven design: reusable components are composed into self-contained cards, with each card representing a clear domain boundary. Cards are themselves reusable components, designed to be portable, composable and reusable.
+- Shared functionality belongs to a clearly defined, purpose-named reusable component. Sharing is exceptional and requires explicit approval, a design document and clearly defined test cases.
 - BaseCard owns shared card presentation: expansion, status chrome, loading and blocked content, force-unlock display, and the card info panel.
 - `AppContext` is the only cross-card contract. A card explicitly publishes the smallest typed projection that another card needs. It owns the card registry and the typed shared data cards publish for other cards to consume, including titles and lifecycle/status needed for prerequisite discovery and checks.
 - `baseCardContext` is the public BaseCard state consumed by the entrypoint and card UI.
@@ -67,6 +66,10 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 ### Card components
 
 - **Card-specific UI:** Own panels, forms, actions, and domain presentation using `baseCardContext` plus the hook return type (the private context of the hook).
+
+### Card quality and roadmap
+
+Each card maintains `<cardname>-quality-review.md` in its own folder as the standard record of its known quality gaps, bugs, enhancements and roadmap tasks. Record enough context to understand and verify each item, distinguish confirmed findings from items needing investigation, and update its status when resolved. Link related issues or shared-component work rather than duplicating their details.
 
 ## Context and State
 
@@ -136,6 +139,7 @@ There are two fundamentally different types of prerequisites that drive differen
 - **Examples:** Missing Azure RBAC roles, missing consent scopes, unregistered resource providers, missing service principal access.
 - **Result:** Card remains `ready` or other non-blocked state → entire card UI is visible and interactive.
 - **Implementation:** Action-level prerequisites are checked via `useCardResourceAccessV2()` or card-specific access checks (e.g., `useRbacCheck()`); they report status as "ready", "warning", or "error".
+- **Read and change access:** Separate the permissions and token scopes needed to read and verify the environment from those needed to create, update or deploy it. A card may be complete when its required state is verified, even if the user lacks change access. Missing or failed change-access checks must prevent the relevant action, not invalidate verified completion. If an essential read fails or is denied, show the issue and do not claim the state is verified or complete. Permissions required by the deployed environment itself remain part of verification.
 
 **When to use each:**
 - Use **card-level prerequisites** when the user cannot meaningfully interact with the card at all without the prerequisite (e.g., no account = no subscriptions to pick).
