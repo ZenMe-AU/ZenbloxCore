@@ -6,7 +6,7 @@
 - **Implementation unverified:** `useAvdGalleryV2.ts` separates `deployAllowed` from `deployment.done`; verify existing deployments complete without deployment write access and failed essential reads cannot complete.
 - **Partially implemented:** Local API, location and hook tests exist; verify the required unit, integration and UI cases. Earlier findings below were not revalidated; tests were not run.
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
+Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
 
 ## Alignment
 

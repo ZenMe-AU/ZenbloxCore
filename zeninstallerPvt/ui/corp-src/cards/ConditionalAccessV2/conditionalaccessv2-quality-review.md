@@ -6,7 +6,7 @@
 - **Not implemented — essential read failure:** `steps.ts` converts failed group-member reads to empty lists, including break-glass members used in policy verification. Preserve and surface essential-read failures instead of treating them as empty.
 - **Roadmap:** Test verified read-only completion, blocked writes and denied group/policy reads. Local API and hook tests exist; verify unit, integration and UI coverage. Earlier findings below were not revalidated; tests were not run.
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
+Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
 
 ## Alignment
 

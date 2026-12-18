@@ -6,7 +6,7 @@
 - **Implementation unverified:** `stateMachine.ts` derives completion from `done` after errors; verify its evidence and read/change access separation, including denied reads.
 - **Partially implemented:** Local card and template tests exist; verify required unit, integration and UI cases. Earlier findings below were not revalidated; tests were not run.
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
+Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
 
 ## Alignment
 

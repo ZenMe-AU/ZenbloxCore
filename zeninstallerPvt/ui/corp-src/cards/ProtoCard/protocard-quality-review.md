@@ -6,7 +6,7 @@
 - **Implementation unverified:** Verify the template demonstrates read verification independently of update access and makes essential-read failures visible without completing.
 - Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
+Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
 
 ## Alignment
 

@@ -6,7 +6,7 @@
 - **Implementation unverified — shared boundary:** Deployment behavior uses `usePrivAvdDeployV2` and related shared UI; confirm explicit approval, contract and ownership.
 - **Partially implemented:** The hook test is local; verify required unit, integration and UI cases. Earlier findings below were not revalidated; tests were not run.
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
+Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
 
 ## Alignment
 

@@ -6,7 +6,7 @@
 - **Implementation unverified — shared design and tests:** Establish explicit approval, a local design document and clearly defined unit, integration and UI cases before moving or extending the shared component.
 - Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
 
-`StepRow` is not a card; it is a shared presentation component stored in the cards folder. Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
+`StepRow` is not a card; it is a shared presentation component stored in the cards folder. Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
 
 ## Alignment
 

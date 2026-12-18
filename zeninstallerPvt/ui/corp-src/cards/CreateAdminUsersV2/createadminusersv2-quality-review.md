@@ -6,7 +6,7 @@
 - **Implementation unverified — completion evidence:** Current completion means the configured groups exist and no entered admins remain to add; it does not itself verify all group role assignments. Confirm the intended completion contract before expanding it.
 - **Roadmap:** Test read-only completion, action guards and essential-read failures. Local admin-pair, licence and hook tests exist; verify unit, integration and UI cases. Earlier findings below were not revalidated; tests were not run.
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
+Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
 
 ## Alignment
 

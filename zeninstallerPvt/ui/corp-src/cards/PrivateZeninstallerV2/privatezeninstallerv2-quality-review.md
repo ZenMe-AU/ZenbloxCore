@@ -6,7 +6,7 @@
 - **Partially implemented:** `test/usePrivateZeninstallerV2.test.tsx` is local; verify required unit, integration and UI cases and shared dependency ownership.
 - Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
+Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
 
 ## Alignment
 

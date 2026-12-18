@@ -6,7 +6,7 @@
 - **Implementation unverified:** Verify read-only prerequisite access, failed-read completion and separate pass-creation access end to end; retain the independently documented per-user workflow.
 - Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
+Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
 
 ## Alignment
 

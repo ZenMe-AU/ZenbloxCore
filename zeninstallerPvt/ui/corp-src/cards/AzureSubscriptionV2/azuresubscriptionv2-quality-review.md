@@ -6,7 +6,7 @@
 - **Implementation unverified:** Verify subscription listing/selection can be read without unrelated write access, and a denied subscription read cannot confirm completion.
 - Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
+Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
 
 ## Alignment
 

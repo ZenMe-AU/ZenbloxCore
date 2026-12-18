@@ -28,5 +28,3 @@ Static review against the [card design rules](../card_design_rules.md) and [stat
 
 - [stateMachine.ts](./stateMachine.ts) maps each card-specific lifecycle to a BaseCard lifecycle through `toBaseCardLifecycle`; different domain lifecycle names are not themselves a gap.
 - [CoreInfraV2.tsx](./CoreInfraV2.tsx) defines a card-local `WarningNotice`. Its name matches a shared component, but it does not import or shadow that component; the name alone is not evidence of a defect.
-
-Cross-card summary: [summary-card-quality-review.md](../summary-card-quality-review.md).
