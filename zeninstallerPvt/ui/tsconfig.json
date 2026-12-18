@@ -18,6 +18,8 @@
   ],
   "exclude": [
     "corp-src/archive",
+    // Mirror the archive exclusion for test-runner copies under the Playwright fixture tree.
+    "pwtests/corp-src/archive",
     "corp-src/test",
     "corp-src/integration/test",
     "corp-src/cards/*/test",
