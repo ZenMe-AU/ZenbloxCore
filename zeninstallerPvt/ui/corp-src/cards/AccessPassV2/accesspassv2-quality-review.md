@@ -1,5 +1,11 @@
 # AccessPassV2 Quality Review
 
+## 2026-12-18 boundary and access review
+
+- **Partially implemented:** Local state, API, `ARCHITECTURE.md`, unit tests and `test/accessPassV2.browser.test.tsx` exist. Verify the complete unit, integration and UI test cases and ownership of shared dependencies.
+- **Implementation unverified:** Verify read-only prerequisite access, failed-read completion and separate pass-creation access end to end; retain the independently documented per-user workflow.
+- Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
+
 Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
 
 ## Alignment

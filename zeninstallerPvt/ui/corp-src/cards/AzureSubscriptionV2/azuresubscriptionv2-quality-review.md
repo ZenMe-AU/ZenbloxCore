@@ -1,5 +1,11 @@
 # AzureSubscriptionV2 Quality Review
 
+## 2026-12-18 boundary and access review
+
+- **Partially implemented:** API, state-machine, hook and component tests are local; verify unit, integration and UI cases and approved ownership of shared Azure/GitHub dependencies.
+- **Implementation unverified:** Verify subscription listing/selection can be read without unrelated write access, and a denied subscription read cannot confirm completion.
+- Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
+
 Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
 
 ## Alignment

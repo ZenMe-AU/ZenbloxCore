@@ -1,5 +1,11 @@
 # AvdGalleryV2 Quality Review
 
+## 2026-12-18 boundary and access review
+
+- **Partially implemented:** The card imports `PrivAvdDeployContent` and `usePrivAvdDeployV2` from outside its folder; establish their approved shared boundaries and contracts.
+- **Implementation unverified:** `useAvdGalleryV2.ts` separates `deployAllowed` from `deployment.done`; verify existing deployments complete without deployment write access and failed essential reads cannot complete.
+- **Partially implemented:** Local API, location and hook tests exist; verify the required unit, integration and UI cases. Earlier findings below were not revalidated; tests were not run.
+
 Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
 
 ## Alignment

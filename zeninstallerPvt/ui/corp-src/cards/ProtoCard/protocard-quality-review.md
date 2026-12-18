@@ -1,5 +1,11 @@
 # ProtoCard Quality Review
 
+## 2026-12-18 boundary and access review
+
+- **Partially implemented:** State, hook, UI, local design notes and tests, including `test/protoCardResults.browser.test.tsx`, are in the card folder. Verify the template illustrates the current component boundaries and complete unit, integration and UI cases.
+- **Implementation unverified:** Verify the template demonstrates read verification independently of update access and makes essential-read failures visible without completing.
+- Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
+
 Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
 
 ## Alignment

@@ -1,5 +1,11 @@
 # DnsVerifyV2 Quality Review
 
+## 2026-12-18 boundary and access review
+
+- **Implementation unverified:** `stateMachine.ts` completes on the read-back `verified` value, independently of the optional primary-domain action. Check that failed or denied Graph reads remain visible and cannot leave stale completion, and verify read scopes do not require write permission.
+- **Partially implemented:** `test/useDnsVerifyV2.test.tsx` is local; verify unit, integration and UI cases and approved ownership of shared Graph, ARM and GitHub dependencies.
+- Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
+
 Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
 
 ## Alignment

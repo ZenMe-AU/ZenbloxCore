@@ -1,5 +1,11 @@
 # GithubLoginV2 Quality Review
 
+## 2026-12-18 boundary and access review
+
+- **Partially implemented:** State-machine and hook tests are local; verify required unit, integration and UI cases and approved ownership of shared OAuth, token and refresh dependencies.
+- **Implementation unverified:** Completion depends on a verified account/session; distinguish session reads from subsequent repository write permissions and test expired/denied sessions.
+- Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
+
 Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
 
 ## Alignment

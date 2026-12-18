@@ -1,5 +1,11 @@
 # CoreInfraV2 Quality Review
 
+## 2026-12-18 boundary and access review
+
+- **Partially implemented — read/change separation:** `stateMachine.ts` allows a verified `done` result before a creation-access warning, but a creation-access error takes precedence. `useCoreInfraV2.ts` separately checks roles granted to the deployed identities; those grants are verification evidence, not the current user's write authority.
+- **Roadmap:** Separate failed creation checks from essential read failures and test read-only completion, denied reads and missing deployed-identity grants.
+- **Partially implemented:** Local API, location and hook tests exist; verify unit, integration and UI cases. Earlier findings below were not revalidated; tests were not run.
+
 Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
 
 ## Alignment

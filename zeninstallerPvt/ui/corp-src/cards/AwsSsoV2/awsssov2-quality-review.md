@@ -1,5 +1,11 @@
 # AwsSsoV2 Quality Review
 
+## 2026-12-18 boundary and access review
+
+- **Implementation unverified:** Completion precedes the consent/group precheck in `stateMachine.ts`; verify `done` is based on successful essential reads and does not require write authority. Preserve the consent-authority rule before any prompt.
+- **Partially implemented:** `test/AwsSsoV2.test.tsx` is local; verify unit, integration and UI cases and the approved ownership of shared dependencies.
+- Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
+
 Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
 
 ## Alignment

@@ -1,5 +1,15 @@
 # Summary: Card Quality Review
 
+## 2026-12-18 boundary and access review
+
+The per-card records now include a focused static review of the new ownership, testing and read/change-access rules. The original scorecard and findings below are historical: they have not been revalidated and must not be used as evidence that a finding remains open or has been fixed. Tests were not run.
+
+- **Not implemented — access separation:** [Azure app registration](./AzureAppRegistrationV2/azureappregistrationv2-quality-review.md) ties verification to management access. [Conditional Access](./ConditionalAccessV2/conditionalaccessv2-quality-review.md) uses write scopes for reads and treats failed group-member reads as empty. [BaseGithubActions](../components/baseGithubActions/basegithubactions-quality-review.md) gives deploy-access errors priority over recorded completion.
+- **Partially implemented — access separation:** [Core Infra](./CoreInfraV2/coreinfrav2-quality-review.md) and [Create admin users](./CreateAdminUsersV2/createadminusersv2-quality-review.md) allow some write-access warnings while completing, but access-check errors still take precedence. Other cards have targeted verification tasks in their own records.
+- **Not implemented — UI boundary:** [StepRow](./StepRow/steprow-quality-review.md) is a shared UI component under `cards`; `CloudVariableDetail.tsx`, `CloudVariableDetailV2.tsx` and `EnvSecretsDetail.tsx` are loose files under `cards`. Determine their owners before restructuring.
+- **Partially implemented — tests:** Local test files exist for the reviewed cards, but required unit, integration and UI coverage was not established for each. Owner-specific tests also remain in central folders.
+- **Internal and UI shared components:** See [components](../components/components-quality-review.md), [api](../api/api-quality-review.md), [auth](../auth/auth-quality-review.md), [config](../config/config-quality-review.md), [hooks](../hooks/hooks-quality-review.md), [logic](../logic/logic-quality-review.md) and [monitor](../monitor/monitor-quality-review.md). Explicit sharing approval and component-wide design documents were not established by this static review.
+
 Review of every folder under `zeninstallerPvt/ui/corp-src/cards` against:
 
 - [card_design_rules.md](./card_design_rules.md) and [STATE_AND_ERROR_HANDLING_GUIDE.md](./STATE_AND_ERROR_HANDLING_GUIDE.md)

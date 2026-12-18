@@ -1,5 +1,11 @@
 # RepoV2 Quality Review
 
+## 2026-12-18 boundary and access review
+
+- **Partially implemented:** Card implementation, repository API, types and tests are local. `../../test/RepoDetail.browser.test.tsx` tests both the legacy and V2 detail components outside their owners; separate owner-specific cases while retaining any genuinely cross-component coverage at application level.
+- **Implementation unverified:** Verify repository/environment reads and completion with read-only credentials independently of clone, variable and branch writes; denied essential reads must not confirm completion.
+- Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
+
 Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
 
 ## Alignment

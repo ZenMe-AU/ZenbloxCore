@@ -1,5 +1,11 @@
 # AzureLoginV2 Quality Review
 
+## 2026-12-18 boundary and access review
+
+- **Partially implemented:** The card has local `README.md`, `TECHNICAL_DESIGN.md`, `business-context.md` and state, consent and hook tests. Verify unit, integration and UI cases and documented approval of shared dependencies.
+- **Implementation unverified:** `consent.ts` collects published read and write scopes together. Assess how read-only card verification should work with the existing combined initial-consent design and this card's documented bootstrap exception.
+- Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
+
 Reviewed against [card_design_rules.md](../card_design_rules.md) and the card's own [README](./README.md) and [TECHNICAL_DESIGN.md](./TECHNICAL_DESIGN.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
 
 ## Alignment
