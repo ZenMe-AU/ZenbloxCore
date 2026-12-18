@@ -26,7 +26,11 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 
 ## Ownership
 
-### AppContext
+### Application Ownership Boundary
+
+The application owns composition and application-wide integration. Playwright functional UI tests that exercise multiple cards together belong to the application boundary; tests focused on one card or component belong to that owner.
+
+#### AppContext
 
 - **Card registry and static card IDs:** `SharedCardDataById` is the source of truth for registered card IDs. Derive `AppContextCardId` from this registry; do not maintain a parallel ID union for new cards.
 - **Cross-card data:** Cards publish only the smallest typed projection another card needs. Prerequisite consumers read the registry's titles, lifecycle/status, and shared data.
@@ -35,13 +39,23 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 - **Additional consent:** If consent is missing, a card may request additional consent only after first confirming that the selected user, in the selected tenant and for the exact requested permissions, can provide consent before requesting it. Signing in, clicking an action, or holding an Azure subscription role is not confirmation of Entra consent authority. If authority is missing or cannot be verified without ungranted permissions, do not open a consent prompt; explain the required access or PIM activation and allow a silent recheck. Azure Login V2 follows its [card-specific consent request standard](./AzureLoginV2/README.md) instead.
 - **Private data:** Keep callbacks, dispatch, local workflow state, and card-only UI data out of AppContext.
 
-### Card state machine
+### UI Component Boundary
+
+UI components live in their own folders under `components`, and cards live in their own folders under `cards`. Each owns its implementation, public contract, unit tests, integration tests, UI tests and snapshots. Keep component-specific tests and snapshots in the owning component's folder. All shared components require explicit approval, a design document in their folder and clearly defined test cases.
+
+#### Shared UI component: BaseCard
+
+- **Shared presentation:** Own expansion, status chrome, loading and blocked content, prerequisite links, the force-unlock display override, and the card info panel.
+- **Override behavior:** Cards may provide intro or content slots. Force unlocking changes only BaseCard display state; it never completes prerequisites or the workflow.
+- **Shared rule:** Prerequisite matching is implemented once in `checkPrerequisites`; cards do not reimplement it.
+
+#### Card subcomponent: state machine
 
 - **Workflow state:** Own card-specific events, transitions, and transition guards.
 - **Card ID and title constants:** Define `cardId` and `cardTitle` as top-level `const` values in the state machine file. Use these constants in all state configuration, logging, and cross-card identification. This ensures card identity can be changed in one place and is consistent for console debugging and error reporting.
 - **Public BaseCard projection:** Keep card ID, title, prerequisite IDs, unmet prerequisite IDs, summary, lifecycle, state-machine snapshot, and completion data under `baseCardContext`. The hook return type (the private context of the hook) references this projection; do not duplicate its fields there.
 
-### Card hook as the hook return type
+#### Card subcomponent: hook
 
 - **Hook return type:** Define the card hook's return type (e.g. `UseAccessPassV2`) in types.ts. This is the canonical contract for the card's local runtime state. The hook return type is the private context of the hook.
 - **Hook return contract:** The hook returns the hook return type directly (not wrapped). Components receive this hook return type (the private context of the hook), sometimes called `privateContext` as a variable name.
@@ -57,19 +71,17 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 - **Publication boundary:** Private context is not shared automatically; only explicitly published AppContext data is available to other cards.
 - **Direct imports:** When importing the hook, perform direct import of any functions on the hook rather than destructuring them. This enables IDE navigation and clearer traceability.
 
-### BaseCard
-
-- **Shared presentation:** Own expansion, status chrome, loading and blocked content, prerequisite links, the force-unlock display override, and the card info panel.
-- **Override behavior:** Cards may provide intro or content slots. Force unlocking changes only BaseCard display state; it never completes prerequisites or the workflow.
-- **Shared rule:** Prerequisite matching is implemented once in `checkPrerequisites`; cards do not reimplement it.
-
-### Card components
+#### Card subcomponents: UI
 
 - **Card-specific UI:** Own panels, forms, actions, and domain presentation using `baseCardContext` plus the hook return type (the private context of the hook).
 
-### Card quality and roadmap
+#### Card quality and roadmap
 
 Each card maintains `<cardname>-quality-review.md` in its own folder as the standard record of its known quality gaps, bugs, enhancements and roadmap tasks. Record enough context to understand and verify each item, distinguish confirmed findings from items needing investigation, and update its status when resolved. Link related issues or shared-component work rather than duplicating their details.
+
+### Internal Component Boundary
+
+Non-UI shared components live in their own purpose-named folders, such as `auth` or `monitor`, rather than generic holding folders such as `hooks`, `config` or `api`. Each owns its implementation, public contract, design document, unit tests and integration tests in its folder. Shared components require explicit approval and clearly defined test cases.
 
 ## Context and State
 
@@ -343,7 +355,7 @@ From `zeninstallerPvt/ui`, run the shared focused suites and type/lint checks:
 
 ```powershell
 pnpm exec tsc -b
-pnpm exec eslint corp-src/cards/<CardName> corp-src/components/BaseCard.tsx
+pnpm exec eslint corp-src/cards/<CardName> corp-src/components/baseCard
 pnpm exec vitest run corp-src/integration/test/basecardlifecycle.test.ts
 pnpm exec vitest run corp-src/cards/<CardName>/test
 ```
@@ -354,7 +366,7 @@ pnpm exec vitest run corp-src/cards/<CardName>/test
 pnpm exec vitest run --config corp-src/cards/<CardName>/vitest.config.ts
 ```
 
-Keep card and component unit tests in the owning card or component's `test` folder. Keep subsystem unit tests in that subsystem's `test` folder and cross-cutting unit tests in `corp-src/integration/test`. Browser tests and their snapshots may remain in `corp-src/test`.
+Keep card and component unit, integration and UI tests and snapshots in the owning card or component's folder. Internal components own their unit and integration tests. Application-level tests cover application-wide integration, including Playwright functional UI tests that exercise multiple cards together. The shared lifecycle suite above is an existing cross-cutting suite; owner-specific tests in it belong with their owner.
 
 ## BaseGithubActions: Deployment Stage Cards
 

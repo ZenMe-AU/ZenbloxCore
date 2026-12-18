@@ -77,7 +77,7 @@ pnpm exec vitest run --project web corp-src\cards\AccessPassV2\test\accessPassV2
 
 - Stable UI test hooks and the muted-title-only axe exception above remain part of the test contract; no axe rules are disabled.
 - Vitest uses the `unit` (jsdom) and `web` (Chromium) projects. The root Playwright configuration retains the existing Chromium project; setting `UX_BROWSERS=1` enables `ux-firefox` and `ux-webkit`, restricted to tagged `@ux-smoke` cases in the accessibility spec. Existing Chromium snapshot baselines are not shared across engines.
-- Card and component unit tests live in their owner's `test` folder; subsystem unit tests live in the subsystem's `test` folder and cross-cutting unit tests in `corp-src/integration/test`. Browser tests and snapshots may remain in `corp-src/test`. Tests are not included in the TypeScript build.
+- Card and component tests and snapshots belong in their owner's folder; application-level tests cover application-wide integration, including Playwright tests involving multiple cards. Some existing tests and snapshots remain in central folders pending migration. Tests are not included in the TypeScript build.
 - `BASE_URL` overrides the Playwright test URL and web-server readiness URL/port consistently. Responsive smoke screenshots are retained artifacts, not replacement snapshot baselines. Capture expanded cards after their collapse transition has completed.
 - Scheme-sensitive browser assertions wait for observable computed styles to settle rather than relying on fixed sleeps.
 - See [UI_UX.md verification](UI_UX.md#10-verification-map) for dated results, reproducible opt-in commands and known test/lint limitations. Automated checks do not replace manual platform or assistive-technology validation.
