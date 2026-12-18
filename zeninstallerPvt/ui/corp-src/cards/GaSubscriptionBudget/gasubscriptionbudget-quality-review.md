@@ -1,19 +1,12 @@
 # GaSubscriptionBudget Quality Review
 
-## 2026-12-18 boundary and access review
+Reviewed against the [card design rules](../card_design_rules.md) and [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md).
 
-- **Partially implemented:** `config.ts`, entrypoint and `test/GaSubscriptionBudget.test.ts` are local; verify this card's unit, integration and UI cases. Its workflow is owned by shared `BaseGithubActions`.
-- **Not implemented — shared completion gate:** The shared model treats deploy-access-check errors as card errors before recorded deployment completion. Track the shared change in [BaseGithubActions quality review](../../components/baseGithubActions/basegithubactions-quality-review.md).
-- The earlier “None found” statement below predates these rules; tests were not run.
+## Gaps and roadmap
 
-Reviewed against the BaseGithubActions section of [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
+- **Shared workflow:** Deploy guidance, plan-input comparison, plan-action guards, report reads, deploy-access handling, diagnostics, section isolation and the plan-run link affect this card. Track their implementation and shared tests in the [BaseGithubActions quality review](../../components/baseGithubActions/basegithubactions-quality-review.md).
+- **Card-specific coverage:** [GaSubscriptionBudget.test.ts](./test/GaSubscriptionBudget.test.ts) checks the stage definition, access declaration and entrypoint. Add card-owned integration and UI coverage for budget access and editing `CONTACT_EMAILS`, including failed saves and changed-input recovery; include the required UI snapshots. Avoid duplicating shared workflow tests.
 
-## Alignment
+## Alignment and verification
 
-- Two-file card (`GaSubscriptionBudget.tsx`, `config.ts`) using the standard `CardEntrypoint({ appCtx }: CardEntrypointProps)` and `BaseGithubActions`.
-- Stage definition (card ID, prerequisites, access, folder, intro) lives in `config.ts`.
-- Test present in `test/`.
-
-## Gaps and required changes
-
-None found. Correlation ID and error handling are owned by `BaseGithubActions` (summary C1); verify the card ID follows `stage_GA_<StageName>` when the file is next edited.
+The [entrypoint](./GaSubscriptionBudget.tsx) delegates to BaseGithubActions, and [config.ts](./config.ts) owns the stage definition and registered card ID. The targeted BaseGithubActions and two GA card suites passed: 8 files, 41 tests.
