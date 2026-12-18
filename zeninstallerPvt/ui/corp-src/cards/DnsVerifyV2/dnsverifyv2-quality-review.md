@@ -1,25 +1,27 @@
 # DnsVerifyV2 Quality Review
 
-## 2026-12-18 boundary and access review
+Static review against the [card design rules](../card_design_rules.md) and [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md). Card tests were run on 2026-12-18 (`pnpm exec vitest run corp-src/cards`); this card's tests pass.
 
-- **Implementation unverified:** `stateMachine.ts` completes on the read-back `verified` value, independently of the optional primary-domain action. Check that failed or denied Graph reads remain visible and cannot leave stale completion, and verify read scopes do not require write permission.
-- **Partially implemented:** `test/useDnsVerifyV2.test.tsx` is local; verify unit, integration and UI cases and approved ownership of shared Graph, ARM and GitHub dependencies.
-- Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
+## Confirmed gaps
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
+1. **Read versus change access**: the domain status read (`getEntraDomain`, [api/azureGraph.ts:356](../../api/azureGraph.ts#L356)) and the verified-domain list ([api/azureGraph.ts:324-325](../../api/azureGraph.ts#L324-L325)) use `DOMAIN_SCOPES` (`Domain.ReadWrite.All`, [config/azureConfig.ts:21](../../config/azureConfig.ts#L21)). Without that write consent the card cannot read whether the domain is verified.
+2. **Failed reads not distinguished**
+   - Only `domainVerified` reaches `deriveStatus` ([useDnsVerifyV2.ts:92](./useDnsVerifyV2.ts#L92), [useDnsVerifyV2.ts:127](./useDnsVerifyV2.ts#L127)); a failed or consent-denied domain read gives `verified: false`, so the card shows `unverified` rather than a read failure.
+   - Non-consent failures add `checkStatusError` text ([useDnsVerifyV2.ts:117-118](./useDnsVerifyV2.ts#L117-L118)); a consent failure is hidden entirely.
+   - The verified-domain list returns `[]` on failure ([useDnsVerifyV2.ts:111-112](./useDnsVerifyV2.ts#L111-L112)). Keep failed and unknown reads distinct from "not verified".
+3. **Raw errors**: `messageOf` returns `error.message` ([useDnsVerifyV2.ts:63](./useDnsVerifyV2.ts#L63)) for the status check ([useDnsVerifyV2.ts:118](./useDnsVerifyV2.ts#L118)), the verify action ([useDnsVerifyV2.ts:158](./useDnsVerifyV2.ts#L158)) and the primary-domain action ([useDnsVerifyV2.ts:181](./useDnsVerifyV2.ts#L181)); the UI shows them ([DnsVerifyV2.tsx:154](./DnsVerifyV2.tsx#L154), [DnsVerifyV2.tsx:221](./DnsVerifyV2.tsx#L221), [DnsVerifyV2.tsx:229](./DnsVerifyV2.tsx#L229)).
+4. **Correlation ID**: none for Verify, Make primary or rechecks.
+5. **Error isolation**: no section or card-level error boundaries around `Intro` ([DnsVerifyV2.tsx:21](./DnsVerifyV2.tsx#L21)), the action rows ([DnsVerifyV2.tsx:118](./DnsVerifyV2.tsx#L118)), `CardContentMain` ([DnsVerifyV2.tsx:145](./DnsVerifyV2.tsx#L145)) or the hook ([DnsVerifyV2.tsx:236](./DnsVerifyV2.tsx#L236)).
+6. **Hook contract**: `UseDnsVerifyV2` is defined in [useDnsVerifyV2.ts:58](./useDnsVerifyV2.ts#L58), not `types.ts`, without JSDoc.
+7. **Styling**: `dnsPanelHeadingSx` ([DnsVerifyV2.tsx:52](./DnsVerifyV2.tsx#L52)) and `toneMessageSx` ([DnsVerifyV2.tsx:88](./DnsVerifyV2.tsx#L88)) set `fontWeight` in `sx`. Use theme variants.
+8. **Tests**: [test/useDnsVerifyV2.test.tsx](./test/useDnsVerifyV2.test.tsx) passes. Add tests for a denied, failed and consent-blocked domain read (no `unverified` claim, no completion), and a render failure per section.
+9. **Shared code**: `CopyRow` ([DnsVerifyV2.tsx:12](./DnsVerifyV2.tsx#L12)), `useGithubVariablesV2` ([useDnsVerifyV2.ts:14](./useDnsVerifyV2.ts#L14)) and `logic/consent` ([useDnsVerifyV2.ts:15](./useDnsVerifyV2.ts#L15)).
 
-## Alignment
+## Verification and roadmap
 
-- `cardId` registered; `BaseCard`, `blockedIntro={<Intro />}`, `CardEntrypointProps`; default export only.
-- Exact hook shape test (`test/useDnsVerifyV2.test.tsx:73`).
-- Console warnings with card context; consent errors handled via `isConsentError`.
+- The card renders everything from `CardContentMain` ([DnsVerifyV2.tsx:145](./DnsVerifyV2.tsx#L145)); decide whether the name-server instructions ([DnsVerifyV2.tsx:190](./DnsVerifyV2.tsx#L190)) are a prerequisite panel.
 
-## Gaps and required changes
+## Confirmed alignment
 
-1. **Styling**: `fontWeight` in `sx` constants (`DnsVerifyV2.tsx:52, 88`). Use theme typography variants.
-2. **Raw exception text** (`useDnsVerifyV2.ts:63, 118, 158, 181`): `messageOf(error)` is dispatched as `error`/status text and displayed (`DnsVerifyV2.tsx:135`). Map through a formatter.
-3. **Consent guidance** (`useDnsVerifyV2.ts:163`): "Additional consent required — run the private hosting environment setup once…" is acceptable (no prompt), but add Entra/PIM wording if access is the cause.
-4. **No correlation ID**: create on verify/refresh clicks; pass through Graph/ARM calls.
-5. **Hook return type** in `useDnsVerifyV2.ts`; move to `types.ts`, add JSDoc.
-6. **Panels**: no `CollapsiblePanel`; confirm whether DNS records are persisted results needing a Results panel.
-7. **Shared code**: `CopyRow`, `useGithubVariablesV2`, `logic/consent`.
+- Completion is what Graph reports for the domain (`isVerified`, [useDnsVerifyV2.ts:88-89](./useDnsVerifyV2.ts#L88-L89)), never stored; the optional primary-domain action does not change the lifecycle.
+- `cardId` and `cardTitle` in [stateMachine.ts:13-14](./stateMachine.ts#L13-L14); `permissions` published as `partial` ([useDnsVerifyV2.ts:191](./useDnsVerifyV2.ts#L191)).
