@@ -77,7 +77,7 @@ UI components live in their own folders under `components`, and cards live in th
 
 #### Card quality and roadmap
 
-Each card maintains `<cardname>-quality-review.md` in its own folder as the standard record of its known quality gaps, bugs, enhancements and roadmap tasks. Record enough context to understand and verify each item, distinguish confirmed findings from items needing investigation, and update its status when resolved. Link related issues or shared-component work rather than duplicating their details.
+Each card maintains `<cardname>-quality-review.md` in its own folder as the record of its known quality gaps, bugs, enhancements and roadmap tasks with enough context and evidence to understand and verify each item. Keep the review current: revalidate existing items during each review and remove resolved gaps, implementation-status markers are not required.
 
 ### Internal Component Boundary
 
