@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-19T07:38:36.351Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="3">
+<section id="ptr-report" data-generated="2026-12-19T11:01:47.639Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="4">
 <h1>PTR Review Report</h1>
 <article data-component="General" data-name="General" data-group="." data-git-hash="" data-reviewed="2026-10-25T15:49:43.029Z" data-max-severity="high" data-critical="0" data-high="1" data-medium="4" data-low="0" data-gap="0" data-info="0">
 <h2>General</h2>
@@ -95,6 +95,51 @@
 <ul>
 <li data-severity="info">Per the scripted-run restrictions, the manifest, git hash and staleness checks, eslint, knip and Playwright were not run. This review is based on reading source only; no build, lint or runtime results are available.</li>
 <li data-severity="info">Both specs are at the expected paths and reference AzureLoginV2.tsx in their headers. The mock and integration specs are named AzureLoginV2.spec.mts and are in sibling mock-tests and integration-tests folders. No PTR.memory.md or coverage reports were consulted.</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/DnsVerifyV2/DnsVerifyV2.tsx" data-name="DnsVerifyV2" data-group="cards" data-git-hash="b421556d5b232ffeb73faf48508ac2df2645289c" data-reviewed="2026-12-19T10:54:35.8220875Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="21">
+<h2>DnsVerifyV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/DnsVerifyV2/DnsVerifyV2.tsx</dd>
+<dt>Git hash</dt><dd>b421556d5b232ffeb73faf48508ac2df2645289c</dd>
+<dt>Reviewed</dt><dd>2026-12-19T10:54:35.8220875Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/DnsVerifyV2.spec.mts" data-git-hash="062392a2dd1f1edce0936f8a2f9c7e66d4a3cde8">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test correctly waits for all prerequisites to complete (GitHub login, Repo, Azure login, Subscription, App Registration, Core Infrastructure) before testing DNS card per PTR criterion 1.</li>
+<li data-severity="info">Integration test captures the locked DNS card state as a separate step before proceeding to happy path, documenting blocked-state behavior per PTR criterion 2.</li>
+<li data-severity="info">Integration test does not distinguish between actual DNS verification success and simulated completion; it validates the happy path only after all infrastructure is provisioned and variables are set.</li>
+<li data-severity="info">Integration test lacks explicit edge-case scenarios for: failed domain read, consent denial, verification retry after propagation timeout, and setting primary domain when verification failed.</li>
+<li data-severity="info">Integration test correctly checks prerequisite card completion predicates (Ready/Complete state text) for all five preceding cards, satisfying PTR criterion 1 requirement for persistent state verification.</li>
+<li data-severity="info">Integration test awaits DNS card button visibility with a 120-second timeout before exercising verify and primary-domain actions, properly documenting async behavior.</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/DnsVerifyV2.spec.mts" data-git-hash="5576e4d78c25c69856ffe3f482b3802715bd6024">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Mock setup correctly seeds prerequisite completion states: GitHub login, Repo, Azure login, Subscription, App Registration, and Core Infrastructure all complete before DNS card expansion.</li>
+<li data-severity="info">Mock test verifies card is unlocked (Ready/Complete state) and controls are visible before exercising API calls; happy path explicitly asserts &#39;Verify domain now&#39; button is enabled before clicking.</li>
+<li data-severity="info">Mock test does not test a denied or failed domain-read scenario; a consent failure on the domain status check is hidden (returns empty list rather than error state) per quality review gap #2.</li>
+<li data-severity="info">Mock test covers happy path (domain verification success) and negative case (unverified domain blocks primary action), but lacks coverage for: domain read failure, consent denial, DNS propagation timeout, and retry behaviors after failed verify.</li>
+<li data-severity="info">Mock setup patches all prerequisites&#39; upstream workflows (GitHub auth mock, Azure auth mock, app registration mock); no live provisioning required.</li>
+<li data-severity="info">Quality review identifies stale locator was replaced (line 37 of MOCK_TEST_FINDINGS.md), confirming test maintenance occurred.</li>
+<li data-severity="info">Integration test verifies snapshots were updated after script repairs (MOCK_TEST_FINDINGS line 37 notes &#39;Updated stale accessible-label/summary assertions&#39;); mock test snapshot baselines are pending review per lines 54-55 of MOCK_TEST_FINDINGS.</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">Card implementation (useDnsVerifyV2.ts) uses `messageOf(error)` to surface raw error.message directly to UI without sanitization; quality review flags this under gap #3. No correlation ID or error boundary implemented.</li>
+<li data-severity="info">Card defines Domain.ReadWrite.All scope (config.ts) despite only reading domain status, indicating write consent is required just to read verification state per quality review gap #1.</li>
+<li data-severity="info">Completion predicate: card reaches &#39;complete&#39; lifecycle only when Graph reports isVerified=true (stateMachine.ts:177); optional primary-domain action does not change completion state.</li>
+<li data-severity="info">Card prerequisite order in stateMachine.ts: requires azure_login_v2, repo_v2, azure_subscription_v2, and core_infra_v2, but integration test also requires github_login_v2 and app_registration_v2 for setup completeness.</li>
+<li data-severity="info">Quality review (dnsverifyv2-quality-review.md) documents 9 confirmed gaps: consent/failure distinction, raw errors, missing correlation ID, no error boundaries, undefined UseDnsVerifyV2 hook contract, fontWeight styling in sx, missing test coverage for failed/denied reads, and unresolved prerequisite-panel design.</li>
+<li data-severity="info">GoDaddy link in DnsVerifyV2.tsx (line 213 reference to external link) is flagged by CardAccessibility test with contrast ratio 1.36:1 violation per MOCK_TEST_FINDINGS; global link styling makes it visually indistinguishable from adjacent text.</li>
+<li data-severity="info">Mock test repairs (MOCK_TEST_FINDINGS line 37) updated stale assertions in DnsVerifyV2.spec.mts; quality baseline screenshots remain pending verification per line 54.</li>
+<li data-severity="info">Both mock and integration tests rely on mocked Graph APIs returning synchronous responses; actual Graph DNS verification may exhibit propagation delays or transient failures not covered by these tests.</li>
 </ul>
 </section>
 </article>
