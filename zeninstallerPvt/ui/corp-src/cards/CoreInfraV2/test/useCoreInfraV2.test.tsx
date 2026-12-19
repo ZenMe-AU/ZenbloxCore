@@ -200,6 +200,8 @@ it("waits for the company code before looking up the private resource group", as
   const { card, unmount } = await render(store);
   try {
     expect(card().privateContext.frontend.resourceGroupName).toBe("");
+    expect(card().privateContext.backend.storage.name).toBe("");
+    expect(card().privateContext.backend.webPubSub.name).toBe("");
     expect(card().privateContext.groups.some((group) => group.id === "private")).toBe(false);
     expect(vi.mocked(resourceGroupExists).mock.calls.every((call) => !!call[2])).toBe(true);
   } finally {
@@ -243,6 +245,8 @@ it("uses the company code for both private provisioning parts and updates it whe
     await vi.waitFor(() => expect(card().privateContext.frontend.resourceGroupName).toBe("zp-acme-ltd-rg"));
     expect(card().privateContext.frontend.lawName).toBe("zp-acme-ltd-law");
     expect(card().privateContext.frontend.siteStorage.name).toBe("zpacmeltdpvtweb");
+    expect(card().privateContext.backend.storage.name).toBe("zpacmeltdapi");
+    expect(card().privateContext.backend.webPubSub.name).toBe("zp-acme-ltd-pub");
     expect(card().privateContext.backend.functionApp.name).toBe("zp-acme-ltd-app");
     expect(card().privateContext.backend.appInsightsName).toBe("zp-acme-ltd-ai");
     expect(card().privateContext.backend.pipelineAppName).toBe("zp-acme-ltd-pipeline");
@@ -260,10 +264,17 @@ it("uses the company code for both private provisioning parts and updates it whe
     expect(card().privateContext.frontend.resourceGroupName).toBe("zp-other-rg");
     expect(card().privateContext.frontend.lawName).toBe("zp-other-law");
     expect(card().privateContext.frontend.siteStorage.name).toBe("zpotherpvtweb");
+    expect(card().privateContext.backend.storage.name).toBe("zpotherapi");
+    expect(card().privateContext.backend.webPubSub.name).toBe("zp-other-pub");
     expect(card().privateContext.backend.functionApp.name).toBe("zp-other-app");
     expect(card().privateContext.backend.appInsightsName).toBe("zp-other-ai");
     expect(card().privateContext.backend.pipelineAppName).toBe("zp-other-pipeline");
     expect(privateGroupTasks().every((id) => id.includes("/resourceGroups/zp-other-rg"))).toBe(true);
+
+    githubValues.current = { ...githubValues.current, API_STORAGE_ACCOUNT: "customapi", WEBPUBSUB_ENDPOINT: "customrelay.webpubsub.azure.com" };
+    await rerender();
+    expect(card().privateContext.backend.storage.name).toBe("customapi");
+    expect(card().privateContext.backend.webPubSub.name).toBe("customrelay");
   } finally {
     await unmount();
   }

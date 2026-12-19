@@ -58,16 +58,16 @@ export function functionAppFromApiUrl(apiUrl: string | undefined): string | unde
   return apiUrl?.match(/^https:\/\/([^.]+)\.azurewebsites\.net/i)?.[1];
 }
 
-export function getWebPubSubName(subscriptionId: string): string {
-  return `zeninstaller-private-wpubsub-${subscriptionId.replace(/-/g, "").slice(0, 6)}`.toLowerCase();
+export function getWebPubSubName(corpName: string): string {
+  return `zp-${slug(corpName)}-pub`;
 }
 
 // The backend's own account (session table, deployment package).
-export function getApiStorageAccountName(subscriptionId: string): string {
-  return `zeninstallerpvtapi${subscriptionId.replace(/-/g, "").slice(0, 6)}`.toLowerCase();
+export function getApiStorageAccountName(corpName: string): string {
+  return `zp${corpName.toLowerCase().replace(/[^a-z0-9]/g, "")}api`; // Azure storage names allow only lowercase letters and digits, with a 24-character limit.
 }
 
-// The private installer's own sign-in app, so consent happens in the customer's tenant.
+// The private installer's own Oauth app, so consent happens in the user's tenant.
 export function getPrivateInstallerAppName(): string {
   return "Zeninstaller Private";
 }

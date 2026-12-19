@@ -85,10 +85,10 @@ export function useBackendPart({
   const lawName = corpName ? getPrivateLogAnalyticsName(corpName) : "";
   const appInsightsName = corpName ? getPrivateAppInsightsName(corpName) : "";
   const nameTarget = { azureAccount: resourceGroupName ? azureAccount : null, subscriptionId, tenantId, location, resourceGroupName };
-  const storage = useResourceName(nameTarget, STORAGE_NAME, variableValues.API_STORAGE_ACCOUNT || getApiStorageAccountName(subscriptionId));
+  const storage = useResourceName(nameTarget, STORAGE_NAME, variableValues.API_STORAGE_ACCOUNT || (corpName ? getApiStorageAccountName(corpName) : ""));
   // The saved endpoint already names the instance, so a custom name survives a reload without a variable of its own.
   const savedWebPubSub = variableValues.WEBPUBSUB_ENDPOINT?.replace(/\.webpubsub\.azure\.com\/?$/i, "");
-  const webPubSub = useResourceName(nameTarget, WEB_PUBSUB_NAME, savedWebPubSub || getWebPubSubName(subscriptionId));
+  const webPubSub = useResourceName(nameTarget, WEB_PUBSUB_NAME, savedWebPubSub || (corpName ? getWebPubSubName(corpName) : ""));
   const functionApp = useResourceName(nameTarget, FUNCTION_APP_NAME, functionAppFromApiUrl(variableValues.VITE_API_URL) || (corpName ? getFunctionAppName(corpName) : ""));
   const storageAccountName = storage.name;
   const webPubSubName = webPubSub.name;
