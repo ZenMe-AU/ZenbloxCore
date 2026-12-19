@@ -3,6 +3,10 @@
  * @license SPDX-License-Identifier: MIT
  */
 
+
+/**
+ *  WARNING WARNING THIS IS NON COMPLIANT CODE, NO CODE IS SUPPOSED TO BE IN THIS FILE. EDIT WITH CAUTION AND REMOVE CODE FROM HERE ASAP.
+ */
 // ── App registration client ID (ZenInstaller SPA) ─────────────────────────────
 
 export const AZURE_CLIENT_ID = import.meta.env.VITE_AZURE_CLIENT_ID as string | undefined;
