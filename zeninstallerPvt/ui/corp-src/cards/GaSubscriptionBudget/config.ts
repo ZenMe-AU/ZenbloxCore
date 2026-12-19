@@ -3,11 +3,12 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { StageDefinition } from "../../components/baseGithubActions/types";
-import { readWrite } from "../../config/azureConfig";
-import { AZURE_VARIABLE_KEYS, C01_KEYS } from "../../logic/variables";
+import type { GaCardDefinition } from "../../components/baseGithubActions/types";
+import { AZURE_VARIABLE_KEYS, readWrite } from "../../components/baseGithubActions/gaConfig";
 
-export const GA_SUBSCRIPTION_BUDGET_CARD_ID = "stage_GA_SubscriptionBudget" as const;
+export const GA_SUBSCRIPTION_BUDGET_CARD_ID = "GA_SubscriptionBudget" as const;
+// corpSetup/SubscriptionBudget/run.js reads this GitHub variable.
+const CONTACT_VARIABLE_KEYS = ["CONTACT_EMAILS"] as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -15,7 +16,7 @@ declare module "../../appContext" {
   }
 }
 
-export const GA_SUBSCRIPTION_BUDGET_STAGE = {
+export const GA_SUBSCRIPTION_BUDGET_DEFINITION = {
   cardId: GA_SUBSCRIPTION_BUDGET_CARD_ID,
   prerequisiteIds: ["repo_v2", "core_infra_v2", "azure_subscription_v2", "azure_app_registration_v2"],
   dir: "SubscriptionBudget",
@@ -38,12 +39,12 @@ export const GA_SUBSCRIPTION_BUDGET_STAGE = {
   prerequisites: [
     { type: "varGroup", keys: AZURE_VARIABLE_KEYS, label: "Azure variables configured" },
     {
-      type: "stageVar",
-      keys: C01_KEYS,
+      type: "cardVar",
+      keys: CONTACT_VARIABLE_KEYS,
       label: "c01 variables",
       descriptions: {
         CONTACT_EMAILS: "Multiple emails — separate with a comma, e.g. alice@example.com,bob@example.com",
       },
     },
   ],
-} as const satisfies StageDefinition;
+} as const satisfies GaCardDefinition;

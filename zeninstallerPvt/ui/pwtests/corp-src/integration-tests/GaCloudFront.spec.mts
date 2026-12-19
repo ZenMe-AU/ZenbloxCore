@@ -39,7 +39,7 @@ async function prepareCard(page: Page, context: BrowserContext, testInfo: TestIn
   await expandCard(subscriptionCard);
   await expect(subscriptionCard.getByRole("textbox", { name: "AZURE_TENANT_ID" })).toHaveValue(tenant!);
   await expect(subscriptionCard.getByRole("textbox", { name: "AZURE_SUBSCRIPTION_ID" })).toHaveValue(subscription!);
-  const card = page.locator("#card-stage_GA_CloudFront");
+  const card = page.locator("#card-GA_CloudFront");
   await expandCard(card);
   await expect(card.getByRole("button", { name: "Get Updated Plan", exact: true })).toBeEnabled({ timeout: 120_000 });
   return card;
@@ -61,7 +61,7 @@ async function runHappyPath(page: Page, card: Locator, testInfo: TestInfo): Prom
     await expect(card.getByRole("button", { name: "End terminal session" })).toBeVisible({ timeout: 120_000 });
     await expect(card.getByText(/Operation: deploy active/)).toBeVisible();
     await expect(card.getByText("Operation: idle", { exact: true })).toBeVisible({ timeout: 10_800_000 });
-    await expect(page.locator("#card-title-stage_GA_CloudFront .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
+    await expect(page.locator("#card-title-GA_CloudFront .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
     await expect(card.getByText("Last Deploy", { exact: true })).toBeVisible({ timeout: 10_800_000 });
     await expect(card.getByRole("link", { name: "Open deployment run in GitHub" })).toBeVisible();
     await expectSnapshot(page, card, testInfo, "end", viewport, terminalMask);

@@ -140,11 +140,11 @@ describe("App - Home Page", () => {
         );
       });
 
-      await expect.poll(() => container.querySelectorAll("#card-stage_GA_SubscriptionBudget").length).toBe(1);
-      expect(container.querySelectorAll("#card-stage_GA_CloudFront")).toHaveLength(1);
+      await expect.poll(() => container.querySelectorAll("#card-GA_SubscriptionBudget").length).toBe(1);
+      expect(container.querySelectorAll("#card-GA_CloudFront")).toHaveLength(1);
       expect(container.querySelector("#card-stage_SubscriptionBudget")).toBeNull();
       expect(container.querySelector("#card-stage_CloudFront")).toBeNull();
-      const titleButton = container.querySelector<HTMLButtonElement>("#card-title-stage_GA_SubscriptionBudget button")!;
+      const titleButton = container.querySelector<HTMLButtonElement>("#card-title-GA_SubscriptionBudget button")!;
       await act(async () => titleButton.click());
       await expect.poll(() => titleButton.getAttribute("aria-expanded")).toBe("true");
     } finally {
@@ -164,8 +164,8 @@ describe("App - Home Page", () => {
       ));
       const repoButton = container.querySelector<HTMLButtonElement>("#card-title-repo_v2 button")!;
       if (repoButton.getAttribute("aria-expanded") === "true") await act(async () => repoButton.click());
-      await act(async () => container.querySelector<HTMLButtonElement>("#card-title-stage_GA_SubscriptionBudget button")?.click());
-      const requirement = [...container.querySelectorAll<HTMLButtonElement>("#card-stage_GA_SubscriptionBudget button")]
+      await act(async () => container.querySelector<HTMLButtonElement>("#card-title-GA_SubscriptionBudget button")?.click());
+      const requirement = [...container.querySelectorAll<HTMLButtonElement>("#card-GA_SubscriptionBudget button")]
         .find((button) => button.textContent?.includes("Repository & environment 2"));
       expect(requirement).toBeDefined();
       await act(async () => requirement!.click());

@@ -5,9 +5,9 @@
 
 import { describe, expect, it } from "vitest";
 import { createGaCardModel, deriveLifecycle } from "../createGaCardModel";
-import type { Stage } from "../types";
+import type { GaReport } from "../types";
 import type { UseDeploymentPlan } from "../useDeploymentPlan";
-import { GA_SUBSCRIPTION_BUDGET_STAGE } from "../../../cards/GaSubscriptionBudget/config";
+import { GA_SUBSCRIPTION_BUDGET_DEFINITION } from "../../../cards/GaSubscriptionBudget/config";
 
 const variables = {
   AZURE_CLIENT_ID: "client",
@@ -17,10 +17,10 @@ const variables = {
   CONTACT_EMAILS: "owner@example.com",
 };
 
-function plan(stage: Partial<Stage> = {}, overrides: Partial<UseDeploymentPlan> = {}) {
+function plan(report: Partial<GaReport> = {}, overrides: Partial<UseDeploymentPlan> = {}) {
   return {
-    stages: [{ stage: "SubscriptionBudget", status: "pending", ...stage } as Stage],
-    stageSummaries: {},
+    reports: [{ stage: "SubscriptionBudget", status: "pending", ...report } as GaReport],
+    reportSummaries: {},
     runs: {},
     deployedEnv: null,
     ...overrides,
@@ -29,7 +29,7 @@ function plan(stage: Partial<Stage> = {}, overrides: Partial<UseDeploymentPlan> 
 
 function model(overrides: Partial<Parameters<typeof createGaCardModel>[0]> = {}) {
   return createGaCardModel({
-    stageDef: GA_SUBSCRIPTION_BUDGET_STAGE,
+    cardDef: GA_SUBSCRIPTION_BUDGET_DEFINITION,
     plan: plan(),
     variableValues: variables,
     unmet: [],
@@ -63,9 +63,9 @@ describe("deriveLifecycle", () => {
 });
 
 describe("createGaCardModel", () => {
-  it("finds its own stage by directory, or starts it pending", () => {
-    expect(model({ plan: plan({ status: "success", runId: "plan-1" }) }).stage).toMatchObject({ stage: "SubscriptionBudget", runId: "plan-1" });
-    expect(model({ plan: plan({}, { stages: [] }) }).stage).toEqual({ stage: "SubscriptionBudget", status: "pending" });
+  it("finds its own report by directory, or starts it pending", () => {
+    expect(model({ plan: plan({ status: "success", runId: "plan-1" }) }).report).toMatchObject({ stage: "SubscriptionBudget", runId: "plan-1" });
+    expect(model({ plan: plan({}, { reports: [] }) }).report).toEqual({ stage: "SubscriptionBudget", status: "pending" });
   });
 
   it("shows the blocking prerequisite and disables every action while blocked", () => {

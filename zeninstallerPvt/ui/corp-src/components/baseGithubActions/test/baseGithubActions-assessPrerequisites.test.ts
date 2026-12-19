@@ -16,7 +16,7 @@ describe("assessPrerequisites", () => {
 
   it("detects changed variables compared to the planned environment", () => {
     const result = assessPrerequisites(
-      [{ type: "stageVar", keys: ["CONTACT_EMAILS"], label: "c01 variables" }],
+      [{ type: "cardVar", keys: ["CONTACT_EMAILS"], label: "c01 variables" }],
       { CONTACT_EMAILS: "new@example.com" },
       { CONTACT_EMAILS: "old@example.com" },
     );

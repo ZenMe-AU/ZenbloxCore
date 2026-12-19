@@ -148,6 +148,7 @@ export function useAzureSubscriptionV2(appStore: AppContext): UseAzureSubscripti
     if (lifecycle !== state.lifecycle) dispatchLifecycle({ type: "transition", lifecycle });
   }, [lifecycle, state.lifecycle]);
   const done = lifecycle === "saved";
+  // BaseGithubActions/gaConfig.ts consumes the tenant and subscription variable names.
   // The build bakes VITE_AZURE_TENANT_ID in to pin sign-in to this tenant, so it tracks the same choice.
   const populate = (lifecycle === "unsaved" || done) && tenantId
     ? { AZURE_TENANT_ID: tenantId, AZURE_SUBSCRIPTION_ID: selectedSubscriptionId, VITE_AZURE_TENANT_ID: tenantId }

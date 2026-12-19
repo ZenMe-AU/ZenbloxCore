@@ -50,7 +50,7 @@ The arrows describe responsibilities, not a required file layout or React schedu
 
 `baseCardContext` is the public presentation projection; `privateContext` contains the card's runtime model and references the current BaseCard context and AppContext snapshot. BaseCard owns shared presentation, including its force-unlock display override. Force unlock does not satisfy prerequisites, grant access, or complete the workflow.
 
-The specialised BaseGithubActions design owns workflow behaviour for its stage cards. Its shared machine is the relevant owner for those cards; stage definitions do not each need a separate machine.
+The specialised BaseGithubActions design owns workflow behaviour for its GA cards. Its shared machine is the relevant owner for those cards; card definitions do not each need a separate machine.
 
 ## Facts and freshness
 
@@ -128,7 +128,7 @@ Every card should be designed around these key sections, in the order specified 
 4. **Results panel:** Persistent outputs and their save, refresh or verification controls.
 5. **Card info:** BaseCard's diagnostic state, dependency and context views.
 
-These are error-ownership and isolation scopes, not a requirement to show an empty panel: the card standards allow prerequisite and results panels to be omitted when a card does not need them. BaseCard owns card info, and BaseGithubActions owns the section layout for its stage cards.
+These are error-ownership and isolation scopes, not a requirement to show an empty panel: the card standards allow prerequisite and results panels to be omitted when a card does not need them. BaseCard owns card info, and BaseGithubActions owns the section layout for its GA cards.
 
 Establish a React error boundary around each rendered key section, including the blocked intro and shared card info. A render failure in one section must show a local fallback without taking down the other sections or the rest of the application. Also provide a card-level boundary outside the entrypoint and card hook for failures that occur before section boundaries can render; a section boundary cannot catch errors in its own boundary or in its ancestors. Shared presentation owners are responsible for their own boundaries; this requirement does not by itself approve new shared code.
 

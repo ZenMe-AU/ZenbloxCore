@@ -3,11 +3,12 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { StageDefinition } from "../../components/baseGithubActions/types";
-import { GRAPH_PERMISSIONS, readWrite } from "../../config/azureConfig";
-import { AWS_VARIABLE_KEYS, AZURE_VARIABLE_KEYS } from "../../logic/variables";
+import type { GaCardDefinition } from "../../components/baseGithubActions/types";
+import { AZURE_VARIABLE_KEYS, readWrite } from "../../components/baseGithubActions/gaConfig";
 
-export const GA_CLOUDFRONT_CARD_ID = "stage_GA_CloudFront" as const;
+export const GA_CLOUDFRONT_CARD_ID = "GA_CloudFront" as const;
+const APPLICATION_READ_ALL = "9a5d68dd-52b0-4cc2-bd40-abcf44ac3a30";
+const AWS_VARIABLE_KEYS = ["AWS_ROLE_ARN"] as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -15,7 +16,7 @@ declare module "../../appContext" {
   }
 }
 
-export const GA_CLOUDFRONT_STAGE = {
+export const GA_CLOUDFRONT_DEFINITION = {
   cardId: GA_CLOUDFRONT_CARD_ID,
   prerequisiteIds: ["repo_v2", "core_infra_v2", "azure_subscription_v2", "azure_app_registration_v2", "aws_sso_stack_v2"],
   dir: "CloudFront",
@@ -24,7 +25,7 @@ export const GA_CLOUDFRONT_STAGE = {
   workflowId: "plan.yml",
   deployWorkflowId: "deploy.yml",
   // Refreshing the plan reads the sign-in app registration.
-  planAccess: { resourceProviders: ["Microsoft.Network"], graphPermissions: [GRAPH_PERMISSIONS.ApplicationReadAll] },
+  planAccess: { resourceProviders: ["Microsoft.Network"], graphPermissions: [APPLICATION_READ_ALL] },
   deployAccess: ({ CORE_RESOURCE_GROUP, DNS }) => ({
     resourceProviders: [],
     appConsent: [],
@@ -40,4 +41,4 @@ export const GA_CLOUDFRONT_STAGE = {
     { type: "varGroup", keys: AZURE_VARIABLE_KEYS, label: "Azure variables configured" },
     { type: "varGroup", keys: AWS_VARIABLE_KEYS, label: "AWS variables configured" },
   ],
-} as const satisfies StageDefinition;
+} as const satisfies GaCardDefinition;

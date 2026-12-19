@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-17T05:28:11.896Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="2">
+<section id="ptr-report" data-generated="2026-12-19T07:38:36.351Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="3">
 <h1>PTR Review Report</h1>
 <article data-component="General" data-name="General" data-group="." data-git-hash="" data-reviewed="2026-10-25T15:49:43.029Z" data-max-severity="high" data-critical="0" data-high="1" data-medium="4" data-low="0" data-gap="0" data-info="0">
 <h2>General</h2>
@@ -29,6 +29,36 @@
 <li data-severity="medium">Knip reports 13 unused files, 5 unused devDependencies, 64 unused exports, and 27 unused exported types. Triage configured entry points and dynamic registration before removing code.</li>
 <li data-severity="medium">PTR coverage guidance points to zeninstallerPvt/ui/pwtests/test-results, but Playwright outputDir is repository-root pwtest-results. No current v8 coverage artifacts were found; align the discovery path and capture a fresh run.</li>
 <li data-severity="medium">Without zeninstallerPvt/ui/.env, VITE_AZURE_CLIENT_ID is unset and mock setup is not self-contained. The targeted Azure sign-in test passed 2/2 with a test-only client ID; configure mock runs deterministically.</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AwsSsoStackV2/AwsSsoStackV2.tsx" data-name="AwsSsoStackV2" data-group="cards" data-git-hash="e289f908013005e0fe251e71597b471b7a53b9ff" data-reviewed="2026-12-19T07:30:21.4600480Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="6">
+<h2>AwsSsoStackV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AwsSsoStackV2/AwsSsoStackV2.tsx</dd>
+<dt>Git hash</dt><dd>e289f908013005e0fe251e71597b471b7a53b9ff</dd>
+<dt>Reviewed</dt><dd>2026-12-19T07:30:21.4600480Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AwsSsoStackV2.spec.mts" data-git-hash="cc600942a5e3f41a2935546ac9bd3889e4523440">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test correctly verifies all prerequisites at lines 36-40, then asserts card is actionable before exercises (line 50: Regenerate button visible)</li>
+<li data-severity="info">Integration test correctly validates role ARN format and completion evidence at lines 73-77</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AwsSsoStackV2.spec.mts" data-git-hash="7759a2239d3fd4ebeb71bd22401d75e8f313ad81">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Mock test verifies only aws_sso_v2 prerequisite completion (line 21, 34) but does not assert repo_v2 prerequisite is complete before happy path exercise</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">Mock test lacks explicit edge case to verify card blocks without aws_sso_v2 completion (line 2 of stateMachine.ts prerequisiteIds shows two requirements)</li>
+<li data-severity="info">Component completes on saved AWS_ROLE_ARN matching expected format for account (useAwsSsoStackV2.ts:88-93), confirmed in both mock and integration paths</li>
+<li data-severity="info">Quality review (awsssostackv2-quality-review.md) documents unresolved gaps: raw errors without diagnostics (line 1-2), no correlation IDs, no error boundaries, and loose component structure with no PrerequisitesPanel/ResultsPanel separation</li>
 </ul>
 </section>
 </article>

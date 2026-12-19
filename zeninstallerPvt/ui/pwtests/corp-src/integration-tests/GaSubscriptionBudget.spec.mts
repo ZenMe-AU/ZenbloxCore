@@ -34,7 +34,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
   if ((await prod.getAttribute("aria-pressed")) !== "true") await prod.click();
   await expect(page.locator("#card-title-repo_v2 .visually-hidden")).toHaveText("Complete", { timeout: 120_000 });
 
-  const card = page.locator("#card-stage_GA_SubscriptionBudget");
+  const card = page.locator("#card-GA_SubscriptionBudget");
   await expandCard(card);
   const plan = card.getByRole("button", { name: "Get Updated Plan", exact: true });
   await expect(plan, "The existing environment must contain all budget settings and permissions").toBeEnabled({ timeout: 120_000 });
