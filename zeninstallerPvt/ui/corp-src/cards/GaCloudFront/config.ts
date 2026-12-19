@@ -25,7 +25,7 @@ export const GA_CLOUDFRONT_DEFINITION = {
   workflowId: "plan.yml",
   deployWorkflowId: "deploy.yml",
   // Refreshing the plan reads the sign-in app registration.
-  planAccess: { resourceProviders: ["Microsoft.Network", "Microsoft.KubernetesRuntime"], graphPermissions: [APPLICATION_READ_ALL] },
+  planAccess: { resourceProviders: ["Microsoft.Network"], graphPermissions: [APPLICATION_READ_ALL] },
   deployAccess: ({ CORE_RESOURCE_GROUP, DNS }) => ({
     resourceProviders: [],
     appConsent: [],

@@ -24,7 +24,7 @@ export const GA_SUBSCRIPTION_BUDGET_DEFINITION = {
   description: "Sets a spending budget on the Azure subscription and emails the contacts you list when costs approach it.",
   workflowId: "plan.yml",
   deployWorkflowId: "deploy.yml",
-  planAccess: { resourceProviders: ["Microsoft.Consumption", "Microsoft.KubernetesRuntime"], graphPermissions: [] },
+  planAccess: { resourceProviders: ["Microsoft.Consumption"], graphPermissions: [] },
   deployAccess: () => ({
     resourceProviders: [],
     appConsent: [],
