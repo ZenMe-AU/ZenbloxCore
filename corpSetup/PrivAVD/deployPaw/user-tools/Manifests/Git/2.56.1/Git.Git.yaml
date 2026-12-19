@@ -1,0 +1,24 @@
+# PAW winget manifest (template). Source: ZenbloxCore deployPaw/user-tools/Manifests.
+# Upload it to the Artifact Keeper repository paw-approved at the same path
+# (Manifests/<App>/<Version>/...). The publish job points InstallerUrl at the
+# private blob copy of the installer, fills in InstallerSha256, and writes the
+# result to P:\Manifests. Installs for the signed-in user only, no admin rights.
+PackageIdentifier: Git.Git
+PackageVersion: 2.56.1
+PackageLocale: en-US
+Publisher: The Git Development Community
+PackageName: Git
+License: GPL-2.0-only
+ShortDescription: Git for Windows (user install).
+InstallerType: inno
+Scope: user
+InstallerSwitches:
+  Custom: /NOCANCEL /o:PathOption=Cmd /o:DefaultBranchOption=main /o:CURLOption=WinSSL
+UpgradeBehavior: install
+Commands:
+- git
+Installers:
+- Architecture: x64
+  InstallerUrl: Git-2.56.1-64-bit.exe
+ManifestType: singleton
+ManifestVersion: 1.6.0

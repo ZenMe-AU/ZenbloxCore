@@ -46,7 +46,8 @@ jobs:
 
       - name: Install dependencies
         working-directory: ${{ env.FRONTEND_DIR }}
-        run: pnpm install --frozen-lockfile
+        # Install the core workspace and the installer UI with its workspace dependents while preserving lockfile consistency.
+        run: pnpm --filter zenblox-core --filter "zeninstallerPvtUi..." install --frozen-lockfile
 
       - name: set environment variables
         shell: bash

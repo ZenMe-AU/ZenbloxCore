@@ -1,0 +1,33 @@
+# PAW winget manifest (template), MACHINE-WIDE. Source: ZenbloxCore
+# deployPaw/machine-tools/Manifests. For PAW images with the developer tools
+# built in (INSTALL_DEV_TOOLS=true): same installer and switches as
+# buildImage/img-install-devtools.ps1, so winget sees the image's copy as this
+# package and a newer approved version upgrades it in place for every user.
+# Upload it to the Artifact Keeper repository paw-approved at the same path
+# (Manifests/<App>/<Version>/...) together with its installer under
+# Installers/<App>/<Version>/. The publish job fills in InstallerUrl and
+# InstallerSha256. Installing needs admin rights (machine scope): users with
+# the image's version already get "already installed" from the PAW shortcut.
+PackageIdentifier: Microsoft.VisualStudioCode
+PackageVersion: 1.148.0
+PackageLocale: en-US
+Publisher: Microsoft Corporation
+PackageName: Microsoft Visual Studio Code
+License: Microsoft Software License
+ShortDescription: Visual Studio Code, system installer (machine-wide).
+InstallerType: inno
+Scope: machine
+InstallerSwitches:
+  Custom: /MERGETASKS=!runcode,addcontextmenufiles,addcontextmenufolders,associatewithfiles,addtopath
+UpgradeBehavior: install
+Commands:
+- code
+Installers:
+- Architecture: x64
+  InstallerUrl: VSCodeSetup-x64-1.148.0.exe
+  ProductCode: '{EA457B21-F73E-494C-ACAB-524FDE069978}_is1'
+  AppsAndFeaturesEntries:
+  - DisplayName: Microsoft Visual Studio Code
+    ProductCode: '{EA457B21-F73E-494C-ACAB-524FDE069978}_is1'
+ManifestType: singleton
+ManifestVersion: 1.6.0

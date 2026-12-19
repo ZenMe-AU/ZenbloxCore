@@ -69,18 +69,21 @@ Terraform, not a toggle.
 - Disable the subnet's default outbound access (`default_outbound_access_enabled = false`).
 - Apply an NSG egress allow-list built from Microsoft service tags:
   the AVD connection private endpoint subnet (full TCP port range - the AVD
-  gateway uses dynamic ports), `AzureActiveDirectory`, `AzureCloud` (Windows
-  Update, KMS activation, agent downloads), and `AzureDNS`, with a final
-  `Internet` deny. Intra-VNet traffic stays allowed.
+  gateway uses dynamic ports), `AzureActiveDirectory`, `WindowsVirtualDesktop`,
+  `AzureMonitor`, `Storage.CentralUS` (AVD agent updates), the Azure KMS
+  addresses (activation), `AzureFrontDoor.FirstParty` on port 80 (certificate
+  checks), `AzureResourceManager`, the portal tags, and `AzureDNS`, with a final
+  `Internet` deny. Intra-VNet traffic stays allowed. Not `AzureCloud`: that tag
+  is all of Azure, including GitHub and anyone's Azure-hosted site.
 - Move the session host's broker/gateway traffic onto the VNet with an AVD
   Private Link connection private endpoint, and set the host pool to
-  `EnabledForSessionHostsOnly` so session hosts can only connect through it.
+  `EnabledForClientsOnly` so session hosts can only connect through it.
   Clients keep public feed access because the workspace stays public.
 - Publish explicit A records for the private endpoint's DNS names; Azure does
   not create them automatically for AVD host-pool endpoints.
-- Keep Windows Update working inside the lockdown with Delivery Optimization
-  in HTTP-only mode (`DODownloadMode = 0`), which downloads from Microsoft
-  sources over the allowed `AzureCloud` tag without peer-to-peer traffic.
+- Windows Update content (`*.delivery.mp.microsoft.com` CDN) is in no service
+  tag, so it is not reachable inside the lockdown: patch by rebuilding the
+  image monthly (or add WSUS / a connected cache inside the VNet).
 - Prefer Microsoft-managed service tags over long FQDN lists.
 - Validate the allowlist with the AVD Agent URL Tool after every material change.
 - Never intercept or redirect Azure platform addresses required by the VM agent.
@@ -108,8 +111,8 @@ Microsoft recommends timely patching and monthly base-image updates.
 
 The image build runs the Packer Windows Update provisioner, so every published
 image version is fully patched at build time. Inside the locked-down PAW,
-Windows Update keeps working over the `AzureCloud` service tag with Delivery
-Optimization in HTTP-only mode (`DODownloadMode = 0`).
+Windows Update cannot download content (no service tag covers its CDN), so a
+monthly image rebuild is the patch path.
 
 Required operating model:
 
