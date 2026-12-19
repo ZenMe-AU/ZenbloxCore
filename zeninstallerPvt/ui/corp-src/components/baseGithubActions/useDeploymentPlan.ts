@@ -5,45 +5,45 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchStageReport as fetchGaResult, getPlanEnv, triggerWorkflow } from "./api";
+import { fetchGaReport, getPlanEnv, triggerWorkflow } from "./api";
 import type { GithubSession } from "./api";
-import type { Account, Branch, GaResult, GhEnv, PlanSummary, Stage, StageDefinition } from "./types";
+import type { Account, Branch, GaResult, GhEnv, PlanSummary, GaReport, GaCardDefinition } from "./types";
 
-// Workflow reports and dispatches use the stage directory; card IDs are UI-only identities.
-type GaKey = StageDefinition["dir"];
+// Workflow reports and dispatches use the deployment directory; card IDs are UI-only identities.
+type GaKey = GaCardDefinition["dir"];
 
 interface PollContext {
   attempt: number;
   triggerTime: number;
-  stageKey: GaKey;
+  cardKey: GaKey;
   kind: "plan" | "deploy";
   generation: number;
 }
 
 type OperationKind = "plan" | "deploy";
 type StartDeployment = (isCurrent: () => boolean) => Promise<boolean>;
-export type StageRun =
+export type GaRun =
   | { state: "active"; kind: OperationKind; countdown: number; retryCount: number }
   | { state: "error"; kind: OperationKind; error: string };
-export type StageOperation = StageRun | { state: "idle" };
+export type GaOperation = GaRun | { state: "idle" };
 
 export interface UseDeploymentPlan {
   latestSha?: string;
-  stages: Stage[];
-  stageSummaries: Record<string, PlanSummary>;
+  reports: GaReport[];
+  reportSummaries: Record<string, PlanSummary>;
   hasPlan: boolean;
-  stagesLoading: boolean;
-  runs: Partial<Record<GaKey, StageRun>>;
+  reportsLoading: boolean;
+  runs: Partial<Record<GaKey, GaRun>>;
   deployedEnv: Record<string, string> | null;
-  // Both take just the stage key: the hook already holds the definitions, selected
+  // Both take just the card key: the hook already holds the definitions, selected
   // env and the branches, so handing them back in would be a second source for the same value.
-  onRun: (stageKey: GaKey) => Promise<void>; // One card, one stage — never the whole pipeline.
-  deployStage: (stageKey: GaKey, start: StartDeployment) => Promise<void>;
-  forcePlan: (stageKey: GaKey) => Promise<void>;
-  forceDeploy: (stageKey: GaKey, start: StartDeployment) => Promise<void>;
-  forceIdle: (stageKey: GaKey) => void;
-  forceError: (stageKey: GaKey, kind: OperationKind) => void;
-  setStageSummary: (key: GaKey, summary: PlanSummary) => void;
+  onRun: (cardKey: GaKey) => Promise<void>;
+  deployCard: (cardKey: GaKey, start: StartDeployment) => Promise<void>;
+  forcePlan: (cardKey: GaKey) => Promise<void>;
+  forceDeploy: (cardKey: GaKey, start: StartDeployment) => Promise<void>;
+  forceIdle: (cardKey: GaKey) => void;
+  forceError: (cardKey: GaKey, kind: OperationKind) => void;
+  setReportSummary: (key: GaKey, summary: PlanSummary) => void;
 }
 
 const POLL_DELAYS = [150, 180, 200, 300];
@@ -54,26 +54,26 @@ async function readGaResults(
   account: Account,
   repoName: string,
   envName: string,
-  stageDefinitions: readonly StageDefinition[],
+  cardDefinitions: readonly GaCardDefinition[],
   githubSession?: GithubSession | null,
 ): Promise<GaResults> {
-  const readResult = (stageKey: GaKey, kind: "plan" | "deploy") =>
-    fetchGaResult(account, repoName, envName, stageKey, kind, githubSession).catch((error) => {
-      console.error(`Failed to fetch the ${kind} result for "${stageKey}":`, error);
+  const readResult = (cardKey: GaKey, kind: "plan" | "deploy") =>
+    fetchGaReport(account, repoName, envName, cardKey, kind, githubSession).catch((error) => {
+      console.error(`Failed to fetch the ${kind} result for "${cardKey}":`, error);
       return null;
     });
-  const entries = await Promise.all(stageDefinitions.map(async ({ dir }) => {
+  const entries = await Promise.all(cardDefinitions.map(async ({ dir }) => {
     const [plan, deploy] = await Promise.all([readResult(dir, "plan"), readResult(dir, "deploy")]);
     return [dir, { plan, deploy }] as const;
   }));
   return new Map(entries);
 }
 
-function mergeGaResults(stageDefinitions: readonly StageDefinition[], results: GaResults): Stage[] {
-  return stageDefinitions.map(({ dir }) => {
+function mergeGaResults(cardDefinitions: readonly GaCardDefinition[], results: GaResults): GaReport[] {
+  return cardDefinitions.map(({ dir }) => {
     const { plan, deploy } = results.get(dir) ?? { plan: null, deploy: null };
     if (!plan && !deploy) return { stage: dir, status: "pending" as const };
-    return { ...plan?.stage, ...deploy?.stage, stage: dir, planSha: plan?.sha } as Stage;
+    return { ...plan?.stage, ...deploy?.stage, stage: dir, planSha: plan?.sha } as GaReport;
   });
 }
 
@@ -85,14 +85,14 @@ function reportedEnvironmentId(results: GaResults): number | null {
   return typeof newestPlan?.stage.envId === "number" ? newestPlan.stage.envId : null;
 }
 
-function gaResultKey(stage: Stage): string {
-  return `${stage.runId ?? ""}|${stage.planJsonId ?? ""}|${stage.planSha ?? ""}`;
+function gaResultKey(report: GaReport): string {
+  return `${report.runId ?? ""}|${report.planJsonId ?? ""}|${report.planSha ?? ""}`;
 }
 
 export function useDeploymentPlan(opts: {
   account: Account | null;
   repoName: string | null;
-  stageDefinitions: readonly StageDefinition[];
+  cardDefinitions: readonly GaCardDefinition[];
   selectedEnv: GhEnv | null;
   branches: Branch[];
   branchMatchError: string | null;
@@ -102,14 +102,14 @@ export function useDeploymentPlan(opts: {
 }): UseDeploymentPlan {
   const accountRef = useRef(opts.account);
   const repoNameRef = useRef(opts.repoName);
-  const stageDefinitionsRef = useRef(opts.stageDefinitions);
+  const cardDefinitionsRef = useRef(opts.cardDefinitions);
   const selectedEnvRef = useRef(opts.selectedEnv);
   const branchesRef = useRef(opts.branches);
   const envReadyRef = useRef(opts.envReady);
   useLayoutEffect(() => {
     accountRef.current = opts.account;
     repoNameRef.current = opts.repoName;
-    stageDefinitionsRef.current = opts.stageDefinitions;
+    cardDefinitionsRef.current = opts.cardDefinitions;
     selectedEnvRef.current = opts.selectedEnv;
     branchesRef.current = opts.branches;
     envReadyRef.current = opts.envReady;
@@ -121,26 +121,26 @@ export function useDeploymentPlan(opts: {
   )?.name;
   const canReadResults = opts.githubSession !== null && !!opts.account && !!opts.repoName && !!opts.selectedEnv && !!matchedBranchName && !opts.branchMatchError;
   const gaResultsQueryKey = [
-    "ga-stage", "results", opts.githubSessionKey, opts.account?.login, opts.repoName, opts.selectedEnv?.name,
-    opts.stageDefinitions.map(({ dir }) => dir),
+    "ga-card", "results", opts.githubSessionKey, opts.account?.login, opts.repoName, opts.selectedEnv?.name,
+    opts.cardDefinitions.map(({ dir }) => dir),
   ];
   const resultsQuery = useQuery({
     queryKey: gaResultsQueryKey,
     enabled: canReadResults,
-    queryFn: () => readGaResults(opts.account!, opts.repoName!, opts.selectedEnv!.name, opts.stageDefinitions, opts.githubSession),
+    queryFn: () => readGaResults(opts.account!, opts.repoName!, opts.selectedEnv!.name, opts.cardDefinitions, opts.githubSession),
   });
   const results = useMemo(() => resultsQuery.data ?? new Map<GaKey, { plan: GaResult | null; deploy: GaResult | null }>(), [resultsQuery.data]);
-  const stages = useMemo(() => mergeGaResults(opts.stageDefinitions, results), [opts.stageDefinitions, results]);
-  const stagesRef = useRef<Stage[]>(stages);
+  const reports = useMemo(() => mergeGaResults(opts.cardDefinitions, results), [opts.cardDefinitions, results]);
+  const reportsRef = useRef<GaReport[]>(reports);
   useLayoutEffect(() => {
-    stagesRef.current = stages;
+    reportsRef.current = reports;
   });
   const hasPlan = resultsQuery.isPending ? true : [...results.values()].some(({ plan, deploy }) => !!plan || !!deploy);
-  const stagesLoading = canReadResults && resultsQuery.isPending;
+  const reportsLoading = canReadResults && resultsQuery.isPending;
 
   const environmentId = reportedEnvironmentId(results);
   const deployedEnvironmentQuery = useQuery({
-    queryKey: ["ga-stage", "deployed-environment", opts.githubSessionKey, opts.account?.login, opts.repoName, environmentId],
+    queryKey: ["ga-card", "deployed-environment", opts.githubSessionKey, opts.account?.login, opts.repoName, environmentId],
     enabled: canReadResults && !!environmentId,
     staleTime: Infinity,
     retry: false,
@@ -149,72 +149,72 @@ export function useDeploymentPlan(opts: {
   const deployedEnv = deployedEnvironmentQuery.data ?? null;
 
   const [summaryEntries, setSummaryEntries] = useState<Partial<Record<GaKey, { resultKey: string; summary: PlanSummary }>>>({});
-  const stageSummaries = useMemo(() => Object.fromEntries(stages.flatMap((stage) => {
-    const entry = summaryEntries[stage.stage as GaKey];
-    return entry && entry.resultKey === gaResultKey(stage) ? [[stage.stage, entry.summary]] : [];
-  })), [stages, summaryEntries]);
+  const reportSummaries = useMemo(() => Object.fromEntries(reports.flatMap((report) => {
+    const entry = summaryEntries[report.stage as GaKey];
+    return entry && entry.resultKey === gaResultKey(report) ? [[report.stage, entry.summary]] : [];
+  })), [reports, summaryEntries]);
   const environmentKey = JSON.stringify([opts.githubSessionKey, opts.account?.id, opts.repoName, opts.selectedEnv?.id]);
   const [runState, setRunState] = useState<{
     environmentKey: string;
-    runs: Partial<Record<GaKey, StageRun>>;
+    runs: Partial<Record<GaKey, GaRun>>;
   }>({ environmentKey, runs: {} });
   const runs = runState.environmentKey === environmentKey ? runState.runs : {};
-  const setRuns = (updateRuns: (previous: Partial<Record<GaKey, StageRun>>) => Partial<Record<GaKey, StageRun>>) => {
+  const setRuns = (updateRuns: (previous: Partial<Record<GaKey, GaRun>>) => Partial<Record<GaKey, GaRun>>) => {
     setRunState((previous) => ({
       environmentKey,
       runs: updateRuns(previous.environmentKey === environmentKey ? previous.runs : {}),
     }));
   };
-  // One interval per stage, so a second card starting a run cannot cancel the first one's.
+  // One interval per card, so a second card starting a run cannot cancel the first one's.
   const tickers = useRef<Partial<Record<GaKey, ReturnType<typeof setInterval>>>>({});
   const generations = useRef<Partial<Record<GaKey, number>>>({});
   const operationNames = useRef<Partial<Record<GaKey, string>>>({});
-  const trace = (stageKey: GaKey, event: string, generation: number) =>
-    console.info(`[BaseGithubActions ${stageKey}] ${event} (operation ${generation})`);
-  const stateName = (state: StageOperation) => state.state === "idle" ? "idle" : `${state.kind} ${state.state}`;
+  const trace = (cardKey: GaKey, event: string, generation: number) =>
+    console.info(`[BaseGithubActions ${cardKey}] ${event} (operation ${generation})`);
+  const stateName = (state: GaOperation) => state.state === "idle" ? "idle" : `${state.kind} ${state.state}`;
 
-  const stopTicker = (stageKey: GaKey) => {
-    clearInterval(tickers.current[stageKey]);
-    delete tickers.current[stageKey];
+  const stopTicker = (cardKey: GaKey) => {
+    clearInterval(tickers.current[cardKey]);
+    delete tickers.current[cardKey];
   };
-  const begin = (stageKey: GaKey, state: StageOperation, reason: string) => {
-    stopTicker(stageKey);
-    const generation = (generations.current[stageKey] ?? 0) + 1;
-    generations.current[stageKey] = generation;
+  const begin = (cardKey: GaKey, state: GaOperation, reason: string) => {
+    stopTicker(cardKey);
+    const generation = (generations.current[cardKey] ?? 0) + 1;
+    generations.current[cardKey] = generation;
     const next = stateName(state);
-    trace(stageKey, `${operationNames.current[stageKey] ?? "idle"} -> ${next} (${reason})`, generation);
-    operationNames.current[stageKey] = next;
+    trace(cardKey, `${operationNames.current[cardKey] ?? "idle"} -> ${next} (${reason})`, generation);
+    operationNames.current[cardKey] = next;
     setRuns((previous) => {
       const next = { ...previous };
-      if (state.state === "idle") delete next[stageKey];
-      else next[stageKey] = state;
+      if (state.state === "idle") delete next[cardKey];
+      else next[cardKey] = state;
       return next;
     });
     return generation;
   };
-  const update = (stageKey: GaKey, generation: number, state: StageOperation) => {
-    if (generations.current[stageKey] !== generation) {
-      trace(stageKey, "ignored stale operation update", generation);
+  const update = (cardKey: GaKey, generation: number, state: GaOperation) => {
+    if (generations.current[cardKey] !== generation) {
+      trace(cardKey, "ignored stale operation update", generation);
       return;
     }
     const next = stateName(state);
-    if (operationNames.current[stageKey] !== next) {
-      trace(stageKey, `${operationNames.current[stageKey] ?? "idle"} -> ${next}`, generation);
-      operationNames.current[stageKey] = next;
+    if (operationNames.current[cardKey] !== next) {
+      trace(cardKey, `${operationNames.current[cardKey] ?? "idle"} -> ${next}`, generation);
+      operationNames.current[cardKey] = next;
     }
     setRuns((previous) => {
       const next = { ...previous };
-      if (state.state === "idle") delete next[stageKey];
-      else next[stageKey] = state;
+      if (state.state === "idle") delete next[cardKey];
+      else next[cardKey] = state;
       return next;
     });
   };
-  const fail = (stageKey: GaKey, generation: number, kind: OperationKind, error: string) => {
-    console.error(`[BaseGithubActions ${stageKey}] ${error}`);
-    update(stageKey, generation, { state: "error", kind, error });
+  const fail = (cardKey: GaKey, generation: number, kind: OperationKind, error: string) => {
+    console.error(`[BaseGithubActions ${cardKey}] ${error}`);
+    update(cardKey, generation, { state: "error", kind, error });
   };
   useEffect(() => () => {
-    stageDefinitionsRef.current.forEach(({ dir }) => {
+    cardDefinitionsRef.current.forEach(({ dir }) => {
       stopTicker(dir);
       generations.current[dir] = (generations.current[dir] ?? 0) + 1;
       if (operationNames.current[dir] && operationNames.current[dir] !== "idle") {
@@ -225,22 +225,22 @@ export function useDeploymentPlan(opts: {
   }, []);
   const implRef = useRef<{
     readResultsForPoll: (ref: string, poll: PollContext) => void;
-    startPollingImpl: (ref: string, attempt: number, triggerTime: number, stageKey: GaKey, kind: OperationKind, generation: number) => void;
+    startPollingImpl: (ref: string, attempt: number, triggerTime: number, cardKey: GaKey, kind: OperationKind, generation: number) => void;
   }>({ readResultsForPoll: () => {}, startPollingImpl: () => {} });
 
-  const startPollingImpl = (ref: string, attempt: number, triggerTime: number, stageKey: GaKey, kind: OperationKind, generation: number) => {
-    if (generations.current[stageKey] !== generation) return;
+  const startPollingImpl = (ref: string, attempt: number, triggerTime: number, cardKey: GaKey, kind: OperationKind, generation: number) => {
+    if (generations.current[cardKey] !== generation) return;
     const delay = POLL_DELAYS[attempt] ?? POLL_DELAYS[POLL_DELAYS.length - 1];
-    trace(stageKey, `${kind} result poll ${attempt + 1} scheduled in ${delay}s`, generation);
-    stopTicker(stageKey);
-    update(stageKey, generation, { state: "active", kind, countdown: delay, retryCount: attempt });
+    trace(cardKey, `${kind} result poll ${attempt + 1} scheduled in ${delay}s`, generation);
+    stopTicker(cardKey);
+    update(cardKey, generation, { state: "active", kind, countdown: delay, retryCount: attempt });
     const deadline = Date.now() + delay * 1000;
-    tickers.current[stageKey] = setInterval(() => {
+    tickers.current[cardKey] = setInterval(() => {
       const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-      update(stageKey, generation, { state: "active", kind, countdown: remaining, retryCount: attempt });
+      update(cardKey, generation, { state: "active", kind, countdown: remaining, retryCount: attempt });
       if (remaining <= 0) {
-        stopTicker(stageKey);
-        implRef.current.readResultsForPoll(ref, { attempt, triggerTime, stageKey, kind, generation });
+        stopTicker(cardKey);
+        implRef.current.readResultsForPoll(ref, { attempt, triggerTime, cardKey, kind, generation });
       }
     }, 1000);
   };
@@ -249,34 +249,34 @@ export function useDeploymentPlan(opts: {
     const account = accountRef.current;
     const repoName = repoNameRef.current;
     const envName = selectedEnvRef.current?.name;
-    const definitions = stageDefinitionsRef.current;
+    const definitions = cardDefinitionsRef.current;
     if (!account || !repoName || !envName) return;
 
     void readGaResults(account, repoName, envName, definitions, opts.githubSession).then((byKey) => {
-      if (generations.current[poll.stageKey] !== poll.generation) {
-        trace(poll.stageKey, "ignored stale result response", poll.generation);
+      if (generations.current[poll.cardKey] !== poll.generation) {
+        trace(poll.cardKey, "ignored stale result response", poll.generation);
         return;
       }
       queryClient.setQueryData(gaResultsQueryKey, byKey);
-      const reported = byKey.get(poll.stageKey)?.[poll.kind]?.createdAt ?? 0;
+      const reported = byKey.get(poll.cardKey)?.[poll.kind]?.createdAt ?? 0;
       if (reported <= poll.triggerTime) {
         const next = poll.attempt + 1;
         if (next >= POLL_DELAYS.length) {
-          fail(poll.stageKey, poll.generation, poll.kind, "Workflow is taking too long. Please check GitHub Actions.");
+          fail(poll.cardKey, poll.generation, poll.kind, "Workflow is taking too long. Please check GitHub Actions.");
         } else {
-          implRef.current.startPollingImpl(ref, next, poll.triggerTime, poll.stageKey, poll.kind, poll.generation);
+          implRef.current.startPollingImpl(ref, next, poll.triggerTime, poll.cardKey, poll.kind, poll.generation);
         }
         return;
       }
-      trace(poll.stageKey, `${poll.kind} result received; polling complete`, poll.generation);
-      update(poll.stageKey, poll.generation, { state: "idle" });
+      trace(poll.cardKey, `${poll.kind} result received; polling complete`, poll.generation);
+      update(poll.cardKey, poll.generation, { state: "idle" });
     }).catch((error) => {
-      if (generations.current[poll.stageKey] !== poll.generation) {
-        trace(poll.stageKey, "ignored stale result failure", poll.generation);
+      if (generations.current[poll.cardKey] !== poll.generation) {
+        trace(poll.cardKey, "ignored stale result failure", poll.generation);
         return;
       }
       console.error("Failed to load the GitHub Actions results:", error);
-      fail(poll.stageKey, poll.generation, poll.kind, "Could not read the GitHub Actions results");
+      fail(poll.cardKey, poll.generation, poll.kind, "Could not read the GitHub Actions results");
     });
   };
 
@@ -286,7 +286,7 @@ export function useDeploymentPlan(opts: {
   });
 
   useEffect(() => {
-    stageDefinitionsRef.current.forEach(({ dir }) => {
+    cardDefinitionsRef.current.forEach(({ dir }) => {
       stopTicker(dir);
       generations.current[dir] = (generations.current[dir] ?? 0) + 1;
       if (operationNames.current[dir] && operationNames.current[dir] !== "idle") {
@@ -296,94 +296,94 @@ export function useDeploymentPlan(opts: {
     });
   }, [opts.selectedEnv?.id, opts.account?.id, opts.repoName, opts.githubSession]);
 
-  const runPlan = async (stageKey: GaKey, forced: boolean) => {
+  const runPlan = async (cardKey: GaKey, forced: boolean) => {
     const acc = accountRef.current;
     const repo = repoNameRef.current;
     const env = selectedEnvRef.current;
-    const stage = stageDefinitionsRef.current.find((s) => s.dir === stageKey);
-    if (!forced && (!acc || !repo || !envReadyRef.current || !env || !stage)) return;
-    const generation = begin(stageKey, { state: "active", kind: "plan", countdown: 0, retryCount: 0 }, forced ? "forced" : "plan requested");
-    if (!acc || !repo || !env || !stage?.workflowId) {
-      fail(stageKey, generation, "plan", "Cannot start plan: account, repository, environment, and workflow are required.");
+    const definition = cardDefinitionsRef.current.find((item) => item.dir === cardKey);
+    if (!forced && (!acc || !repo || !envReadyRef.current || !env || !definition)) return;
+    const generation = begin(cardKey, { state: "active", kind: "plan", countdown: 0, retryCount: 0 }, forced ? "forced" : "plan requested");
+    if (!acc || !repo || !env || !definition?.workflowId) {
+      fail(cardKey, generation, "plan", "Cannot start plan: account, repository, environment, and workflow are required.");
       return;
     }
     // Starting a new plan invalidates any summary computed from the previous report.
     setSummaryEntries((previous) => {
       const next = { ...previous };
-      delete next[stageKey];
+      delete next[cardKey];
       return next;
     });
     const triggerTime = Date.now();
     try {
-      await triggerWorkflow(acc, repo, stage.workflowId, env.name, env.name, stage.dir, opts.githubSession);
+      await triggerWorkflow(acc, repo, definition.workflowId, env.name, env.name, definition.dir, opts.githubSession);
     } catch (e) {
       console.error("Failed to trigger workflow:", e);
-      fail(stageKey, generation, "plan", "Failed to trigger workflow");
+      fail(cardKey, generation, "plan", "Failed to trigger workflow");
       return;
     }
-    if (generations.current[stageKey] !== generation) {
-      trace(stageKey, "ignored stale plan dispatch result", generation);
+    if (generations.current[cardKey] !== generation) {
+      trace(cardKey, "ignored stale plan dispatch result", generation);
       return;
     }
-    trace(stageKey, "plan workflow dispatched", generation);
+    trace(cardKey, "plan workflow dispatched", generation);
 
     const matchedBranch = branchesRef.current.find((b) => b.name.toLowerCase() === env.name.toLowerCase());
     if (!matchedBranch) {
-      fail(stageKey, generation, "plan", `No branch found matching env "${env.name}"`);
+      fail(cardKey, generation, "plan", `No branch found matching env "${env.name}"`);
       return;
     }
-    implRef.current.startPollingImpl(matchedBranch.name, 0, triggerTime, stageKey, "plan", generation);
+    implRef.current.startPollingImpl(matchedBranch.name, 0, triggerTime, cardKey, "plan", generation);
   };
-  const onRun = (stageKey: GaKey) => runPlan(stageKey, false);
-  const forcePlan = (stageKey: GaKey) => runPlan(stageKey, true);
+  const onRun = (cardKey: GaKey) => runPlan(cardKey, false);
+  const forcePlan = (cardKey: GaKey) => runPlan(cardKey, true);
 
-  const startDeploy = async (stageKey: GaKey, start: StartDeployment, forced: boolean) => {
-    const generation = begin(stageKey, { state: "active", kind: "deploy", countdown: 0, retryCount: 0 }, forced ? "forced" : "deploy requested");
+  const startDeploy = async (cardKey: GaKey, start: StartDeployment, forced: boolean) => {
+    const generation = begin(cardKey, { state: "active", kind: "deploy", countdown: 0, retryCount: 0 }, forced ? "forced" : "deploy requested");
     const env = selectedEnvRef.current;
-    const stage = stagesRef.current.find((item) => item.stage === stageKey);
-    const definition = stageDefinitionsRef.current.find((item) => item.dir === stageKey);
-    if (!accountRef.current || !repoNameRef.current || !env || !stage?.runId || !definition?.deployWorkflowId) {
-      fail(stageKey, generation, "deploy", "Cannot start deployment: account, repository, environment, and plan run are required.");
+    const report = reportsRef.current.find((item) => item.stage === cardKey);
+    const definition = cardDefinitionsRef.current.find((item) => item.dir === cardKey);
+    if (!accountRef.current || !repoNameRef.current || !env || !report?.runId || !definition?.deployWorkflowId) {
+      fail(cardKey, generation, "deploy", "Cannot start deployment: account, repository, environment, and plan run are required.");
       return;
     }
     const triggerTime = Date.now();
-    trace(stageKey, "starting deployment terminal and workflow", generation);
+    trace(cardKey, "starting deployment terminal and workflow", generation);
     try {
-      if (!await start(() => generations.current[stageKey] === generation)) {
-        if (generations.current[stageKey] !== generation) {
-          trace(stageKey, "ignored stale deploy startup result", generation);
+      if (!await start(() => generations.current[cardKey] === generation)) {
+        if (generations.current[cardKey] !== generation) {
+          trace(cardKey, "ignored stale deploy startup result", generation);
           return;
         }
-        fail(stageKey, generation, "deploy", "Failed to start the deployment terminal.");
+        fail(cardKey, generation, "deploy", "Failed to start the deployment terminal.");
         return;
       }
     } catch (error) {
       console.error("Failed to start the deployment terminal:", error);
-      fail(stageKey, generation, "deploy", "Failed to start the deployment terminal.");
+      fail(cardKey, generation, "deploy", "Failed to start the deployment terminal.");
       return;
     }
-    if (generations.current[stageKey] !== generation) {
-      trace(stageKey, "ignored stale deploy startup result", generation);
+    if (generations.current[cardKey] !== generation) {
+      trace(cardKey, "ignored stale deploy startup result", generation);
       return;
     }
-    trace(stageKey, "deployment workflow dispatched", generation);
+    trace(cardKey, "deployment workflow dispatched", generation);
     const ref = branchesRef.current.find((b) => b.name.toLowerCase() === env.name.toLowerCase())?.name ?? env.name;
-    implRef.current.startPollingImpl(ref, 0, triggerTime, stageKey, "deploy", generation);
+    implRef.current.startPollingImpl(ref, 0, triggerTime, cardKey, "deploy", generation);
   };
-  const deployStage = (stageKey: GaKey, start: StartDeployment) => startDeploy(stageKey, start, false);
-  const forceDeploy = (stageKey: GaKey, start: StartDeployment) => startDeploy(stageKey, start, true);
+  const deployCard = (cardKey: GaKey, start: StartDeployment) => startDeploy(cardKey, start, false);
+  const forceDeploy = (cardKey: GaKey, start: StartDeployment) => startDeploy(cardKey, start, true);
 
-  const forceIdle = (stageKey: GaKey) => { begin(stageKey, { state: "idle" }, "forced"); };
-  const forceError = (stageKey: GaKey, kind: OperationKind) => {
-    begin(stageKey, { state: "error", kind, error: `Forced ${kind} error state; no workflow failure is implied.` }, "forced");
+  const forceIdle = (cardKey: GaKey) => { begin(cardKey, { state: "idle" }, "forced"); };
+  const forceError = (cardKey: GaKey, kind: OperationKind) => {
+    begin(cardKey, { state: "error", kind, error: `Forced ${kind} error state; no workflow failure is implied.` }, "forced");
   };
 
-  const setStageSummary = useCallback((key: GaKey, summary: PlanSummary) => {
-    const stage = stagesRef.current.find((item) => item.stage === key);
-    if (!stage) return;
+  const setReportSummary = useCallback((key: GaKey, summary: PlanSummary) => {
+    const report = reportsRef.current.find((item) => item.stage === key);
+    if (!report) return;
     setSummaryEntries((previous) => ({
       ...previous,
-      [key]: { resultKey: gaResultKey(stage), summary },
+      [key]: { resultKey: gaResultKey(report), summary },
     }));
   }, []);
 
@@ -391,18 +391,18 @@ export function useDeploymentPlan(opts: {
 
   return {
     latestSha,
-    stages,
-    stageSummaries,
+    reports,
+    reportSummaries,
     hasPlan,
-    stagesLoading,
+    reportsLoading,
     runs,
     deployedEnv,
     onRun,
-    deployStage,
+    deployCard,
     forcePlan,
     forceDeploy,
     forceIdle,
     forceError,
-    setStageSummary,
+    setReportSummary,
   };
 }

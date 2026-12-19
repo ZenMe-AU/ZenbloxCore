@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { StageDefinition, AzureAccount } from "./types";
+import type { GaCardDefinition, AzureAccount } from "./types";
 import { useCardResourceAccess, type CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
 import { useServicePrincipalId } from "../../hooks/util/useAzurePermissions";
 import { planAppAccess } from "./gaConfig";
@@ -17,25 +17,25 @@ export interface BaseGithubActionsAccessContext {
 }
 
 export function useBaseGithubActionsAccess({
-  stageDef,
+  cardDef,
   variableValues,
   azureAccount,
 }: {
-  stageDef: StageDefinition;
+  cardDef: GaCardDefinition;
   variableValues: Record<string, string>;
   azureAccount: AzureAccount | null;
 }): BaseGithubActionsAccessContext {
   const subscriptionId = variableValues.AZURE_SUBSCRIPTION_ID ?? "";
   const tenantId = variableValues.AZURE_TENANT_ID || undefined;
 
-  // Check management access for the stage's resources
+  // Check management access for the card's resources
   const managementAccess = useCardResourceAccess(
     {
       azureAccount,
       subscriptionId,
       tenantId,
     },
-    stageDef.deployAccess(variableValues),
+    cardDef.deployAccess(variableValues),
   );
 
   // Check plan app service principal permissions
@@ -69,7 +69,7 @@ export function useBaseGithubActionsAccess({
       subscriptionId,
       tenantId,
     },
-    stageDef.planAccess.resourceProviders,
+    cardDef.planAccess.resourceProviders,
   );
 
   return { managementAccess, planAccess, planAppError: planApp.error, providers };

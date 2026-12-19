@@ -5,16 +5,16 @@
 
 import type { AppContextCardId } from "../../appContext";
 import type { Lifecycle } from "../basecardlifecycle";
-import type { Stage, StageDefinition, StageStatus } from "./types";
-import type { StageRun, UseDeploymentPlan } from "./useDeploymentPlan";
+import type { GaReport, GaCardDefinition, GaStatus } from "./types";
+import type { GaRun, UseDeploymentPlan } from "./useDeploymentPlan";
 import { assessPrerequisites, type PrerequisiteAssessment } from "./assessPrerequisites";
-import { getEffectiveStatus, getStageSummaryText } from "../../logic/stage";
+import { getEffectiveStatus, getStageSummaryText as getGaSummaryText } from "../../logic/stage";
 
 export type GaCardModel = {
-  stage: Stage;
-  effectiveStatus: StageStatus;
+  report: GaReport;
+  effectiveStatus: GaStatus;
   actionPrerequisites: PrerequisiteAssessment;
-  run?: StageRun;
+  run?: GaRun;
   running: boolean;
   runError: string | null;
   deployDisabled: boolean;
@@ -36,7 +36,7 @@ export function deriveLifecycle({
   error: boolean;
   inputsMissing: boolean;
   running: boolean;
-  effectiveStatus: StageStatus;
+  effectiveStatus: GaStatus;
 }): Lifecycle {
   if (unmet.length > 0) return "blocked";
   if (loading) return "loading";
@@ -50,7 +50,7 @@ export function deriveLifecycle({
 }
 
 export function createGaCardModel({
-  stageDef,
+  cardDef,
   plan,
   variableValues,
   unmet,
@@ -59,8 +59,8 @@ export function createGaCardModel({
   accessError,
   branchError,
 }: {
-  stageDef: StageDefinition;
-  plan: Pick<UseDeploymentPlan, "stages" | "stageSummaries" | "runs" | "deployedEnv">;
+  cardDef: GaCardDefinition;
+  plan: Pick<UseDeploymentPlan, "reports" | "reportSummaries" | "runs" | "deployedEnv">;
   variableValues: Record<string, string>;
   unmet: readonly AppContextCardId[];
   blockedSummary: string;
@@ -68,11 +68,11 @@ export function createGaCardModel({
   accessError: boolean;
   branchError: boolean;
 }): GaCardModel {
-  const stage: Stage = plan.stages.find((item) => item.stage === stageDef.dir) ?? { stage: stageDef.dir, status: "pending" };
-  const planSummary = plan.stageSummaries[stageDef.dir];
-  const effectiveStatus = getEffectiveStatus(stage, planSummary, stageDef.optional);
-  const actionPrerequisites = assessPrerequisites(stageDef.prerequisites, variableValues, plan.deployedEnv);
-  const run = plan.runs[stageDef.dir];
+  const report: GaReport = plan.reports.find((item) => item.stage === cardDef.dir) ?? { stage: cardDef.dir, status: "pending" };
+  const planSummary = plan.reportSummaries[cardDef.dir];
+  const effectiveStatus = getEffectiveStatus(report, planSummary, cardDef.optional);
+  const actionPrerequisites = assessPrerequisites(cardDef.prerequisites, variableValues, plan.deployedEnv);
+  const run = plan.runs[cardDef.dir];
   const running = run?.state === "active";
   const runError = run?.state === "error" ? run.error : null;
   const blocked = unmet.length > 0;
@@ -95,10 +95,10 @@ export function createGaCardModel({
           ? "Unable to load repository branches"
           : runError ?? (running
             ? run.kind === "deploy" ? "Deployment running..." : "Plan running..."
-            : getStageSummaryText(stage, planSummary, false, false, stageDef.optional, actionPrerequisites.missing));
+            : getGaSummaryText(report, planSummary, false, false, cardDef.optional, actionPrerequisites.missing));
 
   return {
-    stage,
+    report,
     effectiveStatus,
     actionPrerequisites,
     run,

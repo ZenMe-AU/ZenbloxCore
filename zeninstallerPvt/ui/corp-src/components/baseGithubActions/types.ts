@@ -28,15 +28,15 @@ export type GhEnv = {
 
 export type PrerequisiteVar = { type: "var"; key: string };
 export type PrerequisiteVarGroup = { type: "varGroup"; keys: readonly string[]; label: string };
-export type PrerequisiteStageVar = {
-  type: "stageVar";
+export type PrerequisiteCardVar = {
+  type: "cardVar";
   keys: readonly string[];
   label: string;
   descriptions?: Partial<Record<string, string>>;
 };
-export type Prerequisite = PrerequisiteVar | PrerequisiteVarGroup | PrerequisiteStageVar;
+export type Prerequisite = PrerequisiteVar | PrerequisiteVarGroup | PrerequisiteCardVar;
 
-export type StageDefinition = {
+export type GaCardDefinition = {
   cardId: AppContextCardId;
   prerequisiteIds: readonly AppContextCardId[];
   dir: string;
@@ -46,21 +46,22 @@ export type StageDefinition = {
   deployWorkflowId: string;
   prerequisites: readonly Prerequisite[];
   optional?: boolean;
-  planAccess: StagePlanAccess;
+  planAccess: GaPlanAccess;
   deployAccess: (variables: Readonly<Record<string, string>>) => CardResourceAccessRequest;
 };
 
-export type StagePlanAccess = Readonly<{
+export type GaPlanAccess = Readonly<{
   resourceProviders: readonly string[];
   graphPermissions: readonly string[];
 }>;
 
-export type StageStatus = "deployed" | "success" | "failed" | "pending" | "skipped";
+export type GaStatus = "deployed" | "success" | "failed" | "pending" | "skipped";
 export type DeployStatus = "success" | "failed" | "cancelled";
 
-export type Stage = {
+export type GaReport = {
+  // GitHub deployment reports retain this field for compatibility with existing runs.
   stage: string;
-  status: StageStatus;
+  status: GaStatus;
   planJsonId?: string;
   planJsonUrl?: string;
   planLogId?: number;
@@ -78,7 +79,7 @@ export type Stage = {
 };
 
 export type GaResult = {
-  stage: Stage;
+  stage: GaReport;
   createdAt: number;
   sha?: string;
 };

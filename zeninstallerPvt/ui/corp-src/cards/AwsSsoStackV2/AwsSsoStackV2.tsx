@@ -14,6 +14,7 @@ import ErrorText from "../../components/ErrorText";
 import ViewLink from "../../components/ViewLink";
 import WarningNotice from "../../components/WarningNotice";
 import { AWS_SSO_APP_NAME } from "../../config/awsConfig";
+// GaCloudFront/config.ts also consumes the AWS_ROLE_ARN variable name.
 import { AWS_VARIABLE_KEYS } from "../../logic/variables";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import { CREATE_STACK_URL, GITHUB_ROLE_OUTPUT, samlStackName } from "./config";

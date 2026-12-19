@@ -10,12 +10,13 @@ import { createGithubApi } from "../../api/github";
 import { createRepoApi } from "../../cards/RepoV2/api";
 import { useCardAppContext, type BaseCardContext, type Lifecycle } from "../useBaseCard";
 import { useGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
-import type { Account, AzureAccount, GhEnv, PlanSummary, Stage, StageDefinition } from "./types";
+import { useAzurePermissions, type UseAzurePermissions } from "../../hooks/util/useAzurePermissions";
+import type { Account, AzureAccount, GhEnv, PlanSummary, GaReport, GaCardDefinition } from "./types";
 import type { GithubSession } from "./api";
 import type { PrerequisiteAssessment } from "./assessPrerequisites";
 import { createGaCardModel } from "./createGaCardModel";
 import { useBaseGithubActionsAccess, type BaseGithubActionsAccessContext } from "./useBaseGithubActionsAccess";
-import { useDeploymentPlan, type StageOperation } from "./useDeploymentPlan";
+import { useDeploymentPlan, type GaOperation } from "./useDeploymentPlan";
 import { createInitialState, getBaseCardContext, reducer } from "./stateMachine";
 
 export interface UseBaseGithubActions {
@@ -23,10 +24,11 @@ export interface UseBaseGithubActions {
   privateContext: BaseGithubActionsAccessContext & {
     baseCardContext: UseBaseGithubActions["baseCardContext"];
     appContext: ReturnType<AppContext["getSnapshot"]>;
-    stageDef: StageDefinition;
-    stage: Stage;
+    cardDef: GaCardDefinition;
+    report: GaReport;
     latestSha?: string;
     actionPrerequisites: PrerequisiteAssessment;
+    planPermissions: UseAzurePermissions;
     deployDisabled: boolean;
     deployedEnv: Record<string, string> | null;
     variableValues: Record<string, string>;
@@ -44,20 +46,20 @@ export interface UseBaseGithubActions {
     branchError: boolean;
     retryBranches: () => void;
     azureAccount: AzureAccount | null;
-    operation: StageOperation;
+    operation: GaOperation;
     githubSession: GithubSession | null;
     githubSessionKey: string | null;
   };
 }
 
-function initialState(stageDef: StageDefinition) {
-  const state = createInitialState(stageDef.cardId, stageDef.label);
-  return { ...state, baseCardContext: { ...state.baseCardContext, prerequisiteIds: stageDef.prerequisiteIds, stage: stageDef.dir } };
+function initialState(cardDef: GaCardDefinition) {
+  const state = createInitialState(cardDef.cardId, cardDef.label);
+  return { ...state, baseCardContext: { ...state.baseCardContext, prerequisiteIds: cardDef.prerequisiteIds, deploymentDir: cardDef.dir } };
 }
 
-export function useBaseGithubActionsMachine(appCtx: AppContext, stageDef: StageDefinition): UseBaseGithubActions {
-  const [state, dispatch] = useReducer(reducer, stageDef, initialState);
-  const { appContext, unmet, blockedSummary } = useCardAppContext(appCtx, stageDef);
+export function useBaseGithubActionsMachine(appCtx: AppContext, cardDef: GaCardDefinition): UseBaseGithubActions {
+  const [state, dispatch] = useReducer(reducer, cardDef, initialState);
+  const { appContext, unmet, blockedSummary } = useCardAppContext(appCtx, cardDef);
 
   const login = appContext.cards.github_login_v2;
   const githubToken = login?.initialised ? login.githubToken : null;
@@ -72,7 +74,7 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, stageDef: StageD
   const repoApi = useMemo(() => githubSession ? createRepoApi(githubSession.token, githubSession.mode) : null, [githubSession]);
   const variables = useGithubVariablesV2({ target: repository, api: githubApi });
   const branchQuery = useQuery({
-    queryKey: ["ga-stage", "branches", githubSessionKey, repository?.account.id, repository?.repository.name],
+    queryKey: ["ga-card", "branches", githubSessionKey, repository?.account.id, repository?.repository.name],
     enabled: !!repoApi && !!repository,
     retry: false,
     queryFn: () => repoApi!.fetchBranches(repository!.account, repository!.repository.name),
@@ -80,11 +82,11 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, stageDef: StageD
   const selectedEnv = repository ? { ...repository.environment, url: repository.environment.settingsUrl } : null;
   const account = repository?.account ?? null;
   const repoName = repository?.repository.name ?? "";
-  const stageDefinitions = useMemo(() => [stageDef], [stageDef]);
+  const cardDefinitions = useMemo(() => [cardDef], [cardDef]);
   const plan = useDeploymentPlan({
     account,
     repoName: repoName || null,
-    stageDefinitions,
+    cardDefinitions,
     selectedEnv,
     branches: branchQuery.data ?? [],
     branchMatchError: branchQuery.isError ? "Unable to load repository branches" : null,
@@ -92,50 +94,58 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, stageDef: StageD
     githubSession,
     githubSessionKey,
   });
-  const { setStageSummary } = plan;
-  const onPlanSummary = useCallback((planSummary: PlanSummary) => setStageSummary(stageDef.dir, planSummary), [setStageSummary, stageDef.dir]);
-  const access = useBaseGithubActionsAccess({ stageDef, variableValues: variables.values, azureAccount });
+  const { setReportSummary } = plan;
+  const onPlanSummary = useCallback((planSummary: PlanSummary) => setReportSummary(cardDef.dir, planSummary), [setReportSummary, cardDef.dir]);
+  const access = useBaseGithubActionsAccess({ cardDef, variableValues: variables.values, azureAccount });
 
   const {
-    stage,
+    report,
     effectiveStatus,
     actionPrerequisites,
     run,
     running,
     runError,
     deployDisabled,
-    statusUpdateDisabled,
+    statusUpdateDisabled: modelStatusUpdateDisabled,
     lifecycle,
     summary,
   } = createGaCardModel({
-    stageDef,
+    cardDef,
     plan,
     variableValues: variables.values,
     unmet,
     blockedSummary,
-    loading: variables.loading || branchQuery.isLoading || plan.stagesLoading,
+    loading: variables.loading || branchQuery.isLoading || plan.reportsLoading,
     accessError: access.managementAccess?.status === "error",
     branchError: branchQuery.isError,
   });
+  const planPermissions = useAzurePermissions({
+    azureAccount,
+    spClientId: variables.values.AZURE_PLAN_CLIENT_ID ?? "",
+    tenantId: variables.values.AZURE_TENANT_ID || undefined,
+    permissions: cardDef.planAccess.graphPermissions,
+  });
+  const statusUpdateDisabled = modelStatusUpdateDisabled || variables.loading || plan.reportsLoading || !branchQuery.isSuccess
+    || !planPermissions.ready || access.planAccess?.status !== "ready" || !!access.planAppError || access.providers?.status !== "ready";
 
   if (state.lifecycle !== lifecycle) dispatch({ type: "transition", lifecycle });
   const baseCardContext = { ...getBaseCardContext(state), summary, unmetCardPrerequisites: unmet };
 
   useEffect(() => {
-    appCtx.update(stageDef.cardId, {
+    appCtx.update(cardDef.cardId, {
       title: baseCardContext.title,
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
       permissions: { status: "partial", azure: {
-        resourceAccess: stageDef.deployAccess(variables.values),
-        planApplicationGraphPermissions: stageDef.planAccess.graphPermissions,
+        resourceAccess: cardDef.deployAccess(variables.values),
+        planApplicationGraphPermissions: cardDef.planAccess.graphPermissions,
       } },
     });
-  }, [appCtx, stageDef, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle, variables.values]);
+  }, [appCtx, cardDef, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle, variables.values]);
 
-  const trackDeploy = !deployDisabled && effectiveStatus === "success" && stage.runId && selectedEnv
-    ? async (start: (isCurrent: () => boolean) => Promise<boolean>) => { await plan.deployStage(stageDef.dir, start); }
+  const trackDeploy = !deployDisabled && effectiveStatus === "success" && report.runId && selectedEnv
+    ? async (start: (isCurrent: () => boolean) => Promise<boolean>) => { await plan.deployCard(cardDef.dir, start); }
     : undefined;
 
   return {
@@ -144,10 +154,11 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, stageDef: StageD
       ...access,
       baseCardContext,
       appContext,
-      stageDef,
-      stage,
+      cardDef,
+      report,
       latestSha: plan.latestSha,
       actionPrerequisites,
+      planPermissions,
       deployDisabled,
       deployedEnv: plan.deployedEnv,
       variableValues: variables.values,
@@ -158,7 +169,7 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, stageDef: StageD
       trackDeploy,
       onPlanSummary,
       onRunStatusUpdate: async () => {
-        if (!statusUpdateDisabled) await plan.onRun(stageDef.dir);
+        if (!statusUpdateDisabled) await plan.onRun(cardDef.dir);
       },
       statusUpdateRunning: running,
       statusUpdateCountdown: run?.state === "active" ? run.countdown : 0,

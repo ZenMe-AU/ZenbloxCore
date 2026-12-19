@@ -9,15 +9,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Account, Branch, GhEnv } from "../../../types";
 import type { UseDeploymentPlan } from "../useDeploymentPlan";
-import { GA_CLOUDFRONT_STAGE } from "../../../cards/GaCloudFront/config";
-import { GA_SUBSCRIPTION_BUDGET_STAGE } from "../../../cards/GaSubscriptionBudget/config";
+import { GA_CLOUDFRONT_DEFINITION } from "../../../cards/GaCloudFront/config";
+import { GA_SUBSCRIPTION_BUDGET_DEFINITION } from "../../../cards/GaSubscriptionBudget/config";
 
-const GA_DEFINITIONS = [GA_SUBSCRIPTION_BUDGET_STAGE, GA_CLOUDFRONT_STAGE];
+const GA_DEFINITIONS = [GA_SUBSCRIPTION_BUDGET_DEFINITION, GA_CLOUDFRONT_DEFINITION];
 import { SensitiveToken } from "../../../appContext";
 
 const apiMocks = vi.hoisted(() => ({
   triggerWorkflow: vi.fn(),
-  fetchStageReport: vi.fn(),
+  fetchGaReport: vi.fn(),
   getPlanEnv: vi.fn(),
 }));
 vi.mock("../api", () => apiMocks);
@@ -33,13 +33,13 @@ function TestProviders({ children }: { children: React.ReactNode }) {
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 
-describe("GA stage deployment plan", () => {
+describe("GA card deployment plan", () => {
   let root: Root | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
     queryClient.clear();
-    apiMocks.fetchStageReport.mockResolvedValue(null);
+    apiMocks.fetchGaReport.mockResolvedValue(null);
     apiMocks.triggerWorkflow.mockResolvedValue(undefined);
   });
 
@@ -50,7 +50,7 @@ describe("GA stage deployment plan", () => {
     vi.useRealTimers();
   });
 
-  it("loads plan and deploy results for the explicit stage definitions", async () => {
+  it("loads plan and deploy results for the explicit card definitions", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -59,7 +59,7 @@ describe("GA stage deployment plan", () => {
       useDeploymentPlan({
         account: ACCOUNT,
         repoName: "repo-one",
-        stageDefinitions: GA_DEFINITIONS,
+        cardDefinitions: GA_DEFINITIONS,
         selectedEnv: ENV,
         branches: [{ name: "PROD" }] as Branch[],
         branchMatchError: null,
@@ -70,10 +70,10 @@ describe("GA stage deployment plan", () => {
     }
 
     await act(async () => root!.render(<TestProviders><Harness /></TestProviders>));
-    await expect.poll(() => apiMocks.fetchStageReport).toHaveBeenCalledTimes(4);
-    expect(apiMocks.fetchStageReport).toHaveBeenCalledWith(ACCOUNT, "repo-one", "PROD", "CloudFront", "plan", SESSION);
-    const queriedStages = apiMocks.fetchStageReport.mock.calls.map(([, , , dir, kind]) => `${dir}:${kind}`).sort();
-    expect(queriedStages).toEqual([
+    await expect.poll(() => apiMocks.fetchGaReport).toHaveBeenCalledTimes(4);
+    expect(apiMocks.fetchGaReport).toHaveBeenCalledWith(ACCOUNT, "repo-one", "PROD", "CloudFront", "plan", SESSION);
+    const queriedCards = apiMocks.fetchGaReport.mock.calls.map(([, , , dir, kind]) => `${dir}:${kind}`).sort();
+    expect(queriedCards).toEqual([
       "CloudFront:deploy",
       "CloudFront:plan",
       "SubscriptionBudget:deploy",
@@ -90,7 +90,7 @@ describe("GA stage deployment plan", () => {
     root = createRoot(container);
     function Harness() {
       const currentPlan = useDeploymentPlan({
-        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_DEFINITIONS,
+        account: ACCOUNT, repoName: "repo-one", cardDefinitions: GA_DEFINITIONS,
         selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: false, githubSession: SESSION,
       });
       useLayoutEffect(() => { plan = currentPlan; }, [currentPlan]);
@@ -123,7 +123,7 @@ describe("GA stage deployment plan", () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => { });
     vi.useFakeTimers();
     const now = Date.now();
-    apiMocks.fetchStageReport.mockImplementation(async (_account, _repo, _env, dir, kind) => {
+    apiMocks.fetchGaReport.mockImplementation(async (_account, _repo, _env, dir, kind) => {
       if (dir !== "SubscriptionBudget") return null;
       if (kind === "plan") return { createdAt: now - 1, stage: { stage: dir, status: "success", runId: "plan-1" } };
       return null;
@@ -133,27 +133,27 @@ describe("GA stage deployment plan", () => {
     root = createRoot(container);
     function Harness() {
       const currentPlan = useDeploymentPlan({
-        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_DEFINITIONS,
+        account: ACCOUNT, repoName: "repo-one", cardDefinitions: GA_DEFINITIONS,
         selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: false,
       });
       useLayoutEffect(() => { plan = currentPlan; }, [currentPlan]);
       return null;
     }
     await act(async () => root!.render(<TestProviders><Harness /></TestProviders>));
-    await expect.poll(() => plan.stages.find((stage) => stage.stage === "SubscriptionBudget")?.runId).toBe("plan-1");
+    await expect.poll(() => plan.reports.find((report) => report.stage === "SubscriptionBudget")?.runId).toBe("plan-1");
     const start = vi.fn().mockResolvedValue(true);
     await act(async () => plan.forceDeploy("SubscriptionBudget", start));
     expect(start).toHaveBeenCalledOnce();
     expect(info).toHaveBeenCalledWith(expect.stringContaining("deployment workflow dispatched"));
     expect(plan.runs.SubscriptionBudget).toMatchObject({ state: "active", kind: "deploy", countdown: 150 });
-    apiMocks.fetchStageReport.mockImplementation(async (_account, _repo, _env, dir, kind) => {
+    apiMocks.fetchGaReport.mockImplementation(async (_account, _repo, _env, dir, kind) => {
       if (dir !== "SubscriptionBudget") return null;
       if (kind === "plan") return { createdAt: now - 1, stage: { stage: dir, status: "success", runId: "plan-1" } };
       return { createdAt: Date.now() + 1, stage: { stage: dir, deployStatus: "success", deployPlanRunId: "plan-1" } };
     });
     await act(async () => { await vi.advanceTimersByTimeAsync(150_000); });
     expect(plan.runs.SubscriptionBudget).toBeUndefined();
-    expect(plan.stages.find((stage) => stage.stage === "SubscriptionBudget")?.deployStatus).toBe("success");
+    expect(plan.reports.find((report) => report.stage === "SubscriptionBudget")?.deployStatus).toBe("success");
     const error = vi.spyOn(console, "error").mockImplementation(() => { });
     info.mockClear();
     await act(async () => plan.forceDeploy("SubscriptionBudget", async () => false));
@@ -168,7 +168,7 @@ describe("GA stage deployment plan", () => {
   });
 
   it("does not resume tracking when a normal deployment startup completes after a forced transition", async () => {
-    apiMocks.fetchStageReport.mockImplementation(async (_account, _repo, _env, dir, kind) =>
+    apiMocks.fetchGaReport.mockImplementation(async (_account, _repo, _env, dir, kind) =>
       dir === "SubscriptionBudget" && kind === "plan"
         ? { createdAt: 1, stage: { stage: dir, status: "success", runId: "plan-1" } }
         : null,
@@ -177,18 +177,18 @@ describe("GA stage deployment plan", () => {
     root = createRoot(document.createElement("div"));
     function Harness() {
       const currentPlan = useDeploymentPlan({
-        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_DEFINITIONS,
+        account: ACCOUNT, repoName: "repo-one", cardDefinitions: GA_DEFINITIONS,
         selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: true,
       });
       useLayoutEffect(() => { plan = currentPlan; }, [currentPlan]);
       return null;
     }
     await act(async () => root!.render(<TestProviders><Harness /></TestProviders>));
-    await expect.poll(() => plan.stages.find((stage) => stage.stage === "SubscriptionBudget")?.runId).toBe("plan-1");
+    await expect.poll(() => plan.reports.find((report) => report.stage === "SubscriptionBudget")?.runId).toBe("plan-1");
     let finish!: (value: boolean) => void;
     let pending!: Promise<void>;
     await act(async () => {
-      pending = plan.deployStage("SubscriptionBudget", () => new Promise<boolean>((resolve) => { finish = resolve; }));
+      pending = plan.deployCard("SubscriptionBudget", () => new Promise<boolean>((resolve) => { finish = resolve; }));
     });
     await act(async () => {
       plan.forceIdle("SubscriptionBudget");
@@ -207,7 +207,7 @@ describe("GA stage deployment plan", () => {
     root = createRoot(container);
     function Harness() {
       const currentPlan = useDeploymentPlan({
-        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_DEFINITIONS,
+        account: ACCOUNT, repoName: "repo-one", cardDefinitions: GA_DEFINITIONS,
         selectedEnv, branches: [{ name: "PROD" }, { name: "DEV" }] as Branch[], branchMatchError: null, envReady: true,
       });
       useLayoutEffect(() => { plan = currentPlan; }, [currentPlan]);
@@ -234,7 +234,7 @@ describe("GA stage deployment plan", () => {
     root = createRoot(container);
     function Harness() {
       const currentPlan = useDeploymentPlan({
-        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_DEFINITIONS,
+        account: ACCOUNT, repoName: "repo-one", cardDefinitions: GA_DEFINITIONS,
         selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: true,
       });
       useLayoutEffect(() => { plan = currentPlan; }, [currentPlan]);
@@ -242,7 +242,7 @@ describe("GA stage deployment plan", () => {
     }
     await act(async () => root!.render(<TestProviders><Harness /></TestProviders>));
     await act(async () => plan.forcePlan("SubscriptionBudget"));
-    apiMocks.fetchStageReport.mockImplementationOnce(() => new Promise<null>((resolve) => { resolveReport = resolve; }));
+    apiMocks.fetchGaReport.mockImplementationOnce(() => new Promise<null>((resolve) => { resolveReport = resolve; }));
     await act(async () => { await vi.advanceTimersByTimeAsync(150_000); });
     await act(async () => {
       plan.forceError("SubscriptionBudget", "deploy");
@@ -257,7 +257,7 @@ describe("GA stage deployment plan", () => {
   });
 
   it("allows every forced operation state from every other state", async () => {
-    apiMocks.fetchStageReport.mockImplementation(async (_account, _repo, _env, dir, kind) =>
+    apiMocks.fetchGaReport.mockImplementation(async (_account, _repo, _env, dir, kind) =>
       dir === "SubscriptionBudget" && kind === "plan"
         ? { createdAt: 1, stage: { stage: dir, status: "success", runId: "plan-1" } }
         : null,
@@ -266,7 +266,7 @@ describe("GA stage deployment plan", () => {
     root = createRoot(document.createElement("div"));
     function Harness() {
       const currentPlan = useDeploymentPlan({
-        account: ACCOUNT, repoName: "repo-one", stageDefinitions: GA_DEFINITIONS,
+        account: ACCOUNT, repoName: "repo-one", cardDefinitions: GA_DEFINITIONS,
         selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: false,
       });
       useLayoutEffect(() => { plan = currentPlan; }, [currentPlan]);

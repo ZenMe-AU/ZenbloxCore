@@ -139,7 +139,7 @@ export async function updateVariable(account: Account, repo: string, name: strin
   if (!res.ok) throw new Error(`Failed to update variable "${name}": ${res.status}`);
 }
 
-export async function fetchStageReport(
+export async function fetchGaReport(
   account: Account,
   repo: string,
   envName: string,
