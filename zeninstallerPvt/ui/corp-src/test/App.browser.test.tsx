@@ -12,6 +12,7 @@ import App from "../App";
 import { createAppContext } from "../appContext";
 import { getAppProgress } from "../appProgress";
 import theme from "../theme";
+import { getAppInsights } from "../monitor/applicationInsights";
 
 vi.mock("../appContext", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../appContext")>();
@@ -19,6 +20,31 @@ vi.mock("../appContext", async (importOriginal) => {
 });
 
 describe("App - Home Page", () => {
+  it("locks every card with an error when Application Insights is not configured", async () => {
+    vi.mocked(getAppInsights).mockReturnValue(null);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(
+        <QueryClientProvider client={new QueryClient()}><ThemeProvider theme={theme}><App /></ThemeProvider></QueryClientProvider>
+      ));
+      expect(container.textContent).toContain("Application Insights is not configured correctly, so all the cards are locked.");
+      const titleButtons = [...container.querySelectorAll<HTMLButtonElement>('[id^="card-"] h3 button')];
+      expect(titleButtons.length).toBeGreaterThan(10);
+      await act(async () => titleButtons[0].click());
+      const card = container.querySelector<HTMLElement>("#card-github_login_v2")!;
+      const unlock = [...card.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "click here to force unlock this card.");
+      expect(unlock).toBeDefined();
+      await act(async () => unlock!.click());
+      expect(card.textContent).toContain("This card is force-unlocked");
+    } finally {
+      vi.mocked(getAppInsights).mockReturnValue({} as ReturnType<typeof getAppInsights>);
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it("waits for an off-path card to refresh before showing goal progress", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);

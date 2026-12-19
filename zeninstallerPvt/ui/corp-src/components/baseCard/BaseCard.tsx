@@ -120,6 +120,8 @@ export default function BaseCard<StateId extends string = Lifecycle>({
   blockedIntro, blockedContent, loadingContent, stateDiagramLayout,
 }: Props<StateId>) {
   const [localExpanded, setLocalExpanded] = useState(false);
+  // Every action must be logged, so cards are locked without Application Insights unless force-unlocked.
+  const monitoring = appContext?.monitoring ?? true;
   const isExpanded = expanded ?? localExpanded;
   const toggle = useCallback(() => {
     if (onToggle) onToggle();
@@ -133,7 +135,7 @@ export default function BaseCard<StateId extends string = Lifecycle>({
   if (displayLifecycle.source !== cardLifecycle) {
     setDisplayLifecycle({ source: cardLifecycle, current: cardLifecycle });
   }
-  const lifecycle = displayLifecycle.current;
+  const lifecycle = monitoring || displayLifecycle.current === "forceUnlocked" ? displayLifecycle.current : "blocked";
   const forceUnlocked = lifecycle === "forceUnlocked";
   const theme = useTheme();
   const [contextMenu, setContextMenu] = useState<{ mouseX: number; mouseY: number } | null>(null);

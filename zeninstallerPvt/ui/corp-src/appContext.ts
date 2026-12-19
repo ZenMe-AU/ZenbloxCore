@@ -4,6 +4,7 @@
  */
 
 import type { Lifecycle } from "./components/basecardlifecycle";
+import { getAppInsights } from "./monitor/applicationInsights";
 
 // ─── Card access ──────────────────────────────────────────────────────────────
 
@@ -81,6 +82,7 @@ type CardEntryMap = { [Card in AppContextCardId]?: CardEntry<Card> };
 type SharedSnapshot = Readonly<{
   cards: Readonly<CardEntryMap>;
   urlParams: Readonly<Record<string, string>>;
+  monitoring: boolean; // Application Insights is configured; every card is locked without it.
 }>;
 type CardEvent<Card extends AppContextCardId = AppContextCardId> = Readonly<{ type: "added" | "initialised" | "updated"; cardId: Card }>;
 type AppContextEvent = CardEvent | Readonly<{ type: "url-updated"; keys: readonly string[] }>;
@@ -107,10 +109,11 @@ function sameSharedValue(left: unknown, right: unknown): boolean {
     && leftKeys.every((key) => Object.hasOwn(rightRecord, key) && sameSharedValue(leftRecord[key], rightRecord[key]));
 }
 
-export function createAppContext(urlParams: Readonly<Record<string, string>> = {}) {
+export function createAppContext(urlParams: Readonly<Record<string, string>> = {}, monitoring = getAppInsights() !== null) {
   let snapshot: SharedSnapshot = {
     cards: {},
     urlParams: Object.freeze({ ...urlParams }),
+    monitoring,
   };
   const listeners = new Set<(event: AppContextEvent) => void>();
 
