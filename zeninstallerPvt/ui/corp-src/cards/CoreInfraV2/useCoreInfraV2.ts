@@ -494,7 +494,12 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     corpName,
     resourceGroupName: privateResourceGroup,
     variableValues,
-    allowedOrigins: [appOrigin, ...(dnsName ? [`https://www.${dnsName}`, `https://${dnsName}`] : [])],
+    // TODO: Decide whether the custom domain should be the entry point.
+    allowedOrigins: [...new Set([
+      appOrigin,
+      ...(dnsName ? [`https://www.${dnsName}`, `https://${dnsName}`] : []),
+      ...(frontend.siteBaseUrl ? [new URL(frontend.siteBaseUrl).origin] : []),
+    ])],
     githubAccount: githubRepository?.account ?? null,
     githubRepo: githubRepository?.repository.name ?? "",
     githubRepoId: typeof githubRepository?.repository.id === "number" ? githubRepository.repository.id : null,

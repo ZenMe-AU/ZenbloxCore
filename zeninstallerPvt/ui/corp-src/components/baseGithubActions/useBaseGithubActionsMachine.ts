@@ -138,6 +138,7 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, cardDef: GaCardD
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
       permissions: { status: "partial", azure: {
+        tokenScopes: cardDef.planAccess.appConsent,
         resourceAccess: cardDef.deployAccess(variables.values),
         planApplicationGraphPermissions: cardDef.planAccess.graphPermissions,
       } },

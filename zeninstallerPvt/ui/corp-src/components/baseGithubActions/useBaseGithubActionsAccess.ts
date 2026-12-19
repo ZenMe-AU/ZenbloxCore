@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { GaCardDefinition, AzureAccount } from "./types";
+import type { ArmRole, GaCardDefinition, AzureAccount } from "./types";
 import { useCardResourceAccess, type CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
 import { useServicePrincipalId } from "../../hooks/util/useAzurePermissions";
 import { planAppAccess } from "./gaConfig";
@@ -15,6 +15,10 @@ export interface BaseGithubActionsAccessContext {
   planAppError?: string;
   providers?: UnregisteredProviders;
 }
+
+// An empty objectId would check the signed-in user.
+const checkable = (roles: readonly ArmRole[]) => roles.filter(({ scope, objectId }) =>
+  objectId !== "" && (typeof scope === "string" || (!!scope.resourceGroup && !scope.resource?.endsWith("/"))));
 
 export function useBaseGithubActionsAccess({
   cardDef,
@@ -51,16 +55,18 @@ export function useBaseGithubActionsAccess({
     storageAccount: variableValues.TF_STATE_STORAGE_ACCOUNT ?? "",
   };
 
-  // Check plan app access to terraform state
-  // No subscription keeps the check idle, so a missing object id never falls back to checking the signed-in user.
+  // Check plan app access to terraform state, and the consent the plan checks need
+  const planRequest = planAppAccess(planApp.id ?? "", tfState);
   const planAccess = useCardResourceAccess(
     {
       azureAccount,
-      subscriptionId: planApp.id && tfState.resourceGroup && tfState.storageAccount ? subscriptionId : "",
+      subscriptionId,
       tenantId,
     },
-    planAppAccess(planApp.id ?? "", tfState),
+    { ...planRequest, appConsent: cardDef.planAccess.appConsent, armRoles: checkable(planRequest.armRoles) },
   );
+  // Without consent, app lookups only fail.
+  const consentUnsettled = planAccess.status === "checking" || !!planAccess.missingConsent.length;
 
   // Check unregistered providers
   const providers = useUnregisteredProviders(
@@ -72,5 +78,5 @@ export function useBaseGithubActionsAccess({
     cardDef.planAccess.resourceProviders,
   );
 
-  return { managementAccess, planAccess, planAppError: planApp.error, providers };
+  return { managementAccess, planAccess, planAppError: consentUnsettled ? undefined : planApp.error, providers };
 }

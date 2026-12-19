@@ -23,7 +23,7 @@ function Intro() {
   return (
     <Typography variant="body1" color="text.secondary">
       Creates the {AWS_SSO_APP_NAME} enterprise app in Entra, so people in your organisation can sign in to the AWS console with their Microsoft account. It
-      lets the {AWS_SSO_ADMIN_GROUPS.join(", ")} groups open the app and tells AWS which role each person gets. Assigning a group needs a Microsoft Entra ID P1 or P2
+      lets the {AWS_SSO_ADMIN_GROUPS.join(", ")} group open the app and tells AWS which role each person gets. Assigning a group needs a Microsoft Entra ID P1 or P2
       licence.
     </Typography>
   );
@@ -110,7 +110,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAwsSsoV2) {
           <SmallButton onClick={() => void recheck()}>Check again</SmallButton>
         </WarningNotice>
       ) : precheck === "checking" ? (
-        <WarningNotice tone="info" message={`Checking your Microsoft Graph permissions and the ${AWS_SSO_ADMIN_GROUPS.join(", ")} groups...`} />
+        <WarningNotice tone="info" message={`Checking your Microsoft Graph permissions and the ${AWS_SSO_ADMIN_GROUPS.join(", ")} group...`} />
       ) : precheck === "needs-consent" ? (
         <WarningNotice tone="info" message="ZenInstaller needs an administrator's permission to set up AWS sign-in. To continue, click Grant permissions.">
           <SmallButton onClick={() => void onGrant()} disabled={granting} solid>

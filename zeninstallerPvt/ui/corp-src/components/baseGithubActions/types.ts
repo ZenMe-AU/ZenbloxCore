@@ -53,6 +53,7 @@ export type GaCardDefinition = {
 export type GaPlanAccess = Readonly<{
   resourceProviders: readonly string[];
   graphPermissions: readonly string[];
+  appConsent: readonly string[]; // Consent the plan checks need.
 }>;
 
 export type GaStatus = "deployed" | "success" | "failed" | "pending" | "skipped";

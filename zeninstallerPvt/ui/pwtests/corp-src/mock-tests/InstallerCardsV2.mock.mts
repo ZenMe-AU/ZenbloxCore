@@ -52,7 +52,6 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
         mockAwsRoleClaim(accountId, mockTenantId, "admin"),
         mockAwsRoleClaim(accountId, mockTenantId, "readonly"),
         `oid:${groupIds.PrivilegedAccounts}`,
-        `oid:${groupIds.PrivilegedAccountApproved}`,
       ]
     : {};
   const reports = new Set(options.galleryReady ? ["initImageGallery"] : []);

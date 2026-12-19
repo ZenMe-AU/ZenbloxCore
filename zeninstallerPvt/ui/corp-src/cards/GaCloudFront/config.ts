@@ -5,6 +5,7 @@
 
 import type { GaCardDefinition } from "../../components/baseGithubActions/types";
 import { AZURE_VARIABLE_KEYS, readWrite } from "../../components/baseGithubActions/gaConfig";
+import { APP_SCOPES, GRANT_CONSENT_SCOPES, ROLE_READ_SCOPES } from "../../config/azureConfig";
 
 export const GA_CLOUDFRONT_CARD_ID = "GA_CloudFront" as const;
 const APPLICATION_READ_ALL = "9a5d68dd-52b0-4cc2-bd40-abcf44ac3a30";
@@ -25,10 +26,10 @@ export const GA_CLOUDFRONT_DEFINITION = {
   workflowId: "plan.yml",
   deployWorkflowId: "deploy.yml",
   // Refreshing the plan reads the sign-in app registration.
-  planAccess: { resourceProviders: ["Microsoft.Network"], graphPermissions: [APPLICATION_READ_ALL] },
+  planAccess: { resourceProviders: ["Microsoft.Network"], graphPermissions: [APPLICATION_READ_ALL], appConsent: [...APP_SCOPES, ...GRANT_CONSENT_SCOPES] },
   deployAccess: ({ CORE_RESOURCE_GROUP, DNS }) => ({
     resourceProviders: [],
-    appConsent: [],
+    appConsent: [...ROLE_READ_SCOPES], // Checking entraRoles reads your Entra roles.
     armRoles: CORE_RESOURCE_GROUP && DNS
       ? [{
         scope: { resourceGroup: CORE_RESOURCE_GROUP, resource: `Microsoft.Network/dnsZones/${DNS}` },
