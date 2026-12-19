@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-19T11:01:47.639Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="4">
+<section id="ptr-report" data-generated="2026-12-19T11:18:00.862Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="5">
 <h1>PTR Review Report</h1>
 <article data-component="General" data-name="General" data-group="." data-git-hash="" data-reviewed="2026-10-25T15:49:43.029Z" data-max-severity="high" data-critical="0" data-high="1" data-medium="4" data-low="0" data-gap="0" data-info="0">
 <h2>General</h2>
@@ -140,6 +140,37 @@
 <li data-severity="info">GoDaddy link in DnsVerifyV2.tsx (line 213 reference to external link) is flagged by CardAccessibility test with contrast ratio 1.36:1 violation per MOCK_TEST_FINDINGS; global link styling makes it visually indistinguishable from adjacent text.</li>
 <li data-severity="info">Mock test repairs (MOCK_TEST_FINDINGS line 37) updated stale assertions in DnsVerifyV2.spec.mts; quality baseline screenshots remain pending verification per line 54.</li>
 <li data-severity="info">Both mock and integration tests rely on mocked Graph APIs returning synchronous responses; actual Graph DNS verification may exhibit propagation delays or transient failures not covered by these tests.</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/GaCloudFront/GaCloudFront.tsx" data-name="GaCloudFront" data-group="cards" data-git-hash="1a694df4832ce810b37ef060a99ada623d062c84" data-reviewed="2026-12-19T11:10:04.9177064Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="7">
+<h2>GaCloudFront</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/GaCloudFront/GaCloudFront.tsx</dd>
+<dt>Git hash</dt><dd>1a694df4832ce810b37ef060a99ada623d062c84</dd>
+<dt>Reviewed</dt><dd>2026-12-19T11:10:04.9177064Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/GaCloudFront.spec.mts" data-git-hash="2efd2ccc02f5e7425f09b4e0ac63ad15089dbdbd">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test prepareCard() does not explicitly verify all prerequisite cards (azure_app_registration_v2, core_infra_v2, azure_subscription_v2, repo_v2, aws_sso_stack_v2) are Complete before proceeding; relies on implicit test timeout</li>
+<li data-severity="info">Integration test missing coverage for GaCloudFront access denial scenarios (plan access, deploy access with DNS/resource group scope)</li>
+<li data-severity="info">No integration test scenario for failed plan or deploy recovery/retry behavior</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/GaCloudFront.spec.mts" data-git-hash="32d0442864d21efb1a5a29e8e947bbb47eb050c8">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Mock test &#39;Requires the AWS SSO stack before planning&#39; checks for missing Plan region (line 24) rather than asserting Plan button is disabled; use expect(plan).toBeDisabled() for clarity on prerequisite blocking</li>
+<li data-severity="info">Mock test does not verify the prerequisite access requirements (planAccess Graph permissions for APPLICATION_READ_ALL) are enforced when planning—only mocks successful responses</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">GaCloudFront component properly delegates to BaseGithubActions; config defines prerequisites and access correctly per card_design_rules</li>
+<li data-severity="info">Card&#39;s planAccess declaration requires APPLICATION_READ_ALL Graph permission and Microsoft.Network provider registration—mock test satisfies these but integration test does not verify enforcement</li>
 </ul>
 </section>
 </article>
