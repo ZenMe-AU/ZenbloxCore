@@ -19,7 +19,6 @@ const { mocks, githubVariables } = vi.hoisted(() => ({
     fetchArtifactZip: vi.fn(),
     fetchDeployedBackend: vi.fn(),
     findFunctionAppGroup: vi.fn(),
-    getStaticWebsiteUrl: vi.fn(),
     deployZipToFunctionApp: vi.fn(),
     updateFunctionAppSettings: vi.fn(),
     readDeployedSite: vi.fn(),
@@ -39,7 +38,6 @@ vi.mock("../../../api/azureArm", async (importOriginal) => ({
   ...await importOriginal<object>(),
   fetchDeployedBackend: mocks.fetchDeployedBackend,
   findFunctionAppGroup: mocks.findFunctionAppGroup,
-  getStaticWebsiteUrl: mocks.getStaticWebsiteUrl,
   deployZipToFunctionApp: mocks.deployZipToFunctionApp,
   updateFunctionAppSettings: mocks.updateFunctionAppSettings,
 }));
@@ -75,7 +73,7 @@ function completePrerequisites(store: ReturnType<typeof createAppContext>) {
   store.update("github_login_v2", { ...complete, title: "GitHub login 2", githubAccount: null, githubToken: { reveal: () => "token" } as never, githubMode: "direct" });
   store.update("repo_v2", { ...complete, title: "Repo 2", githubRepository: { account: { login: "org", id: 1, type: "Organization" }, repository: { id: 2, name: "repo" }, environment: { id: 3, name: "dev" } } as never });
   store.update("azure_subscription_v2", { ...complete, title: "Subscription 2", azureSubscription: { id: "sub", displayName: "Sub", tenantId: "tenant" } });
-  store.update("core_infra_v2", { ...complete, title: "Private hosting environment 2" });
+  store.update("core_infra_v2", { ...complete, title: "Private hosting environment 2", corpName: "corp", dnsName: "corp.example", location: "australiaeast", siteBaseUrl: "https://site.example/core/", siteStorageAccount: "testsite" });
 }
 
 const build = (version: string, builtAt: number) => ({ version, sha: `${version}sha000`, runId: `${builtAt}`, artifactId: 7, builtAt });
@@ -84,7 +82,7 @@ let reports: Record<string, { stage: unknown; createdAt: number } | null>;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  githubVariables.values = { VITE_GITHUB_CLIENT_ID: "client" };
+  githubVariables.values = { VITE_GITHUB_CLIENT_ID: "client", SITE_STORAGE_ACCOUNT: "testsite" };
   reports = { backend: { stage: build("2", 200), createdAt: 200 }, frontend: { stage: build("5", 500), createdAt: 500 } };
   mocks.fetchStageReport.mockImplementation(async (_account, _repo, _env, dir: string) => reports[dir] ?? null);
   mocks.triggerWorkflow.mockResolvedValue(undefined);
@@ -95,7 +93,6 @@ beforeEach(() => {
   mocks.fetchDeployedBackend.mockResolvedValue({ version: "1", sha: "1sha000", builtAt: 100, deployedAt: null });
   mocks.deployZipToFunctionApp.mockImplementation(async (...args: unknown[]) => (args[6] as (phase: string) => void)("deploying"));
   mocks.updateFunctionAppSettings.mockResolvedValue(undefined);
-  mocks.getStaticWebsiteUrl.mockResolvedValue("https://site.example");
   mocks.readDeployedSite.mockResolvedValue({ version: "5", sha: "5sha000", builtAt: 500 });
   mocks.ensureStaticSiteDataReadAccess.mockResolvedValue(undefined);
   mocks.uploadStaticSite.mockResolvedValue(undefined);
@@ -149,7 +146,8 @@ it("deploys the backend's new build, then is complete with both parts on their l
   try {
     await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "Ready to deploy the new build" }));
     expect(states).toContain("checking");
-    expect(card().privateContext.web).toMatchObject({ done: true, siteUrl: "https://site.example", canDeploy: false });
+    expect(card().privateContext.web).toMatchObject({ done: true, canDeploy: false });
+    expect(card().privateContext.siteBaseUrl).toBe("https://site.example/core/");
     const { backend } = card().privateContext;
     expect(backend).toMatchObject({ updateAvailable: true, canDeploy: true, showReady: true });
 
@@ -203,7 +201,7 @@ it("builds a part and waits for the workflow's new report", async () => {
 });
 
 it("keeps the frontend from building or deploying until VITE_GITHUB_CLIENT_ID is set", async () => {
-  githubVariables.values = {};
+  githubVariables.values = { SITE_STORAGE_ACCOUNT: "testsite" };
   mocks.readDeployedSite.mockResolvedValue({ version: "4", sha: "4sha000", builtAt: 400 });
   const store = createAppContext();
   completePrerequisites(store);
@@ -239,6 +237,30 @@ it("deploys the frontend's new build, then reads the new version back as live", 
     expect(mocks.recordDeployedSite).toHaveBeenCalledWith(expect.anything(), expect.any(String), { version: "5", sha: "5sha000", builtAt: 500 }, "tenant");
     await vi.waitFor(() => expect(card().privateContext.web).toMatchObject({ done: true, deployed: { version: "5" } }));
     expect(card().baseCardContext).toMatchObject({ lifecycle: "complete", summary: "Deployed" });
+  } finally {
+    await unmount();
+  }
+});
+
+it("blocks only frontend deployment until the hosting card publishes the site URL", async () => {
+  mocks.readDeployedSite.mockResolvedValue({ version: "4", sha: "4sha000", builtAt: 400 });
+  const store = createAppContext();
+  completePrerequisites(store);
+  const hosting = {
+    title: "Private hosting environment 2", currentBaseCardStatus: "complete", currentStatus: "complete",
+    corpName: "corp", dnsName: "corp.example", location: "australiaeast",
+  } as const;
+  store.update("core_infra_v2", hosting);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.web).toMatchObject({ canBuild: true, canDeploy: false, summary: "Private site URL unavailable" }));
+    expect(card().privateContext.backend.canDeploy).toBe(true);
+    await act(async () => card().privateContext.web.deploy());
+    expect(mocks.fetchArtifactZip).not.toHaveBeenCalled();
+    await act(async () => store.update("core_infra_v2", { ...hosting, siteBaseUrl: "https://other.example/core/", siteStorageAccount: "other" }));
+    expect(card().privateContext.web.canDeploy).toBe(false);
+    await act(async () => store.update("core_infra_v2", { ...hosting, siteBaseUrl: "https://site.example/core/", siteStorageAccount: "testsite" }));
+    await vi.waitFor(() => expect(card().privateContext.web.canDeploy).toBe(true));
   } finally {
     await unmount();
   }

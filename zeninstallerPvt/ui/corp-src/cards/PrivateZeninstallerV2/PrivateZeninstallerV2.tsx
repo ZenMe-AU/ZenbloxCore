@@ -188,11 +188,10 @@ function SiteLink({ label, color, href }: { label: string; color: string; href: 
 }
 
 function WebContent({ privateContext }: Pick<UsePrivateZeninstallerV2, "privateContext">) {
-  const { web, storageAccountName, access, variables, githubRepository } = privateContext;
-  const { siteUrl, latest, deployed, loadingLatest, loadingDeployed, missingGithubClientId, staleVariables, error } = web;
-  const currentOrigin = window.location.origin;
+  const { web, storageAccountName, siteBaseUrl, access, variables, githubRepository } = privateContext;
+  const { latest, deployed, loadingLatest, loadingDeployed, missingGithubClientId, staleVariables, error } = web;
   // Carries this page's query across so the site opens on the same repo and environment.
-  const siteLink = siteUrl ? `${siteUrl}/${window.location.search}` : null;
+  const siteLink = siteBaseUrl ? `${siteBaseUrl}${window.location.search}` : null;
   return (
     <Box sx={partBodySx}>
       <WebIntro storageAccountName={storageAccountName} />
@@ -206,16 +205,19 @@ function WebContent({ privateContext }: Pick<UsePrivateZeninstallerV2, "privateC
           keyHints={{
             VITE_GITHUB_CLIENT_ID: (
               <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.5 }}>
-                <Typography color="text.muted">
-                  We do not need your GitHub client secret, we only need a Client ID from an OAuth app. To create it, use{" "}
-                  <Box component="code" sx={{ typography: "technicalBody", overflowWrap: "anywhere" }}>{currentOrigin}</Box>
-                  {" "}for both the Homepage URL and Authorization callback URL. Copy the generated Client ID into the field above.
-                </Typography>
-                <Box sx={{ ...noteSx, flexWrap: "wrap", rowGap: 0 }}>
-                  <ExternalLink href={GITHUB_OAUTH_NEW_APP} label="Create a GitHub OAuth app">Create the OAuth app</ExternalLink>
-                  <Typography color="text.muted">·</Typography>
-                  <ExternalLink href={GITHUB_OAUTH_DOC} label="Detailed GitHub OAuth app instructions">Detailed instructions</ExternalLink>
+                <Typography color="text.muted">Create a GitHub OAuth app:</Typography>
+                <Box component="ol" sx={{ m: 0, pl: 2.5, color: "text.muted" }}>
+                  <li>
+                    Open the <ExternalLink href={GITHUB_OAUTH_NEW_APP} label="Create a GitHub OAuth app">GitHub OAuth app creation page</ExternalLink>.
+                    {" "}<ExternalLink href={GITHUB_OAUTH_DOC} label="Detailed GitHub OAuth app instructions">Detailed instructions</ExternalLink>
+                  </li>
+                  <li>Enter "ZenInstaller Private site" as the name of the OAuth app.</li>
+                  <li>
+                    Set the Homepage URL and Redirect URI to:{" "}
+                    <Box component="code" sx={{ typography: "technicalBody", overflowWrap: "anywhere" }}>{siteBaseUrl ?? "Waiting for the private site URL"}</Box>
+                  </li>
                 </Box>
+                <Typography color="text.muted">Copy the generated Client ID into the field above.</Typography>
               </Box>
             ),
           }}
@@ -247,6 +249,9 @@ function WebContent({ privateContext }: Pick<UsePrivateZeninstallerV2, "privateC
         </Box>
       </Box>
       {error && <Box sx={errorBoxSx}><ErrorText>{error}</ErrorText></Box>}
+      {!siteBaseUrl && (
+        <Typography role="status" color="warning.dark">Frontend deployment requires the site URL from Private Zeninstaller environment. Check that card and the site storage settings if the URL is unavailable.</Typography>
+      )}
       <BuildAndDeploy part={web} name="frontend" />
       {/* A stable result only once reads and runs finish; the endpoint link can show meanwhile. */}
       {web.showCurrent ? (

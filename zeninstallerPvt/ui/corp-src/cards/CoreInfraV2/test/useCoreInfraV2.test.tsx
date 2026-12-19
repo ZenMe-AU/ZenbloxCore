@@ -9,7 +9,7 @@ import { ThemeProvider } from "@mui/material";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import {
-  armExists, findDnsZone, findFunctionAppGroup, findStorageAccountGroup, findWebPubSubGroup, getFunctionAppPrincipalId, listLocations, resourceGroupExists, storageAccountNameAvailable,
+  armExists, findDnsZone, findFunctionAppGroup, findStorageAccountGroup, findWebPubSubGroup, getFunctionAppPrincipalId, getStaticWebsiteUrl, listLocations, resourceGroupExists, storageAccountNameAvailable,
 } from "../../../api/azureArm";
 import { getEntraDomain } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
@@ -29,6 +29,7 @@ vi.mock("../../../api/azureArm", async (importOriginal) => ({
   findFunctionAppGroup: vi.fn(async () => null),
   findDnsZone: vi.fn(async () => null),
   getFunctionAppPrincipalId: vi.fn(async () => null),
+  getStaticWebsiteUrl: vi.fn(async () => "https://private.example"),
   armExists: vi.fn(async () => false),
   // Every name is free unless a test takes one.
   storageAccountNameAvailable: vi.fn(async () => true),
@@ -112,6 +113,8 @@ afterEach(() => {
   vi.mocked(findFunctionAppGroup).mockResolvedValue(null);
   vi.mocked(findDnsZone).mockResolvedValue(null);
   vi.mocked(getFunctionAppPrincipalId).mockResolvedValue(null);
+  vi.mocked(getStaticWebsiteUrl).mockReset().mockResolvedValue("https://private.example");
+  vi.unstubAllEnvs();
   vi.mocked(armExists).mockResolvedValue(false);
   vi.mocked(storageAccountNameAvailable).mockResolvedValue(true);
   vi.mocked(getEntraDomain).mockResolvedValue(null);
@@ -148,6 +151,30 @@ function completePrerequisites(store: ReturnType<typeof createAppContext>) {
   store.update("azure_subscription_v2", { ...complete, title: "Subscription 2", azureSubscription: { id: "sub", displayName: "Sub", tenantId: "tenant" } });
   store.update("azure_app_registration_v2", { ...complete, title: "App registration 2", azureClientId: "client-id" });
 }
+
+it("publishes the private site URL after a failed lookup is retried", async () => {
+  vi.stubEnv("BASE_URL", "/another/path/");
+  vi.mocked(resourceGroupExists).mockResolvedValue(true);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("private-rg");
+  vi.mocked(getStaticWebsiteUrl).mockRejectedValueOnce(new Error("lookup failed")).mockResolvedValue("https://private.example/");
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.frontend.siteUrlError).toBe(true));
+    expect(store.getSnapshot().cards[cardId]).toMatchObject({ siteBaseUrl: undefined });
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("Could not read the private site URL"), expect.any(Error));
+    await act(async () => card().privateContext.frontend.retrySiteUrl());
+    await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ siteBaseUrl: "https://private.example/another/path/" }));
+    vi.mocked(getStaticWebsiteUrl).mockRejectedValueOnce(new Error("recheck failed"));
+    await act(async () => card().privateContext.frontend.retrySiteUrl());
+    await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ siteBaseUrl: undefined }));
+  } finally {
+    await unmount();
+    error.mockRestore();
+  }
+});
 
 it("asks for the prerequisite variables before the resource names", async () => {
   githubValues.current = { NAME: "acme" };

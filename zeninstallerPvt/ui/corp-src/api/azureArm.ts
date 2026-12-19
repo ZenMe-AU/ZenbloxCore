@@ -225,7 +225,7 @@ export async function registerProvider(account: AzureAccount, subscriptionId: st
   });
 }
 
-// Which of these aren't registered, from one list call instead of one per namespace; one this cloud doesn't offer is skipped, as Terraform skips it.
+// Check namespaces omitted from the list individually before treating them as unavailable in this cloud.
 export async function listUnregisteredProviders(
   account: AzureAccount, subscriptionId: string, namespaces: readonly string[], overrideTenantId?: string
 ): Promise<string[]> {
@@ -237,6 +237,13 @@ export async function listUnregisteredProviders(
     const next = page.nextLink ? new URL(page.nextLink) : null;
     path = next && `${next.pathname}${next.search}`;
   }
+  await Promise.all(namespaces.filter((namespace) => !states.has(namespace.toLowerCase())).map(async (namespace) => {
+    try {
+      states.set(namespace.toLowerCase(), await getProviderRegistrationState(account, subscriptionId, namespace, overrideTenantId));
+    } catch (error) {
+      if (!(error instanceof AzureHttpError) || error.status !== 404) throw error;
+    }
+  }));
   return namespaces.filter((namespace) => states.has(namespace.toLowerCase()) && states.get(namespace.toLowerCase()) !== "Registered");
 }
 

@@ -3,11 +3,12 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   resourceGroupExists,
   findStorageAccountGroup,
+  getStaticWebsiteUrl,
 } from "../../api/azureArm";
 import type { ProvisionModule } from "../../logic/provisioning";
 import { STORAGE_NAME, frontendPart, useResourceName, type ResourceName } from "./provisioningParts";
@@ -38,6 +39,9 @@ export interface UseFrontendPart extends Pick<CardHook, "done">, ResettableHook 
   provisioning: ProvisionModule; // This part's tasks, for a card that runs several parts as one graph.
   siteStorage: ResourceName; // The account that serves the site.
   checking: boolean; // Azure hasn't said yet whether the group and the site storage are there.
+  siteBaseUrl: string | undefined;
+  siteUrlError: boolean;
+  retrySiteUrl: () => void;
   resourceGroupName: string;
   lawName: string;
   result: PrivateFrontendInfraResult | null;
@@ -83,6 +87,20 @@ export function useFrontendPart({
     },
   });
   const done = existsQuery.data === true && !!variableValues.VITE_AZURE_CLIENT_ID;
+  const siteUrlQuery = useQuery({
+    queryKey: ["core_infra_v2", "site-url", azureAccount?.homeAccountId, subscriptionId, tenantId, webStorageAccountName, runNonce],
+    enabled: !!azureAccount && !!subscriptionId && existsQuery.data === true,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      const siteUrl = await getStaticWebsiteUrl(azureAccount!, subscriptionId, webStorageAccountName, tenantId);
+      if (!siteUrl) throw new Error("The static website endpoint is not available");
+      return new URL(import.meta.env.BASE_URL, siteUrl).href;
+    },
+  });
+  useEffect(() => {
+    if (siteUrlQuery.error) console.error("[core_infra_v2] Could not read the private site URL:", siteUrlQuery.error);
+  }, [siteUrlQuery.error]);
 
   const provisioning = useMemo<ProvisionModule>(() => ({
     id: "private_frontend_infra",
@@ -110,6 +128,9 @@ export function useFrontendPart({
   return {
     siteStorage,
     checking: existsQuery.isLoading,
+    siteBaseUrl: existsQuery.data === true && !siteUrlQuery.isError ? siteUrlQuery.data : undefined,
+    siteUrlError: siteUrlQuery.isError,
+    retrySiteUrl: () => { void siteUrlQuery.refetch(); },
     provisioning,
     done,
     reset,

@@ -26,6 +26,9 @@ const mocks = vi.hoisted(() => ({
   planPermissions: { ready: true, missing: [] as string[] | null, error: null as string | null },
   planAccessStatus: "ready",
   providerStatus: "ready",
+  unregisteredProviders: [] as string[],
+  unregisteredManagementProviders: [] as string[],
+  registerProviders: vi.fn(),
 }));
 
 vi.mock("../api", () => ({
@@ -62,7 +65,7 @@ vi.mock("../../../hooks/util/useAzurePermissions", () => ({
 
 vi.mock("../../../hooks/util/useAzureCardAccess", () => ({
   useCardResourceAccess: (_target: unknown, request: { armRoles: readonly { objectId?: string }[] }) => ({
-    status: request.armRoles.some((role) => role.objectId) ? mocks.planAccessStatus : "ready",
+    status: request.armRoles.some((role) => role.objectId) ? mocks.planAccessStatus : mocks.unregisteredManagementProviders.length ? "warning" : "ready",
     error: null,
     failureKind: null,
     retry: vi.fn(),
@@ -70,7 +73,7 @@ vi.mock("../../../hooks/util/useAzureCardAccess", () => ({
     reportFailure: vi.fn(),
     missingRoles: null,
     missingEntra: null,
-    unregisteredProviders: [],
+    unregisteredProviders: request.armRoles.some((role) => role.objectId) ? [] : mocks.unregisteredManagementProviders,
     registeringProviders: false,
     registerProviders: vi.fn(),
     missingConsent: [],
@@ -82,9 +85,9 @@ vi.mock("../../../hooks/util/useProviderRegistration", () => ({
   useUnregisteredProviders: () => ({
     status: mocks.providerStatus,
     error: null,
-    unregistered: [],
+    unregistered: mocks.unregisteredProviders,
     registering: false,
-    register: vi.fn(),
+    register: mocks.registerProviders,
     retry: vi.fn(),
   }),
 }));
@@ -220,6 +223,8 @@ describe("GA cards", () => {
     mocks.planPermissions = { ready: true, missing: [], error: null };
     mocks.planAccessStatus = "ready";
     mocks.providerStatus = "ready";
+    mocks.unregisteredProviders = [];
+    mocks.unregisteredManagementProviders = [];
     mocks.fetchPlan.mockResolvedValue({ resource_changes: [] });
     mocks.fetchLogArtifact.mockResolvedValue("failure output");
     mocks.remoteStart.mockResolvedValue(true);
@@ -310,6 +315,20 @@ describe("GA cards", () => {
     await act(async () => buttonNamed(rendered.container, "Create plan")?.click());
     expect(mocks.plan.onRun).toHaveBeenCalledOnce();
     expect(mocks.plan.onRun).toHaveBeenCalledWith("SubscriptionBudget");
+  });
+
+  it("warns about the unregistered budget provider and offers registration", async () => {
+    mocks.providerStatus = "unregistered";
+    mocks.unregisteredProviders = ["Microsoft.Consumption"];
+    mocks.unregisteredManagementProviders = ["Microsoft.Storage"];
+    const rendered = await renderCard();
+    root = rendered.root;
+
+    expect(rendered.container.textContent).toContain("Register these Azure resource providers before planning: Microsoft.Consumption.");
+    expect(buttonNamed(rendered.container, "Create plan")?.disabled).toBe(true);
+    await act(async () => buttonNamed(rendered.container, "Register providers")?.click());
+    expect(mocks.registerProviders).toHaveBeenCalledOnce();
+    expect(mocks.plan.onRun).not.toHaveBeenCalled();
   });
 
   it("uses one plan action for changed inputs and explains what it does", async () => {

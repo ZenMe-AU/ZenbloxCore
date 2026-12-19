@@ -390,6 +390,9 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   const accessNotice = managementAccess && (managementAccess.status === "checking" || managementAccess.status === "warning" || accessError)
     ? <AzureAccessCheck access={managementAccess} resourceAccess errorStyle />
     : undefined;
+  const managementProviders = managementAccess?.status === "warning" && managementAccess.registerProviders
+    ? managementAccess.unregisteredProviders.map((name) => name.toLowerCase()) : [];
+  const planProviders = providers?.unregistered.filter((name) => !managementProviders.includes(name.toLowerCase())) ?? [];
 
   const renderPrerequisitesSection = () => {
     const cardPrereqDefs = cardDef.prerequisiteIds;
@@ -492,10 +495,10 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
       {planAccess && <AzureAccessCheck access={planAccess} resourceAccess errorStyle />}
       {planAccess?.status === "idle" && !planAppError && <Typography role="status">Checking plan app access...</Typography>}
       {providers?.status === "checking" && <Typography role="status">Checking Azure resource providers...</Typography>}
-      {providers && (providers.status === "unregistered" || providers.status === "error") && !managementAccess?.unregisteredProviders.length && (
+      {providers && (providers.status === "error" || (providers.status === "unregistered" && planProviders.length > 0)) && (
         <WarningNotice
           tone={!providers.error && providers.unregistered.length ? "info" : "warning"}
-          message={providers.error ?? "Planning needs some Azure services turned on in this subscription. To continue, click Register providers."}
+          message={providers.error ?? `Register these Azure resource providers before planning: ${planProviders.join(", ")}.`}
         >
           <Button
             size="small"

@@ -15,6 +15,7 @@ import StatusText from "../../components/StatusText";
 import { warningMessageIconSx } from "../../config/styles";
 import type { PrimaryState, VerifyState } from "./stateMachine";
 import { useDnsVerifyV2, type UseDnsVerifyV2 } from "./useDnsVerifyV2";
+import ExternalLink from "../../components/ExternalLink";
 
 
 // Blocked, the domain isn't known yet.
@@ -192,6 +193,11 @@ function CardContentMain({ privateContext }: UseDnsVerifyV2) {
           </Box>
           <Typography color="text.secondary">
             At your domain registrar, replace the name servers for <b>{dnsName}</b> with the Azure name servers below.
+            <br />
+            If you're using GoDaddy, this link should take you to the{" "}
+            <ExternalLink href={`https://dcc.godaddy.com/control/portfolio/${encodeURIComponent(dnsName)}/settings?tab=dns`} label="Open GoDaddy DNS settings">
+              DNS edit form for your domain
+            </ExternalLink>
           </Typography>
           <Box component="ul" aria-label="Azure name servers" sx={nameServerListSx}>
             {nameServers.map((nameServer, index) => (

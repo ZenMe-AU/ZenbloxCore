@@ -642,8 +642,10 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
       corpName: corpName || null,
       dnsName: dnsName || null,
       location: location || null,
+      siteBaseUrl: frontend.siteBaseUrl,
+      siteStorageAccount: frontend.siteBaseUrl ? frontend.siteStorage.name : undefined,
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, corpName, dnsName, location, creationRequirements]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, corpName, dnsName, location, creationRequirements, frontend.siteBaseUrl, frontend.siteStorage.name]);
 
   return {
     baseCardContext,

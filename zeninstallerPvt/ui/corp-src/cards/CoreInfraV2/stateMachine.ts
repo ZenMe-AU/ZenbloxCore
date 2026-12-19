@@ -23,6 +23,8 @@ declare module "../../appContext" {
       corpName: string | null;
       dnsName: string | null;
       location: string | null;
+      siteBaseUrl?: string;
+      siteStorageAccount?: string;
     };
   }
 }
