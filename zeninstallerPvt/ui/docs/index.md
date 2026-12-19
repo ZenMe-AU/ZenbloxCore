@@ -1,6 +1,6 @@
 # ZenInstaller Documentation
 
-ZenInstaller guides users through configuring an organisation's cloud environment, connecting a GitHub repository and environment to Azure and Microsoft Entra, with AWS setup where needed. It breaks setup into a dependency-aware checklist so teams can complete and track tasks in manageable steps. For infrastructure stages, GitHub Actions creates a Terraform plan for review; users then choose when to deploy it through the app's remote terminal.
+ZenInstaller guides users through configuring an organisation's cloud environment, connecting a GitHub repository and environment to Azure and Microsoft Entra, with AWS setup where needed. It divides setup into a dependency-aware checklist so teams can complete and track tasks in manageable steps. For infrastructure stages, GitHub Actions creates a Terraform plan for review; users then choose when to deploy it through the app's remote terminal.
 
 To use ZenInstaller, you first need to manually create a few accounts to enable the deployment system.
 
@@ -25,8 +25,8 @@ Need help?
 
 - [Configure GitHub sign-in for a ZenInstaller deployment](Allow_access_to_GitHub) — for operators deploying or hosting ZenInstaller; the hosted service's users do not need to register a separate OAuth app.
 
-- [Create an Azure account and subscription](Creating_AZURE_account), then use ZenInstaller's Azure setup cards. The [Azure OIDC guide](Set_up_GitHub_oidc_for_AZURE) covers manually managed deployment identities.
+- [Create an Azure account and subscription](Creating_AZURE_account), then use ZenInstaller's Azure setup cards.
 
-- [Create an AWS account](Creating_AWS_account), then [create AWS bootstrap credentials](Create_AWS_bootstrap_credentials). ZenInstaller's AWS setup card creates the OIDC role; the [AWS OIDC guide](Set_up_GitHub_oidc_for_AWS) also documents manual IAM setup.
+- [Create an AWS account](Creating_AWS_account), then [create AWS bootstrap credentials](Create_AWS_bootstrap_credentials). ZenInstaller's AWS setup card creates the OIDC role.
 
 When you're ready, [open ZenInstaller and start setup](/core/).

@@ -16,7 +16,7 @@ This guide walks through the steps required to create a Microsoft Entra ID tenan
 
 5. After signing in, the system begins a three-step registration process.
 
-## Step 1 of 3 — Organisation & Contact Information
+## Step 1 of 3: Organisation & Contact Information
 
 This step establishes who is creating the tenant and which organisation it belongs to.
 
@@ -36,7 +36,7 @@ This step establishes who is creating the tenant and which organisation it belon
 | **Phone**                                     | A valid mobile or landline number                        | Used for identity verification                          |
 | **ABN (optional)**                            | Leave this section empty                                 | Optional but recommended for organisations in Australia |
 
-## Step 2 of 3 — Address & Agreements
+## Step 2 of 3: Address & Agreements
 
 This step collects your physical address and requires you to accept Microsoft's terms.
 
@@ -67,7 +67,7 @@ You may choose to opt in to:
 
 These do not affect your ability to proceed.
 
-## Step 3 of 3 — Payment Verification
+## Step 3 of 3: Payment Verification
 
 Azure may require a valid payment method to verify your identity and billing account. Signup offers and eligibility vary by region and account. If you select a pay-as-you-go subscription, paid usage can incur charges; review current pricing and terms before deploying resources.
 
