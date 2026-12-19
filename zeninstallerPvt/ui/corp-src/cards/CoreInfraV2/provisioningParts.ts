@@ -413,12 +413,25 @@ export function frontendPart(input: FrontendInput): ProvisionTaskDef[] {
       run: async () => {
         const siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, webStorageAccountName, tenantId);
         if (!siteUrl) throw new Error("The site's web endpoint is not available yet");
+        // TODO: Decide whether the custom domain should be the entry point.
+        const redirectUris = [
+          ...new Set([
+            siteUrl,
+            new URL(import.meta.env.BASE_URL, siteUrl).href,
+            `${siteUrl}/core/`
+          ])
+        ];
         const existingInstaller = await getExistingApp(need(), getPrivateInstallerAppName(), tenantId);
         const installerApp =
-          existingInstaller ?? (await createSpaAppRegistration(need(), getPrivateInstallerAppName(), [siteUrl], PRIVATE_INSTALLER_DELEGATED, tenantId));
-        // An app created just now already carries the uri; an older one predates this storage account.
-        const addedUri = existingInstaller ? await ensureSpaRedirectUri(need(), existingInstaller.id, siteUrl, tenantId) : false;
-        const outcome: TaskOutcome = addedUri ? { status: "completed", detail: `Added redirect URI ${siteUrl}` } : exists(existingInstaller ? "exists" : "created");
+          existingInstaller ?? (await createSpaAppRegistration(need(), getPrivateInstallerAppName(), redirectUris, PRIVATE_INSTALLER_DELEGATED, tenantId));
+        // An app created just now already carries the uris; an older one predates this storage account.
+        const addedUris: string[] = [];
+        if (existingInstaller) {
+          for (const uri of redirectUris) {
+            if (await ensureSpaRedirectUri(need(), existingInstaller.id, uri, tenantId)) addedUris.push(uri);
+          }
+        }
+        const outcome: TaskOutcome = addedUris.length ? { status: "completed", detail: `Added redirect URI ${addedUris.join(", ")}` } : exists(existingInstaller ? "exists" : "created");
         return { ...outcome, output: installerApp.appId };
       },
     },
