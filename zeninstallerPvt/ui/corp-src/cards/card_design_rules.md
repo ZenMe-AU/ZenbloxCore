@@ -229,6 +229,12 @@ cards/<CardName>/
 
 Use `.tsx` for the hook file only if it contains JSX; otherwise use `.ts`. For example, <CardName> is organized as `cards/<CardName>/<CardName>.tsx` and `cards/<CardName>/Use<CardName>.ts`, and its hook result type is `Use<CardName>`. Do not use a different shortened or legacy name for the folder or paired files.
 
+## Coding Style
+
+### Comments
+
+Keep comments minimal. Explain intent or constraints that the code cannot convey; do not describe how the code works. Prefer concise, single-line comments at the end of the relevant code line. Use paragraph comments only above functions to describe their intent. Update affected comments when changing code.
+
 ## Styling and Theme
 
 **The MUI theme is the single source of truth for colour, typography, and shape; `sx` is for layout and dynamic values only.** All typography formatting, colours, and styling must come from the theme, never hardcoded in component props or inline styles.
