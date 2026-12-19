@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-19T14:17:17.343Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="8">
+<section id="ptr-report" data-generated="2026-12-19T14:28:27.131Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="9">
 <h1>PTR Review Report</h1>
 <article data-component="General" data-name="General" data-group="." data-git-hash="" data-reviewed="2026-10-25T15:49:43.029Z" data-max-severity="high" data-critical="0" data-high="1" data-medium="4" data-low="0" data-gap="0" data-info="0">
 <h2>General</h2>
@@ -142,6 +142,38 @@
 <ul>
 <li data-severity="info">Per the scripted-run restrictions, the manifest, git hash and staleness checks, eslint, knip and Playwright were not run. This review is based on reading source only; no build, lint or runtime results are available.</li>
 <li data-severity="info">Both specs are at the expected paths and reference AzureLoginV2.tsx in their headers. The mock and integration specs are named AzureLoginV2.spec.mts and are in sibling mock-tests and integration-tests folders. No PTR.memory.md or coverage reports were consulted.</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/CoreInfraV2/CoreInfraV2.tsx" data-name="CoreInfraV2" data-group="cards" data-git-hash="fda7b47acde16188797bd0e3c5d411c46e38a5c1" data-reviewed="2026-12-19T14:19:53.6351614Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="8">
+<h2>CoreInfraV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/CoreInfraV2/CoreInfraV2.tsx</dd>
+<dt>Git hash</dt><dd>fda7b47acde16188797bd0e3c5d411c46e38a5c1</dd>
+<dt>Reviewed</dt><dd>2026-12-19T14:19:53.6351614Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/CoreInfraV2.spec.mts" data-git-hash="f609b77cc623533fddce6e3d0d64bc5765b76993">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test Happy path does not explicitly verify card unlock state before exercising API-mocked behavior in runHappyPath; test conflates prerequisite completion with card unlock</li>
+<li data-severity="info">Integration test relies on completeAppRegistrationPrerequisites to seed state but does not verify CoreInfraV2 card reaches &#39;Ready&#39; or &#39;Complete&#39; status before invoking runHappyPath</li>
+<li data-severity="info">Integration test does not use the viewport fixture&#39;s coverage collection; imports from viewportFixture but does not start/stop V8 coverage during test execution</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/CoreInfraV2.spec.mts" data-git-hash="479c646a1a77c0dee57cd7ec470273f0dfd457d4">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">PrerequisitesPanel component receives baseCardContext prop but its signature only destructures { privateContext }, causing unused prop warning and potential type mismatch</li>
+<li data-severity="info">ResultsPanel component receives baseCardContext prop but its signature only destructures { privateContext }, causing unused prop warning and potential type mismatch</li>
+<li data-severity="info">Mock test &#39;Happy path&#39; does not verify that the CoreInfraV2 card transitions to &#39;unlocked&#39; state before testing provisioning behaviors; assumes prerequisites are auto-satisfied</li>
+<li data-severity="info">Mock test setup uses addInitScript to inject localStorage but does not explicitly verify mock session state before calling prepareCoreInfraCard, missing explicit session-state seeding evidence</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">CoreInfraV2.tsx component has TypeScript prop signature mismatch: PrerequisitesPanel and ResultsPanel components are called with baseCardContext argument but accept only privateContext parameter</li>
 </ul>
 </section>
 </article>
