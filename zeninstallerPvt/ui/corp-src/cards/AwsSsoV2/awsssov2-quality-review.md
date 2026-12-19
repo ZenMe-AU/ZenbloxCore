@@ -1,28 +1,30 @@
 # AwsSsoV2 Quality Review
 
-## 2026-12-18 boundary and access review
+Static review against the [card design rules](../card_design_rules.md) and [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md). Card tests were run on 2026-12-18 (`pnpm exec vitest run corp-src/cards`); this card's tests pass.
 
-- **Implementation unverified:** Completion precedes the consent/group precheck in `stateMachine.ts`; verify `done` is based on successful essential reads and does not require write authority. Preserve the consent-authority rule before any prompt.
-- **Partially implemented:** `test/AwsSsoV2.test.tsx` is local; verify unit, integration and UI cases and the approved ownership of shared dependencies.
-- Earlier findings below are historical and have not been revalidated in this review. Tests were not run.
+## Confirmed gaps
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
+1. **Read versus change access**
+   - The precheck first calls `hasScopeConsent` for `AWS_SSO_SCOPES` ([useAwsSsoV2.ts:99-100](./useAwsSsoV2.ts#L99-L100)), which are `Application.ReadWrite.All`, `Group.ReadWrite.All` and `Policy.ReadWrite.ApplicationConfiguration` ([config.ts:12](./config.ts#L12)).
+   - Without that write consent it returns `needs-consent` and never reads the app, certificate or role claims, so an existing, correct setup cannot be verified. Read with read scopes; require the write consent only for the setup run.
+2. **Completion from a local result**: `done` is true when the precheck verifies the app or when the last run in this scope set `result.done` ([useAwsSsoV2.ts:121](./useAwsSsoV2.ts#L121), [useAwsSsoV2.ts:203](./useAwsSsoV2.ts#L203)). A finished run completes the card without a read-back; recheck after the run instead.
+3. **Additional consent authority**: Grant permissions calls `ensureScopeConsent` for `AWS_SSO_SCOPES` ([useAwsSsoV2.ts:153](./useAwsSsoV2.ts#L153)) without first confirming that the selected user can consent to those permissions in the selected tenant. Block the prompt when authority is missing or cannot be verified; give guidance and a silent recheck.
+4. **Permission guidance**: "ZenInstaller needs an administrator's permission to set up AWS sign-in" ([AwsSsoV2.tsx:91](./AwsSsoV2.tsx#L91)). Describe the access required and how to obtain or activate it through Entra or PIM, without asking an administrator.
+5. **Raw errors and no diagnostics**
+   - `errorText` returns `error.message` ([useAwsSsoV2.ts:63-64](./useAwsSsoV2.ts#L63-L64)); it becomes the precheck error ([useAwsSsoV2.ts:123](./useAwsSsoV2.ts#L123)), the run step detail and the card error ([useAwsSsoV2.ts:205-207](./useAwsSsoV2.ts#L205-L207)).
+   - The card folder has no `console` call. Add a formatter and sanitised logs with the operation.
+6. **Correlation ID**: none for Grant permissions ([AwsSsoV2.tsx:92](./AwsSsoV2.tsx#L92)) or the setup run ([AwsSsoV2.tsx:105](./AwsSsoV2.tsx#L105)).
+7. **Error isolation**: no section or card-level error boundaries around `Intro` ([AwsSsoV2.tsx:21](./AwsSsoV2.tsx#L21)), `CardContentMain` ([AwsSsoV2.tsx:40](./AwsSsoV2.tsx#L40)) or the hook ([AwsSsoV2.tsx:136](./AwsSsoV2.tsx#L136)).
+8. **Component structure**
+   - [AwsSsoV2.tsx:40](./AwsSsoV2.tsx#L40) renders everything from `CardContentMain`, with no `PrerequisitesPanel` or `ResultsPanel`.
+   - The consent and group checks ([AwsSsoV2.tsx:91-98](./AwsSsoV2.tsx#L91-L98)) are prerequisites; the saved AWS settings (`CloudVariableDetailV2`, [AwsSsoV2.tsx:71](./AwsSsoV2.tsx#L71)) are results that should open on completion.
+9. **Hook contract and card title**
+   - `UseAwsSsoV2` is defined in [useAwsSsoV2.ts:58](./useAwsSsoV2.ts#L58) with no JSDoc, not in `types.ts`.
+   - The title is `AWS_SSO_V2_TITLE` in [config.ts:10](./config.ts#L10), used at [stateMachine.ts:30](./stateMachine.ts#L30), not `cardTitle` in `stateMachine.ts`.
+10. **Tests**: [test/AwsSsoV2.test.tsx](./test/AwsSsoV2.test.tsx) passes. Add tests for a configured tenant without write consent (should complete), a denied or failed precheck read (should not complete), consent with confirmed, denied and unverified authority, and a render failure per section.
+11. **Shared code**: `StepRow` under `cards/` ([AwsSsoV2.tsx:16](./AwsSsoV2.tsx#L16)), `useStepRunner` ([useAwsSsoV2.ts:25](./useAwsSsoV2.ts#L25)), `useGithubVariablesV2` ([useAwsSsoV2.ts:24](./useAwsSsoV2.ts#L24)) and the loose [cards/CloudVariableDetailV2.tsx](../CloudVariableDetailV2.tsx) ([AwsSsoV2.tsx:15](./AwsSsoV2.tsx#L15)). Confirm explicit approval, design documents and tests.
 
-## Alignment
+## Confirmed alignment
 
-- `cardId` registered; `BaseCard`, `blockedIntro={<Intro />}`, `CardEntrypointProps`; default export only.
-- Exact hook shape test (`test/AwsSsoV2.test.tsx:135`).
-- Precheck state (`needs-consent`, `needs-group`) is modelled explicitly (`useAwsSsoV2.ts:40`); permissions declared (`partial`).
-- No styling violations found.
-
-## Gaps and required changes
-
-1. **Consent without authority check** (`useAwsSsoV2.ts:100`, `AwsSsoV2.tsx:91`): the card offers "Grant permissions" without first confirming the selected user, tenant and exact permissions can be consented. Add the authority precheck; if not confirmed, do not prompt, explain required access, and recheck silently.
-2. **Wording** (`AwsSsoV2.tsx:91`): "ZenInstaller needs an administrator's permission…" implies asking an administrator. Replace with guidance on gaining the access through Entra or PIM.
-3. **Raw exception text** (`useAwsSsoV2.ts:64`, `errorText`) is used for card state. Add a formatter; log the technical message only to the console.
-4. **No correlation ID**. Create on the Grant/Run click and pass through `useStepRunner`, Graph and GitHub helpers.
-5. **No console error logging** (`consoleErr=0`) despite several network operations.
-6. **Hook return type** in `useAwsSsoV2.ts`; move to `types.ts` with JSDoc (none today).
-7. **Title constant** `AWS_SSO_V2_*` in `config.ts`, not `cardTitle` in `stateMachine.ts`.
-8. **Shared code**: `../StepRow/StepRow`, `hooks/util/useStepRunner`, `useGithubVariablesV2`.
-9. **Panels**: none used; Results should open on `complete` if outputs are saved.
+- The precheck reports missing groups separately (`needs-group`, [useAwsSsoV2.ts:108](./useAwsSsoV2.ts#L108)) and points to Create admin users 2 ([AwsSsoV2.tsx:97](./AwsSsoV2.tsx#L97)).
+- `permissions` published as `partial` with the card's resource access ([useAwsSsoV2.ts:224](./useAwsSsoV2.ts#L224)).

@@ -1,24 +1,25 @@
 # PawDeployV2 Quality Review
 
-## 2026-12-18 boundary and access review
+Static review against the [card design rules](../card_design_rules.md) and [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md). Card tests were run on 2026-12-18 (`pnpm exec vitest run corp-src/cards`).
 
-- **Partially implemented:** `usePawDeployV2.ts` derives completion from `deployment.done` and gates deployment on `access.status === "ready"`; verify denied reads and write-check failures independently.
-- **Implementation unverified — shared boundary:** Deployment behavior uses `usePrivAvdDeployV2` and related shared UI; confirm explicit approval, contract and ownership.
-- **Partially implemented:** The hook test is local; verify required unit, integration and UI cases. Earlier findings below were not revalidated; tests were not run.
+## Confirmed gaps
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
+1. **Verification waits on change access**: the lifecycle stays `loading` while the `pawDeployAccess` check ([config.ts:106](./config.ts#L106)) is `checking` ([usePawDeployV2.ts:72](./usePawDeployV2.ts#L72)). A verified deployment should not wait for the deploy-access check, which only needs to gate Deploy ([usePawDeployV2.ts:105](./usePawDeployV2.ts#L105)).
+2. **No diagnostics or correlation ID**: the card folder has no `console` call and no correlation ID. Log failures with the card, operation and a per-action ID created in the Deploy handler and passed to the shared deploy hook and token requests.
+3. **Error isolation**: no section or card-level error boundaries around `Intro` ([PawDeployV2.tsx:20](./PawDeployV2.tsx#L20)), `Action` ([PawDeployV2.tsx:25](./PawDeployV2.tsx#L25)), `CardContentMain` ([PawDeployV2.tsx:38](./PawDeployV2.tsx#L38)) or the hook ([PawDeployV2.tsx:81](./PawDeployV2.tsx#L81)).
+4. **Hook contract and card title**
+   - `UsePawDeployV2` is defined in [usePawDeployV2.ts:18](./usePawDeployV2.ts#L18), not `types.ts`, with no JSDoc.
+   - The title is `PRIVAVD_PAW_TITLE` in [config.ts:12](./config.ts#L12), used at [stateMachine.ts:24](./stateMachine.ts#L24), not `cardTitle` in `stateMachine.ts`.
+5. **Styling**: `Intro` sets `lineHeight` in `sx` ([PawDeployV2.tsx:21](./PawDeployV2.tsx#L21)); use a theme typography variant.
+6. **Tests**
+   - "links its header action to the deploy workflow, then to the last deploy run" ([test/usePawDeployV2.test.tsx:129](./test/usePawDeployV2.test.tsx#L129)) finds no header link. The same case fails in AvdGalleryV2 and PawImageV2, so the cause is likely in the shared header action.
+   - Add tests for a render failure per section and for verified completion while deploy access is missing or unverified.
+7. **Shared code**: `PrivAvdDeployContent` ([PawDeployV2.tsx:12](./PawDeployV2.tsx#L12)), `usePrivAvdDeployV2` and `usePrivAvdDone` ([usePawDeployV2.ts:13](./usePawDeployV2.ts#L13)), `useCardResourceAccessV2` ([usePawDeployV2.ts:12](./usePawDeployV2.ts#L12)), `useAzureTokenV2` ([usePawDeployV2.ts:10](./usePawDeployV2.ts#L10)), `useGithubVariablesV2` ([usePawDeployV2.ts:11](./usePawDeployV2.ts#L11)), `AzureAccessCheck` ([PawDeployV2.tsx:9](./PawDeployV2.tsx#L9)) and the loose [cards/CloudVariableDetailV2.tsx](../CloudVariableDetailV2.tsx) ([PawDeployV2.tsx:13](./PawDeployV2.tsx#L13)) are shared with AvdGalleryV2 and PawImageV2. Confirm each has explicit approval, a design document and tests.
 
-## Alignment
+## Verification and roadmap
 
-- `cardId` registered; `BaseCard`, `blockedIntro={<Intro />}`, `CardEntrypointProps`; default export only.
-- Exact hook shape test (`test/usePawDeployV2.test.tsx:94`); `CollapsiblePanel`; no styling violations.
-- Permissions declared from card-specific `pawDeployAccess`.
+- Completion comes from the shared `usePrivAvdDone` ([usePawDeployV2.ts:71](./usePawDeployV2.ts#L71), [hooks/util/usePrivAvdDeployV2.ts:189](../../hooks/util/usePrivAvdDeployV2.ts#L189)); confirm a failed resource read cannot complete the card and is shown as a read failure.
 
-## Gaps and required changes
+## Confirmed alignment
 
-1. **No correlation ID**: create in the Deploy click and pass through `usePrivAvdDeployV2`, token requests and logs.
-2. **Shared deployment code**: `PrivAvdDeployContent` (`components/PrivAvdDeployCard`) and `usePrivAvdDeployV2` carry behaviour shared with AvdGalleryV2/PawImageV2. Get explicit approval or move card-specific behaviour into the card.
-3. **No console error logging** (`consoleErr=0`); add contextual logging.
-4. **Hook return type** in `usePawDeployV2.ts`; move to `types.ts` with JSDoc.
-5. **Title constant** lives in `config.ts` under a different name; rule asks for `cardTitle` in `stateMachine.ts`.
-6. **Legacy shared hooks**: `useAzureTokenV2`, `useGithubVariablesV2`, `useAzureCardAccessV2`.
+- `permissions` published as `partial` ([usePawDeployV2.ts:94](./usePawDeployV2.ts#L94)); Deploy is gated by the state graph and the access check ([usePawDeployV2.ts:105](./usePawDeployV2.ts#L105)).

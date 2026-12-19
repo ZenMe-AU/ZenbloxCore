@@ -16,6 +16,7 @@ import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import StepRow from "../StepRow/StepRow";
 import { AWS_SSO_ADMIN_GROUPS, AWS_SSO_SCOPES } from "./config";
 import { useAwsSsoV2, type UseAwsSsoV2 } from "./useAwsSsoV2";
+import ExternalLink from "../../components/ExternalLink";
 
 
 function Intro() {
@@ -51,6 +52,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAwsSsoV2) {
     grant,
     recheck,
     awsAccountId,
+    enterpriseApplicationUrl,
   } = privateContext;
   const [granting, setGranting] = useState(false);
   const done = baseCardContext.lifecycle === "complete";
@@ -67,6 +69,28 @@ function CardContentMain({ baseCardContext, privateContext }: UseAwsSsoV2) {
   return (
     <>
       <Intro />
+
+      <WarningNotice
+        tone="info"
+        message="This card requires an AWS account with Advanced Features activated. Accounts on the free plan cannot complete this card or the AWS Single Sign-On Stack card."
+      />
+
+      <Box component="ol" sx={{ m: 0, pl: 2.5, color: "text.secondary" }}>
+        <li>
+          Ensure you have an AWS Account with <ExternalLink href="https://docs.aws.amazon.com/accounts/latest/reference/activate-advanced-features.html" label="Activate AWS Advanced Features">Advanced Features activated</ExternalLink>.
+        </li>
+        <li>
+          Navigate to <ExternalLink href="https://settings.aws.com/projects" label="AWS Settings Projects">Projects in AWS Settings</ExternalLink> and sign in to the Management Account.
+        </li>
+        <li>Click the account dropdown menu at the top right of the console, then select <b>Organization</b>.</li>
+        <li>Add a new AWS account, named <b>ZenInstaller Single Sign-On</b>.</li>
+        <li>
+          Navigate back to <ExternalLink href="https://settings.aws.com/projects" label="AWS Settings Projects">Projects in AWS Settings</ExternalLink> and sign in to the <b>ZenInstaller Single Sign-On</b> AWS Console.
+        </li>
+        <li>
+          Add the AWS account ID of the <b>ZenInstaller Single Sign-On</b> account to the <b>AWS_ACCOUNT_ID</b> variable below.
+        </li>
+      </Box>
 
       <CloudVariableDetailV2
         key={JSON.stringify([variables.target?.account.id, variables.target?.repository.name, variables.target?.environment.name])}
@@ -125,8 +149,12 @@ function CardContentMain({ baseCardContext, privateContext }: UseAwsSsoV2) {
 
       {done && (
         <Typography color="text.secondary">
-          Next, create the AWS Single Sign-on Stack 2. After that, members of {AWS_SSO_ADMIN_GROUPS.join(", ")} open {AWS_SSO_APP_NAME} from My Apps to reach the AWS
-          console.
+          {" "}
+          {enterpriseApplicationUrl && (
+            <ExternalLink href={enterpriseApplicationUrl} label={`View the ${AWS_SSO_APP_NAME} enterprise application settings in Azure`}>
+              View the {AWS_SSO_APP_NAME} enterprise application settings in Azure
+            </ExternalLink>
+          )}
         </Typography>
       )}
     </>

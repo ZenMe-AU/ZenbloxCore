@@ -752,14 +752,14 @@ export async function updateUser(account: AzureAccount, userId: string, patch: {
 
 const GRAPH_BETA = "https://graph.microsoft.com/beta";
 
-export type AwsSsoApp = { appObjectId: string; spId: string };
+export type AwsSsoApp = { appObjectId: string; appId: string; spId: string };
 
 export async function findAwsSsoApp(account: AzureAccount, displayName: string, overrideTenantId?: string): Promise<AwsSsoApp | null> {
   const app = await getExistingApp(account, displayName, overrideTenantId);
   if (!app) return null;
   const sp = await getExistingSP(account, app.appId, overrideTenantId);
   if (!sp) throw new Error(`The ${displayName} app registration has no enterprise app; delete it in Entra and run again`);
-  return { appObjectId: app.id, spId: sp.id };
+  return { appObjectId: app.id, appId: app.appId, spId: sp.id };
 }
 
 // From the "AWS Single-Account Access" gallery template, which brings the msiam_access role.
@@ -767,10 +767,14 @@ export async function createAwsSsoApp(account: AzureAccount, displayName: string
   const token = await getToken(account, APP_SCOPES, overrideTenantId);
   const templates = await gFetch(token, GRAPH, "/applicationTemplates?$filter=displayName eq 'AWS Single-Account Access'&$select=id");
   const templateId = templates.value?.[0]?.id;
-  if (!templateId) throw new Error("The AWS Single-Account Access gallery app was not found");
-  const data = await gFetch(token, GRAPH, `/applicationTemplates/${templateId}/instantiate`, { method: "POST", body: JSON.stringify({ displayName }) });
-  return { appObjectId: data.application.id ?? data.application.objectId, spId: data.servicePrincipal.id ?? data.servicePrincipal.objectId };
-}
+    if (!templateId) throw new Error("The AWS Single-Account Access gallery app was not found");
+    const data = await gFetch(token, GRAPH, `/applicationTemplates/${templateId}/instantiate`, { method: "POST", body: JSON.stringify({ displayName }) });
+    return {
+      appObjectId: data.application.id ?? data.application.objectId,
+      appId: data.application.appId ?? data.application.clientId,
+      spId: data.servicePrincipal.id ?? data.servicePrincipal.objectId,
+    };
+  }
 
 // A new app takes a few seconds to replicate, so retry on 404.
 async function afterReplication<T>(call: () => Promise<T>): Promise<T> {
