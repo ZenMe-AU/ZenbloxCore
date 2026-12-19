@@ -24,7 +24,7 @@ import { FRONTEND_VARIABLE_KEYS } from "../../logic/variables";
 import type { CardStatus, SetupStep } from "../../types";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import StepRow from "../StepRow/StepRow";
-import { BACKEND_BUILD_WORKFLOW, GITHUB_OAUTH_DOC, GITHUB_OAUTH_NEW_APP, WEB_BUILD_WORKFLOW } from "./config";
+import { BACKEND_BUILD_WORKFLOW, GITHUB_OAUTH_NEW_APP, WEB_BUILD_WORKFLOW } from "./config";
 import type { BackendPart } from "./useBackendPart";
 import type { WebPart } from "./useWebPart";
 import { usePrivateZeninstallerV2, type UsePrivateZeninstallerV2 } from "./usePrivateZeninstallerV2";
@@ -202,26 +202,24 @@ function WebContent({ privateContext }: Pick<UsePrivateZeninstallerV2, "privateC
           keys={FRONTEND_VARIABLE_KEYS}
           variables={variables}
           title="Build settings"
-          keyHints={{
-            VITE_GITHUB_CLIENT_ID: (
-              <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.5 }}>
-                <Typography color="text.muted">Create a GitHub OAuth app:</Typography>
-                <Box component="ol" sx={{ m: 0, pl: 2.5, color: "text.muted" }}>
-                  <li>
-                    Open the <ExternalLink href={GITHUB_OAUTH_NEW_APP} label="Create a GitHub OAuth app">GitHub OAuth app creation page</ExternalLink>.
-                    {" "}<ExternalLink href={GITHUB_OAUTH_DOC} label="Detailed GitHub OAuth app instructions">Detailed instructions</ExternalLink>
-                  </li>
-                  <li>Enter "ZenInstaller Private site" as the name of the OAuth app.</li>
-                  <li>
-                    Set the Homepage URL and Redirect URI to:{" "}
-                    <Box component="code" sx={{ typography: "technicalBody", overflowWrap: "anywhere" }}>{siteBaseUrl ?? "Waiting for the private site URL"}</Box>
-                  </li>
-                </Box>
-                <Typography color="text.muted">Copy the generated Client ID into the field above.</Typography>
-              </Box>
-            ),
-          }}
-        />
+        >
+          <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.5 }}>
+            <Typography color="text.muted">Create a GitHub OAuth app:</Typography>
+            <Box component="ol" sx={{ m: 0, pl: 2.5, color: "text.muted" }}>
+              <li>
+                Open the <ExternalLink href={GITHUB_OAUTH_NEW_APP} label="Create a GitHub OAuth app">GitHub OAuth app creation page</ExternalLink>.
+              </li>
+              <li>Enter "ZenInstaller Private site" as the name of the OAuth app.</li>
+              <li>
+                Set the Homepage URL and Redirect URI to:{" "}
+                <Box component="code" sx={{ typography: "technicalBody", overflowWrap: "anywhere" }}>{siteBaseUrl ?? "Waiting for the private site URL"}</Box>
+              </li>
+              <li>
+                Copy the generated Client ID into the field.
+              </li>
+            </Box>
+          </Box>
+        </CloudVariableDetailV2>
       )}
       {staleVariables.length > 0 && (
         <Box role="status" aria-live="polite" sx={{ ...noteSx, gap: 1 }}>

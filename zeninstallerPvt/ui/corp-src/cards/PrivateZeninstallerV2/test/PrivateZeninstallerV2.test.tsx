@@ -23,7 +23,7 @@ const { context } = vi.hoisted(() => {
         web: { ...part, staleVariables: [] as string[], showCurrent: false },
         siteBaseUrl: "https://private.example/core/" as string | undefined,
         access: { status: "ready" },
-        variables: {},
+        variables: { values: {}, target: null, api: null, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn() },
         githubRepository: { account: { id: 1, login: "org" }, repository: { name: "repo" }, environment: { name: "env" } },
       },
     },
@@ -33,10 +33,6 @@ const { context } = vi.hoisted(() => {
 vi.mock("../usePrivateZeninstallerV2", () => ({ usePrivateZeninstallerV2: () => context }));
 vi.mock("../../../components/baseCard", () => ({ default: ({ children }: { children: ReactNode }) => children }));
 vi.mock("../../../components/AzureAccessCheck", () => ({ default: () => null }));
-vi.mock("../../CloudVariableDetailV2", () => ({
-  default: ({ keyHints }: { keyHints: Record<string, ReactNode> }) => keyHints.VITE_GITHUB_CLIENT_ID,
-}));
-
 afterEach(() => {
   vi.unstubAllEnvs();
   window.history.replaceState(null, "", "/");
@@ -62,10 +58,16 @@ it("uses the configured frontend path for both the private link and OAuth instru
     window.history.replaceState(null, "", "/");
     await act(async () => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={null!} /></ThemeProvider>));
     const instructions = container.querySelectorAll("ol > li");
-    expect(instructions).toHaveLength(3);
+    expect(instructions).toHaveLength(4);
     expect(instructions[0].querySelector('a[aria-label^="Create a GitHub OAuth app"]')?.getAttribute("href"))
       .toBe("https://github.com/settings/applications/new");
     expect(instructions[2].querySelector("code")?.textContent).toBe("https://private.example/core/");
+    const heading = [...container.querySelectorAll("*")].find((element) => element.textContent === "Build settings");
+    const field = container.querySelector("#variable-VITE_GITHUB_CLIENT_ID");
+    expect(heading).toBeDefined();
+    expect(field).not.toBeNull();
+    expect(heading!.compareDocumentPosition(instructions[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(instructions[3].compareDocumentPosition(field!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector('a[aria-label^="Zeninstaller Private site"]')?.getAttribute("href"))
       .toBe("https://private.example/core/");
     context.privateContext.siteBaseUrl = undefined;
