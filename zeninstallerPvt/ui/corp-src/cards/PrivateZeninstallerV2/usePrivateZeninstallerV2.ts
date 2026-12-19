@@ -10,7 +10,7 @@ import type { AppContext, SharedCard } from "../../appContext";
 import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
-import { functionAppFromApiUrl, getFunctionAppName, getWebStorageAccountName } from "../../logic/naming";
+import { functionAppFromApiUrl, getFunctionAppName, getPrivateResourceGroupName, getWebStorageAccountName } from "../../logic/naming";
 import { zeninstallerPvtAccess } from "./config";
 import {
   azureLoginCardId,
@@ -61,14 +61,16 @@ export function usePrivateZeninstallerV2(appStore: AppContext): UsePrivateZenins
   const githubToken = prerequisites && githubLogin?.initialised ? githubLogin.githubToken : null;
   const api = useMemo(() => githubToken ? createGithubApi(githubToken.reveal()) : null, [githubToken]);
   const variables = useGithubVariablesV2({ target: githubRepository, api });
-  const appName = functionAppFromApiUrl(variables.values.VITE_API_URL) || getFunctionAppName(subscriptionId);
-  const storageAccountName = variables.values.SITE_STORAGE_ACCOUNT || getWebStorageAccountName(subscriptionId);
   const hosting = prerequisites?.[coreInfraCardId];
+  const corpName = hosting?.corpName;
+  const appName = functionAppFromApiUrl(variables.values.VITE_API_URL) || (corpName ? getFunctionAppName(corpName) : "");
+  const storageAccountName = variables.values.SITE_STORAGE_ACCOUNT || (corpName ? getWebStorageAccountName(corpName) : "");
+  const resourceGroup = corpName ? getPrivateResourceGroupName(corpName) : "";
   // The link must point to the same storage account that receives the deployment.
   const siteBaseUrl = hosting?.siteStorageAccount === storageAccountName ? hosting.siteBaseUrl : undefined;
   const [state, dispatch] = useReducer(reducer, initialState);
 
-  const checkedAccess = useCardResourceAccessV2({ azureAccount, subscriptionId, tenantId }, zeninstallerPvtAccess(storageAccountName, appName));
+  const checkedAccess = useCardResourceAccessV2({ azureAccount, subscriptionId: resourceGroup ? subscriptionId : "", tenantId }, zeninstallerPvtAccess(storageAccountName, appName, resourceGroup));
   const access: CardResourceAccessV2 = {
     ...checkedAccess,
     retry: () => {
@@ -77,7 +79,7 @@ export function usePrivateZeninstallerV2(appStore: AppContext): UsePrivateZenins
       void queryClient.invalidateQueries({ queryKey: [cardId, "deployed-site"] });
     },
   };
-  const target = { azureAccount, subscriptionId, tenantId, api, repository: githubRepository, access };
+  const target = { azureAccount, subscriptionId, tenantId, api, repository: githubRepository, access, resourceGroup };
   const backend = useBackendPart(target, appName);
   const web = useWebPart(target, storageAccountName, variables.values, siteBaseUrl);
 
@@ -99,9 +101,9 @@ export function usePrivateZeninstallerV2(appStore: AppContext): UsePrivateZenins
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
-      permissions: { status: "partial", azure: { resourceAccess: zeninstallerPvtAccess(storageAccountName, appName) } },
+      permissions: { status: "partial", azure: { resourceAccess: zeninstallerPvtAccess(storageAccountName, appName, resourceGroup) } },
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, storageAccountName, appName]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, storageAccountName, appName, resourceGroup]);
 
   return {
     baseCardContext,

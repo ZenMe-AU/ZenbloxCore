@@ -12,7 +12,6 @@ import { BACKEND_VERSION_KEYS } from "../../config/azureConfig";
 import type { CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { getAzureAccessFailureKind } from "../../logic/azureAccessFailure";
 import type { DeployCardPresentation } from "../../logic/buildStatus";
-import { PRIVATE_RESOURCE_GROUP } from "../../logic/naming";
 import type { AzureAccount, SetupStep } from "../../types";
 import { canPartTransition, type PartError, type PartEvent, type PartState, type PartStatus } from "./stateMachine";
 import type { Build, GithubTarget } from "./useLatestBuild";
@@ -20,6 +19,7 @@ import type { Build, GithubTarget } from "./useLatestBuild";
 export type PartTarget = {
   azureAccount: AzureAccount | null;
   subscriptionId: string;
+  resourceGroup: string;
   tenantId: string | undefined;
   api: ApiProvider | null;
   repository: GithubTarget | null;
@@ -77,6 +77,7 @@ type UpdateStep = (stepId: string, status: SetupStep["status"], detail?: string,
 type DeployInput = {
   azureAccount: AzureAccount;
   subscriptionId: string;
+  resourceGroup: string;
   tenantId: string | undefined;
   api: ApiProvider;
   repository: GithubTarget;
@@ -94,9 +95,13 @@ function downloadArtifact({ api, repository, build, updateStep }: DeployInput): 
   );
 }
 
-// The same name the hosting card created; where it lives is asked of Azure, since it may be reused elsewhere.
-export async function functionAppGroup(azureAccount: AzureAccount, subscriptionId: string, appName: string, tenantId: string | undefined): Promise<string> {
-  return (await findFunctionAppGroup(azureAccount, subscriptionId, appName, tenantId)) ?? PRIVATE_RESOURCE_GROUP;
+// Check the Function App still belongs to the hosting card's resource group.
+export async function functionAppGroup(azureAccount: AzureAccount, subscriptionId: string, appName: string, tenantId: string | undefined, resourceGroup: string): Promise<string> {
+  const found = await findFunctionAppGroup(azureAccount, subscriptionId, appName, tenantId);
+  if (found && found.toLowerCase() !== resourceGroup.toLowerCase()) {
+    throw new Error(`"${appName}" is taken somewhere in Azure — choose a different one`);
+  }
+  return found ?? resourceGroup;
 }
 
 export const backendSteps = (appName: string): SetupStep[] => [
@@ -116,7 +121,7 @@ export async function deployBackend(input: DeployInput & { appName: string }): P
   const zip = await downloadArtifact(input);
   updateStep("download", "done", `${megabytes(zip.size)} MB`);
 
-  const resourceGroup = await functionAppGroup(azureAccount, subscriptionId, appName, tenantId);
+  const resourceGroup = await functionAppGroup(azureAccount, subscriptionId, appName, tenantId, input.resourceGroup);
   await deployZipToFunctionApp(azureAccount, subscriptionId, resourceGroup, appName, zip, tenantId ?? "", (phase) => {
     if (phase === "uploading") updateStep("upload", "running");
     else {

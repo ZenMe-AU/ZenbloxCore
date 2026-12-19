@@ -20,7 +20,7 @@ export type WebPart = Part<WebBuild, DeployedSite> & {
 };
 
 // The frontend: the workflow builds the site, the card writes its files into the $web container itself.
-export function useWebPart({ azureAccount, subscriptionId, tenantId, api, repository, access }: PartTarget, storageAccountName: string, variableValues: Record<string, string>, siteBaseUrl: string | undefined): WebPart {
+export function useWebPart({ azureAccount, subscriptionId, tenantId, api, repository, access, resourceGroup }: PartTarget, storageAccountName: string, variableValues: Record<string, string>, siteBaseUrl: string | undefined): WebPart {
   const queryClient = useQueryClient();
   const [state, dispatch] = useReducer(partReducer, initialPartState);
   const builds = useLatestBuild<WebBuild>({ api, repository, dir: "frontend", workflow: WEB_BUILD_WORKFLOW, partName: "frontend", dispatch });
@@ -52,7 +52,7 @@ export function useWebPart({ azureAccount, subscriptionId, tenantId, api, reposi
     const { artifactId } = latest;
     await runDeploy(dispatch, access, webSteps(storageAccountName), async (updateStep) => {
       if (artifactId == null) throw new Error("The latest build did not publish a site artifact.");
-      await deployWeb({ azureAccount, subscriptionId, tenantId, api, repository, storageAccountName, build: { ...latest, artifactId }, checkAccess: access.check, reportAccessFailure: access.reportFailure, updateStep });
+      await deployWeb({ azureAccount, subscriptionId, tenantId, resourceGroup, api, repository, storageAccountName, build: { ...latest, artifactId }, checkAccess: access.check, reportAccessFailure: access.reportFailure, updateStep });
     });
     void queryClient.invalidateQueries({ queryKey: deployedKey });
   };

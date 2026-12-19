@@ -75,7 +75,7 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
       TF_STATE_CONTAINER: "terraformstate",
       API_STORAGE_ACCOUNT: "mockapi",
       WEBPUBSUB_ENDPOINT: "mockrelay.webpubsub.azure.com",
-      WEBPUBSUB_CLIENT_ID: clientId,
+      WEBPUBSUB_CLIENT_ID: "mock-pipeline-client",
       WEBPUBSUB_TENANT_ID: mockTenantId,
       VITE_API_URL: "https://mock-api.example.com",
       VITE_APPINSIGHTS_CONNECTION_STRING: "InstrumentationKey=mock",
@@ -194,6 +194,8 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
     const path = url.pathname;
     const method = request.method();
     const filter = url.searchParams.get("$filter") ?? "";
+    if (method === "GET" && path === "/v1.0/applications" && filter === "appId eq 'mock-pipeline-client'")
+      return route.fulfill({ json: { value: [{ displayName: "zp-pwtests-pipeline" }] } });
     if (method === "POST" && path === "/v1.0/directoryObjects/getByIds") {
       expect(request.postDataJSON()).toMatchObject({ types: ["user", "group"] });
       return route.fulfill({ json: { value: [] } });
@@ -346,7 +348,7 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
     if (method === "GET" && lower.endsWith("/resources")) {
       const type = /resourceType eq '([^']+)'/.exec(url.searchParams.get("$filter") ?? "")?.[1];
       const name = /name eq '([^']+)'/.exec(url.searchParams.get("$filter") ?? "")?.[1];
-      const group = name === "zbcorepwtestsstor" ? "zbcore-pwtests-rg" : "zeninstaller-private-rg";
+      const group = name === "zbcorepwtestsstor" ? "zbcore-pwtests-rg" : "zp-pwtests-rg";
       return route.fulfill({
         json: { value: type && name ? [{ name, id: `/subscriptions/${mockSubscriptionId}/resourceGroups/${group}/providers/${type}/${name}` }] : [] },
       });
@@ -356,7 +358,7 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
         json: {
           value: ["zbcorepwtestsstor", "mocksite", "mockapi"].map((name) => ({
             name,
-            id: `/subscriptions/${mockSubscriptionId}/resourceGroups/${name === "zbcorepwtestsstor" ? "zbcore-pwtests-rg" : "zeninstaller-private-rg"}/providers/Microsoft.Storage/storageAccounts/${name}`,
+            id: `/subscriptions/${mockSubscriptionId}/resourceGroups/${name === "zbcorepwtestsstor" ? "zbcore-pwtests-rg" : "zp-pwtests-rg"}/providers/Microsoft.Storage/storageAccounts/${name}`,
           })),
         },
       });

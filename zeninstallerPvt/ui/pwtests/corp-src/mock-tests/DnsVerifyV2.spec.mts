@@ -17,12 +17,12 @@ import {
   mockSubscriptionId,
   mockTenantId,
 } from "../util/mockTestHelperV2.mts";
-import { PRIVATE_RESOURCE_GROUP } from "../../../corp-src/logic/naming";
+import { getPrivateResourceGroupName } from "../../../corp-src/logic/naming";
 
 const companyCode = "pwtests";
 const dnsName = "pwtests.example.test";
 const clientId = "00000000-0000-0000-0000-000000000002";
-const privateGroup = PRIVATE_RESOURCE_GROUP;
+const privateGroup = getPrivateResourceGroupName(companyCode);
 
 test("Happy path", async ({ page, context }, testInfo) => {
   const { card, viewportName, writes, unexpectedRequests, azure } = await prepare(page, context, testInfo);
@@ -244,6 +244,7 @@ async function prepare(page: Page, context: BrowserContext, testInfo: TestInfo, 
     }
     if (path === "/v1.0/applications") {
       const filter = url.searchParams.get("$filter") ?? "";
+      if (filter === "appId eq 'mock-pipeline-client'") return route.fulfill({ json: { value: [{ displayName: "zp-pwtests-pipeline" }] } });
       if (filter.startsWith("appId eq")) return route.fulfill({ json: { value: [{ displayName: "Mock installer app" }] } });
       if (filter.startsWith("displayName eq")) return route.fulfill({ json: { value: [{ appId: clientId, id: "mock-app-object" }] } });
     }

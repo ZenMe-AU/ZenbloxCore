@@ -21,7 +21,7 @@ import {
   listLocations,
   type AzureLocation,
 } from "../../api/azureArm";
-import { getEntraDomain, getExistingSP } from "../../api/azureGraph";
+import { getAppNameByAppId, getEntraDomain, getExistingSP } from "../../api/azureGraph";
 import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
 import { getToken } from "../../auth/msal";
@@ -31,7 +31,7 @@ import { ARM_SCOPES, AZURE_CLIENT_ID } from "../../config/azureConfig";
 import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { useProvisioning, type UseProvisioning } from "../../hooks/util/useProvisioning";
-import { getCoreResourceGroupName, getPrivateInstallerAppName, PRIVATE_RESOURCE_GROUP } from "../../logic/naming";
+import { getCoreResourceGroupName, getPrivateInstallerAppName, getPrivateResourceGroupName } from "../../logic/naming";
 import { isSettled } from "../../logic/provisioning";
 import { getVariableDisplayName, isDomainName } from "../../logic/variables";
 import type { AzureAccount } from "../../types";
@@ -168,10 +168,10 @@ function inventoryLookups(account: AzureAccount, subscriptionId: string, tenantI
   add("privateGroup", [privateGroup], () => resourceGroupExists(account, subscriptionId, privateGroup, tenantId));
   add("privateWorkspace", [privateGroup, privateWorkspace], resourceExists(privateGroup, "Microsoft.OperationalInsights/workspaces", privateWorkspace, "2022-10-01"));
   add("appInsights", [privateGroup, appInsights], resourceExists(privateGroup, "Microsoft.Insights/components", appInsights, "2020-02-02"));
-  add("siteStorageGroup", [siteStorage], () => findStorageAccountGroup(account, subscriptionId, siteStorage, tenantId));
-  add("apiStorageGroup", [apiStorage], () => findStorageAccountGroup(account, subscriptionId, apiStorage, tenantId));
-  add("webPubSubGroup", [webPubSub], () => findWebPubSubGroup(account, subscriptionId, webPubSub, tenantId));
-  add("functionAppGroup", [functionApp], () => findFunctionAppGroup(account, subscriptionId, functionApp, tenantId));
+  add("siteStorageGroup", [privateGroup, siteStorage], () => findStorageAccountGroup(account, subscriptionId, siteStorage, tenantId));
+  add("apiStorageGroup", [privateGroup, apiStorage], () => findStorageAccountGroup(account, subscriptionId, apiStorage, tenantId));
+  add("webPubSubGroup", [privateGroup, webPubSub], () => findWebPubSubGroup(account, subscriptionId, webPubSub, tenantId));
+  add("functionAppGroup", [privateGroup, functionApp], () => findFunctionAppGroup(account, subscriptionId, functionApp, tenantId));
   return lookups;
 }
 
@@ -202,9 +202,11 @@ type ResourceGroupsInput = Pick<PrivateContext, "infra" | "createDomain" | "fron
   hosting: UseProvisioning;
   coreReady: boolean; // The core names come from the company code and domain, so they wait for those.
   inventory: HostingInventory;
+  pipelineName: string | null | undefined;
+  pipelineChecking: boolean;
 };
 
-function hostingResourceGroups({ hosting, infra, createDomain, frontend, backend, dnsName, subscriptionId, tenantId, coreReady, inventory, variables }: ResourceGroupsInput): ResourceGroupData[] {
+function hostingResourceGroups({ hosting, infra, createDomain, frontend, backend, dnsName, subscriptionId, tenantId, coreReady, inventory, variables, pipelineName, pipelineChecking }: ResourceGroupsInput): ResourceGroupData[] {
   const variableValues = variables.values;
   const { plan, state } = hosting;
   const portal = (resourceId: string, blade?: string) => getAzureResourceUrl(tenantId, resourceId, blade);
@@ -237,7 +239,8 @@ function hostingResourceGroups({ hosting, infra, createDomain, frontend, backend
   const wpsGroup = output<{ group: string }>("remote_terminal_infra", "wps")?.group ?? live(inventory.webPubSubGroup, backendResult?.webPubSubGroup ?? (backendResult ? privateGroup : null));
   const appGroup = output<{ group: string }>("remote_terminal_infra", "plan")?.group ?? live(inventory.functionAppGroup, backendResult?.functionAppGroup ?? (backendResult ? privateGroup : null));
   const installerClientId = output<string>("private_frontend_infra", "installerApp") ?? frontendResult?.installerClientId ?? (variableValues.VITE_AZURE_CLIENT_ID || undefined);
-  const pipelineClientId = output<{ appId: string }>("remote_terminal_infra", "pipelineApp")?.appId ?? backendResult?.pipelineClientId ?? (variableValues.WEBPUBSUB_CLIENT_ID || undefined);
+  const pipelineClientId = output<{ appId: string }>("remote_terminal_infra", "pipelineApp")?.appId ?? backendResult?.pipelineClientId
+    ?? (pipelineName === backend.pipelineAppName ? variableValues.WEBPUBSUB_CLIENT_ID || undefined : undefined);
   const appInsightsExists = settled("remote_terminal_infra", "appins") || live(inventory.appInsights, !!backendResult);
 
   return [
@@ -291,7 +294,7 @@ function hostingResourceGroups({ hosting, infra, createDomain, frontend, backend
           ]
         : [],
     },
-    {
+    ...(privateGroup ? [{
       id: "private",
       name: privateGroup,
       href: privateGroupExists ? portal(resourceGroupScope(subscriptionId, privateGroup)) : null,
@@ -356,7 +359,7 @@ function hostingResourceGroups({ hosting, infra, createDomain, frontend, backend
           edit: backend.functionApp,
         },
       ],
-    },
+    }] : []),
     {
       id: "entra",
       name: "Microsoft Entra ID",
@@ -382,14 +385,15 @@ function hostingResourceGroups({ hosting, infra, createDomain, frontend, backend
           exists: !!installerClientId,
           href: installerClientId && getAppRegistrationUrl(installerClientId),
         },
-        {
+        ...(backend.pipelineAppName ? [{
           key: "pipelineApp",
           type: "Web PubSub app registration",
           name: backend.pipelineAppName,
           taskIds: [taskId("remote_terminal_infra", "pipelineApp"), taskId("remote_terminal_infra", "pipelineSp")],
           exists: !!pipelineClientId,
+          checking: pipelineChecking ? "Checking Azure" : undefined,
           href: pipelineClientId && getAppRegistrationUrl(pipelineClientId),
-        },
+        }] : []),
       ],
     },
   ];
@@ -427,6 +431,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   const variableValues = variables.values;
   const corpName = variableValues.NAME ?? "";
   const dnsName = variableValues.DNS ?? "";
+  const privateResourceGroup = corpName ? getPrivateResourceGroupName(corpName) : "";
 
   const [state, dispatch] = useReducer(reducer, initialState);
   // The subscription's regions; when the list fails to load, the region is typed by hand.
@@ -467,7 +472,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     staleTime: Infinity,
     retry: false,
     queryFn: async () => {
-      const names = [...(corpName ? [getCoreResourceGroupName(corpName)] : []), PRIVATE_RESOURCE_GROUP];
+      const names = corpName ? [getCoreResourceGroupName(corpName), privateResourceGroup] : [];
       const regions = await Promise.all(names.map((name) => getResourceGroupLocation(azureAccount!, subscriptionId, name, tenantId).catch((error: unknown) => {
         console.warn(`[${cardId}] couldn't read the region of ${name}:`, error);
         return null;
@@ -483,9 +488,11 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   const infra = useTerraformStatePart({ ...target, corpName, spClientId, variableValues });
   const createDomain = useDomainPart({ ...target, corpName, dnsName });
   const appOrigin = window.location.origin; // The site and the relay must allow this app's origin.
-  const frontend = useFrontendPart({ ...target, variableValues, allowedOrigins: [appOrigin] });
+  const frontend = useFrontendPart({ ...target, corpName, resourceGroupName: privateResourceGroup, variableValues, allowedOrigins: [appOrigin] });
   const backend = useBackendPart({
     ...target,
+    corpName,
+    resourceGroupName: privateResourceGroup,
     variableValues,
     allowedOrigins: [appOrigin, ...(dnsName ? [`https://www.${dnsName}`, `https://${dnsName}`] : [])],
     githubAccount: githubRepository?.account ?? null,
@@ -496,10 +503,10 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   const parts = [infra, createDomain, frontend, backend];
   const creationRequirements = useMemo(() => coreInfraAccess(
     corpName && dnsName ? { resourceGroup: infra.resourceGroupName, workspace: infra.lawName, storageAccount: infra.storage.name, dnsZone: dnsName } : null,
-    {
+    corpName ? {
       resourceGroup: frontend.resourceGroupName, workspace: frontend.lawName, siteStorage: frontend.siteStorage.name, apiStorage: backend.storage.name,
       appInsights: backend.appInsightsName, webPubSub: backend.webPubSub.name, functionApp: backend.functionApp.name, servicePlan: backend.planName,
-    }
+    } : null
   ), [corpName, dnsName, infra.resourceGroupName, infra.lawName, infra.storage.name, frontend.resourceGroupName, frontend.lawName,
     frontend.siteStorage.name, backend.storage.name, backend.appInsightsName, backend.webPubSub.name, backend.functionApp.name, backend.planName]);
   const creationAccess = useCardResourceAccessV2({ azureAccount, subscriptionId, tenantId }, creationRequirements);
@@ -511,6 +518,16 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
 
   const githubActionsPrincipal = useServicePrincipalObjectId(azureAccount, spClientId, tenantId);
   const pipelinePrincipal = useServicePrincipalObjectId(azureAccount, variableValues.WEBPUBSUB_CLIENT_ID ?? "", tenantId);
+  const pipelineNameQuery = useQuery({
+    queryKey: [queryRoot, "pipeline-name", azureAccount?.homeAccountId, tenantId, variableValues.WEBPUBSUB_CLIENT_ID],
+    enabled: !!azureAccount && !!corpName && !!variableValues.WEBPUBSUB_CLIENT_ID,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: ({ signal }) => getAppNameByAppId(azureAccount!, variableValues.WEBPUBSUB_CLIENT_ID, tenantId, signal),
+  });
+  useEffect(() => {
+    if (pipelineNameQuery.error) console.error(`[${cardId}] couldn't read the pipeline app registration:`, pipelineNameQuery.error);
+  }, [pipelineNameQuery.error]);
   const githubActions = githubActionsPrincipal.id;
   const pipeline = pipelinePrincipal.id;
   // The Function App's identity, or undefined while the app isn't there.
@@ -539,7 +556,10 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     webPubSub: backend.webPubSub.name,
     functionApp: functionAppName,
   });
-  const groups = hostingResourceGroups({ hosting: provisioning, infra, createDomain, frontend, backend, dnsName, subscriptionId, tenantId, coreReady, inventory, variables });
+  const groups = hostingResourceGroups({
+    hosting: provisioning, infra, createDomain, frontend, backend, dnsName, subscriptionId, tenantId, coreReady, inventory, variables,
+    pipelineName: pipelineNameQuery.data, pipelineChecking: pipelineNameQuery.isFetching,
+  });
   const rows = groups.flatMap((group) => group.rows);
   // Complete only once every resource is confirmed: made by this run, or found in Azure.
   const resourcesChecking = rows.some((row) => !!row.checking);
@@ -587,7 +607,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     accessStatus: creationAccess.status,
     registeringProviders: creationAccess.registeringProviders,
     variablesLoading: variables.loading,
-    rolesError: partsDone && grantsStatus === "error",
+    rolesError: partsDone && (grantsStatus === "error" || (!allSettled && pipelineNameQuery.isError)),
     missingSettings: missing,
     nameProblem,
     nameChecking,
@@ -630,6 +650,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     [infra, createDomain, frontend].forEach((part) => part.reset());
     void queryClient.invalidateQueries({ queryKey: [queryRoot, "inventory"] });
     void queryClient.invalidateQueries({ queryKey: [queryRoot, "group-regions"] });
+    void queryClient.invalidateQueries({ queryKey: [queryRoot, "pipeline-name"] });
   };
 
   useEffect(() => {

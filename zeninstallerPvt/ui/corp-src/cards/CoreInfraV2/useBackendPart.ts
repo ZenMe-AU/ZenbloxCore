@@ -7,10 +7,9 @@ import { useMemo, useState } from "react";
 import type { ProvisionModule } from "../../logic/provisioning";
 import { FUNCTION_APP_NAME, STORAGE_NAME, WEB_PUBSUB_NAME, backendPart, useResourceName, type ResourceName } from "./provisioningParts";
 import {
-  PRIVATE_APP_INSIGHTS,
-  PRIVATE_LOG_ANALYTICS,
-  PRIVATE_PIPELINE_APP,
-  PRIVATE_RESOURCE_GROUP,
+  getPrivateAppInsightsName,
+  getPrivateLogAnalyticsName,
+  getPrivatePipelineAppName,
   TERMINAL_HUB,
   getApiStorageAccountName,
   getWebPubSubName,
@@ -22,6 +21,7 @@ import type { Account, AzureTarget, CardHook, SetupStep } from "../../types";
 
 export type RemoteTerminalInfraResult = {
   subscriptionId: string;
+  resourceGroupName: string;
   apiUrl: string;
   webPubSubHost: string;
   hubName: string;
@@ -37,6 +37,8 @@ export type RemoteTerminalInfraResult = {
 
 export interface UseBackendPartParams extends AzureTarget {
   location: string; // The card's region, shared by every part.
+  corpName: string;
+  resourceGroupName: string;
   variableValues: Record<string, string>;
   // Origins the browser calls /register and /negotiate from; without them every session fails on CORS.
   allowedOrigins: string[];
@@ -69,6 +71,8 @@ export function useBackendPart({
   variableValues,
   tenantId,
   location,
+  corpName,
+  resourceGroupName,
   allowedOrigins,
   githubAccount,
   githubRepo,
@@ -78,22 +82,21 @@ export function useBackendPart({
   const [result, setResult] = useState<RemoteTerminalInfraResult | null>(null);
   const [runNonce, setRunNonce] = useState(0);
 
-  const resourceGroupName = PRIVATE_RESOURCE_GROUP;
-  const lawName = PRIVATE_LOG_ANALYTICS;
-  const appInsightsName = PRIVATE_APP_INSIGHTS;
-  const nameTarget = { azureAccount, subscriptionId, tenantId, location };
+  const lawName = corpName ? getPrivateLogAnalyticsName(corpName) : "";
+  const appInsightsName = corpName ? getPrivateAppInsightsName(corpName) : "";
+  const nameTarget = { azureAccount: resourceGroupName ? azureAccount : null, subscriptionId, tenantId, location, resourceGroupName };
   const storage = useResourceName(nameTarget, STORAGE_NAME, variableValues.API_STORAGE_ACCOUNT || getApiStorageAccountName(subscriptionId));
   // The saved endpoint already names the instance, so a custom name survives a reload without a variable of its own.
   const savedWebPubSub = variableValues.WEBPUBSUB_ENDPOINT?.replace(/\.webpubsub\.azure\.com\/?$/i, "");
   const webPubSub = useResourceName(nameTarget, WEB_PUBSUB_NAME, savedWebPubSub || getWebPubSubName(subscriptionId));
-  const functionApp = useResourceName(nameTarget, FUNCTION_APP_NAME, functionAppFromApiUrl(variableValues.VITE_API_URL) || getFunctionAppName(subscriptionId));
+  const functionApp = useResourceName(nameTarget, FUNCTION_APP_NAME, functionAppFromApiUrl(variableValues.VITE_API_URL) || (corpName ? getFunctionAppName(corpName) : ""));
   const storageAccountName = storage.name;
   const webPubSubName = webPubSub.name;
   const functionAppName = functionApp.name;
   const planName = `${functionAppName}-plan`;
-  const pipelineAppName = PRIVATE_PIPELINE_APP;
+  const pipelineAppName = corpName ? getPrivatePipelineAppName(corpName) : "";
 
-  const resultMatches = !!result && result.subscriptionId === subscriptionId;
+  const resultMatches = !!result && result.subscriptionId === subscriptionId && result.resourceGroupName === resourceGroupName;
   const done = DEPLOYMENT_TERMINAL_KEYS.every((key) => !!variableValues[key]);
 
   const provisioning = useMemo<ProvisionModule>(() => ({
@@ -103,6 +106,7 @@ export function useBackendPart({
       const groupOf = (key: string) => output<{ group: string }>(key).group;
       const finished: RemoteTerminalInfraResult = {
         subscriptionId,
+        resourceGroupName,
         apiUrl: `https://${functionAppName}.azurewebsites.net`,
         webPubSubHost: `${webPubSubName}.webpubsub.azure.com`,
         hubName: TERMINAL_HUB,

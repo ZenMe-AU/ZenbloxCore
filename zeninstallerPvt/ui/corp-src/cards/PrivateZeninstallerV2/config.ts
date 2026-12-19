@@ -5,7 +5,6 @@
 
 import type { ArmRole, CardResourceAccessRequest } from "../../types";
 import { STORAGE_SCOPES } from "../../config/azureConfig";
-import { PRIVATE_RESOURCE_GROUP } from "../../logic/naming";
 
 const DOCS_BASE = import.meta.env.VITE_DOCS_URL ?? "";
 
@@ -15,9 +14,9 @@ export const GITHUB_OAUTH_NEW_APP = "https://github.com/settings/applications/ne
 const RESOURCE_PROVIDERS = [] as const;
 const ENTRA_ROLES = [] as const;
 
-const backendArmRoles = (functionApp: string): readonly ArmRole[] => [
+const backendArmRoles = (functionApp: string, resourceGroup: string): readonly ArmRole[] => [
   {
-    scope: { resourceGroup: PRIVATE_RESOURCE_GROUP, resource: `Microsoft.Web/sites/${functionApp}`, locate: true, mustExist: true },
+    scope: { resourceGroup, resource: `Microsoft.Web/sites/${functionApp}`, locate: true, mustExist: true },
     actions: ["Microsoft.Web/sites/read", "Microsoft.Web/sites/publish/action", "Microsoft.Web/sites/deployments/read"] as const,
     children: [
       {
@@ -28,9 +27,9 @@ const backendArmRoles = (functionApp: string): readonly ArmRole[] => [
   },
 ];
 
-const webArmRoles = (storageAccount: string): readonly ArmRole[] => [
+const webArmRoles = (storageAccount: string, resourceGroup: string): readonly ArmRole[] => [
   {
-    scope: { resourceGroup: PRIVATE_RESOURCE_GROUP, resource: `Microsoft.Storage/storageAccounts/${storageAccount}`, locate: true, mustExist: true },
+    scope: { resourceGroup, resource: `Microsoft.Storage/storageAccounts/${storageAccount}`, locate: true, mustExist: true },
     // Reading what is live and recording the new version use the $web container's metadata; uploading writes blobs.
     actions: [
       "Microsoft.Storage/storageAccounts/read",
@@ -42,10 +41,10 @@ const webArmRoles = (storageAccount: string): readonly ArmRole[] => [
 ];
 
 // Azure permissions to deploy the site into its storage and the backend to its Function App, both created by the Private hosting environment card.
-export const zeninstallerPvtAccess = (storageAccount: string, functionApp: string): CardResourceAccessRequest => ({
+export const zeninstallerPvtAccess = (storageAccount: string, functionApp: string, resourceGroup: string): CardResourceAccessRequest => ({
   resourceProviders: RESOURCE_PROVIDERS,
   appConsent: STORAGE_SCOPES,
-  armRoles: [...webArmRoles(storageAccount), ...backendArmRoles(functionApp)],
+  armRoles: resourceGroup ? [...webArmRoles(storageAccount, resourceGroup), ...backendArmRoles(functionApp, resourceGroup)] : [],
   entraRoles: ENTRA_ROLES,
 });
 

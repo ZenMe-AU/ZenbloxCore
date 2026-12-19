@@ -16,17 +16,17 @@ type BackendBuild = Build & { artifactUrl?: string };
 export type BackendPart = Part<BackendBuild, DeployedBackend> & { deployedUnavailable: boolean };
 
 // Publishes the corp backend to the terminal relay's Function App: the workflow builds a package, the card pushes it to Kudu itself.
-export function useBackendPart({ azureAccount, subscriptionId, tenantId, api, repository, access }: PartTarget, appName: string): BackendPart {
+export function useBackendPart({ azureAccount, subscriptionId, tenantId, api, repository, access, resourceGroup }: PartTarget, appName: string): BackendPart {
   const queryClient = useQueryClient();
   const [state, dispatch] = useReducer(partReducer, initialPartState);
   const builds = useLatestBuild<BackendBuild>({ api, repository, dir: "backend", workflow: BACKEND_BUILD_WORKFLOW, partName: "backend", dispatch });
-  const deployedKey = [cardId, "deployed-backend", azureAccount?.homeAccountId, subscriptionId, tenantId, appName];
+  const deployedKey = [cardId, "deployed-backend", azureAccount?.homeAccountId, subscriptionId, tenantId, appName, resourceGroup];
   const deployedQuery = useQuery({
     queryKey: deployedKey,
-    enabled: !!azureAccount && !!subscriptionId && !!appName,
+    enabled: !!azureAccount && !!subscriptionId && !!appName && !!resourceGroup,
     staleTime: Infinity,
     retry: false,
-    queryFn: async () => fetchDeployedBackend(azureAccount!, subscriptionId, await functionAppGroup(azureAccount!, subscriptionId, appName, tenantId), appName, tenantId),
+    queryFn: async () => fetchDeployedBackend(azureAccount!, subscriptionId, await functionAppGroup(azureAccount!, subscriptionId, appName, tenantId, resourceGroup), appName, tenantId),
   });
   const liveError = useLiveReadFailure(deployedQuery.error, access);
   const { latest } = builds;
@@ -46,7 +46,7 @@ export function useBackendPart({ azureAccount, subscriptionId, tenantId, api, re
     const { artifactId } = latest;
     await runDeploy(dispatch, access, backendSteps(appName), async (updateStep) => {
       if (artifactId == null) throw new Error("The latest build did not publish a package artifact.");
-      await deployBackend({ azureAccount, subscriptionId, tenantId, api, repository, appName, build: { ...latest, artifactId }, checkAccess: access.check, updateStep });
+      await deployBackend({ azureAccount, subscriptionId, tenantId, resourceGroup, api, repository, appName, build: { ...latest, artifactId }, checkAccess: access.check, updateStep });
     });
     void queryClient.invalidateQueries({ queryKey: deployedKey });
   };

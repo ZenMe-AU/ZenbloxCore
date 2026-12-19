@@ -45,7 +45,7 @@ const DOMAIN_ENTRA_ROLES = ["microsoft.directory/domains/allProperties/allTasks"
 
 // What the signed-in user needs to create everything; the core roles wait for the company code and domain their names come from.
 // A storage account, Web PubSub or Function App name is global to Azure, so locate finds the group it may already sit in.
-export const coreInfraAccess = (core: CoreNames | null, names: PrivateNames): CardResourceAccessRequest => ({
+export const coreInfraAccess = (core: CoreNames | null, names: PrivateNames | null): CardResourceAccessRequest => ({
   resourceProviders: RESOURCE_PROVIDERS,
   appConsent: APP_CONSENT,
   armRoles: [
@@ -67,37 +67,41 @@ export const coreInfraAccess = (core: CoreNames | null, names: PrivateNames): Ca
           },
         ]
       : []),
-    { scope: { resourceGroup: names.resourceGroup }, actions: [GROUP_READ] },
-    { scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.OperationalInsights/workspaces/${names.workspace}` }, actions: WORKSPACES },
-    {
-      scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.Storage/storageAccounts/${names.siteStorage}`, locate: true },
-      createActions: STORAGE_NAME_CHECK,
-      actions: STORAGE,
-      children: [{ path: "blobServices/default", actions: BLOB_SERVICE }],
-    },
-    {
-      scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.Storage/storageAccounts/${names.apiStorage}`, locate: true },
-      createActions: STORAGE_NAME_CHECK,
-      actions: STORAGE,
-      children: [
-        { path: `blobServices/default/containers/${TERMINAL_DEPLOY_CONTAINER}`, actions: CONTAINERS },
-        { path: `tableServices/default/tables/${TERMINAL_SESSION_TABLE}`, actions: readWrite("Microsoft.Storage/storageAccounts/tableServices/tables") },
-      ],
-    },
-    { scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.Insights/components/${names.appInsights}` }, actions: [...readWrite("Microsoft.Insights/components"), ...ROLE_ASSIGNMENTS] },
-    {
-      scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.SignalRService/webPubSub/${names.webPubSub}`, locate: true },
-      createActions: ["Microsoft.SignalRService/locations/checkNameAvailability/action"],
-      actions: [...readWrite("Microsoft.SignalRService/webPubSub"), ...ROLE_ASSIGNMENTS],
-      children: [{ path: `hubs/${TERMINAL_HUB}`, actions: readWrite("Microsoft.SignalRService/webPubSub/hubs") }],
-    },
-    {
-      scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.Web/sites/${names.functionApp}`, locate: true },
-      createActions: ["Microsoft.Web/checkNameAvailability/read"],
-      actions: readWrite("Microsoft.Web/sites"),
-    },
-    // The card puts the plan in the Function App's group.
-    { scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.Web/serverfarms/${names.servicePlan}`, locate: `Microsoft.Web/sites/${names.functionApp}` }, actions: readWrite("Microsoft.Web/serverfarms") },
+    ...(names
+      ? [
+          { scope: { resourceGroup: names.resourceGroup }, actions: [GROUP_READ] },
+          { scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.OperationalInsights/workspaces/${names.workspace}` }, actions: WORKSPACES },
+          {
+            scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.Storage/storageAccounts/${names.siteStorage}`, locate: true },
+            createActions: STORAGE_NAME_CHECK,
+            actions: STORAGE,
+            children: [{ path: "blobServices/default", actions: BLOB_SERVICE }],
+          },
+          {
+            scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.Storage/storageAccounts/${names.apiStorage}`, locate: true },
+            createActions: STORAGE_NAME_CHECK,
+            actions: STORAGE,
+            children: [
+              { path: `blobServices/default/containers/${TERMINAL_DEPLOY_CONTAINER}`, actions: CONTAINERS },
+              { path: `tableServices/default/tables/${TERMINAL_SESSION_TABLE}`, actions: readWrite("Microsoft.Storage/storageAccounts/tableServices/tables") },
+            ],
+          },
+          { scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.Insights/components/${names.appInsights}` }, actions: [...readWrite("Microsoft.Insights/components"), ...ROLE_ASSIGNMENTS] },
+          {
+            scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.SignalRService/webPubSub/${names.webPubSub}`, locate: true },
+            createActions: ["Microsoft.SignalRService/locations/checkNameAvailability/action"],
+            actions: [...readWrite("Microsoft.SignalRService/webPubSub"), ...ROLE_ASSIGNMENTS],
+            children: [{ path: `hubs/${TERMINAL_HUB}`, actions: readWrite("Microsoft.SignalRService/webPubSub/hubs") }],
+          },
+          {
+            scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.Web/sites/${names.functionApp}`, locate: true },
+            createActions: ["Microsoft.Web/checkNameAvailability/read"],
+            actions: readWrite("Microsoft.Web/sites"),
+          },
+          // The card puts the plan in the Function App's group.
+          { scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.Web/serverfarms/${names.servicePlan}`, locate: `Microsoft.Web/sites/${names.functionApp}` }, actions: readWrite("Microsoft.Web/serverfarms") },
+        ]
+      : []),
   ],
   entraRoles: [...ENTRA_ROLES, ...(core ? DOMAIN_ENTRA_ROLES : [])],
 });

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createAppContext } from "../../../appContext";
 import { canPartTransition, cardId, deriveStatus, initialPartState, initialState, partReducer, reducer, type Lifecycle } from "../stateMachine";
 import { usePrivateZeninstallerV2, type UsePrivateZeninstallerV2 } from "../usePrivateZeninstallerV2";
+import { functionAppGroup } from "../deploy";
 
 const { mocks, githubVariables } = vi.hoisted(() => ({
   mocks: {
@@ -89,7 +90,7 @@ beforeEach(() => {
   mocks.fetchArtifactZip.mockResolvedValue(new Blob(["zip"]));
   mocks.ensureCardResourceAccess.mockResolvedValue({ missingRoles: null, unregisteredProviders: [], missingConsent: [], needsElevation: false });
   // The backend runs an older build; the site already serves its latest.
-  mocks.findFunctionAppGroup.mockResolvedValue("pvt-rg");
+  mocks.findFunctionAppGroup.mockResolvedValue("zp-corp-rg");
   mocks.fetchDeployedBackend.mockResolvedValue({ version: "1", sha: "1sha000", builtAt: 100, deployedAt: null });
   mocks.deployZipToFunctionApp.mockImplementation(async (...args: unknown[]) => (args[6] as (phase: string) => void)("deploying"));
   mocks.updateFunctionAppSettings.mockResolvedValue(undefined);
@@ -111,6 +112,34 @@ it("returns the two-key card shape and stays blocked until its prerequisites are
     expect(card().baseCardContext).toMatchObject({ cardId, lifecycle: "blocked" });
     expect(card().baseCardContext.prerequisiteIds).toEqual(["azure_login_v2", "repo_v2", "azure_subscription_v2", "core_infra_v2"]);
     expect(mocks.fetchStageReport).not.toHaveBeenCalled();
+  } finally {
+    await unmount();
+  }
+});
+
+it("uses the hosting company code for deployment targets when no custom names are saved", async () => {
+  githubVariables.values = { VITE_GITHUB_CLIENT_ID: "client" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    expect(card().privateContext).toMatchObject({ appName: "zp-corp-app", storageAccountName: "zpcorppvtweb" });
+    await vi.waitFor(() => expect(mocks.fetchDeployedBackend).toHaveBeenCalledWith(
+      expect.anything(), "sub", "zp-corp-rg", "zp-corp-app", "tenant",
+    ));
+    expect(mocks.readDeployedSite).toHaveBeenCalledWith(expect.anything(), "zpcorppvtweb", "tenant");
+  } finally {
+    await unmount();
+  }
+});
+
+it("uses saved custom deployment targets instead of generated names", async () => {
+  githubVariables.values = { VITE_GITHUB_CLIENT_ID: "client", SITE_STORAGE_ACCOUNT: "customsite", VITE_API_URL: "https://custom-app.azurewebsites.net" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    expect(card().privateContext).toMatchObject({ appName: "custom-app", storageAccountName: "customsite" });
   } finally {
     await unmount();
   }
@@ -148,19 +177,31 @@ it("deploys the backend's new build, then is complete with both parts on their l
     expect(states).toContain("checking");
     expect(card().privateContext.web).toMatchObject({ done: true, canDeploy: false });
     expect(card().privateContext.siteBaseUrl).toBe("https://site.example/core/");
+    expect(store.getSnapshot().cards[cardId]).toMatchObject({
+      permissions: { azure: { resourceAccess: { armRoles: [
+        expect.objectContaining({ scope: expect.objectContaining({ resourceGroup: "zp-corp-rg" }) }),
+        expect.objectContaining({ scope: expect.objectContaining({ resourceGroup: "zp-corp-rg" }) }),
+      ] } } },
+    });
     const { backend } = card().privateContext;
     expect(backend).toMatchObject({ updateAvailable: true, canDeploy: true, showReady: true });
 
     mocks.fetchDeployedBackend.mockResolvedValue({ version: "2", sha: "2sha000", builtAt: 200, deployedAt: 300 });
     await act(async () => card().privateContext.backend.deploy());
     expect(mocks.fetchArtifactZip).toHaveBeenCalledWith(expect.objectContaining({ login: "org" }), "repo", 7, expect.any(Function));
-    expect(mocks.updateFunctionAppSettings).toHaveBeenCalledWith(expect.anything(), "sub", "pvt-rg", expect.any(String), expect.objectContaining({ BACKEND_VERSION: "2" }), "tenant");
+    expect(mocks.updateFunctionAppSettings).toHaveBeenCalledWith(expect.anything(), "sub", "zp-corp-rg", expect.any(String), expect.objectContaining({ BACKEND_VERSION: "2" }), "tenant");
     expect(card().privateContext.backend.steps.map((step) => step.status)).toEqual(["done", "done", "done", "done"]);
     await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "complete", summary: "Deployed" }));
     expect(store.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "complete" });
   } finally {
     await unmount();
   }
+});
+
+it("does not deploy to a Function App in a different resource group", async () => {
+  mocks.findFunctionAppGroup.mockResolvedValue("other-rg");
+  await expect(functionAppGroup({} as never, "sub", "app", "tenant", "zp-corp-rg"))
+    .rejects.toThrow('"app" is taken somewhere in Azure');
 });
 
 it("is an error when a part's latest build attempt failed, and links its run", async () => {

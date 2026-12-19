@@ -13,8 +13,7 @@ import {
 import type { ProvisionModule } from "../../logic/provisioning";
 import { STORAGE_NAME, frontendPart, useResourceName, type ResourceName } from "./provisioningParts";
 import {
-  PRIVATE_LOG_ANALYTICS,
-  PRIVATE_RESOURCE_GROUP,
+  getPrivateLogAnalyticsName,
   getWebStorageAccountName,
 } from "../../logic/naming";
 import { createResultStorage } from "../../logic/resultStorage";
@@ -22,6 +21,7 @@ import type { ResettableHook, AzureTarget, CardHook } from "../../types";
 
 export type PrivateFrontendInfraResult = {
   subscriptionId: string;
+  resourceGroupName: string;
   siteStorageAccount: string;
   siteStorageGroup?: string; // An existing account can sit in another group; missing on results saved before it was recorded.
   tenantId: string;
@@ -30,6 +30,8 @@ export type PrivateFrontendInfraResult = {
 
 export interface UseFrontendPartParams extends AzureTarget {
   location: string; // The card's region, shared by every part.
+  corpName: string;
+  resourceGroupName: string;
   variableValues: Record<string, string>;
   // Origins the browser calls /register and /negotiate from; without them every session fails on CORS.
   allowedOrigins: string[];
@@ -58,24 +60,25 @@ export function useFrontendPart({
   subscriptionId,
   tenantId,
   location,
+  corpName,
+  resourceGroupName,
   allowedOrigins,
   variableValues,
 }: UseFrontendPartParams): UseFrontendPart {
   const [result, setResult] = useState<PrivateFrontendInfraResult | null>(loadResult);
   const [runNonce, setRunNonce] = useState(0);
 
-  const resourceGroupName = PRIVATE_RESOURCE_GROUP;
-  const lawName = PRIVATE_LOG_ANALYTICS;
-  // Derived from the subscription so re-runs reuse it; editable because the name is global to Azure.
-  const siteStorage = useResourceName({ azureAccount, subscriptionId, tenantId, location }, STORAGE_NAME, variableValues.SITE_STORAGE_ACCOUNT || getWebStorageAccountName(subscriptionId));
+  const lawName = corpName ? getPrivateLogAnalyticsName(corpName) : "";
+  // Editable because the name is global to Azure.
+  const siteStorage = useResourceName({ azureAccount: resourceGroupName ? azureAccount : null, subscriptionId, tenantId, location, resourceGroupName }, STORAGE_NAME, variableValues.SITE_STORAGE_ACCOUNT || (corpName ? getWebStorageAccountName(corpName) : ""));
   const webStorageAccountName = siteStorage.name;
 
-  const resultMatches = !!result && result.subscriptionId === subscriptionId;
+  const resultMatches = !!result && result.subscriptionId === subscriptionId && result.resourceGroupName === resourceGroupName;
 
   // Completion is read back from Azure and the GitHub environment, never from this browser's record.
   const existsQuery = useQuery({
     queryKey: ["core_infra_v2", "frontend-exists", azureAccount?.homeAccountId, subscriptionId, tenantId, resourceGroupName, webStorageAccountName, runNonce],
-    enabled: !!azureAccount && !!subscriptionId,
+    enabled: !!azureAccount && !!subscriptionId && !!resourceGroupName,
     staleTime: Infinity,
     retry: false,
     queryFn: async () => {
@@ -83,7 +86,7 @@ export function useFrontendPart({
         resourceGroupExists(azureAccount!, subscriptionId, resourceGroupName, tenantId).catch(() => false),
         findStorageAccountGroup(azureAccount!, subscriptionId, webStorageAccountName, tenantId).catch(() => null),
       ]);
-      return rg && !!storage;
+      return rg && !!storage && storage.toLowerCase() === resourceGroupName.toLowerCase();
     },
   });
   const done = existsQuery.data === true && !!variableValues.VITE_AZURE_CLIENT_ID;
@@ -108,6 +111,7 @@ export function useFrontendPart({
     onComplete: (output) => {
       const finished: PrivateFrontendInfraResult = {
         subscriptionId,
+        resourceGroupName,
         siteStorageAccount: webStorageAccountName,
         siteStorageGroup: output<{ group: string }>("webStorage").group,
         tenantId: tenantId || (azureAccount?.tenantId ?? ""),
