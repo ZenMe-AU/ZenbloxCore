@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-19T11:58:07.638Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="7">
+<section id="ptr-report" data-generated="2026-12-19T14:17:17.343Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="8">
 <h1>PTR Review Report</h1>
 <article data-component="General" data-name="General" data-group="." data-git-hash="" data-reviewed="2026-10-25T15:49:43.029Z" data-max-severity="high" data-critical="0" data-high="1" data-medium="4" data-low="0" data-gap="0" data-info="0">
 <h2>General</h2>
@@ -59,6 +59,53 @@
 <li data-severity="info">Mock test lacks explicit edge case to verify card blocks without aws_sso_v2 completion (line 2 of stateMachine.ts prerequisiteIds shows two requirements)</li>
 <li data-severity="info">Component completes on saved AWS_ROLE_ARN matching expected format for account (useAwsSsoStackV2.ts:88-93), confirmed in both mock and integration paths</li>
 <li data-severity="info">Quality review (awsssostackv2-quality-review.md) documents unresolved gaps: raw errors without diagnostics (line 1-2), no correlation IDs, no error boundaries, and loose component structure with no PrerequisitesPanel/ResultsPanel separation</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AwsSsoV2/AwsSsoV2.tsx" data-name="AwsSsoV2" data-group="cards" data-git-hash="da740fcae67e5fd4556552c6fcf29131bf8fd4cb" data-reviewed="2026-12-19T14:08:54.7971681Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="23">
+<h2>AwsSsoV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AwsSsoV2/AwsSsoV2.tsx</dd>
+<dt>Git hash</dt><dd>da740fcae67e5fd4556552c6fcf29131bf8fd4cb</dd>
+<dt>Reviewed</dt><dd>2026-12-19T14:08:54.7971681Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AwsSsoV2.spec.mts" data-git-hash="644d068e2bbcaa69b96c7736b8a93413ae299744">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test correctly skips when RUN_INSTALLER_CLOUD_INTEGRATION environment variable is not set</li>
+<li data-severity="info">Integration test uses regex patterns for button matching to handle both &#39;Set up AWS sign-in&#39; and &#39;Run AWS sign-in setup again&#39; labels</li>
+<li data-severity="info">Integration test properly waits for card completion using expectCardComplete(page, &#39;aws_sso_v2&#39;)</li>
+<li data-severity="info">Integration test validates snapshot for start, account-saved, and end states with viewport variations</li>
+<li data-severity="info">Missing integration test for recheck functionality after precheck error</li>
+<li data-severity="info">Missing integration test for grant permissions flow with actual Microsoft Graph consent handling</li>
+<li data-severity="info">Integration test does not validate missingGroups error state when groups are not in tenant</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AwsSsoV2.spec.mts" data-git-hash="ee5b6574af7a127626a5ab9aa7e97a4692a2c44b">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Mock test correctly uses viewportFixture and expectSnapshot for coverage collection</li>
+<li data-severity="info">Happy path establishes all prerequisites correctly: create_admin_users_v2 completion verified before aws_sso_v2 card is exercised</li>
+<li data-severity="info">Invalid account ID test properly verifies disabled setup button when account ID validation fails</li>
+<li data-severity="info">Mock test does not test precheck failure path: no edge case for missing consent or missing groups in isolated mock</li>
+<li data-severity="info">Missing edge case test for successful precheck with write-only scopes (needs-consent without read access)</li>
+<li data-severity="info">Missing edge case test for denied or failed grant permissions scenario</li>
+<li data-severity="info">Missing edge case test for missing AWS_SSO_ADMIN_GROUPS after setup (group removed post-completion)</li>
+<li data-severity="info">Mock test does not verify disabled state transitions: no test for recheck button behavior after precheck error</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">Quality review document (awsssov2-quality-review.md) identifies confirmed gaps: precheck requires write scopes before reading existing app state; completion based on local result without read-back; missing consent authority verification; raw error messages without diagnostics; no correlation IDs for operations; no error boundaries</li>
+<li data-severity="info">Component uses Entra roles and Graph API scopes (AWS_SSO_SCOPES) that require specific tenant permissions - review confirms partial permission model is published but guidance on obtaining Application Administrator or PIM activation is missing</li>
+<li data-severity="info">useAwsSsoV2 hook not exported in types.ts; contract is defined inline in useAwsSsoV2.ts without JSDoc - violates shared component documentation standards</li>
+<li data-severity="info">Mock test helper properly seeds all prerequisites (GitHub login, repo, Azure login, subscription, create admin users) before AwsSsoV2 card execution</li>
+<li data-severity="info">Mock test responses for AWS app creation and claims policy updates are properly mocked with consistent data flow through writes array verification</li>
+<li data-severity="info">SharedCard update (useAwsSsoV2.ts:224) publishes permissions as &#39;partial&#39; with cardAccess defined - aligns with design but cardAccess requires Entra roles that may not be available in test execution context</li>
+<li data-severity="info">Precheck query has staleTime: Infinity - results are never invalidated unless explicitly refetched; recheck calls refetch but completion state from run result persists indefinitely</li>
+<li data-severity="info">BaseCard renders without PrerequisitesPanel or ResultsPanel structure; consent check and group check are prerequisites but rendered as inline warnings within main content - violates component structure guidelines</li>
 </ul>
 </section>
 </article>
