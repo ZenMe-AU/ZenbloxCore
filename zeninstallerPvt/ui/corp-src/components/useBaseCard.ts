@@ -14,18 +14,32 @@ type PrerequisiteContext<Id extends AppContextCardId = AppContextCardId> = {
   prerequisiteIds: readonly (Id | "")[];
 };
 
-// A card's AppContext snapshot, what each prerequisite shares (by card id) once they are all complete, and the cards that block it.
-export function useCardAppContext<Id extends AppContextCardId>(appStore: AppContext, prerequisiteContext: PrerequisiteContext<Id>) {
+type PrerequisiteData<Id extends AppContextCardId> = { [Card in Id]: SharedCard<Card> };
+type CardAppContextResult<Data> = {
+  appContext: ReturnType<AppContext["getSnapshot"]>;
+  prerequisites: Data | null;
+  unmet: AppContextCardId[];
+  actualUnmet: AppContextCardId[];
+  blockedSummary: string;
+};
+
+export function useCardAppContext<Id extends AppContextCardId>(appStore: AppContext, prerequisiteContext: PrerequisiteContext<Id>): CardAppContextResult<PrerequisiteData<Id>>;
+export function useCardAppContext<Id extends AppContextCardId>(appStore: AppContext, prerequisiteContext: PrerequisiteContext<Id>, forceUnlocked: boolean): CardAppContextResult<Partial<PrerequisiteData<Id>>>;
+export function useCardAppContext<Id extends AppContextCardId>(appStore: AppContext, prerequisiteContext: PrerequisiteContext<Id>, forceUnlocked = false) {
   const appContext = useSyncExternalStore(appStore.subscribe, appStore.getSnapshot, appStore.getSnapshot);
   const missing = checkPrerequisites(appContext, prerequisiteContext);
   const prerequisiteIds = prerequisiteContext.prerequisiteIds.filter((id): id is Id => !!id.trim());
-  const unmet = missing.length > 0 ? missing : prerequisiteIds.filter((id) => Object.values(appContext.cards[id]).includes(null));
-  const prerequisites = unmet.length > 0 ? null : Object.fromEntries(
-    prerequisiteIds.map((id) => [id, appContext.cards[id]]),
-  ) as unknown as { [Card in Id]: SharedCard<Card> };
-  const first = unmet[0] && appContext.cards[unmet[0]];
-  const blockedSummary = first?.initialised ? `${first.title} (${unmet[0]})` : unmet[0] ?? "";
-  return { appContext, prerequisites, unmet, blockedSummary };
+  const actualUnmet = missing.length > 0 ? missing : prerequisiteIds.filter((id) => Object.values(appContext.cards[id]).includes(null));
+  const unmet = forceUnlocked ? [] : actualUnmet;
+  const available: Partial<PrerequisiteData<Id>> = {};
+  for (const id of prerequisiteIds) {
+    const card = appContext.cards[id];
+    if (card?.initialised) available[id] = card as SharedCard<Id>;
+  }
+  const prerequisites = unmet.length > 0 ? null : available;
+  const first = actualUnmet[0] && appContext.cards[actualUnmet[0]];
+  const blockedSummary = first?.initialised ? `${first.title} (${actualUnmet[0]})` : actualUnmet[0] ?? "";
+  return { appContext, prerequisites, unmet, actualUnmet, blockedSummary };
 }
 
 export function checkPrerequisites(

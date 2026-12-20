@@ -18,6 +18,7 @@ import {
 } from "../../logic/naming";
 import { createResultStorage } from "../../logic/resultStorage";
 import type { ResettableHook, AzureTarget, CardHook } from "../../types";
+import { verifyInstallerRedirects } from "./api";
 
 export type PrivateFrontendInfraResult = {
   subscriptionId: string;
@@ -44,6 +45,9 @@ export interface UseFrontendPart extends Pick<CardHook, "done">, ResettableHook 
   siteBaseUrl: string | undefined;
   siteUrlError: boolean;
   retrySiteUrl: () => void;
+  installerMismatch: boolean;
+  installerCheckError: boolean;
+  retryInstallerCheck: () => void;
   resourceGroupName: string;
   lawName: string;
   result: PrivateFrontendInfraResult | null;
@@ -89,7 +93,6 @@ export function useFrontendPart({
       return rg && !!storage && storage.toLowerCase() === resourceGroupName.toLowerCase();
     },
   });
-  const done = existsQuery.data === true && !!variableValues.VITE_AZURE_CLIENT_ID;
   const siteUrlQuery = useQuery({
     queryKey: ["core_infra_v2", "site-url", azureAccount?.homeAccountId, subscriptionId, tenantId, webStorageAccountName, runNonce],
     enabled: !!azureAccount && !!subscriptionId && existsQuery.data === true,
@@ -104,6 +107,18 @@ export function useFrontendPart({
   useEffect(() => {
     if (siteUrlQuery.error) console.error("[core_infra_v2] Could not read the private site URL:", siteUrlQuery.error);
   }, [siteUrlQuery.error]);
+  const installerClientId = variableValues.VITE_AZURE_CLIENT_ID || "";
+  const installerQuery = useQuery({
+    queryKey: ["core_infra_v2", "installer-redirects", azureAccount?.homeAccountId, tenantId, installerClientId, siteUrlQuery.data, runNonce],
+    enabled: !!azureAccount && !!installerClientId && !!siteUrlQuery.data,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => verifyInstallerRedirects(azureAccount!, tenantId || "", installerClientId, siteUrlQuery.data!),
+  });
+  useEffect(() => {
+    if (installerQuery.error) console.error("[core_infra_v2] Could not verify the sign-in app registration");
+  }, [installerQuery.error]);
+  const done = existsQuery.data === true && installerQuery.data === true && !installerQuery.isFetching && !installerQuery.isError;
 
   const provisioning = useMemo<ProvisionModule>(() => ({
     id: "private_frontend_infra",
@@ -131,10 +146,13 @@ export function useFrontendPart({
 
   return {
     siteStorage,
-    checking: existsQuery.isLoading,
+    checking: existsQuery.isLoading || siteUrlQuery.isFetching || installerQuery.isFetching,
     siteBaseUrl: existsQuery.data === true && !siteUrlQuery.isError ? siteUrlQuery.data : undefined,
     siteUrlError: siteUrlQuery.isError,
     retrySiteUrl: () => { void siteUrlQuery.refetch(); },
+    installerMismatch: !installerQuery.isFetching && installerQuery.data === false,
+    installerCheckError: installerQuery.isError,
+    retryInstallerCheck: () => { void installerQuery.refetch(); },
     provisioning,
     done,
     reset,

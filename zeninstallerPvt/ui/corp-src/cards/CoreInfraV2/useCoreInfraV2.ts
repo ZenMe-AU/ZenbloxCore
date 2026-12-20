@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useMemo, useReducer, useRef } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   dnsZoneScope,
@@ -383,6 +383,7 @@ function hostingResourceGroups({ hosting, infra, createDomain, frontend, backend
           name: getPrivateInstallerAppName(),
           taskIds: [taskId("private_frontend_infra", "installerApp"), taskId("private_frontend_infra", "installerSp")],
           exists: !!installerClientId,
+          configurationMismatch: frontend.installerMismatch,
           href: installerClientId && getAppRegistrationUrl(installerClientId),
         },
         ...(backend.pipelineAppName ? [{
@@ -416,12 +417,13 @@ function useServicePrincipalObjectId(azureAccount: AzureAccount | null, clientId
 // The Private hosting environment card: four parts, one task graph.
 export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   const queryClient = useQueryClient();
-  const { appContext, prerequisites, unmet, blockedSummary } = useCardAppContext(appStore, initialCardContext);
-  const azureAccount = prerequisites?.[azureLoginCardId].azureAccount ?? null;
-  const tenantId = prerequisites?.[azureLoginCardId].azureTenantId ?? "";
-  const subscriptionId = prerequisites?.[subscriptionCardId].azureSubscription?.id ?? "";
-  const spClientId = prerequisites?.[appRegistrationCardId].azureClientId ?? "";
-  const githubRepository = prerequisites?.[repoCardId].githubRepository ?? null;
+  const [forceUnlocked, setForceUnlocked] = useState(false);
+  const { appContext, prerequisites, actualUnmet, blockedSummary } = useCardAppContext(appStore, initialCardContext, forceUnlocked);
+  const azureAccount = prerequisites?.[azureLoginCardId]?.azureAccount ?? null;
+  const tenantId = prerequisites?.[azureLoginCardId]?.azureTenantId ?? "";
+  const subscriptionId = prerequisites?.[subscriptionCardId]?.azureSubscription?.id ?? "";
+  const spClientId = prerequisites?.[appRegistrationCardId]?.azureClientId ?? "";
+  const githubRepository = prerequisites?.[repoCardId]?.githubRepository ?? null;
 
   // GitHub is called from the browser whichever way GitHub login 2 got its token; the backend only exchanges it.
   const githubLogin = appContext.cards[githubLoginCardId];
@@ -613,17 +615,19 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     registeringProviders: creationAccess.registeringProviders,
     variablesLoading: variables.loading,
     rolesError: partsDone && (grantsStatus === "error" || (!allSettled && pipelineNameQuery.isError)),
+    verificationError: frontend.installerCheckError || frontend.siteUrlError,
+    verificationPending: !frontend.done,
     missingSettings: missing,
     nameProblem,
     nameChecking,
     locationChecking,
-    setupMissing: grantsStatus === "warning" || identitiesMissing || (partsDone && !resourcesChecking && !resourcesConfirmed),
+    setupMissing: frontend.installerMismatch || grantsStatus === "warning" || identitiesMissing || (partsDone && !resourcesChecking && !resourcesConfirmed),
     runFinished: allSettled,
-    verifying: !allSettled && savedSetup && (createDomain.checkingStatus || frontend.checking || resourcesChecking || grantsPending),
+    verifying: (savedSetup || allSettled) && (createDomain.checkingStatus || frontend.checking || (!allSettled && (resourcesChecking || grantsPending)) || (allSettled && !frontend.done && !frontend.installerMismatch)),
     done: partsDone && grantsStatus === "ready" && resourcesConfirmed,
   });
   const { lifecycle, buttonMessage, buttonBusy, runLabel, firstCheckDone } = status;
-  const baseCardContext = getBaseCardContext(status, unmet);
+  const baseCardContext = { ...getBaseCardContext(status, actualUnmet), forceUnlocked, setForceUnlocked };
   useEffect(() => {
     // Blocked forgets the first checks, so the card checks again once its prerequisites are complete.
     if (!prerequisitesMet) dispatch({ type: "blocked" });
@@ -656,6 +660,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     void queryClient.invalidateQueries({ queryKey: [queryRoot, "inventory"] });
     void queryClient.invalidateQueries({ queryKey: [queryRoot, "group-regions"] });
     void queryClient.invalidateQueries({ queryKey: [queryRoot, "pipeline-name"] });
+    void queryClient.invalidateQueries({ queryKey: [queryRoot, "installer-redirects"] });
   };
 
   useEffect(() => {

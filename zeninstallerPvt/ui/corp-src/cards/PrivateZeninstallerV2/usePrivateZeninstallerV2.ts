@@ -3,15 +3,15 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useMemo, useReducer } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { createGithubApi } from "../../api/github";
+import { createGithubApi } from "./github";
 import type { AppContext, SharedCard } from "../../appContext";
-import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
-import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
-import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
+import { useCardAppContext } from "../../components/useBaseCard";
+import { useCardResourceAccessV2 } from "./useAzureCardAccessV2";
+import { useGithubVariablesV2 } from "./useGithubVariablesV2";
 import { functionAppFromApiUrl, getFunctionAppName, getPrivateResourceGroupName, getWebStorageAccountName } from "../../logic/naming";
-import { zeninstallerPvtAccess } from "./config";
+import { backendDeployAccess, webDeployAccess, zeninstallerPvtAccess } from "./config";
 import {
   azureLoginCardId,
   cardId,
@@ -25,37 +25,24 @@ import {
   repoCardId,
   sameIds,
   subscriptionCardId,
-  type Lifecycle,
 } from "./stateMachine";
-import type { GithubTarget } from "./useLatestBuild";
-import { useBackendPart, type BackendPart } from "./useBackendPart";
-import { useWebPart, type WebPart } from "./useWebPart";
+import { useBackendPart } from "./useBackendPart";
+import { useWebPart } from "./useWebPart";
+import { accessErrorMessage, reportError } from "./errors";
+import type { UsePrivateZeninstallerV2 } from "./types";
 
-type PrivateContext = {
-  appContext: ReturnType<AppContext["getSnapshot"]>;
-  githubRepository: GithubTarget | null;
-  variables: UseGithubVariablesV2;
-  appName: string;
-  storageAccountName: string;
-  siteBaseUrl: string | undefined;
-  access: CardResourceAccessV2; // Checked once for both parts; its retry also reads again what is live.
-  backend: BackendPart;
-  web: WebPart;
-};
-
-export interface UsePrivateZeninstallerV2 {
-  baseCardContext: BaseCardContext<Lifecycle> & { done: boolean };
-  privateContext: PrivateContext & { baseCardContext: UsePrivateZeninstallerV2["baseCardContext"] };
-}
+const backendAccessErrors = { formatCheckError: accessErrorMessage, onCheckError: (error: unknown, id: string) => reportError("check backend access", error, id, true) };
+const webAccessErrors = { formatCheckError: accessErrorMessage, onCheckError: (error: unknown, id: string) => reportError("check frontend access", error, id, true) };
 
 // Checks Azure access for both parts up front, then each part only builds and deploys itself.
 export function usePrivateZeninstallerV2(appStore: AppContext): UsePrivateZeninstallerV2 {
   const queryClient = useQueryClient();
-  const { appContext, prerequisites, unmet, blockedSummary } = useCardAppContext(appStore, initialCardContext);
-  const azureAccount = prerequisites?.[azureLoginCardId].azureAccount ?? null;
-  const tenantId = prerequisites?.[azureLoginCardId].azureTenantId || undefined;
-  const subscriptionId = prerequisites?.[subscriptionCardId].azureSubscription?.id ?? "";
-  const githubRepository = prerequisites?.[repoCardId].githubRepository ?? null;
+  const [forceUnlocked, setForceUnlocked] = useState(false);
+  const { appContext, prerequisites, unmet, actualUnmet, blockedSummary } = useCardAppContext(appStore, initialCardContext, forceUnlocked);
+  const azureAccount = prerequisites?.[azureLoginCardId]?.azureAccount ?? null;
+  const tenantId = prerequisites?.[azureLoginCardId]?.azureTenantId || undefined;
+  const subscriptionId = prerequisites?.[subscriptionCardId]?.azureSubscription?.id ?? "";
+  const githubRepository = prerequisites?.[repoCardId]?.githubRepository ?? null;
   // GitHub is called from the browser whichever way GitHub login 2 got its token.
   const githubLogin = appContext.cards[githubLoginCardId];
   const githubToken = prerequisites && githubLogin?.initialised ? githubLogin.githubToken : null;
@@ -70,30 +57,31 @@ export function usePrivateZeninstallerV2(appStore: AppContext): UsePrivateZenins
   const siteBaseUrl = hosting?.siteStorageAccount === storageAccountName ? hosting.siteBaseUrl : undefined;
   const [state, dispatch] = useReducer(reducer, initialState);
 
-  const checkedAccess = useCardResourceAccessV2({ azureAccount, subscriptionId: resourceGroup ? subscriptionId : "", tenantId }, zeninstallerPvtAccess(storageAccountName, appName, resourceGroup));
-  const access: CardResourceAccessV2 = {
-    ...checkedAccess,
-    retry: () => {
-      checkedAccess.retry();
-      void queryClient.invalidateQueries({ queryKey: [cardId, "deployed-backend"] });
-      void queryClient.invalidateQueries({ queryKey: [cardId, "deployed-site"] });
-    },
-  };
-  const target = { azureAccount, subscriptionId, tenantId, api, repository: githubRepository, access, resourceGroup };
-  const backend = useBackendPart(target, appName);
-  const web = useWebPart(target, storageAccountName, variables.values, siteBaseUrl);
+  const accessTarget = { azureAccount, subscriptionId: resourceGroup ? subscriptionId : "", tenantId };
+  const checkedBackendAccess = useCardResourceAccessV2(accessTarget, backendDeployAccess(appName, resourceGroup), backendAccessErrors);
+  const checkedWebAccess = useCardResourceAccessV2(accessTarget, webDeployAccess(storageAccountName, resourceGroup), webAccessErrors);
+  const backendAccess = { ...checkedBackendAccess, retry: () => {
+    checkedBackendAccess.retry();
+    void queryClient.invalidateQueries({ queryKey: [cardId, "deployed-backend"] });
+  } };
+  const webAccess = { ...checkedWebAccess, retry: () => {
+    checkedWebAccess.retry();
+    void queryClient.invalidateQueries({ queryKey: [cardId, "deployed-site"] });
+  } };
+  const target = { azureAccount, subscriptionId, tenantId, api, repository: githubRepository, resourceGroup };
+  const backend = useBackendPart({ ...target, access: backendAccess }, appName);
+  const web = useWebPart({ ...target, access: webAccess }, storageAccountName, variables.values, siteBaseUrl);
 
   const { lifecycle, summary } = deriveStatus(state.lifecycle, {
     prerequisitesMet: !!prerequisites,
     blockedSummary,
-    checking: variables.loading || [backend, web].some((part) => part.loadingLatest || part.loadingDeployed)
-      || access.status === "checking" || access.status === "idle",
+    checking: variables.loading || [backend, web].some((part) => part.loadingLatest || part.loadingDeployed),
     parts: [backend, web],
   });
   if (state.lifecycle !== lifecycle || !sameIds(state.baseCardContext.unmetCardPrerequisites, unmet)) {
     dispatch({ type: "sync", lifecycle, unmetCardPrerequisites: unmet });
   }
-  const baseCardContext = getBaseCardContext(state, summary);
+  const baseCardContext = { ...getBaseCardContext(state, summary), unmetCardPrerequisites: actualUnmet, forceUnlocked, setForceUnlocked };
 
   useEffect(() => {
     appStore.update(cardId, {
@@ -107,6 +95,6 @@ export function usePrivateZeninstallerV2(appStore: AppContext): UsePrivateZenins
 
   return {
     baseCardContext,
-    privateContext: { baseCardContext, appContext, githubRepository, variables, appName, storageAccountName, siteBaseUrl, access, backend, web },
+    privateContext: { baseCardContext, appContext, githubRepository, variables, appName, storageAccountName, siteBaseUrl, backendAccess, webAccess, backend, web },
   };
 }

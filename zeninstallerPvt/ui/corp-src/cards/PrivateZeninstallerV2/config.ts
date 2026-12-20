@@ -10,6 +10,7 @@ const DOCS_BASE = import.meta.env.VITE_DOCS_URL ?? "";
 
 export const GITHUB_OAUTH_DOC = `${DOCS_BASE}/Allow_access_to_GitHub`;
 export const GITHUB_OAUTH_NEW_APP = "https://github.com/settings/applications/new";
+export const FRONTEND_VARIABLE_KEYS = ["VITE_GITHUB_CLIENT_ID"] as const; // Also used by .github/workflows/buildFrontend.yml and corp-src/config/githubConfig.ts.
 
 const RESOURCE_PROVIDERS = [] as const;
 const ENTRA_ROLES = [] as const;
@@ -45,6 +46,20 @@ export const zeninstallerPvtAccess = (storageAccount: string, functionApp: strin
   resourceProviders: RESOURCE_PROVIDERS,
   appConsent: STORAGE_SCOPES,
   armRoles: resourceGroup ? [...webArmRoles(storageAccount, resourceGroup), ...backendArmRoles(functionApp, resourceGroup)] : [],
+  entraRoles: ENTRA_ROLES,
+});
+
+export const backendDeployAccess = (functionApp: string, resourceGroup: string): CardResourceAccessRequest => ({
+  resourceProviders: RESOURCE_PROVIDERS,
+  appConsent: [],
+  armRoles: resourceGroup ? backendArmRoles(functionApp, resourceGroup) : [],
+  entraRoles: ENTRA_ROLES,
+});
+
+export const webDeployAccess = (storageAccount: string, resourceGroup: string): CardResourceAccessRequest => ({
+  resourceProviders: RESOURCE_PROVIDERS,
+  appConsent: STORAGE_SCOPES,
+  armRoles: resourceGroup ? webArmRoles(storageAccount, resourceGroup) : [],
   entraRoles: ENTRA_ROLES,
 });
 

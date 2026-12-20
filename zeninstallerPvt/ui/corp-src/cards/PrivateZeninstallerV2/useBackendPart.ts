@@ -5,15 +5,14 @@
 
 import { useReducer } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchDeployedBackend, type DeployedBackend } from "../../api/azureArm";
-import { getDeployCardPresentation } from "../../logic/buildStatus";
+import { fetchDeployedBackend } from "./azureArm";
+import { getDeployCardPresentation } from "./buildStatus";
 import { BACKEND_BUILD_WORKFLOW } from "./config";
-import { backendSteps, deployBackend, functionAppGroup, runDeploy, syncConfiguration, useLiveReadFailure, type Part, type PartTarget } from "./deploy";
+import { backendSteps, deployBackend, functionAppGroup, runDeploy, syncConfiguration, useLiveReadFailure, type PartTarget } from "./deploy";
 import { canPartTransition, cardId, initialPartState, partReducer, type PartError } from "./stateMachine";
-import { useLatestBuild, type Build } from "./useLatestBuild";
-
-type BackendBuild = Build & { artifactUrl?: string };
-export type BackendPart = Part<BackendBuild, DeployedBackend> & { deployedUnavailable: boolean };
+import { useLatestBuild } from "./useLatestBuild";
+import { DeploymentError, reportError } from "./errors";
+import type { BackendBuild, BackendPart } from "./types";
 
 // Publishes the corp backend to the terminal relay's Function App: the workflow builds a package, the card pushes it to Kudu itself.
 export function useBackendPart({ azureAccount, subscriptionId, tenantId, api, repository, access, resourceGroup }: PartTarget, appName: string): BackendPart {
@@ -26,43 +25,53 @@ export function useBackendPart({ azureAccount, subscriptionId, tenantId, api, re
     enabled: !!azureAccount && !!subscriptionId && !!appName && !!resourceGroup,
     staleTime: Infinity,
     retry: false,
-    queryFn: async () => fetchDeployedBackend(azureAccount!, subscriptionId, await functionAppGroup(azureAccount!, subscriptionId, appName, tenantId, resourceGroup), appName, tenantId),
+    queryFn: async () => {
+      const correlationId = crypto.randomUUID().replaceAll("-", "");
+      try { return await fetchDeployedBackend(azureAccount!, subscriptionId, await functionAppGroup(azureAccount!, subscriptionId, appName, tenantId, resourceGroup), appName, tenantId); }
+      catch (error) { reportError("read backend deployment", error, correlationId, true); throw error; }
+    },
   });
   const liveError = useLiveReadFailure(deployedQuery.error, access);
   const { latest } = builds;
   const deployed = deployedQuery.data ?? null;
 
   const ready = !!azureAccount && !!api && !!repository;
-  const done = !!deployed && !!latest && deployed.version === latest.version;
+  const done = !deployedQuery.isError && !!deployed && !!latest && deployed.version === latest.version;
   const updateAvailable = !!latest && !done;
   const loadingDeployed = deployedQuery.isLoading;
   syncConfiguration(state, dispatch, false); // No build settings to wait for.
-  const building = state.lifecycle === "building";
-  const deploying = state.lifecycle === "deploying";
+  const { building, deploying } = state;
   const canBuild = ready && !builds.loading && canPartTransition(state, "build-started");
-  const canDeploy = ready && updateAvailable && !builds.loading && !loadingDeployed && canPartTransition(state, "deploy-started") && access.status === "ready";
-  const deploy = async () => {
+  const canDeploy = ready && latest?.artifactId != null && canPartTransition(state, "deploy-started") && access.status === "ready";
+  const deploy = async (correlationId: string) => {
     if (!canDeploy || !latest || !azureAccount || !api || !repository) return;
     const { artifactId } = latest;
-    await runDeploy(dispatch, access, backendSteps(appName), async (updateStep) => {
-      if (artifactId == null) throw new Error("The latest build did not publish a package artifact.");
+    await runDeploy(dispatch, access, backendSteps(appName), correlationId, async (updateStep) => {
+      if (artifactId == null) throw new DeploymentError("The latest build did not publish a package artifact. Build again before deploying.");
       await deployBackend({ azureAccount, subscriptionId, tenantId, resourceGroup, api, repository, appName, build: { ...latest, artifactId }, checkAccess: access.check, updateStep });
     });
     void queryClient.invalidateQueries({ queryKey: deployedKey });
   };
 
   // An old failure is hidden while a new build runs; the build's own outcome replaces it.
-  const error: PartError | null = state.deployError ? { message: state.deployError, summary: "Deployment error" }
-    : state.buildError ?? (building ? null : builds.error) ?? liveError;
+  const buildError = state.buildError ?? (building ? null : builds.error) ??
+    (latest && latest.artifactId == null ? { message: "The latest build did not publish a package artifact. Build again before deploying.", summary: "Build package unavailable" } : null);
+  const deployError: PartError | null = state.deployError ? { message: state.deployError, summary: "Deployment error" } : null;
+  const error = deployError ?? buildError ?? liveError;
   const presentation = getDeployCardPresentation({
     ready, errorSummary: error?.summary, access,
-    busySummary: building ? "Building backend" : deploying ? "Deploying backend" : builds.loading || loadingDeployed ? "Checking build and deployment" : undefined,
+    busySummary: deploying ? "Deploying backend" : building ? "Building backend" : builds.loading || loadingDeployed ? "Checking build and deployment" : undefined,
     done, doneSummary: `Deployed ${latest?.sha.slice(0, 7)}`, updateAvailable, buildSummary: "Build the backend", versionUnavailable: deployedQuery.isError,
   });
+  if (done && !error && !building && !deploying && !builds.loading && !loadingDeployed) {
+    presentation.status = "complete";
+    presentation.summary = `Deployed ${latest?.sha.slice(0, 7)}`;
+    presentation.showCurrent = true;
+  }
   return {
-    ...presentation, done, building, deploying, needsConfiguration: state.lifecycle === "configure",
+    ...presentation, done, building, deploying, needsConfiguration: !state.configured,
     latest, deployed, loadingLatest: builds.loading, loadingDeployed, deployedUnavailable: deployedQuery.isError, updateAvailable,
-    build: async () => { if (canBuild) await builds.build(); }, canBuild, deploy, canDeploy, steps: state.steps,
-    error: error?.message ?? null, failedBuildRunId: building ? null : builds.failedRunId,
+    build: async (correlationId) => { if (canBuild) await builds.build(correlationId); }, canBuild, deploy, canDeploy, steps: state.steps,
+    error: error?.message ?? null, buildError, deployError, readError: liveError, failedBuildRunId: building ? null : builds.failedRunId,
   };
 }

@@ -131,6 +131,12 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
           <Button onClick={frontend.retrySiteUrl} size="small">Retry</Button>
         </Box>
       )}
+      {frontend.installerCheckError && (
+        <Box>
+          <ErrorText>Couldn't verify the sign-in app registration. Check your Azure access and retry.</ErrorText>
+          <Button onClick={frontend.retryInstallerCheck} size="small">Retry</Button>
+        </Box>
+      )}
 
       {/* Whether the domain is already set up shows on its rows in the resource list, not here: saving only saves. */}
       {creationAccess.status === "error" && (

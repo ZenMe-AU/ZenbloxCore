@@ -135,8 +135,11 @@ export default function BaseCard<StateId extends string = Lifecycle>({
   if (displayLifecycle.source !== cardLifecycle) {
     setDisplayLifecycle({ source: cardLifecycle, current: cardLifecycle });
   }
-  const lifecycle = monitoring || displayLifecycle.current === "forceUnlocked" ? displayLifecycle.current : "blocked";
-  const forceUnlocked = lifecycle === "forceUnlocked";
+  const controlled = !!baseCardContext.setForceUnlocked;
+  const forceUnlocked = controlled ? !!baseCardContext.forceUnlocked : displayLifecycle.current === "forceUnlocked";
+  const lifecycle = controlled
+    ? forceUnlocked && cardLifecycle === "blocked" ? "forceUnlocked" : monitoring || forceUnlocked ? cardLifecycle : "blocked"
+    : monitoring || forceUnlocked ? displayLifecycle.current : "blocked";
   const theme = useTheme();
   const [contextMenu, setContextMenu] = useState<{ mouseX: number; mouseY: number } | null>(null);
   const [showCardInfo, setShowCardInfo] = useState(false);
@@ -179,13 +182,14 @@ export default function BaseCard<StateId extends string = Lifecycle>({
             : <RadioButtonUncheckedIcon aria-hidden="true" sx={{ typography: "caption", color: iconColor }} />;
 
   function setForceUnlock(value: boolean) {
-    setDisplayLifecycle({ source: cardLifecycle, current: value ? "forceUnlocked" : cardLifecycle });
+    if (baseCardContext.setForceUnlocked) baseCardContext.setForceUnlocked(value);
+    else setDisplayLifecycle({ source: cardLifecycle, current: value ? "forceUnlocked" : cardLifecycle });
   }
 
   const forceUnlockNotice = (
     <Typography role="status" sx={{ mb: 2 }}>
       <Link component="button" type="button" color="warning.main" onClick={() => setForceUnlock(false)}>
-        This card is force-unlocked; its prerequisites are still incomplete. (Click to undo)
+        {controlled ? "This card is force-unlocked; prerequisite checks are overridden." : "This card is force-unlocked; its prerequisites are still incomplete."} (Click to undo)
       </Link>
     </Typography>
   );
@@ -422,11 +426,11 @@ export default function BaseCard<StateId extends string = Lifecycle>({
       <Collapse in={isExpanded}>
         <Box id={contentId} role="region" aria-labelledby={titleId} sx={{ borderTop: `1px solid ${colors.contentDivider}`, px: 2.5, py: 1 }}>
           {/* START CONTENT SECTION, render based on lifecycle state */}
+          {forceUnlocked && forceUnlockNotice}
           {lifecycle === "loading" ? loadingContent ?? defaultLoadingContent
             : lifecycle === "blocked" ? defaultBlockedContent
               : (/* ONLY RENDER THIS SECTION IF NOT LOADING OR BLOCKED */
                 <>
-                  {lifecycle === "forceUnlocked" && forceUnlockNotice}
                   {children}
                 </>
               )}

@@ -13,10 +13,11 @@ import {
 } from "../../../api/azureArm";
 import { getAppNameByAppId, getEntraDomain } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
+import { ResourceGroupList } from "../../../components/ResourceProvisioning";
 import { DEPLOYMENT_TERMINAL_KEYS } from "../../../logic/variables";
 import theme from "../../../theme";
 import { canLifecycleTransition, cardId, deriveStatus, initialState, reducer, type StatusInput } from "../stateMachine";
-import { getResourceGroupLocation, getUsageLocation, listServiceLocations } from "../api";
+import { getResourceGroupLocation, getUsageLocation, listServiceLocations, verifyInstallerRedirects } from "../api";
 import CoreInfraV2 from "../CoreInfraV2";
 import { useCoreInfraV2, type UseCoreInfraV2 } from "../useCoreInfraV2";
 
@@ -40,6 +41,7 @@ vi.mock("../api", () => ({
   getResourceGroupLocation: vi.fn(async () => null),
   getUsageLocation: vi.fn(async () => null),
   listServiceLocations: vi.fn(async () => []),
+  verifyInstallerRedirects: vi.fn(async () => true),
 }));
 vi.mock("../../../api/azureGraph", async (importOriginal) => ({
   ...await importOriginal<object>(),
@@ -123,6 +125,7 @@ afterEach(() => {
   vi.mocked(getUsageLocation).mockResolvedValue(null);
   vi.mocked(getResourceGroupLocation).mockResolvedValue(null);
   vi.mocked(listServiceLocations).mockResolvedValue([]);
+  vi.mocked(verifyInstallerRedirects).mockReset().mockResolvedValue(true);
   vi.mocked(listLocations).mockResolvedValue([{ name: "australiaeast", displayName: "Australia East" }]);
   const offGraph = warn.mock.calls.filter(([message]) => String(message).includes("is not in stateGraph"));
   warn.mockRestore();
@@ -153,6 +156,40 @@ function completePrerequisites(store: ReturnType<typeof createAppContext>) {
   store.update("azure_subscription_v2", { ...complete, title: "Subscription 2", azureSubscription: { id: "sub", displayName: "Sub", tenantId: "tenant" } });
   store.update("azure_app_registration_v2", { ...complete, title: "App registration 2", azureClientId: "client-id" });
 }
+
+it("loads available prerequisite data when unlocked and blocks again on undo", async () => {
+  const store = createAppContext();
+  completePrerequisites(store);
+  store.update("azure_app_registration_v2", {
+    title: "App registration 2", currentBaseCardStatus: "ready", currentStatus: "configure", azureClientId: "client-id",
+  });
+  vi.mocked(listLocations).mockClear();
+  const { card, unmount } = await render(store);
+  try {
+    expect(card().baseCardContext.lifecycle).toBe("blocked");
+    expect(card().privateContext.azureAccount).toBeNull();
+    await act(async () => card().baseCardContext.setForceUnlocked!(true));
+    await vi.waitFor(() => expect(listLocations).toHaveBeenCalled());
+    expect(card().privateContext.subscriptionId).toBe("sub");
+    expect(card().baseCardContext.unmetCardPrerequisites).toContain("azure_app_registration_v2");
+    expect(store.getSnapshot()).not.toHaveProperty("prerequisiteOverrides");
+    await act(async () => card().baseCardContext.setForceUnlocked!(false));
+    expect(card().baseCardContext.lifecycle).toBe("blocked");
+  } finally {
+    await unmount();
+  }
+});
+
+it("keeps provisioning disabled when unlocked without prerequisite data", async () => {
+  const { card, unmount } = await render(createAppContext());
+  try {
+    await act(async () => card().baseCardContext.setForceUnlocked!(true));
+    expect(card().privateContext.azureAccount).toBeNull();
+    expect(card().privateContext.runAllowed).toBe(false);
+  } finally {
+    await unmount();
+  }
+});
 
 it("publishes the private site URL after a failed lookup is retried", async () => {
   githubValues.current = { NAME: "acme" };
@@ -549,6 +586,8 @@ it("puts the summary and the button message for each step in one place", () => {
   expect(deriveStatus(checked, statusInput({ verifying: true }))).toMatchObject({ lifecycle: "verifying", summary: "Checking the saved setup", buttonMessage: "Checking the saved setup" });
   // A run that finished is complete straight away, before GitHub holds its results.
   expect(deriveStatus(checked, statusInput({ runFinished: true }))).toMatchObject({ lifecycle: "complete", summary: "Complete" });
+  expect(deriveStatus(checked, statusInput({ runFinished: true, verificationPending: true, setupMissing: true }))).toMatchObject({ lifecycle: "ready", runLabel: "Re-run" });
+  expect(deriveStatus(checked, statusInput({ runFinished: true, verificationPending: true, verifying: true }))).toMatchObject({ lifecycle: "verifying" });
   expect(deriveStatus(checked, statusInput({ runningTask: "Create storage" }))).toMatchObject({ lifecycle: "running", summary: "Create storage", buttonMessage: null });
   expect(deriveStatus(checked, statusInput({ done: true }))).toMatchObject({ lifecycle: "complete", summary: "Complete" });
 });
@@ -635,6 +674,70 @@ it("leaves complete for the step a changed domain or a removed company code need
     expect(card().baseCardContext.summary).toMatch(/^Set /);
   } finally {
     await unmount();
+  }
+});
+
+it("marks a saved sign-in app with incorrect redirects as mismatched and allows a re-run", async () => {
+  githubValues.current = {
+    NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
+    ...Object.fromEntries(DEPLOYMENT_TERMINAL_KEYS.map((key) => [key, "saved"])),
+  };
+  vi.mocked(resourceGroupExists).mockResolvedValue(true);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(verifyInstallerRedirects).mockResolvedValue(false);
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.frontend.installerMismatch).toBe(true));
+    expect(rows(card()).find((row) => row.key === "installerApp")).toMatchObject({ name: "Zeninstaller Private", exists: true, configurationMismatch: true });
+    expect(card().baseCardContext.stateMachine?.currentState).toBe("ready");
+    expect(card().privateContext.runLabel).toBe("Re-run");
+    expect(card().privateContext.runAllowed).toBe(true);
+
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(
+        <ThemeProvider theme={theme}>
+          <ResourceGroupList groups={card().privateContext.groups} provisioning={card().privateContext.provisioning} title="Resources" editing={null} onEditingChange={() => {}} />
+        </ThemeProvider>
+      ));
+      const cells = container.querySelectorAll("#resource-row-installerApp td");
+      expect(cells[1].textContent).toContain("Zeninstaller Private");
+      expect(cells[1].textContent).not.toContain("mismatch");
+      expect(cells[2].textContent).toBe("Mismatch");
+      const installerRow = rows(card()).find((row) => row.key === "installerApp")!;
+      const state = Object.fromEntries(installerRow.taskIds.map((id) => [id, { status: "skipped" as const, attempts: 1, history: [] }]));
+      await act(async () => root.render(
+        <ThemeProvider theme={theme}>
+          <ResourceGroupList groups={card().privateContext.groups} provisioning={{ ...card().privateContext.provisioning, started: true, running: false, state }} title="Resources" editing={null} onEditingChange={() => {}} />
+        </ThemeProvider>
+      ));
+      expect(container.querySelectorAll("#resource-row-installerApp td")[2].textContent).toBe("Mismatch");
+    } finally {
+      await act(async () => root.unmount());
+    }
+  } finally {
+    await unmount();
+  }
+});
+
+it("does not claim completion when the sign-in registration check fails", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast", VITE_AZURE_CLIENT_ID: "installer" };
+  vi.mocked(resourceGroupExists).mockResolvedValue(true);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(verifyInstallerRedirects).mockRejectedValue(new Error("access denied"));
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.frontend.installerCheckError).toBe(true));
+    expect(card().baseCardContext.stateMachine?.currentState).toBe("error");
+  } finally {
+    await unmount();
+    logged.mockRestore();
   }
 });
 

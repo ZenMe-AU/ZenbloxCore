@@ -46,7 +46,7 @@ UI components live in their own folders under `components`, and cards live in th
 #### Shared UI component: BaseCard
 
 - **Shared presentation:** Own expansion, status chrome, loading and blocked content, prerequisite links, the force-unlock display override, and the card info panel.
-- **Override behavior:** Cards may provide intro or content slots. Force unlocking changes only BaseCard display state; it never completes prerequisites or the workflow.
+- **Override behavior:** Cards may provide intro or content slots. An opted-in card owns its force-unlock state in `baseCardContext`; the override bypasses that card's prerequisite completion gate, exposes available prerequisite data, and retains the actual unmet prerequisites. It does not complete upstream cards, supply missing data, or bypass access checks. Cards not yet opted in retain the display-only override.
 - **Shared rule:** Prerequisite matching is implemented once in `checkPrerequisites`; cards do not reimplement it.
 
 #### Card subcomponent: state machine
