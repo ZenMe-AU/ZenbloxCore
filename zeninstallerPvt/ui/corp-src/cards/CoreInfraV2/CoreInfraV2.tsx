@@ -14,7 +14,14 @@ import ErrorText from "../../components/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
 import { DeploymentDetails, ProvisioningProgress, ResourceGroupList } from "../../components/ResourceProvisioning";
 import { warningMessageIconSx } from "../../config/styles";
-import { CORE_RESOURCE_GROUP_KEYS, CORP_NAME_KEYS, DEPLOYMENT_TERMINAL_KEYS, DNS_KEYS, PRIVATE_FRONTEND_KEYS, TFSTATE_BACKEND_KEYS } from "../../logic/variables";
+import {
+  CORE_RESOURCE_GROUP_KEYS,
+  CORP_NAME_KEYS,
+  DEPLOYMENT_TERMINAL_KEYS,
+  DNS_KEYS,
+  PRIVATE_FRONTEND_KEYS,
+  TFSTATE_BACKEND_KEYS,
+} from "../../logic/variables";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import { LOCATION_KEY } from "./config";
 import { useCoreInfraV2, type UseCoreInfraV2 } from "./useCoreInfraV2";
