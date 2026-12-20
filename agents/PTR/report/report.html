@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-17T01:22:35.892Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="2">
+<section id="ptr-report" data-generated="2026-12-20T11:52:27.340Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="3">
 <h1>PTR Review Report</h1>
 <article data-component="zeninstallerPvt/ui/corp-src/cards/AzureLoginV2/AzureLoginV2.tsx" data-name="AzureLoginV2" data-group="cards" data-git-hash="853797a9e12ae580c3ab57526ce3e30c07705899" data-reviewed="2026-12-17T01:17:16.0409139Z" data-max-severity="critical" data-critical="1" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="9">
 <h2>AzureLoginV2</h2>
@@ -63,6 +63,35 @@
 <li data-severity="medium">Knip reports 13 unused files, 5 unused devDependencies, 64 unused exports, and 27 unused exported types. Triage configured entry points and dynamic registration before removing code.</li>
 <li data-severity="medium">PTR coverage guidance points to zeninstallerPvt/ui/pwtests/test-results, but Playwright outputDir is repository-root pwtest-results. No current v8 coverage artifacts were found; align the discovery path and capture a fresh run.</li>
 <li data-severity="medium">Without zeninstallerPvt/ui/.env, VITE_AZURE_CLIENT_ID is unset and mock setup is not self-contained. The targeted Azure sign-in test passed 2/2 with a test-only client ID; configure mock runs deterministically.</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/CreateAdminUsersV2/CreateAdminUsersV2.tsx" data-name="CreateAdminUsersV2" data-group="cards" data-git-hash="94b5c69b62a0f1758beb0ec53f9201db7a934311" data-reviewed="2026-12-20T11:48:54.5038610Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="5">
+<h2>CreateAdminUsersV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/CreateAdminUsersV2/CreateAdminUsersV2.tsx</dd>
+<dt>Git hash</dt><dd>94b5c69b62a0f1758beb0ec53f9201db7a934311</dd>
+<dt>Reviewed</dt><dd>2026-12-20T11:48:54.5038610Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/CreateAdminUsersV2.spec.mts" data-git-hash="73729560c759a7f1836b3b04609347f98404b111">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test properly waits for prerequisite cards (azure_login_v2, azure_subscription_v2) to be complete before proceeding, using restored session storage</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/CreateAdminUsersV2.spec.mts" data-git-hash="2ec95c127537810727d426c3b8c111ab8042f604">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">CardContentMain component type mismatch: function expects UseCreateAdminUsersV2 interface but is called with separate baseCardContext and privateContext props on line 231</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">Mock test properly seeds Graph API mock state for admin groups and users to satisfy application completion predicates</li>
+<li data-severity="info">Mock test verifies prerequisite cards are complete before testing the target card</li>
+<li data-severity="info">Integration test is appropriately scoped to form interaction without mock infrastructure, respecting test separation</li>
 </ul>
 </section>
 </article>
