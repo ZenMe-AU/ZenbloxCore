@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-19T14:28:27.131Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="9">
+<section id="ptr-report" data-generated="2026-12-20T13:11:53.172Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="10">
 <h1>PTR Review Report</h1>
 <article data-component="General" data-name="General" data-group="." data-git-hash="" data-reviewed="2026-10-25T15:49:43.029Z" data-max-severity="high" data-critical="0" data-high="1" data-medium="4" data-low="0" data-gap="0" data-info="0">
 <h2>General</h2>
@@ -285,6 +285,42 @@
 <li data-severity="info">Missing correlation IDs for sign-in, PAT sign-in, refresh, and sign-out operations per card design rules</li>
 <li data-severity="info">Component exports CardContentMain for test import, violating rule that tests should import only default export and test through CardEntrypoint</li>
 <li data-severity="info">Styling uses inline sx values (fontWeight: 600, lineHeight: 1.7) instead of theme variants</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/PrivateZeninstallerV2/PrivateZeninstallerV2.tsx" data-name="PrivateZeninstallerV2" data-group="cards" data-git-hash="ed5ba43212969d0d3e403fae076a931a025f37cb" data-reviewed="2026-12-20T13:04:29.4539812Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="12">
+<h2>PrivateZeninstallerV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/PrivateZeninstallerV2/PrivateZeninstallerV2.tsx</dd>
+<dt>Git hash</dt><dd>ed5ba43212969d0d3e403fae076a931a025f37cb</dd>
+<dt>Reviewed</dt><dd>2026-12-20T13:04:29.4539812Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/PrivateZeninstallerV2.spec.mts" data-git-hash="21f93be28e8563dde03a6090cba77bfc766c7d10">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test skips via RUN_INSTALLER_CLOUD_INTEGRATION environment variable check (line 15), preventing validation in CI/CD without explicit opt-in</li>
+<li data-severity="info">Integration test does not verify that all prerequisite cards transition through their completion workflows (they are assumed complete at line 37-39 via expectCardComplete loop), missing validation of upstream card state machine logic</li>
+<li data-severity="info">Integration test sets timeout to 3,600,000 ms (1 hour) but does not break down sub-step timeouts, making it unclear which phase is slow if test times out</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/PrivateZeninstallerV2.spec.mts" data-git-hash="196a302c7f8f8e80f0c39527501487e4ec0c8e28">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Mock test expects all prerequisite cards (github_login_v2, repo_v2, azure_login_v2, azure_subscription_v2, azure_app_registration_v2, core_infra_v2) to reach Complete state via preparePrivateMocks() fixtures, but fixture only seeds session storage and mocks network responses without verifying these cards&#39; actual completion state machine logic or persisting their prerequisite state to localStorage</li>
+<li data-severity="info">Mock test does not verify that component enters unlocked state before exercising API-mocked behavior - the fixture mocks networks and injects MSAL module but does not confirm card&#39;s lifecycle transitions from locked/blocked to ready</li>
+<li data-severity="info">Mock test relies on page.clock.install() without explicit runFor() calls in prerequisite-checking loop (lines 37-39), making timeline unclear for async state updates</li>
+<li data-severity="info">Test calls mockConditionalAccessReads() after preparePrivateMocks() completes, potentially failing to intercept conditional access checks during prerequisite card completion initialization</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">Component implements CardBoundary error boundaries for section rendering but does not export error state or recovery signals for test visibility - mock test cannot verify error recovery paths</li>
+<li data-severity="info">Mock test fixture initializes Azure session storage and MSAL mock but does not load or verify the GitHub V2 session storage prerequisites that upstream repo_v2 and github_login_v2 cards require, creating a setup-completeness gap</li>
+<li data-severity="info">Mock test snapshot expectations (start, built, end, missing-oauth-client) exist but fixture response for missing VITE_GITHUB_CLIENT_ID (missingClient: true option) only sets empty string in GitHub variables, not confirming component reads and displays this condition via web.missingGithubClientId property</li>
+<li data-severity="info">Integration test manually calls restoreGithubV2SessionStorage() and restoreAzureV2SessionStorage() but these restores are not tested in mock suite, limiting confidence in mock test&#39;s prerequisite setup equivalence</li>
+<li data-severity="info">Component fixture does not mock the Conditional Access Policies and Devices endpoints until after preparePrivateMocks() completes, potentially causing missed Azure Graph calls during prerequisite card initialization</li>
 </ul>
 </section>
 </article>
