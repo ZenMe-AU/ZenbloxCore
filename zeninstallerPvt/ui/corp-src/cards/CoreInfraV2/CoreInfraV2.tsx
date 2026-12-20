@@ -4,7 +4,14 @@
  */
 
 import { useMemo, useState, type ReactNode } from "react";
-import { Box, Button, ButtonBase, CircularProgress, Collapse, Typography } from "@mui/material";
+import {
+  Box,
+  Button,
+  ButtonBase,
+  CircularProgress,
+  Collapse,
+  Typography,
+} from "@mui/material";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import AzureAccessCheck from "../../components/AzureAccessCheck";

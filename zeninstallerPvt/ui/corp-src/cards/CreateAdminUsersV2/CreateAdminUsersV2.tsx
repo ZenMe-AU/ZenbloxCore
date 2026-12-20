@@ -24,7 +24,11 @@ import WarningNotice from "../../components/WarningNotice";
 import { warningMessageIconSx } from "../../config/styles";
 import StepRow from "../StepRow/StepRow";
 import AdminUserRow from "./AdminUserRow";
-import { ADMIN_GROUPS, BREAK_GLASS_GROUP, PIM_OPTION } from "./config";
+import {
+  ADMIN_GROUPS,
+  BREAK_GLASS_GROUP,
+  PIM_OPTION,
+} from "./config";
 import ExistingAdminRow from "./ExistingAdminRow";
 import LicenceOption from "./LicenceOption";
 import { MemberPicker } from "./ManagerPicker";
