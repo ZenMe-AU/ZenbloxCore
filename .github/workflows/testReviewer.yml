@@ -2,8 +2,9 @@ name: Playwright testReviewer
 # Reviews Playwright tests for changed installer cards.
 
 on:
-  push:
-    branches: [JakeProtocard, Awan-testReviewer]
+  workflow_dispatch:
+  # push:
+  #   branches: [JakeProtocard, Awan-testReviewer]
 
 permissions:
   contents: write
