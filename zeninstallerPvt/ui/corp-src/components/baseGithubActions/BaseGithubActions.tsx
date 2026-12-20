@@ -26,6 +26,7 @@ import type { GithubSession } from "./api";
 import WarningNotice from "../WarningNotice";
 // import { getApiStorageAccountName, getWebPubSubName } from "../../logic/naming"; // Deprecated: the terminal backend now only needs a sign-in to its tenant; kept for reference.
 import { useRemoteTerminal } from "../RemoteTerminal/useRemoteTerminal";
+import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
 import { useGaArtifacts } from "./useGaArtifacts";
 import { isPlanBehind } from "../../logic/stage";
 import { getVariableDisplayName } from "../../logic/variables";
@@ -347,6 +348,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   }
   const prerequisitesOpen = prerequisitesPanel?.open ?? false;
 
+  const { getAzureToken } = useAzureTokenV2(appContext, "azure_login_v2", !baseCardContext.unmetCardPrerequisites?.length);
   const remoteTerminal = useRemoteTerminal({
     account,
     repoName,
@@ -355,6 +357,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
     planRunId: report.runId,
     selectedEnv,
     githubSession,
+    getAzureToken,
   });
   // Deploying is both halves: the terminal dispatches the run and carries the sign-in, then
   // trackDeploy starts polling for the report it will eventually record.

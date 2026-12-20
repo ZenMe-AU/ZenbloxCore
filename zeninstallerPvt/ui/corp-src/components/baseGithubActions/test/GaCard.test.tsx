@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   updateVariable: vi.fn(),
   remoteStart: vi.fn(),
   remoteHook: vi.fn(),
+  getToken: vi.fn(async () => "azure-token"),
   onConfirmed: vi.fn(),
   variables: {} as Record<string, string>,
   plan: {} as Partial<UseDeploymentPlan>,
@@ -56,6 +57,8 @@ vi.mock("../../../hooks/useGithubVariablesV2", () => ({
     onConfirmed: mocks.onConfirmed,
   }),
 }));
+
+vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), getToken: mocks.getToken }));
 
 vi.mock("../useDeploymentPlan", () => ({
   useDeploymentPlan: () => mocks.plan,
@@ -431,6 +434,9 @@ describe("GA cards", () => {
     await act(async () => [...rendered.container.querySelectorAll("button")].find((button) => button.textContent === "Deploy")?.click());
     expect(mocks.plan.deployCard).toHaveBeenCalledOnce();
     expect(mocks.remoteStart).toHaveBeenCalledOnce();
+    const { getAzureToken } = mocks.remoteHook.mock.lastCall![0] as { getAzureToken: (scopes: string[]) => Promise<string> };
+    await expect(getAzureToken(["arm"])).resolves.toBe("azure-token");
+    expect(mocks.getToken).toHaveBeenCalledWith(expect.objectContaining({ homeAccountId: "home" }), ["arm"], "tenant");
   });
 
   it("loads and reveals failed plan output", async () => {
