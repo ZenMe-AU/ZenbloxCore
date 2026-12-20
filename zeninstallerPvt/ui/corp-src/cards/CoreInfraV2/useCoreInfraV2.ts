@@ -20,26 +20,26 @@ import {
   getFunctionAppPrincipalId,
   listLocations,
   type AzureLocation,
-} from "../../api/azureArm";
+} from "./azureArm";
 import { getAppNameByAppId, getEntraDomain, getExistingSP } from "../../api/azureGraph";
 import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
 import { getToken } from "../../auth/msal";
-import type { ResourceGroupData } from "../../components/ResourceProvisioning";
+import type { ResourceGroupData } from "./ResourceProvisioning";
 import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
-import { ARM_SCOPES, AZURE_CLIENT_ID } from "../../config/azureConfig";
-import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
+import { ARM_SCOPES, AZURE_CLIENT_ID } from "./azureConfig";
+import { githubVariablesQueryRoot, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
-import { useProvisioning, type UseProvisioning } from "../../hooks/util/useProvisioning";
+import { useProvisioning, type UseProvisioning } from "./useProvisioning";
 import { getCoreResourceGroupName, getPrivateInstallerAppName, getPrivateResourceGroupName } from "../../logic/naming";
-import { isSettled } from "../../logic/provisioning";
+import { isSettled } from "./provisioning";
 import { getVariableDisplayName, isDomainName } from "../../logic/variables";
 import type { AzureAccount } from "../../types";
 import { getResourceGroupLocation, getUsageLocation, listServiceLocations } from "./api";
 import { coreInfraAccess, coreInfraGrants, LOCATION_KEY, LOCATION_SERVICES, USER_READ_SCOPES } from "./config";
 import { keepSupportedLocations, suggestAzureLocation } from "./location";
 import { ENTRA_CUSTOM_DOMAINS_URL, getAppRegistrationUrl, getAzureResourceUrl } from "./consoleUrls";
-import { onForbidden } from "./provisioningParts";
+import { onForbidden, type InstallerAppOutput } from "./provisioningParts";
 import { useTerraformStatePart, type UseTerraformStatePart } from "./useTerraformStatePart";
 import { useDomainPart, type UseDomainPart } from "./useDomainPart";
 import { useFrontendPart, type UseFrontendPart } from "./useFrontendPart";
@@ -130,6 +130,9 @@ type PrivateContext = {
   reportAutoSave: (result: "saved" | "no-changes" | "error") => void; // How saving a run's results to GitHub went.
   run: () => Promise<void>;
   reset: () => void;
+  refresh: () => Promise<void>; // Refresh saved prerequisites and all successful updates' read-only verification.
+  refreshing: boolean; // The heading refresh or its access/verification checks are still running.
+  refreshError: string | null; // Safe recovery message for a failed refresh.
   // The GitHub environment the results are saved to; where it lives is Repository & environment 2's githubRepository.
   variables: UseGithubVariablesV2;
 };
@@ -238,7 +241,7 @@ function hostingResourceGroups({ hosting, infra, createDomain, frontend, backend
   const apiGroup = output<{ group: string }>("remote_terminal_infra", "storage")?.group ?? live(inventory.apiStorageGroup, backendResult?.storageGroup ?? (backendResult ? privateGroup : null));
   const wpsGroup = output<{ group: string }>("remote_terminal_infra", "wps")?.group ?? live(inventory.webPubSubGroup, backendResult?.webPubSubGroup ?? (backendResult ? privateGroup : null));
   const appGroup = output<{ group: string }>("remote_terminal_infra", "plan")?.group ?? live(inventory.functionAppGroup, backendResult?.functionAppGroup ?? (backendResult ? privateGroup : null));
-  const installerClientId = output<string>("private_frontend_infra", "installerApp") ?? frontendResult?.installerClientId ?? (variableValues.VITE_AZURE_CLIENT_ID || undefined);
+  const installerClientId = output<InstallerAppOutput>("private_frontend_infra", "installerApp")?.clientId ?? frontendResult?.installerClientId ?? (variableValues.VITE_AZURE_CLIENT_ID || undefined);
   const pipelineClientId = output<{ appId: string }>("remote_terminal_infra", "pipelineApp")?.appId ?? backendResult?.pipelineClientId
     ?? (pipelineName === backend.pipelineAppName ? variableValues.WEBPUBSUB_CLIENT_ID || undefined : undefined);
   const appInsightsExists = settled("remote_terminal_infra", "appins") || live(inventory.appInsights, !!backendResult);
@@ -418,6 +421,9 @@ function useServicePrincipalObjectId(azureAccount: AzureAccount | null, clientId
 export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   const queryClient = useQueryClient();
   const [forceUnlocked, setForceUnlocked] = useState(false);
+  const [refreshActive, setRefreshActive] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const refreshActiveRef = useRef(false);
   const { appContext, prerequisites, actualUnmet, blockedSummary } = useCardAppContext(appStore, initialCardContext, forceUnlocked);
   const azureAccount = prerequisites?.[azureLoginCardId]?.azureAccount ?? null;
   const tenantId = prerequisites?.[azureLoginCardId]?.azureTenantId ?? "";
@@ -582,7 +588,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
 
   const partsDone = parts.every((part) => part.done);
   // The roles a saved setup granted, checked only once GitHub holds its settings and Azure holds every resource: before that
-  // there is nothing to hold a role. A run here counts as complete, since new roles can take minutes to show.
+  // there is nothing to hold a role. Updates from a run are checked individually on their tasks.
   // No subscription keeps it idle, so a missing object id never falls back to the signed-in user.
   const savedSetupConfirmed = partsDone && resourcesConfirmed && !provisioning.started;
   const grantedAccess = useCardResourceAccessV2({ azureAccount, subscriptionId: principals && savedSetupConfirmed ? subscriptionId : "", tenantId }, coreInfraGrants(
@@ -590,7 +596,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     { resourceGroup: frontend.resourceGroupName, siteStorage: frontend.siteStorage.name, apiStorage: backend.storage.name, appInsights: backend.appInsightsName, webPubSub: backend.webPubSub.name },
     principals ?? { githubActions: "", pipeline: "", functionApp: "" }
   ));
-  const grantsStatus = allSettled ? "ready" : grantedAccess.status; // A run that finished here grants them.
+  const grantsStatus = grantedAccess.status; // Post-update checks live on tasks; saved-setup checks retain their actual result.
   const principalsLoading = githubActionsPrincipal.loading || pipelinePrincipal.loading || functionAppQuery.isLoading;
   // The roles are checked once the identities they are granted to are found.
   const grantsPending = grantsStatus === "checking" || (savedSetupConfirmed && principalsLoading);
@@ -623,8 +629,10 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     locationChecking,
     setupMissing: frontend.installerMismatch || grantsStatus === "warning" || identitiesMissing || (partsDone && !resourcesChecking && !resourcesConfirmed),
     runFinished: allSettled,
+    manualVerification: tasks.some((task) => provisioning.state[task.id]?.verification === "manual" || (provisioning.rechecking && provisioning.state[task.id]?.verification === "checking")),
+    resultsSaved: infra.done && backend.done && !!variableValues.VITE_AZURE_CLIENT_ID,
     verifying: (savedSetup || allSettled) && (createDomain.checkingStatus || frontend.checking || (!allSettled && (resourcesChecking || grantsPending)) || (allSettled && !frontend.done && !frontend.installerMismatch)),
-    done: partsDone && grantsStatus === "ready" && resourcesConfirmed,
+    done: allSettled || (partsDone && grantsStatus === "ready" && resourcesConfirmed),
   });
   const { lifecycle, buttonMessage, buttonBusy, runLabel, firstCheckDone } = status;
   const baseCardContext = { ...getBaseCardContext(status, actualUnmet), forceUnlocked, setForceUnlocked };
@@ -644,13 +652,43 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   }, [lifecycle]);
   // A failed run can be continued and complete re-runs, so those can run too; the settings and names still have to be settled.
   const runAllowed = canLifecycleTransition(lifecycle, "running") && missing.length === 0 && !nameProblem && !nameChecking
-    && !locationChecking && !state.editingName && creationAccess.status === "ready";
+    && !locationChecking && !state.editingName && !provisioning.rechecking && !refreshActive && creationAccess.status === "ready";
 
-  // Consent is part of the access check, so the run starts straight away; after a failure it continues the same run, once settled it verifies all again.
+  // A failed run continues only unfinished updates; an explicit Re-run repeats the idempotent updates and their checks.
   const run = async () => {
     if (!runAllowed) return;
     dispatch({ type: "run-started", location });
-    await provisioning.run(!provisioning.started || allSettled);
+    const correlationId = crypto.randomUUID().replaceAll("-", "");
+    await provisioning.run(!provisioning.started || allSettled, correlationId);
+  };
+  const refresh = async () => {
+    if (refreshActiveRef.current || provisioning.running || provisioning.rechecking || !variables.target) return;
+    const correlationId = crypto.randomUUID().replaceAll("-", "");
+    refreshActiveRef.current = true;
+    setRefreshActive(true);
+    setRefreshError(null);
+    try {
+      await variables.onRefresh();
+      creationAccess.retry();
+      grantedAccess.retry();
+      const results = await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: [queryRoot] }, { throwOnError: true }),
+        provisioning.recheck(correlationId, true),
+      ]);
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed?.status === "rejected") throw failed.reason;
+      const target = variables.target;
+      const variableError = queryClient.getQueryState([
+        ...githubVariablesQueryRoot, target.account.id, target.repository.name, target.environment.name,
+      ])?.error;
+      if (variableError) throw variableError;
+    } catch (error) {
+      console.error(`[${cardId}] Refresh failed`, { correlationId, errorType: error instanceof Error ? error.name : typeof error });
+      setRefreshError("Couldn't refresh the prerequisites or setup checks. Retry Refresh.");
+    } finally {
+      refreshActiveRef.current = false;
+      setRefreshActive(false);
+    }
   };
   // The backend saves nothing of its own, so it has nothing to forget. Azure is asked again what the last run left behind.
   const reset = () => {
@@ -716,6 +754,9 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
       },
       run,
       reset,
+      refresh,
+      refreshing: refreshActive || variables.refreshing || provisioning.rechecking || creationAccess.status === "checking" || grantedAccess.status === "checking",
+      refreshError,
       variables,
     },
   };

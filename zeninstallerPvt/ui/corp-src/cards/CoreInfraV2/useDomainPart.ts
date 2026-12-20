@@ -5,13 +5,13 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { findDnsZone } from "../../api/azureArm";
+import { findDnsZone } from "./azureArm";
 import { getEntraDomain, getDomainVerificationTxt } from "../../api/azureGraph";
 import { isConsentError } from "../../logic/consent";
 import { getCoreResourceGroupName, getCoreLogAnalyticsName } from "../../logic/naming";
 import { createResultStorage } from "../../logic/resultStorage";
 import { isDomainName } from "../../logic/variables";
-import type { ProvisionModule } from "../../logic/provisioning";
+import type { ProvisionModule } from "./provisioning";
 import { domainPart } from "./provisioningParts";
 import type { ResettableHook, AzureTarget, CardHook } from "../../types";
 

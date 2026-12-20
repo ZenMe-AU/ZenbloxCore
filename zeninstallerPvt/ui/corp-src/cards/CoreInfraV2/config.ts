@@ -4,7 +4,7 @@
  */
 
 import type { CardResourceAccessRequest } from "../../types";
-import { APP_SCOPES, DOMAIN_SCOPES, readWrite } from "../../config/azureConfig";
+import { APP_SCOPES, DOMAIN_SCOPES, readWrite } from "./azureConfig";
 import { TERMINAL_DEPLOY_CONTAINER, TERMINAL_HUB, TERMINAL_SESSION_TABLE, TFSTATE_CONTAINER } from "../../logic/naming";
 
 const GROUP_READ = "Microsoft.Resources/subscriptions/resourceGroups/read" as const;

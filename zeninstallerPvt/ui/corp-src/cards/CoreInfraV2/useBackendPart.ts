@@ -4,7 +4,7 @@
  */
 
 import { useMemo, useState } from "react";
-import type { ProvisionModule } from "../../logic/provisioning";
+import type { ProvisionModule } from "./provisioning";
 import { FUNCTION_APP_NAME, STORAGE_NAME, WEB_PUBSUB_NAME, backendPart, useResourceName, type ResourceName } from "./provisioningParts";
 import {
   getPrivateAppInsightsName,

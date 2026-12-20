@@ -10,18 +10,20 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import {
   armExists, findDnsZone, findFunctionAppGroup, findStorageAccountGroup, findWebPubSubGroup, getFunctionAppPrincipalId, getStaticWebsiteUrl, listLocations, resourceGroupExists, storageAccountNameAvailable,
-} from "../../../api/azureArm";
+} from "../azureArm";
 import { getAppNameByAppId, getEntraDomain } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
-import { ResourceGroupList } from "../../../components/ResourceProvisioning";
+import { ResourceGroupList } from "../ResourceProvisioning";
 import { DEPLOYMENT_TERMINAL_KEYS } from "../../../logic/variables";
 import theme from "../../../theme";
 import { canLifecycleTransition, cardId, deriveStatus, initialState, reducer, type StatusInput } from "../stateMachine";
 import { getResourceGroupLocation, getUsageLocation, listServiceLocations, verifyInstallerRedirects } from "../api";
 import CoreInfraV2 from "../CoreInfraV2";
 import { useCoreInfraV2, type UseCoreInfraV2 } from "../useCoreInfraV2";
+import * as provisioningHooks from "../useProvisioning";
+import { buildPlan, initialState as initialPlanState } from "../provisioning";
 
-vi.mock("../../../api/azureArm", async (importOriginal) => ({
+vi.mock("../azureArm", async (importOriginal) => ({
   ...await importOriginal<object>(),
   listLocations: vi.fn(async () => [{ name: "australiaeast", displayName: "Australia East" }]),
   resourceGroupExists: vi.fn(async () => false),
@@ -42,6 +44,7 @@ vi.mock("../api", () => ({
   getUsageLocation: vi.fn(async () => null),
   listServiceLocations: vi.fn(async () => []),
   verifyInstallerRedirects: vi.fn(async () => true),
+  updateInstallerRedirects: vi.fn(async () => []),
 }));
 vi.mock("../../../api/azureGraph", async (importOriginal) => ({
   ...await importOriginal<object>(),
@@ -49,7 +52,7 @@ vi.mock("../../../api/azureGraph", async (importOriginal) => ({
   getExistingSP: vi.fn(async () => ({ id: "sp-id" })),
   getAppNameByAppId: vi.fn(async () => "zp-acme-pipeline"),
 }));
-vi.mock("../../../config/azureConfig", async (importOriginal) => ({ ...await importOriginal<object>(), AZURE_CLIENT_ID: "this-app" }));
+vi.mock("../azureConfig", async (importOriginal) => ({ ...await importOriginal<object>(), AZURE_CLIENT_ID: "this-app" }));
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), getToken: vi.fn(async () => "token") }));
 const accessChecks = vi.hoisted(() => ({ roles: 0 }));
 vi.mock("../../../hooks/util/useAzureCardAccessV2", async (importOriginal) => ({
@@ -63,8 +66,10 @@ vi.mock("../../../hooks/util/useAzureCardAccessV2", async (importOriginal) => ({
 }));
 const githubValues = vi.hoisted(() => ({ current: {} as Record<string, string> }));
 const githubTarget = vi.hoisted(() => ({ current: null as unknown }));
+const githubRefresh = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../../../hooks/useGithubVariablesV2", () => ({
-  useGithubVariablesV2: () => ({ values: githubValues.current, loading: false, target: githubTarget.current }),
+  githubVariablesQueryRoot: ["github_variables"],
+  useGithubVariablesV2: () => ({ values: githubValues.current, loading: false, refreshing: false, error: false, target: githubTarget.current, onRefresh: githubRefresh }),
 }));
 
 const rows = (card: UseCoreInfraV2) => card.privateContext.groups.flatMap((group) => group.rows);
@@ -107,6 +112,7 @@ beforeEach(() => {
   warn = vi.spyOn(console, "warn");
 });
 afterEach(() => {
+  githubRefresh.mockReset().mockResolvedValue(undefined);
   githubValues.current = {};
   githubTarget.current = null;
   accessChecks.roles = 0;
@@ -586,10 +592,125 @@ it("puts the summary and the button message for each step in one place", () => {
   expect(deriveStatus(checked, statusInput({ verifying: true }))).toMatchObject({ lifecycle: "verifying", summary: "Checking the saved setup", buttonMessage: "Checking the saved setup" });
   // A run that finished is complete straight away, before GitHub holds its results.
   expect(deriveStatus(checked, statusInput({ runFinished: true }))).toMatchObject({ lifecycle: "complete", summary: "Complete" });
-  expect(deriveStatus(checked, statusInput({ runFinished: true, verificationPending: true, setupMissing: true }))).toMatchObject({ lifecycle: "ready", runLabel: "Re-run" });
-  expect(deriveStatus(checked, statusInput({ runFinished: true, verificationPending: true, verifying: true }))).toMatchObject({ lifecycle: "verifying" });
+  expect(deriveStatus(checked, statusInput({ runFinished: true, verificationPending: true, setupMissing: true }))).toMatchObject({ lifecycle: "complete", runLabel: "Re-run" });
+  expect(deriveStatus(checked, statusInput({ runFinished: true, verificationPending: true, verifying: true }))).toMatchObject({ lifecycle: "complete" });
   expect(deriveStatus(checked, statusInput({ runningTask: "Create storage" }))).toMatchObject({ lifecycle: "running", summary: "Create storage", buttonMessage: null });
   expect(deriveStatus(checked, statusInput({ done: true }))).toMatchObject({ lifecycle: "complete", summary: "Complete" });
+});
+
+it("allows dependent cards to progress after successful updates even when verification reads fail", () => {
+  const checked = reducer(initialState, { type: "first-check-finished" });
+  const input = statusInput({ runFinished: true, verificationError: true, rolesError: true, setupMissing: true, accessStatus: "error", manualVerification: true });
+  expect(deriveStatus(checked, input)).toMatchObject({ lifecycle: "complete", summary: "Complete — verify manually" });
+  expect(deriveStatus(checked, { ...input, failedTask: "Create Function App" })).toMatchObject({ lifecycle: "error" });
+});
+
+it("publishes card completion to AppContext when updates succeeded but verification is manual", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const repo = store.getSnapshot().cards.repo_v2;
+  githubTarget.current = repo?.initialised ? repo.githubRepository : null;
+  const provision = vi.spyOn(provisioningHooks, "useProvisioning").mockImplementation((modules) => {
+    const plan = buildPlan(modules);
+    const state = initialPlanState(plan);
+    for (const task of Object.values(state)) {
+      task.status = "completed";
+      task.verification = "manual";
+    }
+    return {
+      plan, state, started: true, running: false, rechecking: false,
+      progress: { total: plan.tasks.size, settled: plan.tasks.size, running: 0, actionRequired: 0, failed: 0 },
+      run: vi.fn(async () => true), retry: vi.fn(async () => true), reset: vi.fn(), recheck: vi.fn(async () => {}),
+    };
+  });
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext.lifecycle).toBe("complete"));
+    expect(card().baseCardContext.summary).toBe("Complete — verify manually");
+    expect(store.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "complete", currentStatus: "complete" });
+  } finally {
+    await unmount();
+    provision.mockRestore();
+  }
+});
+
+it("retains the actual site URL from a successful update when subsequent Azure reads cannot confirm it", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.frontend.resourceGroupName).not.toBe(""));
+    const outputs: Record<string, unknown> = {
+      webStorage: { group: card().privateContext.frontend.resourceGroupName },
+      installerApp: { clientId: "installer", siteBaseUrl: "https://private.example/core/" },
+    };
+    await act(async () => card().privateContext.frontend.provisioning.onComplete!(<T,>(key: string) => outputs[key] as T));
+    await vi.waitFor(() => expect(card().privateContext.frontend.siteBaseUrl).toBe("https://private.example/core/"));
+    expect(card().privateContext.frontend.done).toBe(false);
+    expect(store.getSnapshot().cards[cardId]).toMatchObject({ siteBaseUrl: "https://private.example/core/" });
+  } finally {
+    await unmount();
+  }
+});
+
+it("refreshes prerequisites and all verification from the heading instead of the prerequisite panel", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const repo = store.getSnapshot().cards.repo_v2;
+  githubTarget.current = repo?.initialised ? repo.githubRepository : null;
+  const recheck = vi.fn(async () => {});
+  const original = provisioningHooks.useProvisioning;
+  const provision = vi.spyOn(provisioningHooks, "useProvisioning").mockImplementation((modules) => ({ ...original(modules), recheck }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["other-card"], "unchanged");
+  client.setQueryData([cardId, "refresh-test"], "cached");
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(
+      <ThemeProvider theme={theme}><QueryClientProvider client={client}><CoreInfraV2 appCtx={store} /></QueryClientProvider></ThemeProvider>,
+    ));
+    if (!container.querySelector('button[aria-label="Refresh prerequisites and verification"]')) {
+      await act(async () => container.querySelector<HTMLButtonElement>("h3 button")!.click());
+    }
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Refresh prerequisites and verification"]')!;
+    expect(button).not.toBeNull();
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    expect(container.querySelector("#core-environment-v2-settings .refresh-button")).toBeNull();
+    await act(async () => button.click());
+    expect(githubRefresh).toHaveBeenCalledTimes(1);
+    expect(recheck).toHaveBeenCalledWith(expect.stringMatching(/^[0-9a-f]{32}$/), true);
+    expect(client.getQueryState([cardId, "refresh-test"])?.isInvalidated).toBe(true);
+    expect(client.getQueryState(["other-card"])?.isInvalidated).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    provision.mockRestore();
+  }
+});
+
+it("reports a refresh failure without exposing raw errors", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const repo = store.getSnapshot().cards.repo_v2;
+  githubTarget.current = repo?.initialised ? repo.githubRepository : null;
+  const { card, queryClient, unmount } = await render(store);
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries").mockRejectedValueOnce(new Error("sensitive response"));
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await act(async () => card().privateContext.refresh());
+    expect(card().privateContext.refreshing).toBe(false);
+    expect(card().privateContext.refreshError).toBe("Couldn't refresh the prerequisites or setup checks. Retry Refresh.");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("sensitive response");
+  } finally {
+    await unmount();
+    invalidate.mockRestore();
+    log.mockRestore();
+  }
 });
 
 it("sends missing access, an unchecked role and an unsaved result to their own states", () => {

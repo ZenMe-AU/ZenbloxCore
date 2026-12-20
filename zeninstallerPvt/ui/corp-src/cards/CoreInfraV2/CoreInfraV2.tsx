@@ -12,7 +12,9 @@ import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
-import { DeploymentDetails, ProvisioningProgress, ResourceGroupList } from "../../components/ResourceProvisioning";
+import RefreshButton from "../../components/RefreshButton";
+import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
+import { DeploymentDetails, ProvisioningProgress, ResourceGroupList, VerificationNotice } from "./ResourceProvisioning";
 import { warningMessageIconSx } from "../../config/styles";
 import { CORE_RESOURCE_GROUP_KEYS, CORP_NAME_KEYS, DEPLOYMENT_TERMINAL_KEYS, DNS_KEYS, PRIVATE_FRONTEND_KEYS, TFSTATE_BACKEND_KEYS } from "../../logic/variables";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
@@ -90,6 +92,7 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
             variables={variables}
             populate={Object.keys(populate).length ? populate : undefined}
             title="Prerequisites"
+            showRefresh={false}
             keyOptions={{ [LOCATION_KEY]: { options: locationOptions, loading: locationsLoading } }}
             keyHints={{
               NAME: (
@@ -254,14 +257,16 @@ function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
           </Button>
           {/* Fixed once a run has started. */}
           {started && <Typography color="text.muted">Location: {locations.find((region) => region.name === location)?.displayName ?? location}</Typography>}
-          {started && !hosting.running && (
+          {started && !hosting.running && !hosting.rechecking && (
             <Button size="small" onClick={privateContext.reset} sx={{ color: "text.muted", "&:hover": { color: "primary.main" } }}>
               ↩ Start over
             </Button>
           )}
         </Box>
         {nameProblem && <WarningNotice>{nameProblem}</WarningNotice>}
+        {privateContext.refreshError && <ErrorText>{privateContext.refreshError}</ErrorText>}
         <ProvisioningProgress provisioning={hosting} rowOfTask={rowOfTask} />
+        <VerificationNotice provisioning={hosting} />
       </Box>
 
       <ResourceGroupList
@@ -281,8 +286,18 @@ function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
 
 function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   const { baseCardContext, privateContext } = useCoreInfraV2(appCtx);
+  const { refreshResult, markClicked } = useRefreshIndicator(privateContext.refreshing, !!privateContext.refreshError || privateContext.variables.error);
   return (
-    <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} privateContext={privateContext} blockedIntro={<Intro />}>
+    <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} privateContext={privateContext} blockedIntro={<Intro />}
+      ribbonButtonsPanel={
+        <RefreshButton
+          busy={privateContext.refreshing}
+          result={refreshResult}
+          ariaLabel="Refresh prerequisites and verification"
+          disabled={!privateContext.variables.target || privateContext.refreshing || privateContext.provisioning.running}
+          onClick={() => { markClicked(); void privateContext.refresh(); }}
+        />
+      }>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
         <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />
       </Box>

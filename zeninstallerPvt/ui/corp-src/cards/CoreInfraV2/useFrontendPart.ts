@@ -9,9 +9,9 @@ import {
   resourceGroupExists,
   findStorageAccountGroup,
   getStaticWebsiteUrl,
-} from "../../api/azureArm";
-import type { ProvisionModule } from "../../logic/provisioning";
-import { STORAGE_NAME, frontendPart, useResourceName, type ResourceName } from "./provisioningParts";
+} from "./azureArm";
+import type { ProvisionModule } from "./provisioning";
+import { STORAGE_NAME, frontendPart, useResourceName, type ResourceName, type InstallerAppOutput } from "./provisioningParts";
 import {
   getPrivateLogAnalyticsName,
   getWebStorageAccountName,
@@ -27,6 +27,7 @@ export type PrivateFrontendInfraResult = {
   siteStorageGroup?: string; // An existing account can sit in another group; missing on results saved before it was recorded.
   tenantId: string;
   installerClientId: string;
+  siteBaseUrl?: string; // The endpoint returned by the successful update, even if its subsequent verification fails.
 };
 
 export interface UseFrontendPartParams extends AzureTarget {
@@ -124,13 +125,15 @@ export function useFrontendPart({
     id: "private_frontend_infra",
     label: "Frontend hosting",
     onComplete: (output) => {
+      const installer = output<InstallerAppOutput>("installerApp");
       const finished: PrivateFrontendInfraResult = {
         subscriptionId,
         resourceGroupName,
         siteStorageAccount: webStorageAccountName,
         siteStorageGroup: output<{ group: string }>("webStorage").group,
         tenantId: tenantId || (azureAccount?.tenantId ?? ""),
-        installerClientId: output<string>("installerApp"),
+        installerClientId: installer.clientId,
+        siteBaseUrl: installer.siteBaseUrl,
       };
       setResult(finished);
       saveResult(finished);
@@ -147,7 +150,8 @@ export function useFrontendPart({
   return {
     siteStorage,
     checking: existsQuery.isLoading || siteUrlQuery.isFetching || installerQuery.isFetching,
-    siteBaseUrl: existsQuery.data === true && !siteUrlQuery.isError ? siteUrlQuery.data : undefined,
+    siteBaseUrl: (existsQuery.data === true && !siteUrlQuery.isError ? siteUrlQuery.data : undefined)
+      ?? (runNonce > 0 && resultMatches && result?.siteStorageAccount === webStorageAccountName ? result.siteBaseUrl : undefined),
     siteUrlError: siteUrlQuery.isError,
     retrySiteUrl: () => { void siteUrlQuery.refetch(); },
     installerMismatch: !installerQuery.isFetching && installerQuery.data === false,
