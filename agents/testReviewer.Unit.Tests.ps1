@@ -15,7 +15,7 @@ $activePtd = $ast.Find({
 if ($activePtd) { throw 'PTD setup, calls, and repair retries must remain commented out.' }
 $workflowStart = $source.IndexOf('# Verification workflow: run the selected spec once, without PTD repairs.')
 if ($workflowStart -lt 0) { throw 'Could not locate the reviewer verification workflow.' }
-foreach ($name in @('Get-HeaderComponentPath', 'Get-CardMockSpec', 'Update-ReviewManifest')) {
+foreach ($name in @('Get-HeaderComponentPath', 'Get-CardMockSpec', 'Update-ReviewManifest', 'Get-PTRFinalMessage', 'ConvertFrom-PTRReview')) {
     $definition = $ast.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -28,10 +28,10 @@ $resolverEnd = $source.IndexOf('if (-not $componentRelativePath)', $resolverStar
 if ($resolverStart -lt 0 -or $resolverEnd -lt 0) { throw 'Could not locate component discovery.' }
 $resolveComponent = [scriptblock]::Create($source.Substring($resolverStart, $resolverEnd - $resolverStart))
 
-$parserStart = $source.IndexOf('$finalMessage = $null')
-$parserEnd = $source.IndexOf('if ($componentRelativePath) {', $parserStart)
-if ($parserStart -lt 0 -or $parserEnd -lt 0) { throw 'Could not locate review output parsing.' }
-$parseReview = [scriptblock]::Create($source.Substring($parserStart, $parserEnd - $parserStart) + "`n" + '$findings')
+$parseReview = {
+    $response = Get-PTRFinalMessage $reviewOutput
+    ConvertFrom-PTRReview $response.content
+}
 function New-Event($type, $data) {
     ConvertTo-Json -InputObject @{ type = $type; data = $data } -Depth 20 -Compress
 }
@@ -39,7 +39,7 @@ $start0 = New-Event 'assistant.turn_start' @{ turnId = '0' }
 $end0 = New-Event 'assistant.turn_end' @{ turnId = '0' }
 $start1 = New-Event 'assistant.turn_start' @{ turnId = '1' }
 $end1 = New-Event 'assistant.turn_end' @{ turnId = '1' }
-$result = '{"type":"result","exitCode":0}'
+$result = '{"type":"result","exitCode":0,"sessionId":"11111111-1111-4111-8111-111111111111"}'
 $draft = New-Event 'assistant.message' @{
     turnId = '0'; content = '{"mockFindings":["Draft"],"integrationFindings":[],"generalFindings":[]}'; toolRequests = @()
 }
@@ -51,7 +51,7 @@ $json = '{"mockFindings":["Final finding"],"integrationFindings":[],"generalFind
 $fence = [string]::new([char]96, 3)
 foreach ($content in @(
     $json,
-    "Review commentary`n${fence}json`n$json`n${fence}"
+    "${fence}json`n$json`n${fence}"
 )) {
     $final = New-Event 'assistant.message' @{ turnId = '1'; content = $content; toolRequests = @() }
     $reviewOutput = @($start0, $draft, $toolRequest, $toolStart, $end0, $start1, $final, $end1, $result)
@@ -73,6 +73,8 @@ foreach ($case in @(
     @{ name = 'invalid final'; content = 'not JSON' }
     @{ name = 'invalid fenced final'; content = "${fence}json`n{invalid}`n${fence}" }
     @{ name = 'ambiguous final'; content = "${fence}json`n$json`n${fence}`n${fence}json`n$json`n${fence}" }
+    @{ name = 'truncated second report'; content = "${fence}json`n$json`n${fence}`n${fence}json`n{`"mockFindings`":[`n${fence}" }
+    @{ name = 'draft followed by truncated raw report'; content = "${fence}json`n$json`n${fence}`n{`"mockFindings`":[" }
     @{ name = 'invalid findings'; content = '{"mockFindings":"bad","integrationFindings":[],"generalFindings":[]}' }
 )) {
     $reviewOutput = if ($case.ContainsKey('events')) {
@@ -108,6 +110,8 @@ $null = New-Item -ItemType Directory -Path $tempDirectory
 $runnerPath = Join-Path $tempDirectory 'runner.ps1'
 $logPath = Join-Path $tempDirectory 'calls.log'
 $eventsPath = Join-Path $tempDirectory 'copilot-events.jsonl'
+$correctionEventsPath = Join-Path $tempDirectory 'copilot-correction-events.jsonl'
+$requestsPath = Join-Path $tempDirectory 'copilot-requests.log'
 $mappingRoot = Join-Path $tempDirectory 'mapping'
 try {
     [System.IO.File]::WriteAllText($runnerPath, "$stub`n$($source.Substring($workflowStart))")
@@ -219,13 +223,22 @@ try {
 
     [System.IO.File]::WriteAllText((Join-Path $fixtureAgents 'PTR.md'), 'Fixture guide')
     $runner = @'
-param($Reviewer, $Spec, $Events, $Log)
+param($Reviewer, $Spec, $Events, $CorrectionEvents, $Log, $Requests)
 function copilot {
     $null = @($input)
     if ('--output-format' -notin $args -or 'json' -notin $args) {
         throw 'Expected Copilot JSON event output.'
     }
-    Get-Content -LiteralPath $Events
+    if ('--resume' -in $args) {
+        if ('11111111-1111-4111-8111-111111111111' -notin $args -or '--available-tools=' -notin $args) {
+            throw 'The correction must resume the original session without tools.'
+        }
+        Add-Content -LiteralPath $Requests 'correction'
+        Get-Content -LiteralPath $CorrectionEvents
+    } else {
+        Add-Content -LiteralPath $Requests 'review'
+        Get-Content -LiteralPath $Events
+    }
     $global:LASTEXITCODE = 0
 }
 function pnpm {
@@ -236,23 +249,59 @@ function pnpm {
 '@
     [System.IO.File]::WriteAllText($runnerPath, $runner, $utf8)
     $manifestBefore = [System.IO.File]::ReadAllText($manifestPath)
-    $invalidFinal = New-Event 'assistant.message' @{ turnId = '1'; content = 'not JSON'; toolRequests = @() }
+    $invalidFinal = New-Event 'assistant.message' @{
+        turnId = '1'; content = "${fence}json`n$json`n${fence}`n${fence}json`n{`"mockFindings`":[`n${fence}"; toolRequests = @()
+    }
     [System.IO.File]::WriteAllLines($eventsPath, [string[]]@($start0, $draft, $end0, $start1, $invalidFinal, $end1, $result), $utf8)
+    [System.IO.File]::WriteAllLines($correctionEventsPath, [string[]]@($start1, $invalidFinal, $end1, $result), $utf8)
     [System.IO.File]::WriteAllText($logPath, '', $utf8)
-    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $accessSpec $eventsPath $logPath 2>&1
+    [System.IO.File]::WriteAllText($requestsPath, '', $utf8)
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $accessSpec $eventsPath $correctionEventsPath $logPath $requestsPath 2>&1
     if ($LASTEXITCODE -eq 0 -or [System.IO.File]::ReadAllText($manifestPath) -cne $manifestBefore -or
-        (Get-Item -LiteralPath $logPath).Length -ne 0) {
-        throw "An invalid final message must not save a draft or run verification.`n$($output | Out-String)"
+        (Get-Item -LiteralPath $logPath).Length -ne 0 -or
+        ((Get-Content -LiteralPath $requestsPath) -join ',') -cne 'review,correction') {
+        throw "An invalid correction must not save a draft or run verification, and must not be retried again.`n$($output | Out-String)"
     }
 
-    [System.IO.File]::WriteAllLines($eventsPath, [string[]]@($start0, $draft, $end0, $start1, $validFinal, $end1, $result), $utf8)
-    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $accessSpec $eventsPath $logPath 2>&1
+    [System.IO.File]::WriteAllLines($eventsPath, [string[]]@($start1, $invalidFinal, $end1, '{"type":"result","exitCode":0}'), $utf8)
+    [System.IO.File]::WriteAllText($requestsPath, '', $utf8)
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $accessSpec $eventsPath $correctionEventsPath $logPath $requestsPath 2>&1
+    if ($LASTEXITCODE -eq 0 -or [System.IO.File]::ReadAllText($manifestPath) -cne $manifestBefore -or
+        (Get-Item -LiteralPath $logPath).Length -ne 0 -or
+        ((Get-Content -LiteralPath $requestsPath) -join ',') -cne 'review') {
+        throw "An invalid report without a session ID must fail without retrying.`n$($output | Out-String)"
+    }
+
+    [System.IO.File]::WriteAllLines($eventsPath, [string[]]@($start0, $draft, $end0, $start1, $invalidFinal, $end1, $result), $utf8)
+    $wrongSessionResult = '{"type":"result","exitCode":0,"sessionId":"22222222-2222-4222-8222-222222222222"}'
+    [System.IO.File]::WriteAllLines($correctionEventsPath, [string[]]@($start1, $validFinal, $end1, $wrongSessionResult), $utf8)
+    [System.IO.File]::WriteAllText($requestsPath, '', $utf8)
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $accessSpec $eventsPath $correctionEventsPath $logPath $requestsPath 2>&1
+    if ($LASTEXITCODE -eq 0 -or [System.IO.File]::ReadAllText($manifestPath) -cne $manifestBefore -or
+        (Get-Item -LiteralPath $logPath).Length -ne 0 -or
+        ((Get-Content -LiteralPath $requestsPath) -join ',') -cne 'review,correction') {
+        throw "A correction from another session must not be saved or verified.`n$($output | Out-String)"
+    }
+
+    [System.IO.File]::WriteAllLines($correctionEventsPath, [string[]]@($start1, $validFinal, $end1, $result), $utf8)
+    [System.IO.File]::WriteAllText($requestsPath, '', $utf8)
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $accessSpec $eventsPath $correctionEventsPath $logPath $requestsPath 2>&1
     $saved = @(Get-Content -LiteralPath $manifestPath | ForEach-Object { ConvertFrom-Json -InputObject $_ -AsHashtable })
     $savedReview = @($saved | Where-Object { $_.component.path -eq "$accessCard/AccessPassV2.tsx" })
     if ($LASTEXITCODE -ne 0 -or $savedReview.Count -ne 1 -or
         $savedReview[0].mockTest.findings[0] -cne 'Final finding' -or
+        @((Get-Content -LiteralPath $logPath)).Count -ne 1 -or
+        ((Get-Content -LiteralPath $requestsPath) -join ',') -cne 'review,correction') {
+        throw "The valid correction must be saved and verified once.`n$($output | Out-String)"
+    }
+
+    [System.IO.File]::WriteAllLines($eventsPath, [string[]]@($start0, $draft, $end0, $start1, $validFinal, $end1, $result), $utf8)
+    [System.IO.File]::WriteAllText($logPath, '', $utf8)
+    [System.IO.File]::WriteAllText($requestsPath, '', $utf8)
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $accessSpec $eventsPath $correctionEventsPath $logPath $requestsPath 2>&1
+    if ($LASTEXITCODE -ne 0 -or ((Get-Content -LiteralPath $requestsPath) -join ',') -cne 'review' -or
         @((Get-Content -LiteralPath $logPath)).Count -ne 1) {
-        throw "The valid final message must be saved and verified once.`n$($output | Out-String)"
+        throw "A valid first response must not trigger a correction.`n$($output | Out-String)"
     }
 
     $invalid = "{invalid}`n"
@@ -268,7 +317,7 @@ finally {
     if (Test-Path -LiteralPath $mappingRoot) {
         Remove-Item -LiteralPath $mappingRoot -Recurse -Force
     }
-    foreach ($path in @($runnerPath, $logPath, $eventsPath)) {
+    foreach ($path in @($runnerPath, $logPath, $eventsPath, $correctionEventsPath, $requestsPath)) {
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
     }
     Remove-Item -LiteralPath $tempDirectory -Force

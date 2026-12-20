@@ -386,125 +386,163 @@ Put component and shared findings in generalFindings. Do not invent findings
 or claim that a missing spec was reviewed.
 "@
 
-$previousOutputEncoding = [Console]::OutputEncoding
-Push-Location -LiteralPath $repoRoot
-try {
-    [Console]::OutputEncoding = $utf8
-    $reviewOutput = @($reviewPrompt | & copilot --no-ask-user --silent --output-format json `
-        '--available-tools=view,grep,glob' `
-        '--allow-tool=read')
-    $reviewExitCode = $LASTEXITCODE
-}
-finally {
-    try { [Console]::OutputEncoding = $previousOutputEncoding }
-    finally { Pop-Location }
-}
-
-if ($reviewExitCode -ne 0) {
-    exit $reviewExitCode
-}
-
-$finalMessage = $null
-$turnId = $null
-$turnComplete = $false
-$resultSeen = $false
-foreach ($line in $reviewOutput) {
-    if ([string]::IsNullOrWhiteSpace($line)) { continue }
-    if ($resultSeen) { throw 'PTR returned events after its final result.' }
-    try {
-        $event = ConvertFrom-Json -InputObject $line -AsHashtable -ErrorAction Stop
-    }
-    catch {
-        throw "PTR returned an invalid Copilot event. $($_.Exception.Message)"
-    }
-    if ($event -isnot [System.Collections.IDictionary] -or $event.type -isnot [string]) {
-        throw 'PTR returned an invalid Copilot event.'
-    }
-    switch ($event.type) {
-        'assistant.turn_start' {
-            if ($null -ne $turnId -and -not $turnComplete) {
-                throw 'PTR started another turn before completing the previous turn.'
-            }
-            if ($event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -isnot [string]) {
-                throw 'PTR returned a turn without an identifier.'
-            }
-            $turnId = $event.data.turnId
-            $turnComplete = $false
-            $finalMessage = $null
+function Get-PTRFinalMessage([string[]]$ReviewOutput) {
+    $finalMessage = $null
+    $turnId = $null
+    $turnComplete = $false
+    $resultSeen = $false
+    $sessionId = $null
+    foreach ($line in $ReviewOutput) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        if ($resultSeen) { throw 'PTR returned events after its final result.' }
+        try {
+            $event = ConvertFrom-Json -InputObject $line -AsHashtable -ErrorAction Stop
         }
-        'assistant.message' {
-            if ($null -eq $turnId -or $turnComplete -or
-                $event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -cne $turnId) {
-                throw 'PTR returned an assistant message outside the active turn.'
-            }
-            $finalMessage = $event.data
+        catch {
+            throw "PTR returned an invalid Copilot event. $($_.Exception.Message)"
         }
-        'tool.execution_start' {
-            $finalMessage = $null
+        if ($event -isnot [System.Collections.IDictionary] -or $event.type -isnot [string]) {
+            throw 'PTR returned an invalid Copilot event.'
         }
-        'assistant.turn_end' {
-            if ($null -eq $turnId -or $turnComplete -or
-                $event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -cne $turnId) {
-                throw 'PTR returned an unexpected turn completion.'
+        switch ($event.type) {
+            'assistant.turn_start' {
+                if ($null -ne $turnId -and -not $turnComplete) {
+                    throw 'PTR started another turn before completing the previous turn.'
+                }
+                if ($event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -isnot [string]) {
+                    throw 'PTR returned a turn without an identifier.'
+                }
+                $turnId = $event.data.turnId
+                $turnComplete = $false
+                $finalMessage = $null
             }
-            $turnComplete = $true
-        }
-        'result' {
-            if (-not $event.Contains('exitCode') -or $event.exitCode -isnot [long] -or $event.exitCode -ne 0) {
-                throw 'PTR did not report a successful Copilot result.'
+            'assistant.message' {
+                if ($null -eq $turnId -or $turnComplete -or
+                    $event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -cne $turnId) {
+                    throw 'PTR returned an assistant message outside the active turn.'
+                }
+                $finalMessage = $event.data
             }
-            $resultSeen = $true
+            'tool.execution_start' {
+                $finalMessage = $null
+            }
+            'assistant.turn_end' {
+                if ($null -eq $turnId -or $turnComplete -or
+                    $event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -cne $turnId) {
+                    throw 'PTR returned an unexpected turn completion.'
+                }
+                $turnComplete = $true
+            }
+            'result' {
+                if (-not $event.Contains('exitCode') -or $event.exitCode -isnot [long] -or $event.exitCode -ne 0) {
+                    throw 'PTR did not report a successful Copilot result.'
+                }
+                $sessionId = $event.sessionId
+                $resultSeen = $true
+            }
         }
     }
-}
-if (-not $resultSeen -or -not $turnComplete -or
-    $finalMessage -isnot [System.Collections.IDictionary] -or
-    $finalMessage.content -isnot [string] -or
-    $finalMessage.toolRequests -isnot [array] -or $finalMessage.toolRequests.Count -ne 0) {
-    throw 'PTR did not return a completed final assistant message.'
+    if (-not $resultSeen -or -not $turnComplete -or
+        $finalMessage -isnot [System.Collections.IDictionary] -or
+        $finalMessage.content -isnot [string] -or
+        $finalMessage.toolRequests -isnot [array] -or $finalMessage.toolRequests.Count -ne 0) {
+        throw 'PTR did not return a completed final assistant message.'
+    }
+    return @{ content = $finalMessage.content; sessionId = $sessionId }
 }
 
-$reviewText = $finalMessage.content.Trim()
-if ([string]::IsNullOrWhiteSpace($reviewText)) {
-    throw 'PTR returned an empty final assistant message.'
-}
-Write-Host $reviewText
+function ConvertFrom-PTRReview([string]$Content) {
+    $reviewText = $Content.Trim()
+    if ([string]::IsNullOrWhiteSpace($reviewText)) {
+        throw [System.FormatException]::new('PTR returned an empty final assistant message.')
+    }
+    Write-Host $reviewText
 
-try {
     # Parse the full response when PTR returns raw JSON.
-    $findings = ConvertFrom-Json -InputObject $reviewText -AsHashtable -ErrorAction Stop
-}
-catch {
-    # Copilot can include commentary around a fenced JSON response.
-    $jsonFencePattern = '(?im)^[ \t]*```json[ \t]*\r?\n(?<json>[\s\S]*?)^[ \t]*```[ \t]*\r?$'
-    $jsonBlocks = [regex]::Matches($reviewText, $jsonFencePattern)
-
-    if ($jsonBlocks.Count -ne 1) {
-        throw "PTR output was not raw JSON. Expected exactly one fenced JSON block and found $($jsonBlocks.Count)."
-    }
-
-    $jsonText = $jsonBlocks[0].Groups['json'].Value.Trim()
-    if ([string]::IsNullOrWhiteSpace($jsonText)) {
-        throw 'PTR returned an empty fenced JSON block.'
-    }
-
     try {
-        $findings = ConvertFrom-Json -InputObject $jsonText -AsHashtable -ErrorAction Stop
+        $findings = ConvertFrom-Json -InputObject $reviewText -AsHashtable -ErrorAction Stop
     }
     catch {
-        throw "PTR returned invalid JSON inside its fenced block. $($_.Exception.Message)"
+        $jsonFencePattern = '(?im)\A```json[ \t]*\r?\n(?<json>[\s\S]*?)^[ \t]*```[ \t]*\z'
+        $jsonBlocks = [regex]::Matches($reviewText, $jsonFencePattern)
+        if ($jsonBlocks.Count -ne 1) {
+            throw [System.FormatException]::new('PTR final message must contain only one JSON object or fenced JSON block.')
+        }
+        $jsonText = $jsonBlocks[0].Groups['json'].Value.Trim()
+        if ([string]::IsNullOrWhiteSpace($jsonText)) {
+            throw [System.FormatException]::new('PTR returned an empty fenced JSON block.')
+        }
+        try {
+            $findings = ConvertFrom-Json -InputObject $jsonText -AsHashtable -ErrorAction Stop
+        }
+        catch {
+            throw [System.FormatException]::new("PTR returned invalid JSON inside its fenced block. $($_.Exception.Message)")
+        }
     }
+
+    if ($findings -isnot [System.Collections.IDictionary]) {
+        throw [System.FormatException]::new('PTR must return a JSON object containing the findings arrays.')
+    }
+    foreach ($key in @('mockFindings', 'integrationFindings', 'generalFindings')) {
+        if (-not $findings.Contains($key) -or $findings[$key] -isnot [array]) {
+            throw [System.FormatException]::new("PTR must return '$key' as an array of strings.")
+        }
+        foreach ($finding in $findings[$key]) {
+            if ($finding -isnot [string]) { throw [System.FormatException]::new("PTR must return '$key' as an array of strings.") }
+        }
+    }
+    return $findings
 }
 
-if ($findings -isnot [System.Collections.IDictionary]) {
-    throw 'PTR must return a JSON object containing the findings arrays.'
-}
-foreach ($key in @('mockFindings', 'integrationFindings', 'generalFindings')) {
-    if (-not $findings.Contains($key) -or $findings[$key] -isnot [array]) {
-        throw "PTR must return '$key' as an array of strings."
+$correctionPrompt = @"
+Your preceding final response was invalid because it did not contain exactly
+one valid JSON report. Consolidate your review into one final JSON object.
+Return only that object, with no draft, Markdown, commentary, or other text.
+Use mockFindings, integrationFindings, and generalFindings arrays of strings.
+Preserve the review's actionable findings and do not invent new findings.
+"@
+
+for ($reviewAttempt = 0; $reviewAttempt -lt 2; $reviewAttempt++) {
+    $previousOutputEncoding = [Console]::OutputEncoding
+    Push-Location -LiteralPath $repoRoot
+    try {
+        [Console]::OutputEncoding = $utf8
+        if ($reviewAttempt -eq 0) {
+            $reviewOutput = @($reviewPrompt | & copilot --no-ask-user --silent --output-format json `
+                '--available-tools=view,grep,glob' '--allow-tool=read')
+        } else {
+            $reviewOutput = @($correctionPrompt | & copilot --resume $sessionId --no-ask-user --silent `
+                --output-format json '--available-tools=')
+        }
+        $reviewExitCode = $LASTEXITCODE
     }
-    foreach ($finding in $findings[$key]) {
-        if ($finding -isnot [string]) { throw "PTR must return '$key' as an array of strings." }
+    finally {
+        try { [Console]::OutputEncoding = $previousOutputEncoding }
+        finally { Pop-Location }
+    }
+    if ($reviewExitCode -ne 0) { exit $reviewExitCode }
+
+    $response = Get-PTRFinalMessage $reviewOutput
+    if ($reviewAttempt -eq 1) {
+        $returnedSessionId = [guid]::Empty
+        if ($response.sessionId -isnot [string] -or
+            -not [guid]::TryParse($response.sessionId, [ref]$returnedSessionId) -or
+            $returnedSessionId -ne $parsedSessionId) {
+            throw 'PTR correction did not return the original review session.'
+        }
+    }
+    try {
+        $findings = ConvertFrom-PTRReview $response.content
+        break
+    }
+    catch [System.FormatException] {
+        if ($reviewAttempt -eq 1) { throw }
+        $sessionId = $response.sessionId
+        $parsedSessionId = [guid]::Empty
+        if ($sessionId -isnot [string] -or -not [guid]::TryParse($sessionId, [ref]$parsedSessionId)) {
+            throw 'PTR returned an invalid final report and no usable session ID for correction.'
+        }
+        Write-Warning "PTR returned an invalid final report; requesting one correction. $($_.Exception.Message)"
     }
 }
 
