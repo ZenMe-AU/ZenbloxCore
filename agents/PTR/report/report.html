@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-20T11:52:27.340Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="3">
+<section id="ptr-report" data-generated="2026-12-20T12:16:03.954Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="4">
 <h1>PTR Review Report</h1>
 <article data-component="zeninstallerPvt/ui/corp-src/cards/AzureLoginV2/AzureLoginV2.tsx" data-name="AzureLoginV2" data-group="cards" data-git-hash="853797a9e12ae580c3ab57526ce3e30c07705899" data-reviewed="2026-12-17T01:17:16.0409139Z" data-max-severity="critical" data-critical="1" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="9">
 <h2>AzureLoginV2</h2>
@@ -63,6 +63,33 @@
 <li data-severity="medium">Knip reports 13 unused files, 5 unused devDependencies, 64 unused exports, and 27 unused exported types. Triage configured entry points and dynamic registration before removing code.</li>
 <li data-severity="medium">PTR coverage guidance points to zeninstallerPvt/ui/pwtests/test-results, but Playwright outputDir is repository-root pwtest-results. No current v8 coverage artifacts were found; align the discovery path and capture a fresh run.</li>
 <li data-severity="medium">Without zeninstallerPvt/ui/.env, VITE_AZURE_CLIENT_ID is unset and mock setup is not self-contained. The targeted Azure sign-in test passed 2/2 with a test-only client ID; configure mock runs deterministically.</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/CoreInfraV2/CoreInfraV2.tsx" data-name="CoreInfraV2" data-group="cards" data-git-hash="0fbab51a127cdb818af2c747a32e6a63ecec34c2" data-reviewed="2026-12-20T12:08:25.6709347Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="3">
+<h2>CoreInfraV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/CoreInfraV2/CoreInfraV2.tsx</dd>
+<dt>Git hash</dt><dd>0fbab51a127cdb818af2c747a32e6a63ecec34c2</dd>
+<dt>Reviewed</dt><dd>2026-12-20T12:08:25.6709347Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/CoreInfraV2.spec.mts" data-git-hash="f609b77cc623533fddce6e3d0d64bc5765b76993">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test properly completes all prerequisite cards (github_login_v2, repo_v2, azure_login_v2, azure_subscription_v2, azure_app_registration_v2) before testing CoreInfraV2 card, satisfying PTR requirement to verify completion state prerequisites</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/CoreInfraV2.spec.mts" data-git-hash="b9c311cabbd03594b31620a694679863b77c4a8e">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Mock test properly imports from viewportFixture.mjs which extends coverage-fixture.mts for V8 coverage collection</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">Type error in CoreInfraV2.tsx: PrerequisitesPanel and ResultsPanel function signatures accept only { privateContext } destructured from UseCoreInfraV2, but CardContentMain passes baseCardContext as additional prop not defined in their parameter types</li>
 </ul>
 </section>
 </article>
