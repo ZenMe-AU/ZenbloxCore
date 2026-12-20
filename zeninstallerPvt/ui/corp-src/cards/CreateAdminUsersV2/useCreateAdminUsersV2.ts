@@ -77,8 +77,8 @@ type PrivateContext = {
   recheck: () => void; // Reads Entra again, for the admins it doesn't list yet.
   entraLicence: LicenceState;
   licenceError: string | null; // Why the licence couldn't be read, unless it's missing consent.
-  roleTarget: RoleTarget; // Who holds PrivilegedAccounts' Global Administrator.
-  usePim: boolean; // PrivilegedAccounts' roles are eligible rather than active.
+  roleTarget: RoleTarget; // Who holds the groups' directory roles.
+  usePim: boolean; // Roles marked pim are eligible rather than active.
   setUsePim: (pim: boolean) => void;
   pimSaveError: string | null; // Saving the PIM choice failed.
   access: CardResourceAccessV2;
