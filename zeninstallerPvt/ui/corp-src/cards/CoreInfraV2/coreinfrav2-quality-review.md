@@ -1,21 +1,31 @@
 # CoreInfraV2 Quality Review
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
+Static review against the [card design rules](../card_design_rules.md) and [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md). Tests were not run.
 
-## Alignment
+## Confirmed gaps
 
-- Full component order including `PrerequisitesPanel` and `ResultsPanel`; `CollapsiblePanel` used; default export only.
-- Exact hook shape test (`test/useCoreInfraV2.test.tsx:90`).
-- Part hooks (`useDomainPart`, `useBackendPart`, `useFrontendPart`, `useTerraformStatePart`) stay local and are JSDoc-documented.
-- Rich permission declaration (15 references); local `consoleUrls.ts`; console error logging.
-- No styling violations found.
+- **Configuration verification** (partially implemented): The sign-in app's saved client ID, app name and required SPA redirect URIs are checked. Other resource configuration, including diagnostics, static hosting, Function App settings, Web PubSub hub and federated credentials, is still not verified. A Re-run skips several existing resources and does not necessarily repair a mismatch.
+- **Read versus change access** (partially implemented): [stateMachine.ts](./stateMachine.ts) allows verified completion before a creation-access warning, but a creation-access error takes priority and is described as insufficient permissions. Distinguish an inability to check write access from a denial and from a failed essential read; verified completion must not depend on write access. Permissions granted to deployed identities remain part of environment verification.
+- **Failed inventory and domain reads** (not implemented): `useHostingInventory` in [useCoreInfraV2.ts](./useCoreInfraV2.ts) converts failed resource lookups to unknown without diagnostics; `hostingResourceGroups` then substitutes saved or inferred results, which can count as existing resources in `resourcesConfirmed`. [useDomainPart.ts](./useDomainPart.ts) also accepts a matching local result as `done` even if its status query fails. Preserve and surface essential read failures rather than treating saved results as verification.
+- **Failed frontend reads** (not implemented): [useFrontendPart.ts](./useFrontendPart.ts) converts resource-group and storage lookup failures to missing results. Distinguish denied or failed reads from successful not-found answers.
+- **Identity read failures** (not implemented): [useCoreInfraV2.ts](./useCoreInfraV2.ts) converts Function App identity lookup failures to `null`, and `useServicePrincipalObjectId` returns no ID when its query fails. `identitiesMissing` can consequently describe an unreadable identity as missing and suggest re-running. Distinguish failed reads from not-found results and do not claim unverified grants.
+- **Additional consent authority** (not implemented): The card exposes the shared access check's consent action through [CoreInfraV2.tsx](./CoreInfraV2.tsx). [useAzureCardAccessV2.ts](../../hooks/util/useAzureCardAccessV2.ts) calls [ensureScopeConsent](../../auth/msal.ts) for missing scopes without first confirming the selected user's authority for the selected tenant and requested permissions. Block the prompt when authority is missing or cannot be verified; provide guidance and a silent recheck.
+- **Raw errors in UI** (not implemented): [useDomainPart.ts](./useDomainPart.ts) passes a query's raw error message to [CoreInfraV2.tsx](./CoreInfraV2.tsx). `useResourceName` in [provisioningParts.ts](./provisioningParts.ts) also passes a caught exception message to the name editor. Show contextual user-friendly messages and log sanitised diagnostics separately.
+- **Sanitised diagnostics and correlation** (not implemented): Region and country lookup catches in [useCoreInfraV2.ts](./useCoreInfraV2.ts) log raw error objects. The card's run action does not create or pass a correlation ID. Add sanitised, card- and operation-specific diagnostics and propagate an action correlation ID through the workflow and downstream calls.
+- **Error isolation and ownership** (partially implemented): [CoreInfraV2.tsx](./CoreInfraV2.tsx) renders Intro, Prerequisites, action content and Results without individual error boundaries; BaseCard protects its own card-info section, not these sections or the hook. Provide section and card-level isolation with safe recovery. The creation-access panel starts closed on error, so open the section that owns the failure.
+- **Permission guidance** (not implemented): [CoreInfraV2.tsx](./CoreInfraV2.tsx) asks the user to ensure they have Owner or User Access Administrator roles without guidance to obtain or activate suitable access through Entra or PIM. Give actionable guidance without implying eligibility or guaranteed activation.
+- **Hook contract location** (not implemented): [useCoreInfraV2.ts](./useCoreInfraV2.ts) defines `UseCoreInfraV2` and its private context locally instead of in the card's `types.ts`; the private-context properties also lack the required complete JSDoc. Align the canonical hook contract and documentation with the card rules.
+- **Tests** (partially implemented): [test/useCoreInfraV2.test.tsx](./test/useCoreInfraV2.test.tsx), [test/api.test.ts](./test/api.test.ts) and [test/location.test.ts](./test/location.test.ts) cover hook, lifecycle, API and location behavior, including a rendered location interaction. Card-owned UI, integration and snapshot coverage needs to cover the required behavior below.
 
-## Gaps and required changes
+## Verification and roadmap
 
-1. **Permission guidance** (`CoreInfraV2.tsx:123, 131`): "Ensure you have Owner or User Access Administrator…" and "You need Owner…" do not guide the user to activate through Entra or PIM. Rewrite without implying eligibility.
-2. **No correlation ID**: create in the provision/re-run click; pass through the part hooks, `api/azureArm`, `api/azureGraph` and logs.
-3. **Hook return type** `UseCoreInfraV2` is in `useCoreInfraV2.ts` (not `types.ts`); part hooks define their own types in the hook files too.
-4. **Component local `WarningNotice`** (`CoreInfraV2.tsx`) shadows the shared `WarningNotice` name; rename or reuse the shared component.
-5. **Lifecycle names** (`checking`, `configure`, `permissions`…) differ from the shared set; confirm each maps to a BaseCard lifecycle in `getBaseCardContext`.
-6. **Consent**: `isConsentError` in the domain hook; confirm any consent prompt follows the authority-check rule.
-7. **Shared code**: `AzureAccessCheck`, `ResourceProvisioning`, `ProcessRetryNotice`, `useGithubVariablesV2`.
+- Test a verified setup with write-access warning or check failure, an incomplete setup without write access, denied or failed essential reads, and missing deployed-identity grants. Confirm that a failed read cannot establish completion from cached or inferred values, and that recovery rechecks the affected reads.
+- Test consent with confirmed, denied and unverified authority for the selected user, tenant and exact scopes; ensure rechecks do not prompt.
+- Test domain and name-check failures for friendly UI text and sanitised contextual logs; test each section and the card hook for isolated render failure and safe recovery. Verify Prerequisites and Results open for errors they own, including failed auto-save.
+- Verify that the `runFinished` completion path in [stateMachine.ts](./stateMachine.ts) satisfies the read-verification rule when a check fails or remains unverified.
+- **Shared ownership** (needs investigation): The card consumes `AzureAccessCheck`, `ResourceProvisioning`, `ProcessRetryNotice` and `useGithubVariablesV2`. Confirm each shared dependency has explicit approval, an appropriate design and defined tests; track shared-component remediation in the [components](../../components/components-quality-review.md), [ProcessRetryNotice](../../components/ProcessRetryNotice/processretrynotice-quality-review.md) and [hooks](../../hooks/hooks-quality-review.md) reviews.
+
+## Confirmed alignment
+
+- [stateMachine.ts](./stateMachine.ts) maps each card-specific lifecycle to a BaseCard lifecycle through `toBaseCardLifecycle`; different domain lifecycle names are not themselves a gap.
+- [CoreInfraV2.tsx](./CoreInfraV2.tsx) defines a card-local `WarningNotice`. Its name matches a shared component, but it does not import or shadow that component; the name alone is not evidence of a defect.

@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import { createAppContext } from "../../../appContext";
+import { DIRECTORY_ROLE_IDS } from "../../../config/azureConfig";
 import { cardId } from "../stateMachine";
 import { useCreateAdminUsersV2, type UseCreateAdminUsersV2 } from "../useCreateAdminUsersV2";
 
@@ -206,6 +207,28 @@ it("asks for a year when a role's PIM policy refuses a permanent eligibility", a
     expect(mocks.ensureRbacRoleEligibility).toHaveBeenCalledTimes(yearLong.length * 2);
     expect(card().privateContext.steps.filter((step) => step.detail?.startsWith("Eligible for one year"))).toHaveLength(yearLong.length);
     expect(card().privateContext.steps.filter((step) => step.status === "error")).toEqual([]);
+  } finally {
+    await unmount();
+  }
+});
+
+it("keeps PrivilegedAccounts' read roles active when its other roles go through PIM", async () => {
+  mocks.getEntraLicence.mockResolvedValue("p2");
+  mocks.ensureDirectoryRoleEligibility.mockResolvedValue("created");
+  mocks.ensureRbacRoleEligibility.mockResolvedValue("created");
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.usePim).toBe(true));
+    act(() => card().privateContext.removeAdmin(card().privateContext.admins[0].key));
+    await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
+    await act(async () => card().privateContext.run());
+    const root = "/providers/Microsoft.Management/managementGroups/tenant-1";
+    expect(mocks.ensureRbacRoleAtScope.mock.calls.filter((call) => call[1] === root).map((call) => call[3])).toEqual(["Reader"]);
+    expect(mocks.ensureRbacRoleEligibility.mock.calls.map((call) => call[3])).toEqual(["Owner"]);
+    expect(mocks.ensureDirectoryRoleAssignment.mock.calls.map((call) => call[2])).toEqual([DIRECTORY_ROLE_IDS["Global Reader"]]);
+    expect(mocks.ensureDirectoryRoleEligibility.mock.calls.map((call) => call[2])).toEqual([DIRECTORY_ROLE_IDS["Global Administrator"]]);
   } finally {
     await unmount();
   }

@@ -15,7 +15,7 @@ import type {
 export type State = BaseCardState<Lifecycle> & {
   baseCardContext: Omit<BaseCardContext<Lifecycle>, "lifecycle"> & {
     cardId: AppContextCardId;
-    stage: string;
+    deploymentDir: string;
     workflow?: string;
   };
   privateContext: PrivateContext;
@@ -24,11 +24,11 @@ export type State = BaseCardState<Lifecycle> & {
 type PrivateContext = Record<never, never>;
 const defaultSummary = "Ready to deploy";
 
-function summaryFor(lifecycle: Lifecycle, stage: string): string {
+function summaryFor(lifecycle: Lifecycle, deploymentDir: string): string {
   return lifecycle === "loading"
     ? "Checking deployment status..."
     : lifecycle === "blocked"
-      ? `Deployment blocked: ${stage}`
+      ? `Deployment blocked: ${deploymentDir}`
       : lifecycle === "action"
       ? "Deployment in progress..."
       : lifecycle === "complete"
@@ -54,7 +54,7 @@ export function createInitialState(cardId: AppContextCardId, cardTitle: string):
       cardId,
       title: cardTitle,
       prerequisiteIds: [],
-      stage: "",
+      deploymentDir: "",
     },
     privateContext: {},
   };
@@ -68,24 +68,24 @@ const placeholderInitialState: State = {
     cardId: "proto_card" as any,
     title: "Placeholder",
     prerequisiteIds: [],
-    stage: "",
+    deploymentDir: "",
   },
   privateContext: {},
 };
 
 export function getBaseCardContext(state: State) {
   const lifecycle = state.lifecycle;
-  const stage = state.baseCardContext.stage;
+  const deploymentDir = state.baseCardContext.deploymentDir;
   return {
     ...state.baseCardContext,
     lifecycle,
     stateMachine: { graph: stateGraph, currentState: lifecycle },
-    summary: summaryFor(lifecycle, stage),
+    summary: summaryFor(lifecycle, deploymentDir),
     done: lifecycle === "complete",
   } as const;
 }
 
-// The hook derives the lifecycle from the stage each render, so any derived state must reach any other.
+// The hook derives the lifecycle from the report each render, so any derived state must reach any other.
 const derivedLifecycles: Lifecycle[] = ["blocked", "loading", "ready", "action", "complete", "error"];
 
 export const stateGraph: BaseCardStateGraph<Lifecycle> = {

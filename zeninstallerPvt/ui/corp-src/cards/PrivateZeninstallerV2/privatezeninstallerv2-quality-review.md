@@ -1,20 +1,21 @@
 # PrivateZeninstallerV2 Quality Review
 
-Reviewed against [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
+Reviewed against [card design standards](../card_design_rules.md) and the [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md).
 
-## Alignment
+## Remaining gaps
 
-- `cardId` registered; `BaseCard`, `blockedIntro`, `CardEntrypointProps`; default export only.
-- Exact hook shape test (`test/usePrivateZeninstallerV2.test.tsx:113`); `CollapsiblePanel` used.
-- Part hooks (`useBackendPart`, `useWebPart`, `useLatestBuild`) stay local and are JSDoc-documented.
+- **Correlation:** Build and Deploy generate separate action IDs and pass them through part events and operation error logs, but not through the GitHub and Azure helpers, MSAL, access checks or HTTP requests. Rechecks, variable actions and retries also lack end-to-end IDs and retry parent IDs. GitHub's browser API CORS response does not allow the `traceparent` request header, so adding it directly would block browser requests. Resolve transport support before claiming end-to-end correlation. See [the decision](../../../../../Documentation/Decisions/correlation-id.md).
+- **Diagnostic detail:** [errors.ts](./errors.ts) logs operation, correlation ID, access-failure kind and structured Azure status without raw exceptions. Other failures, including GitHub errors and many storage errors, need safe structured diagnostic details to support troubleshooting.
+- **Local ownership:** The local Azure access hook and [CloudVariableDetailV2.tsx](../CloudVariableDetailV2.tsx) still use shared implementations; review their remaining dependencies. `CloudVariableDetailV2` also remains outside a purpose-named component folder.
+- **Approved shared naming:** [naming.ts](../../logic/naming.ts) is approved for sharing but needs to become a full shared component.
+- **Type documentation:** The canonical return types are in [types.ts](./types.ts), but property-level JSDoc and implementation links are incomplete.
+- **State graph:** [stateMachine.ts](./stateMachine.ts) derives card lifecycle from both concurrent parts, but its displayed graph does not describe all possible transitions and `canTransition` checks only prerequisite gating.
 
-## Gaps and required changes
+## Verified alignment
 
-1. **Styling** (`PrivateZeninstallerV2.tsx:280, 285`): `fontWeight` in `sx` for the part heading and summary. Add a theme variant.
-2. **Raw exception text** (`useBackendPart.ts:66`, `useWebPart.ts:77`, `useLatestBuild.ts:21`): `error?.message` is passed to UI state. Use a formatter.
-3. **Component structure**: three intros (`BackendIntro`, `WebIntro`, `Intro`) plus `BackendContent`, `WebContent`, `Part` in a 321-line file; the rules list one `Intro`, optional panels, `CardContentMain`. Split into the standard shape and treat Backend/Web as panels.
-4. **Shared `Card` component** (`components/Card/Card`) is used inside a BaseCard; confirm it is not a second card chrome.
-5. **No correlation ID**: create in Build and Deploy clicks; pass through `deploy.ts`, `api/github`, `api/azureArm` and logs.
-6. **Hook return type** in `usePrivateZeninstallerV2.ts` not `types.ts`.
-7. **Single test file**: only one test file for 8 modules; add tests for part hooks and deploy logic.
-8. **Shared code**: `StepRow`, `AzureAccessCheck`, `ProcessRetryNotice`.
+- One introduction, prerequisites panel, Build/Deploy table with frontend and backend columns, and Results panel; workflow links and refresh are in the button panel.
+- Build and Deploy are independently guarded and can run concurrently per part. A published package can be redeployed even when its version is already live; missing build settings prevent new builds, not deployment of an existing package. Separate error summaries appear in their respective cells, with details outside the table.
+- Read verification is independent of change-access checks. Verified completion is retained when deploy access is missing; a failed live read cannot establish completion. Backend and frontend deployment access are checked separately.
+- Consent prompts are not offered without confirmed authority; access rechecks remain available. Section and card boundaries provide recovery controls.
+- The GitHub provider, variable loading, workflow URLs, build status, deployment operations and Azure access hook have card-local implementations; shared implementations remain available to other cards.
+- [Card-owned UI tests](./test/PrivateZeninstallerV2.test.tsx) cover panel behavior, action isolation, render failure isolation and endpoint URLs. [Browser tests](./test/PrivateZeninstallerV2.browser.test.tsx) check desktop and mobile layouts. [Hook tests](./test/usePrivateZeninstallerV2.test.tsx) cover access isolation, failed live reads, safe access errors, build and deploy behavior.

@@ -20,6 +20,8 @@ export type BaseCardContext<lifecycle extends string = Lifecycle> = BaseCardStat
   title: string;
   prerequisiteIds: readonly (AppContextCardId | "")[];
   unmetCardPrerequisites?: readonly AppContextCardId[];
+  forceUnlocked?: boolean;
+  setForceUnlocked?: (enabled: boolean) => void;
   summary?: string;
   stateMachine?: BaseCardStateMachineSnapshot<lifecycle>;
   /** Accessor that returns the hook return type as JSON for debugging/CardInfo. */

@@ -6,7 +6,6 @@
 // The card's pure logic: the rows, their names and their checks. No React, no requests.
 
 import type { AdminPair, EntraUser } from "../../api/azureGraph";
-import { createRandomUuid } from "../../logic/randomUuid";
 import { createRowId, type RowId } from "./rowId";
 
 // A manager of the same kind: another admin in this list (their matching account), or an existing Entra user.

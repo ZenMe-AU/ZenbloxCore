@@ -3,33 +3,24 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useColorScheme } from "@mui/material/styles";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { triggerRemoteLogin } from "../baseGithubActions/api";
 import { deleteSession, negotiateSession, registerSession } from "./api";
 import type { GithubSession } from "../baseGithubActions/api";
 import type { AzureTokenGetter } from "../../auth/msal";
-import { TERMINAL_COLS, TERMINAL_ROWS, TERMINAL_THEME, type TerminalMode } from "../../config/remoteTerminal";
+import { TERMINAL_COLS, TERMINAL_ROWS } from "../../config/remoteTerminal";
 import { createSessionCredentials, parseSocketEvent, parseWebPubSubUrl } from "../../logic/remoteTerminal";
-import type { Cloud, RunnerMessage, SessionCredentials, TerminalStatus } from "../../logic/remoteTerminal";
+import type { RunnerMessage, SessionCredentials } from "../../logic/remoteTerminal";
+import { hasEnded, initialState, reducer, type State } from "./stateMachine";
 import type { Account, GhEnv } from "../baseGithubActions/types";
 
 const MAX_RECONNECT_ATTEMPTS = 10;
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 10000;
 
-export type DeviceCode = { cloud: Cloud; url: string; code?: string };
-
-export interface UseRemoteTerminal {
+export interface UseRemoteTerminal extends State {
   terminal: Terminal | null;
-  status: TerminalStatus;
-  sessionId: string | null;
-  stage: string | null;
-  deviceCode: DeviceCode | null;
-  loggedIn: Cloud[];
-  runnerJoined: boolean;
-  error: string | null;
   start: (isCurrent?: () => boolean) => Promise<boolean>;
   stop: () => void;
   clear: () => void; // Removes an ended session's transcript; a session still starting or running is kept.
@@ -46,24 +37,15 @@ export function useRemoteTerminal(opts: {
   githubSession?: GithubSession | null;
   getAzureToken?: AzureTokenGetter; // The relay checks the Microsoft identity; called per request, so reconnects hours later get a live token.
 }): UseRemoteTerminal {
-  const { mode } = useColorScheme();
-  const terminalMode: TerminalMode = mode === "dark" ? "dark" : "light";
   const optsRef = useRef(opts);
   useLayoutEffect(() => {
     optsRef.current = opts;
   });
 
   const [terminal, setTerminal] = useState<Terminal | null>(null);
-  const [status, setStatus] = useState<TerminalStatus>("idle");
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [stage, setStage] = useState<string | null>(null);
-  const [deviceCode, setDeviceCode] = useState<DeviceCode | null>(null);
-  const [loggedIn, setLoggedIn] = useState<Cloud[]>([]);
-  const [runnerJoined, setRunnerJoined] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [state, dispatch] = useReducer(reducer, initialState);
 
   const termRef = useRef<Terminal | null>(null);
-  const terminalModeRef = useRef<TerminalMode>(terminalMode);
   const wsRef = useRef<WebSocket | null>(null);
   const credsRef = useRef<SessionCredentials | null>(null);
   const stoppedRef = useRef(true);
@@ -71,11 +53,6 @@ export function useRemoteTerminal(opts: {
   const attemptsRef = useRef(0);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectRef = useRef<() => Promise<void>>(async () => {});
-
-  useLayoutEffect(() => {
-    terminalModeRef.current = terminalMode;
-    if (termRef.current) termRef.current.options.theme = TERMINAL_THEME[terminalMode];
-  }, [terminalMode]);
 
   const sendToGroup = useCallback((payload: object) => {
     const ws = wsRef.current;
@@ -130,6 +107,13 @@ export function useRemoteTerminal(opts: {
     term.options.disableStdin = true;
   };
 
+  // Any failure that ends the session: hang up and delete it, keeping the transcript and the reason on screen.
+  const fail = useCallback((message: string) => {
+    disconnect(0);
+    freezeTerminal();
+    dispatch({ type: "fail", error: message });
+  }, [disconnect]);
+
   /*
    * Full teardown, including the xterm instance. Only for the two cases where this session is
    * genuinely being replaced or thrown away — a new start(), or the card unmounting — since
@@ -140,13 +124,7 @@ export function useRemoteTerminal(opts: {
     termRef.current?.dispose();
     termRef.current = null;
     setTerminal(null);
-    setStatus("idle");
-    setSessionId(null);
-    setStage(null);
-    setDeviceCode(null);
-    setLoggedIn([]);
-    setRunnerJoined(false);
-    setError(null);
+    dispatch({ type: "reset" });
   }, [disconnect]);
 
   /*
@@ -160,64 +138,36 @@ export function useRemoteTerminal(opts: {
     // Delayed so the frame above leaves before the socket does.
     disconnect(250);
     freezeTerminal();
-    setStatus("closed");
-    setDeviceCode(null);
+    dispatch({ type: "stop" });
   }, [disconnect, sendToGroup]);
 
   useEffect(() => {
     stop();
   }, [stop, opts.githubSession, opts.account?.id, opts.repoName, opts.selectedEnv?.id]);
 
+  const ended = hasEnded(state);
   // A session that has ended (closed or failed) is thrown away, so a refresh doesn't leave its transcript behind.
   const clear = useCallback(() => {
-    if (status === "closed" || status === "error") teardown();
-  }, [status, teardown]);
+    if (ended) teardown();
+  }, [ended, teardown]);
 
   const handleRunnerMessage = (message: RunnerMessage) => {
-    setRunnerJoined(true);
-    switch (message.type) {
-      case "terminal":
-        termRef.current?.write(message.data);
-        break;
-      case "deviceCode":
-        setDeviceCode({ cloud: message.cloud, url: message.url, code: message.code });
-        break;
-      case "loginCompleted":
-        setLoggedIn((prev) => (prev.includes(message.cloud) ? prev : [...prev, message.cloud]));
-        setDeviceCode(null);
-        break;
-      case "loginFailed":
-        setError(`${message.cloud === "aws" ? "AWS" : "Azure"} login failed (exit ${message.exitCode})`);
-        setStage("error");
-        break;
-      case "stage":
-        setStage(message.stage);
-        break;
-      case "sessionClosed":
-        disconnect(0);
-        freezeTerminal();
-        setStatus(message.ok ? "closed" : "error");
-        setDeviceCode(null);
-        break;
-      case "terraformCompleted":
-        setStage("done");
-        break;
-      case "terraformFailed":
-        setError(`Terraform failed (exit ${message.exitCode})`);
-        setStage("error");
-        break;
+    if (message.type === "terminal") termRef.current?.write(message.data);
+    if (message.type === "sessionClosed") {
+      disconnect(0);
+      freezeTerminal();
     }
+    dispatch({ type: "runner-message", message });
   };
 
   const scheduleReconnect = () => {
     if (stoppedRef.current) return;
     if (attemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
-      setStatus("error");
-      setError("Lost the terminal connection. Deploy again to start a new session.");
+      fail("Lost the terminal connection. Deploy again to start a new session.");
       return;
     }
     attemptsRef.current += 1;
-    setStatus("reconnecting");
+    dispatch({ type: "connection-lost" });
     const delay = Math.min(RECONNECT_BASE_MS * attemptsRef.current, RECONNECT_MAX_MS);
     reconnectTimer.current = setTimeout(() => void connectRef.current(), delay);
   };
@@ -226,7 +176,7 @@ export function useRemoteTerminal(opts: {
     const creds = credsRef.current;
     if (!creds || stoppedRef.current) return;
 
-    setStatus("negotiating");
+    dispatch({ type: "negotiate" });
     let clientUrl: string;
     try {
       clientUrl = await negotiateSession(creds, optsRef.current.getAzureToken);
@@ -239,13 +189,11 @@ export function useRemoteTerminal(opts: {
 
     const webPubSubUrl = parseWebPubSubUrl(clientUrl);
     if (!webPubSubUrl) {
-      disconnect(0);
-      setStatus("error");
-      setError("The terminal relay returned an invalid connection URL.");
+      fail("The terminal relay returned an invalid connection URL.");
       return;
     }
 
-    setStatus("connecting");
+    dispatch({ type: "connect" });
     const ws = new WebSocket(webPubSubUrl, "json.webpubsub.azure.v1");
     wsRef.current = ws;
     joinedRef.current = false;
@@ -259,14 +207,12 @@ export function useRemoteTerminal(opts: {
       }
       if (parsed.kind === "ack") {
         if (!parsed.success) {
-          setStatus("error");
-          setError("Could not join the terminal session");
+          fail("Could not join the terminal session");
           return;
         }
         joinedRef.current = true;
         attemptsRef.current = 0;
-        setStatus("connected");
-        setError(null);
+        dispatch({ type: "joined" });
         const term = termRef.current;
         sendToGroup({ type: "resize", cols: term?.cols ?? TERMINAL_COLS, rows: term?.rows ?? TERMINAL_ROWS });
         return;
@@ -274,7 +220,7 @@ export function useRemoteTerminal(opts: {
       handleRunnerMessage(parsed.message);
     };
 
-    ws.onerror = () => setError("Terminal connection error");
+    ws.onerror = () => dispatch({ type: "connection-error", error: "Terminal connection error" });
     ws.onclose = () => {
       joinedRef.current = false;
       if (wsRef.current === ws) wsRef.current = null;
@@ -290,7 +236,8 @@ export function useRemoteTerminal(opts: {
     if (!account || !repoName || !selectedEnv) return false;
 
     teardown();
-    setStatus("registering");
+    const creds = createSessionCredentials();
+    dispatch({ type: "start", sessionId: creds.sessionId });
 
     const term = new Terminal({
       cols: TERMINAL_COLS,
@@ -299,16 +246,13 @@ export function useRemoteTerminal(opts: {
       fontSize: 12,
       cursorBlink: true,
       scrollback: 5000,
-      theme: TERMINAL_THEME[terminalModeRef.current],
     });
     term.onData((data) => sendToGroup({ type: "input", data }));
     termRef.current = term;
     setTerminal(term);
 
-    const creds = createSessionCredentials();
     credsRef.current = creds;
     stoppedRef.current = false;
-    setSessionId(creds.sessionId);
 
     try {
       await registerSession(creds, optsRef.current.getAzureToken);
@@ -317,7 +261,7 @@ export function useRemoteTerminal(opts: {
         else await deleteSession(creds.sessionId, optsRef.current.getAzureToken);
         return false;
       }
-      setStatus("dispatching");
+      dispatch({ type: "registered" });
       await triggerRemoteLogin(account, repoName, {
         workflowId,
         githubEnvName: selectedEnv.name,
@@ -329,17 +273,16 @@ export function useRemoteTerminal(opts: {
     } catch (e) {
       console.error("Failed to start the remote login session:", e);
       if (credsRef.current !== creds || stoppedRef.current) return false;
-      setStatus("error");
-      setError(e instanceof Error ? e.message : "Failed to start the remote login session");
+      fail(e instanceof Error ? e.message : "Failed to start the remote login session");
       return false;
     }
 
     if (credsRef.current !== creds || stoppedRef.current) return false;
     await connectRef.current();
     return true;
-  }, [sendToGroup, stop, teardown]);
+  }, [fail, sendToGroup, stop, teardown]);
 
   useEffect(() => teardown, [teardown]);
 
-  return { terminal, status, sessionId, stage, deviceCode, loggedIn, runnerJoined, error, start, stop, clear, resize };
+  return { ...state, terminal, start, stop, clear, resize };
 }

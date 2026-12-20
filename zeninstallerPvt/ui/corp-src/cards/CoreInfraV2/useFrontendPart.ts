@@ -3,24 +3,26 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   resourceGroupExists,
   findStorageAccountGroup,
+  getStaticWebsiteUrl,
 } from "../../api/azureArm";
 import type { ProvisionModule } from "../../logic/provisioning";
 import { STORAGE_NAME, frontendPart, useResourceName, type ResourceName } from "./provisioningParts";
 import {
-  PRIVATE_LOG_ANALYTICS,
-  PRIVATE_RESOURCE_GROUP,
+  getPrivateLogAnalyticsName,
   getWebStorageAccountName,
 } from "../../logic/naming";
 import { createResultStorage } from "../../logic/resultStorage";
 import type { ResettableHook, AzureTarget, CardHook } from "../../types";
+import { verifyInstallerRedirects } from "./api";
 
 export type PrivateFrontendInfraResult = {
   subscriptionId: string;
+  resourceGroupName: string;
   siteStorageAccount: string;
   siteStorageGroup?: string; // An existing account can sit in another group; missing on results saved before it was recorded.
   tenantId: string;
@@ -29,6 +31,8 @@ export type PrivateFrontendInfraResult = {
 
 export interface UseFrontendPartParams extends AzureTarget {
   location: string; // The card's region, shared by every part.
+  corpName: string;
+  resourceGroupName: string;
   variableValues: Record<string, string>;
   // Origins the browser calls /register and /negotiate from; without them every session fails on CORS.
   allowedOrigins: string[];
@@ -38,6 +42,12 @@ export interface UseFrontendPart extends Pick<CardHook, "done">, ResettableHook 
   provisioning: ProvisionModule; // This part's tasks, for a card that runs several parts as one graph.
   siteStorage: ResourceName; // The account that serves the site.
   checking: boolean; // Azure hasn't said yet whether the group and the site storage are there.
+  siteBaseUrl: string | undefined;
+  siteUrlError: boolean;
+  retrySiteUrl: () => void;
+  installerMismatch: boolean;
+  installerCheckError: boolean;
+  retryInstallerCheck: () => void;
   resourceGroupName: string;
   lawName: string;
   result: PrivateFrontendInfraResult | null;
@@ -54,24 +64,25 @@ export function useFrontendPart({
   subscriptionId,
   tenantId,
   location,
+  corpName,
+  resourceGroupName,
   allowedOrigins,
   variableValues,
 }: UseFrontendPartParams): UseFrontendPart {
   const [result, setResult] = useState<PrivateFrontendInfraResult | null>(loadResult);
   const [runNonce, setRunNonce] = useState(0);
 
-  const resourceGroupName = PRIVATE_RESOURCE_GROUP;
-  const lawName = PRIVATE_LOG_ANALYTICS;
-  // Derived from the subscription so re-runs reuse it; editable because the name is global to Azure.
-  const siteStorage = useResourceName({ azureAccount, subscriptionId, tenantId, location }, STORAGE_NAME, variableValues.SITE_STORAGE_ACCOUNT || getWebStorageAccountName(subscriptionId));
+  const lawName = corpName ? getPrivateLogAnalyticsName(corpName) : "";
+  // Editable because the name is global to Azure.
+  const siteStorage = useResourceName({ azureAccount: resourceGroupName ? azureAccount : null, subscriptionId, tenantId, location, resourceGroupName }, STORAGE_NAME, variableValues.SITE_STORAGE_ACCOUNT || (corpName ? getWebStorageAccountName(corpName) : ""));
   const webStorageAccountName = siteStorage.name;
 
-  const resultMatches = !!result && result.subscriptionId === subscriptionId;
+  const resultMatches = !!result && result.subscriptionId === subscriptionId && result.resourceGroupName === resourceGroupName;
 
   // Completion is read back from Azure and the GitHub environment, never from this browser's record.
   const existsQuery = useQuery({
     queryKey: ["core_infra_v2", "frontend-exists", azureAccount?.homeAccountId, subscriptionId, tenantId, resourceGroupName, webStorageAccountName, runNonce],
-    enabled: !!azureAccount && !!subscriptionId,
+    enabled: !!azureAccount && !!subscriptionId && !!resourceGroupName,
     staleTime: Infinity,
     retry: false,
     queryFn: async () => {
@@ -79,10 +90,35 @@ export function useFrontendPart({
         resourceGroupExists(azureAccount!, subscriptionId, resourceGroupName, tenantId).catch(() => false),
         findStorageAccountGroup(azureAccount!, subscriptionId, webStorageAccountName, tenantId).catch(() => null),
       ]);
-      return rg && !!storage;
+      return rg && !!storage && storage.toLowerCase() === resourceGroupName.toLowerCase();
     },
   });
-  const done = existsQuery.data === true && !!variableValues.VITE_AZURE_CLIENT_ID;
+  const siteUrlQuery = useQuery({
+    queryKey: ["core_infra_v2", "site-url", azureAccount?.homeAccountId, subscriptionId, tenantId, webStorageAccountName, runNonce],
+    enabled: !!azureAccount && !!subscriptionId && existsQuery.data === true,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      const siteUrl = await getStaticWebsiteUrl(azureAccount!, subscriptionId, webStorageAccountName, tenantId);
+      if (!siteUrl) throw new Error("The static website endpoint is not available");
+      return new URL(import.meta.env.BASE_URL, siteUrl).href;
+    },
+  });
+  useEffect(() => {
+    if (siteUrlQuery.error) console.error("[core_infra_v2] Could not read the private site URL:", siteUrlQuery.error);
+  }, [siteUrlQuery.error]);
+  const installerClientId = variableValues.VITE_AZURE_CLIENT_ID || "";
+  const installerQuery = useQuery({
+    queryKey: ["core_infra_v2", "installer-redirects", azureAccount?.homeAccountId, tenantId, installerClientId, siteUrlQuery.data, runNonce],
+    enabled: !!azureAccount && !!installerClientId && !!siteUrlQuery.data,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => verifyInstallerRedirects(azureAccount!, tenantId || "", installerClientId, siteUrlQuery.data!),
+  });
+  useEffect(() => {
+    if (installerQuery.error) console.error("[core_infra_v2] Could not verify the sign-in app registration");
+  }, [installerQuery.error]);
+  const done = existsQuery.data === true && installerQuery.data === true && !installerQuery.isFetching && !installerQuery.isError;
 
   const provisioning = useMemo<ProvisionModule>(() => ({
     id: "private_frontend_infra",
@@ -90,6 +126,7 @@ export function useFrontendPart({
     onComplete: (output) => {
       const finished: PrivateFrontendInfraResult = {
         subscriptionId,
+        resourceGroupName,
         siteStorageAccount: webStorageAccountName,
         siteStorageGroup: output<{ group: string }>("webStorage").group,
         tenantId: tenantId || (azureAccount?.tenantId ?? ""),
@@ -109,7 +146,13 @@ export function useFrontendPart({
 
   return {
     siteStorage,
-    checking: existsQuery.isLoading,
+    checking: existsQuery.isLoading || siteUrlQuery.isFetching || installerQuery.isFetching,
+    siteBaseUrl: existsQuery.data === true && !siteUrlQuery.isError ? siteUrlQuery.data : undefined,
+    siteUrlError: siteUrlQuery.isError,
+    retrySiteUrl: () => { void siteUrlQuery.refetch(); },
+    installerMismatch: !installerQuery.isFetching && installerQuery.data === false,
+    installerCheckError: installerQuery.isError,
+    retryInstallerCheck: () => { void installerQuery.refetch(); },
     provisioning,
     done,
     reset,

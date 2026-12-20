@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-17T05:28:11.896Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="2">
+<section id="ptr-report" data-generated="2026-12-20T13:11:53.172Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="10">
 <h1>PTR Review Report</h1>
 <article data-component="General" data-name="General" data-group="." data-git-hash="" data-reviewed="2026-10-25T15:49:43.029Z" data-max-severity="high" data-critical="0" data-high="1" data-medium="4" data-low="0" data-gap="0" data-info="0">
 <h2>General</h2>
@@ -29,6 +29,83 @@
 <li data-severity="medium">Knip reports 13 unused files, 5 unused devDependencies, 64 unused exports, and 27 unused exported types. Triage configured entry points and dynamic registration before removing code.</li>
 <li data-severity="medium">PTR coverage guidance points to zeninstallerPvt/ui/pwtests/test-results, but Playwright outputDir is repository-root pwtest-results. No current v8 coverage artifacts were found; align the discovery path and capture a fresh run.</li>
 <li data-severity="medium">Without zeninstallerPvt/ui/.env, VITE_AZURE_CLIENT_ID is unset and mock setup is not self-contained. The targeted Azure sign-in test passed 2/2 with a test-only client ID; configure mock runs deterministically.</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AwsSsoStackV2/AwsSsoStackV2.tsx" data-name="AwsSsoStackV2" data-group="cards" data-git-hash="e289f908013005e0fe251e71597b471b7a53b9ff" data-reviewed="2026-12-19T07:30:21.4600480Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="6">
+<h2>AwsSsoStackV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AwsSsoStackV2/AwsSsoStackV2.tsx</dd>
+<dt>Git hash</dt><dd>e289f908013005e0fe251e71597b471b7a53b9ff</dd>
+<dt>Reviewed</dt><dd>2026-12-19T07:30:21.4600480Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AwsSsoStackV2.spec.mts" data-git-hash="cc600942a5e3f41a2935546ac9bd3889e4523440">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test correctly verifies all prerequisites at lines 36-40, then asserts card is actionable before exercises (line 50: Regenerate button visible)</li>
+<li data-severity="info">Integration test correctly validates role ARN format and completion evidence at lines 73-77</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AwsSsoStackV2.spec.mts" data-git-hash="7759a2239d3fd4ebeb71bd22401d75e8f313ad81">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Mock test verifies only aws_sso_v2 prerequisite completion (line 21, 34) but does not assert repo_v2 prerequisite is complete before happy path exercise</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">Mock test lacks explicit edge case to verify card blocks without aws_sso_v2 completion (line 2 of stateMachine.ts prerequisiteIds shows two requirements)</li>
+<li data-severity="info">Component completes on saved AWS_ROLE_ARN matching expected format for account (useAwsSsoStackV2.ts:88-93), confirmed in both mock and integration paths</li>
+<li data-severity="info">Quality review (awsssostackv2-quality-review.md) documents unresolved gaps: raw errors without diagnostics (line 1-2), no correlation IDs, no error boundaries, and loose component structure with no PrerequisitesPanel/ResultsPanel separation</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AwsSsoV2/AwsSsoV2.tsx" data-name="AwsSsoV2" data-group="cards" data-git-hash="da740fcae67e5fd4556552c6fcf29131bf8fd4cb" data-reviewed="2026-12-19T14:08:54.7971681Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="23">
+<h2>AwsSsoV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AwsSsoV2/AwsSsoV2.tsx</dd>
+<dt>Git hash</dt><dd>da740fcae67e5fd4556552c6fcf29131bf8fd4cb</dd>
+<dt>Reviewed</dt><dd>2026-12-19T14:08:54.7971681Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AwsSsoV2.spec.mts" data-git-hash="644d068e2bbcaa69b96c7736b8a93413ae299744">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test correctly skips when RUN_INSTALLER_CLOUD_INTEGRATION environment variable is not set</li>
+<li data-severity="info">Integration test uses regex patterns for button matching to handle both &#39;Set up AWS sign-in&#39; and &#39;Run AWS sign-in setup again&#39; labels</li>
+<li data-severity="info">Integration test properly waits for card completion using expectCardComplete(page, &#39;aws_sso_v2&#39;)</li>
+<li data-severity="info">Integration test validates snapshot for start, account-saved, and end states with viewport variations</li>
+<li data-severity="info">Missing integration test for recheck functionality after precheck error</li>
+<li data-severity="info">Missing integration test for grant permissions flow with actual Microsoft Graph consent handling</li>
+<li data-severity="info">Integration test does not validate missingGroups error state when groups are not in tenant</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AwsSsoV2.spec.mts" data-git-hash="ee5b6574af7a127626a5ab9aa7e97a4692a2c44b">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Mock test correctly uses viewportFixture and expectSnapshot for coverage collection</li>
+<li data-severity="info">Happy path establishes all prerequisites correctly: create_admin_users_v2 completion verified before aws_sso_v2 card is exercised</li>
+<li data-severity="info">Invalid account ID test properly verifies disabled setup button when account ID validation fails</li>
+<li data-severity="info">Mock test does not test precheck failure path: no edge case for missing consent or missing groups in isolated mock</li>
+<li data-severity="info">Missing edge case test for successful precheck with write-only scopes (needs-consent without read access)</li>
+<li data-severity="info">Missing edge case test for denied or failed grant permissions scenario</li>
+<li data-severity="info">Missing edge case test for missing AWS_SSO_ADMIN_GROUPS after setup (group removed post-completion)</li>
+<li data-severity="info">Mock test does not verify disabled state transitions: no test for recheck button behavior after precheck error</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">Quality review document (awsssov2-quality-review.md) identifies confirmed gaps: precheck requires write scopes before reading existing app state; completion based on local result without read-back; missing consent authority verification; raw error messages without diagnostics; no correlation IDs for operations; no error boundaries</li>
+<li data-severity="info">Component uses Entra roles and Graph API scopes (AWS_SSO_SCOPES) that require specific tenant permissions - review confirms partial permission model is published but guidance on obtaining Application Administrator or PIM activation is missing</li>
+<li data-severity="info">useAwsSsoV2 hook not exported in types.ts; contract is defined inline in useAwsSsoV2.ts without JSDoc - violates shared component documentation standards</li>
+<li data-severity="info">Mock test helper properly seeds all prerequisites (GitHub login, repo, Azure login, subscription, create admin users) before AwsSsoV2 card execution</li>
+<li data-severity="info">Mock test responses for AWS app creation and claims policy updates are properly mocked with consistent data flow through writes array verification</li>
+<li data-severity="info">SharedCard update (useAwsSsoV2.ts:224) publishes permissions as &#39;partial&#39; with cardAccess defined - aligns with design but cardAccess requires Entra roles that may not be available in test execution context</li>
+<li data-severity="info">Precheck query has staleTime: Infinity - results are never invalidated unless explicitly refetched; recheck calls refetch but completion state from run result persists indefinitely</li>
+<li data-severity="info">BaseCard renders without PrerequisitesPanel or ResultsPanel structure; consent check and group check are prerequisites but rendered as inline warnings within main content - violates component structure guidelines</li>
 </ul>
 </section>
 </article>
@@ -65,6 +142,218 @@
 <ul>
 <li data-severity="info">Per the scripted-run restrictions, the manifest, git hash and staleness checks, eslint, knip and Playwright were not run. This review is based on reading source only; no build, lint or runtime results are available.</li>
 <li data-severity="info">Both specs are at the expected paths and reference AzureLoginV2.tsx in their headers. The mock and integration specs are named AzureLoginV2.spec.mts and are in sibling mock-tests and integration-tests folders. No PTR.memory.md or coverage reports were consulted.</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/CoreInfraV2/CoreInfraV2.tsx" data-name="CoreInfraV2" data-group="cards" data-git-hash="fda7b47acde16188797bd0e3c5d411c46e38a5c1" data-reviewed="2026-12-19T14:19:53.6351614Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="8">
+<h2>CoreInfraV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/CoreInfraV2/CoreInfraV2.tsx</dd>
+<dt>Git hash</dt><dd>fda7b47acde16188797bd0e3c5d411c46e38a5c1</dd>
+<dt>Reviewed</dt><dd>2026-12-19T14:19:53.6351614Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/CoreInfraV2.spec.mts" data-git-hash="f609b77cc623533fddce6e3d0d64bc5765b76993">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test Happy path does not explicitly verify card unlock state before exercising API-mocked behavior in runHappyPath; test conflates prerequisite completion with card unlock</li>
+<li data-severity="info">Integration test relies on completeAppRegistrationPrerequisites to seed state but does not verify CoreInfraV2 card reaches &#39;Ready&#39; or &#39;Complete&#39; status before invoking runHappyPath</li>
+<li data-severity="info">Integration test does not use the viewport fixture&#39;s coverage collection; imports from viewportFixture but does not start/stop V8 coverage during test execution</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/CoreInfraV2.spec.mts" data-git-hash="479c646a1a77c0dee57cd7ec470273f0dfd457d4">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">PrerequisitesPanel component receives baseCardContext prop but its signature only destructures { privateContext }, causing unused prop warning and potential type mismatch</li>
+<li data-severity="info">ResultsPanel component receives baseCardContext prop but its signature only destructures { privateContext }, causing unused prop warning and potential type mismatch</li>
+<li data-severity="info">Mock test &#39;Happy path&#39; does not verify that the CoreInfraV2 card transitions to &#39;unlocked&#39; state before testing provisioning behaviors; assumes prerequisites are auto-satisfied</li>
+<li data-severity="info">Mock test setup uses addInitScript to inject localStorage but does not explicitly verify mock session state before calling prepareCoreInfraCard, missing explicit session-state seeding evidence</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">CoreInfraV2.tsx component has TypeScript prop signature mismatch: PrerequisitesPanel and ResultsPanel components are called with baseCardContext argument but accept only privateContext parameter</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/DnsVerifyV2/DnsVerifyV2.tsx" data-name="DnsVerifyV2" data-group="cards" data-git-hash="b421556d5b232ffeb73faf48508ac2df2645289c" data-reviewed="2026-12-19T10:54:35.8220875Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="21">
+<h2>DnsVerifyV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/DnsVerifyV2/DnsVerifyV2.tsx</dd>
+<dt>Git hash</dt><dd>b421556d5b232ffeb73faf48508ac2df2645289c</dd>
+<dt>Reviewed</dt><dd>2026-12-19T10:54:35.8220875Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/DnsVerifyV2.spec.mts" data-git-hash="062392a2dd1f1edce0936f8a2f9c7e66d4a3cde8">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test correctly waits for all prerequisites to complete (GitHub login, Repo, Azure login, Subscription, App Registration, Core Infrastructure) before testing DNS card per PTR criterion 1.</li>
+<li data-severity="info">Integration test captures the locked DNS card state as a separate step before proceeding to happy path, documenting blocked-state behavior per PTR criterion 2.</li>
+<li data-severity="info">Integration test does not distinguish between actual DNS verification success and simulated completion; it validates the happy path only after all infrastructure is provisioned and variables are set.</li>
+<li data-severity="info">Integration test lacks explicit edge-case scenarios for: failed domain read, consent denial, verification retry after propagation timeout, and setting primary domain when verification failed.</li>
+<li data-severity="info">Integration test correctly checks prerequisite card completion predicates (Ready/Complete state text) for all five preceding cards, satisfying PTR criterion 1 requirement for persistent state verification.</li>
+<li data-severity="info">Integration test awaits DNS card button visibility with a 120-second timeout before exercising verify and primary-domain actions, properly documenting async behavior.</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/DnsVerifyV2.spec.mts" data-git-hash="5576e4d78c25c69856ffe3f482b3802715bd6024">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Mock setup correctly seeds prerequisite completion states: GitHub login, Repo, Azure login, Subscription, App Registration, and Core Infrastructure all complete before DNS card expansion.</li>
+<li data-severity="info">Mock test verifies card is unlocked (Ready/Complete state) and controls are visible before exercising API calls; happy path explicitly asserts &#39;Verify domain now&#39; button is enabled before clicking.</li>
+<li data-severity="info">Mock test does not test a denied or failed domain-read scenario; a consent failure on the domain status check is hidden (returns empty list rather than error state) per quality review gap #2.</li>
+<li data-severity="info">Mock test covers happy path (domain verification success) and negative case (unverified domain blocks primary action), but lacks coverage for: domain read failure, consent denial, DNS propagation timeout, and retry behaviors after failed verify.</li>
+<li data-severity="info">Mock setup patches all prerequisites&#39; upstream workflows (GitHub auth mock, Azure auth mock, app registration mock); no live provisioning required.</li>
+<li data-severity="info">Quality review identifies stale locator was replaced (line 37 of MOCK_TEST_FINDINGS.md), confirming test maintenance occurred.</li>
+<li data-severity="info">Integration test verifies snapshots were updated after script repairs (MOCK_TEST_FINDINGS line 37 notes &#39;Updated stale accessible-label/summary assertions&#39;); mock test snapshot baselines are pending review per lines 54-55 of MOCK_TEST_FINDINGS.</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">Card implementation (useDnsVerifyV2.ts) uses `messageOf(error)` to surface raw error.message directly to UI without sanitization; quality review flags this under gap #3. No correlation ID or error boundary implemented.</li>
+<li data-severity="info">Card defines Domain.ReadWrite.All scope (config.ts) despite only reading domain status, indicating write consent is required just to read verification state per quality review gap #1.</li>
+<li data-severity="info">Completion predicate: card reaches &#39;complete&#39; lifecycle only when Graph reports isVerified=true (stateMachine.ts:177); optional primary-domain action does not change completion state.</li>
+<li data-severity="info">Card prerequisite order in stateMachine.ts: requires azure_login_v2, repo_v2, azure_subscription_v2, and core_infra_v2, but integration test also requires github_login_v2 and app_registration_v2 for setup completeness.</li>
+<li data-severity="info">Quality review (dnsverifyv2-quality-review.md) documents 9 confirmed gaps: consent/failure distinction, raw errors, missing correlation ID, no error boundaries, undefined UseDnsVerifyV2 hook contract, fontWeight styling in sx, missing test coverage for failed/denied reads, and unresolved prerequisite-panel design.</li>
+<li data-severity="info">GoDaddy link in DnsVerifyV2.tsx (line 213 reference to external link) is flagged by CardAccessibility test with contrast ratio 1.36:1 violation per MOCK_TEST_FINDINGS; global link styling makes it visually indistinguishable from adjacent text.</li>
+<li data-severity="info">Mock test repairs (MOCK_TEST_FINDINGS line 37) updated stale assertions in DnsVerifyV2.spec.mts; quality baseline screenshots remain pending verification per line 54.</li>
+<li data-severity="info">Both mock and integration tests rely on mocked Graph APIs returning synchronous responses; actual Graph DNS verification may exhibit propagation delays or transient failures not covered by these tests.</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/GaCloudFront/GaCloudFront.tsx" data-name="GaCloudFront" data-group="cards" data-git-hash="1a694df4832ce810b37ef060a99ada623d062c84" data-reviewed="2026-12-19T11:10:04.9177064Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="7">
+<h2>GaCloudFront</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/GaCloudFront/GaCloudFront.tsx</dd>
+<dt>Git hash</dt><dd>1a694df4832ce810b37ef060a99ada623d062c84</dd>
+<dt>Reviewed</dt><dd>2026-12-19T11:10:04.9177064Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/GaCloudFront.spec.mts" data-git-hash="2efd2ccc02f5e7425f09b4e0ac63ad15089dbdbd">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test prepareCard() does not explicitly verify all prerequisite cards (azure_app_registration_v2, core_infra_v2, azure_subscription_v2, repo_v2, aws_sso_stack_v2) are Complete before proceeding; relies on implicit test timeout</li>
+<li data-severity="info">Integration test missing coverage for GaCloudFront access denial scenarios (plan access, deploy access with DNS/resource group scope)</li>
+<li data-severity="info">No integration test scenario for failed plan or deploy recovery/retry behavior</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/GaCloudFront.spec.mts" data-git-hash="32d0442864d21efb1a5a29e8e947bbb47eb050c8">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Mock test &#39;Requires the AWS SSO stack before planning&#39; checks for missing Plan region (line 24) rather than asserting Plan button is disabled; use expect(plan).toBeDisabled() for clarity on prerequisite blocking</li>
+<li data-severity="info">Mock test does not verify the prerequisite access requirements (planAccess Graph permissions for APPLICATION_READ_ALL) are enforced when planning—only mocks successful responses</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">GaCloudFront component properly delegates to BaseGithubActions; config defines prerequisites and access correctly per card_design_rules</li>
+<li data-severity="info">Card&#39;s planAccess declaration requires APPLICATION_READ_ALL Graph permission and Microsoft.Network provider registration—mock test satisfies these but integration test does not verify enforcement</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/GithubLoginV2/GithubLoginV2.tsx" data-name="GithubLoginV2" data-group="cards" data-git-hash="91d1352a39e7a99c63d7029fce57b11a666a17d5" data-reviewed="2026-12-19T11:49:43.0088741Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="11">
+<h2>GithubLoginV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/GithubLoginV2/GithubLoginV2.tsx</dd>
+<dt>Git hash</dt><dd>91d1352a39e7a99c63d7029fce57b11a666a17d5</dd>
+<dt>Reviewed</dt><dd>2026-12-19T11:49:43.0088741Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/GithubLoginV2.spec.mts" data-git-hash="f0db4f113c99b258cb9346c5e91d514e7f7740b6">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration tests properly restore authenticated session state before navigation assertions</li>
+<li data-severity="info">Invalid PAT test does not verify card is in ready state before entering invalid input</li>
+<li data-severity="info">No test for backend sign-in flow despite backend mode being conditionally available based on BACKEND_CONFIGURED</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/GithubLoginV2.spec.mts" data-git-hash="2f1d251a9298135a352cef614ba4ddf57dbcb0fc">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Happy path test does not verify card is unlocked before exercising interactive features; card begins in loading state without explicit completion check</li>
+<li data-severity="info">SessionStorage setup for &#39;Expired stored PAT&#39; test uses direct page.evaluate() DOM manipulation instead of proper mock authentication flow preparation</li>
+<li data-severity="info">Mock test does not assert baseCardContext shape or validate card completion predicates before interactions</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">Component has no error boundaries around Intro, CardContentMain, or the useGithubLoginV2 hook</li>
+<li data-severity="info">Card completion signals (account and session state) are not documented in tests; tests rely on UI text assertions rather than state verification</li>
+<li data-severity="info">Missing correlation IDs for sign-in, PAT sign-in, refresh, and sign-out operations per card design rules</li>
+<li data-severity="info">Component exports CardContentMain for test import, violating rule that tests should import only default export and test through CardEntrypoint</li>
+<li data-severity="info">Styling uses inline sx values (fontWeight: 600, lineHeight: 1.7) instead of theme variants</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/PrivateZeninstallerV2/PrivateZeninstallerV2.tsx" data-name="PrivateZeninstallerV2" data-group="cards" data-git-hash="ed5ba43212969d0d3e403fae076a931a025f37cb" data-reviewed="2026-12-20T13:04:29.4539812Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="12">
+<h2>PrivateZeninstallerV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/PrivateZeninstallerV2/PrivateZeninstallerV2.tsx</dd>
+<dt>Git hash</dt><dd>ed5ba43212969d0d3e403fae076a931a025f37cb</dd>
+<dt>Reviewed</dt><dd>2026-12-20T13:04:29.4539812Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/PrivateZeninstallerV2.spec.mts" data-git-hash="21f93be28e8563dde03a6090cba77bfc766c7d10">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test skips via RUN_INSTALLER_CLOUD_INTEGRATION environment variable check (line 15), preventing validation in CI/CD without explicit opt-in</li>
+<li data-severity="info">Integration test does not verify that all prerequisite cards transition through their completion workflows (they are assumed complete at line 37-39 via expectCardComplete loop), missing validation of upstream card state machine logic</li>
+<li data-severity="info">Integration test sets timeout to 3,600,000 ms (1 hour) but does not break down sub-step timeouts, making it unclear which phase is slow if test times out</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/PrivateZeninstallerV2.spec.mts" data-git-hash="196a302c7f8f8e80f0c39527501487e4ec0c8e28">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Mock test expects all prerequisite cards (github_login_v2, repo_v2, azure_login_v2, azure_subscription_v2, azure_app_registration_v2, core_infra_v2) to reach Complete state via preparePrivateMocks() fixtures, but fixture only seeds session storage and mocks network responses without verifying these cards&#39; actual completion state machine logic or persisting their prerequisite state to localStorage</li>
+<li data-severity="info">Mock test does not verify that component enters unlocked state before exercising API-mocked behavior - the fixture mocks networks and injects MSAL module but does not confirm card&#39;s lifecycle transitions from locked/blocked to ready</li>
+<li data-severity="info">Mock test relies on page.clock.install() without explicit runFor() calls in prerequisite-checking loop (lines 37-39), making timeline unclear for async state updates</li>
+<li data-severity="info">Test calls mockConditionalAccessReads() after preparePrivateMocks() completes, potentially failing to intercept conditional access checks during prerequisite card completion initialization</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">Component implements CardBoundary error boundaries for section rendering but does not export error state or recovery signals for test visibility - mock test cannot verify error recovery paths</li>
+<li data-severity="info">Mock test fixture initializes Azure session storage and MSAL mock but does not load or verify the GitHub V2 session storage prerequisites that upstream repo_v2 and github_login_v2 cards require, creating a setup-completeness gap</li>
+<li data-severity="info">Mock test snapshot expectations (start, built, end, missing-oauth-client) exist but fixture response for missing VITE_GITHUB_CLIENT_ID (missingClient: true option) only sets empty string in GitHub variables, not confirming component reads and displays this condition via web.missingGithubClientId property</li>
+<li data-severity="info">Integration test manually calls restoreGithubV2SessionStorage() and restoreAzureV2SessionStorage() but these restores are not tested in mock suite, limiting confidence in mock test&#39;s prerequisite setup equivalence</li>
+<li data-severity="info">Component fixture does not mock the Conditional Access Policies and Devices endpoints until after preparePrivateMocks() completes, potentially causing missed Azure Graph calls during prerequisite card initialization</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/RepoV2/RepoV2.tsx" data-name="RepoV2" data-group="cards" data-git-hash="6549243c212d0bdc39ad387c12ecdcc20ef83b76" data-reviewed="2026-12-19T11:54:13.5534181Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="9">
+<h2>RepoV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/RepoV2/RepoV2.tsx</dd>
+<dt>Git hash</dt><dd>6549243c212d0bdc39ad387c12ecdcc20ef83b76</dd>
+<dt>Reviewed</dt><dd>2026-12-19T11:54:13.5534181Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/RepoV2.spec.mts" data-git-hash="09d71770c56bd72a7ba02e2c822dfe488f02e3d8">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test does not verify that github_login_v2 prerequisite is met before attempting to expand RepoV2 card</li>
+<li data-severity="info">Integration test missing explicit assertion that RepoV2 card lifecycle is not &#39;blocked&#39; and that the card content (not blockedIntro) is visible in happy path</li>
+<li data-severity="info">Missing edge-case test for locked state when github_login_v2 is incomplete to verify blockedIntro is shown</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/RepoV2.spec.mts" data-git-hash="88f1c94ebe2885f13f5343b7d4f46d083ab14580">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Mock test does not explicitly verify that github_login_v2 prerequisite card is complete before happy path execution; installMockGitHubV2 provides mock session but no assertion that RepoV2 card lifecycle transitions from blocked to ready</li>
+<li data-severity="info">Happy path in mock test does not assert that RepoV2 card is unlocked (lifecycle !== &#39;blocked&#39;) and relevant controls (RepoDetail) are visible before exercising API-mocked behavior</li>
+<li data-severity="info">Mock test verifies github_login_v2 completion only at the end of branch restoration test, not at the start of happy path</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">RepoV2 component exports CardContentMain publicly but does not export a test-accessible way to verify locked state rendering; this could indicate missing coverage of blocked lifecycle path</li>
+<li data-severity="info">Component publishes no permissions declaration per PTR guidance requiring every initialized card to publish partial or not-declared permissions</li>
+<li data-severity="info">No error boundary around CardContentMain or the hook (useRepoV2) per code quality review; rendering errors in this component can crash the card</li>
 </ul>
 </section>
 </article>

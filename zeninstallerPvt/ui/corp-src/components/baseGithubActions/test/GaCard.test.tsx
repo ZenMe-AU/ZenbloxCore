@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Stage } from "../types";
+import type { CardResourceAccessRequest, GaReport } from "../types";
 import type { UseDeploymentPlan } from "../useDeploymentPlan";
 import theme from "../../../theme";
 import { createAppContext, SensitiveToken, type AppContext } from "../../../appContext";
@@ -23,6 +23,15 @@ const mocks = vi.hoisted(() => ({
   onConfirmed: vi.fn(),
   variables: {} as Record<string, string>,
   plan: {} as Partial<UseDeploymentPlan>,
+  planPermissions: { ready: true, missing: [] as string[] | null, error: null as string | null },
+  planAccessStatus: "ready",
+  planConsent: [] as string[],
+  planApp: {} as { id?: string; error?: string },
+  accessRequest: vi.fn(),
+  providerStatus: "ready",
+  unregisteredProviders: [] as string[],
+  unregisteredManagementProviders: [] as string[],
+  registerProviders: vi.fn(),
 }));
 
 vi.mock("../api", () => ({
@@ -53,35 +62,38 @@ vi.mock("../useDeploymentPlan", () => ({
 }));
 
 vi.mock("../../../hooks/util/useAzurePermissions", () => ({
-  useAzurePermissions: () => ({ ready: true, missing: [], error: null, granting: false, grant: vi.fn() }),
-  useServicePrincipalId: () => ({ id: "plan-app-object-id", error: null }),
+  useAzurePermissions: () => ({ ...mocks.planPermissions, granting: false, grant: vi.fn() }),
+  useServicePrincipalId: () => mocks.planApp,
 }));
 
 vi.mock("../../../hooks/util/useAzureCardAccess", () => ({
-  useCardResourceAccess: () => ({
-    status: "ready",
-    error: null,
-    failureKind: null,
-    retry: vi.fn(),
-    check: vi.fn(),
-    reportFailure: vi.fn(),
-    missingRoles: null,
-    missingEntra: null,
-    unregisteredProviders: [],
-    registeringProviders: false,
-    registerProviders: vi.fn(),
-    missingConsent: [],
-    grantConsent: vi.fn(),
-  }),
+  useCardResourceAccess: (_target: unknown, request: CardResourceAccessRequest) => {
+    mocks.accessRequest(request);
+    return {
+      status: request.armRoles.some((role) => role.objectId) ? mocks.planAccessStatus : mocks.unregisteredManagementProviders.length ? "warning" : "ready",
+      error: null,
+      failureKind: null,
+      retry: vi.fn(),
+      check: vi.fn(),
+      reportFailure: vi.fn(),
+      missingRoles: null,
+      missingEntra: null,
+      unregisteredProviders: request.armRoles.some((role) => role.objectId) ? [] : mocks.unregisteredManagementProviders,
+      registeringProviders: false,
+      registerProviders: vi.fn(),
+      missingConsent: isPlanCheck(request) ? mocks.planConsent : [],
+      grantConsent: vi.fn(),
+    };
+  },
 }));
 
 vi.mock("../../../hooks/util/useProviderRegistration", () => ({
   useUnregisteredProviders: () => ({
-    status: "ready",
+    status: mocks.providerStatus,
     error: null,
-    unregistered: [],
+    unregistered: mocks.unregisteredProviders,
     registering: false,
-    register: vi.fn(),
+    register: mocks.registerProviders,
     retry: vi.fn(),
   }),
 }));
@@ -112,8 +124,13 @@ vi.mock("../../RemoteTerminal/RemoteTerminal", () => ({
 import GaCloudFront from "../../../cards/GaCloudFront/GaCloudFront";
 import { GA_CLOUDFRONT_CARD_ID } from "../../../cards/GaCloudFront/config";
 import GaSubscriptionBudget from "../../../cards/GaSubscriptionBudget/GaSubscriptionBudget";
-import { GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_STAGE } from "../../../cards/GaSubscriptionBudget/config";
+import { GA_SUBSCRIPTION_BUDGET_CARD_ID, GA_SUBSCRIPTION_BUDGET_DEFINITION } from "../../../cards/GaSubscriptionBudget/config";
 import { useBaseGithubActionsMachine, type UseBaseGithubActions } from "../useBaseGithubActionsMachine";
+import { APP_SCOPES } from "../../../config/azureConfig";
+
+// Only the plan check asks for the app consent.
+const isPlanCheck = (request: CardResourceAccessRequest) => request.appConsent.includes(APP_SCOPES[0]);
+const lastPlanRequest = () => mocks.accessRequest.mock.calls.map(([request]) => request as CardResourceAccessRequest).filter(isPlanCheck).at(-1);
 
 const account = { id: 1, login: "owner", type: "Organization" as const, htmlUrl: "https://github.example/owner" };
 const githubSession = { token: new SensitiveToken("v2-token"), mode: "direct" as const };
@@ -128,25 +145,25 @@ const baseVariables = {
 };
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-function plan(stage: Partial<Stage> = {}, overrides: Partial<UseDeploymentPlan> = {}): Partial<UseDeploymentPlan> {
+function plan(report: Partial<GaReport> = {}, overrides: Partial<UseDeploymentPlan> = {}): Partial<UseDeploymentPlan> {
   return {
     latestSha: "latest",
-    stages: [
-      { stage: "SubscriptionBudget", status: "pending", ...stage } as Stage,
-      { stage: "CloudFront", status: "pending", ...stage } as Stage,
+    reports: [
+      { stage: "SubscriptionBudget", status: "pending", ...report } as GaReport,
+      { stage: "CloudFront", status: "pending", ...report } as GaReport,
     ],
-    stageSummaries: {},
+    reportSummaries: {},
     hasPlan: true,
-    stagesLoading: false,
+    reportsLoading: false,
     runs: {},
     deployedEnv: null,
     onRun: vi.fn(),
-    deployStage: vi.fn(async (_dir: string, start: (isCurrent: () => boolean) => Promise<boolean>) => { await start(() => true); }),
+    deployCard: vi.fn(async (_dir: string, start: (isCurrent: () => boolean) => Promise<boolean>) => { await start(() => true); }),
     forcePlan: vi.fn(),
     forceDeploy: vi.fn(),
     forceIdle: vi.fn(),
     forceError: vi.fn(),
-    setStageSummary: vi.fn(),
+    setReportSummary: vi.fn(),
     ...overrides,
   };
 }
@@ -206,7 +223,7 @@ function buttonNamed(container: HTMLElement, name: string): HTMLButtonElement | 
   return [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes(name));
 }
 
-describe("GA stage cards", () => {
+describe("GA cards", () => {
   let root: Root | undefined;
 
   beforeEach(() => {
@@ -214,6 +231,13 @@ describe("GA stage cards", () => {
     queryClient.clear();
     mocks.variables = { ...baseVariables, CONTACT_EMAILS: "owner@example.com" };
     mocks.plan = plan();
+    mocks.planPermissions = { ready: true, missing: [], error: null };
+    mocks.planAccessStatus = "ready";
+    mocks.planConsent = [];
+    mocks.planApp = { id: "plan-app-object-id" };
+    mocks.providerStatus = "ready";
+    mocks.unregisteredProviders = [];
+    mocks.unregisteredManagementProviders = [];
     mocks.fetchPlan.mockResolvedValue({ resource_changes: [] });
     mocks.fetchLogArtifact.mockResolvedValue("failure output");
     mocks.remoteStart.mockResolvedValue(true);
@@ -229,7 +253,7 @@ describe("GA stage cards", () => {
     const appCtx = createAppContext();
     const onCard = vi.fn<(card: UseBaseGithubActions) => void>();
     function Probe() {
-      const card = useBaseGithubActionsMachine(appCtx, GA_SUBSCRIPTION_BUDGET_STAGE);
+      const card = useBaseGithubActionsMachine(appCtx, GA_SUBSCRIPTION_BUDGET_DEFINITION);
       useEffect(() => onCard(card));
       return null;
     }
@@ -240,8 +264,9 @@ describe("GA stage cards", () => {
     expect(Object.keys(onCard.mock.lastCall![0])).toEqual(["baseCardContext", "privateContext"]);
     expect(appCtx.getSnapshot().cards[GA_SUBSCRIPTION_BUDGET_CARD_ID]).toMatchObject({
       permissions: { status: "partial", azure: {
-        planApplicationGraphPermissions: GA_SUBSCRIPTION_BUDGET_STAGE.planAccess.graphPermissions,
-        resourceAccess: GA_SUBSCRIPTION_BUDGET_STAGE.deployAccess(mocks.variables),
+        tokenScopes: APP_SCOPES,
+        planApplicationGraphPermissions: GA_SUBSCRIPTION_BUDGET_DEFINITION.planAccess.graphPermissions,
+        resourceAccess: GA_SUBSCRIPTION_BUDGET_DEFINITION.deployAccess(mocks.variables),
       } },
     });
   });
@@ -271,7 +296,7 @@ describe("GA stage cards", () => {
     const rendered = await renderCard({ prerequisites: false });
     root = rendered.root;
 
-    expect(rendered.container.textContent).toContain(GA_SUBSCRIPTION_BUDGET_STAGE.description);
+    expect(rendered.container.textContent).toContain(GA_SUBSCRIPTION_BUDGET_DEFINITION.description);
     expect(rendered.container.textContent).toContain("The following prerequisites are incomplete");
     expect(rendered.container.textContent).not.toContain("Update variables");
     expect(rendered.appCtx.getSnapshot().cards[GA_SUBSCRIPTION_BUDGET_CARD_ID]).toMatchObject({ currentBaseCardStatus: "blocked" });
@@ -281,38 +306,97 @@ describe("GA stage cards", () => {
     await expect.poll(() => rendered.container.textContent).toContain("Update variables");
     expect(rendered.container.textContent).not.toContain("The following prerequisites are incomplete");
     await expect.poll(() => rendered.appCtx.getSnapshot().cards[GA_SUBSCRIPTION_BUDGET_CARD_ID]).toMatchObject({
-      title: GA_SUBSCRIPTION_BUDGET_STAGE.label,
+      title: GA_SUBSCRIPTION_BUDGET_DEFINITION.label,
       currentBaseCardStatus: "ready",
     });
   });
 
-  it("asks for missing stage variables without blocking the card", async () => {
+  it("asks for missing card variables without blocking the card", async () => {
     mocks.variables = { ...baseVariables };
     const rendered = await renderCard();
     root = rendered.root;
 
     expect(rendered.container.textContent).toContain("CONTACT_EMAILS not set");
-    expect(rendered.container.querySelector("#stage_GA_SubscriptionBudget-variable-CONTACT_EMAILS")).not.toBeNull();
-    expect(buttonNamed(rendered.container, "Get Updated Plan")?.disabled).toBe(true);
+    expect(rendered.container.querySelector("#GA_SubscriptionBudget-variable-CONTACT_EMAILS")).not.toBeNull();
+    expect(buttonNamed(rendered.container, "Create plan")?.disabled).toBe(true);
   });
 
-  it("runs a prerequisite refresh when a changed input is otherwise valid", async () => {
-    mocks.variables = { ...baseVariables, CONTACT_EMAILS: "new@example.com" };
-    mocks.plan = plan({}, { deployedEnv: { ...baseVariables, CONTACT_EMAILS: "old@example.com" } });
+  it("creates a plan when none exists", async () => {
     const rendered = await renderCard();
     root = rendered.root;
 
-    expect(rendered.container.querySelector<HTMLInputElement>("#stage_GA_SubscriptionBudget-variable-CONTACT_EMAILS")?.value).toBe("new@example.com");
-    await act(async () => buttonNamed(rendered.container, "Refresh plan")?.click());
+    await expect.poll(() => buttonNamed(rendered.container, "Create plan")?.disabled).toBe(false);
+    await act(async () => buttonNamed(rendered.container, "Create plan")?.click());
+    expect(mocks.plan.onRun).toHaveBeenCalledOnce();
     expect(mocks.plan.onRun).toHaveBeenCalledWith("SubscriptionBudget");
   });
 
-  it("updates an edited stage variable and confirms it with the owner", async () => {
+  it("warns about the unregistered budget provider and offers registration", async () => {
+    mocks.providerStatus = "unregistered";
+    mocks.unregisteredProviders = ["Microsoft.Consumption"];
+    mocks.unregisteredManagementProviders = ["Microsoft.Storage"];
+    const rendered = await renderCard();
+    root = rendered.root;
+
+    expect(rendered.container.textContent).toContain("Register these Azure resource providers before planning: Microsoft.Consumption.");
+    expect(buttonNamed(rendered.container, "Create plan")?.disabled).toBe(true);
+    await act(async () => buttonNamed(rendered.container, "Register providers")?.click());
+    expect(mocks.registerProviders).toHaveBeenCalledOnce();
+    expect(mocks.plan.onRun).not.toHaveBeenCalled();
+  });
+
+  it("uses one plan action for changed inputs and explains what it does", async () => {
+    mocks.variables = { ...baseVariables, CONTACT_EMAILS: "new@example.com" };
+    mocks.plan = plan({ status: "success", runId: "plan-1" }, { deployedEnv: { ...baseVariables, CONTACT_EMAILS: "old@example.com" } });
+    const rendered = await renderCard();
+    root = rendered.root;
+
+    expect(rendered.container.querySelector<HTMLInputElement>("#GA_SubscriptionBudget-variable-CONTACT_EMAILS")?.value).toBe("new@example.com");
+    expect(rendered.container.textContent).toContain("Run GitHub Actions to generate a plan. This does not deploy changes.");
+    expect(buttonNamed(rendered.container, "Refresh plan")).toBeUndefined();
+    expect(buttonNamed(rendered.container, "Create plan")).toBeUndefined();
+    await expect.poll(() => buttonNamed(rendered.container, "Update plan")?.disabled).toBe(false);
+    await act(async () => buttonNamed(rendered.container, "Update plan")?.click());
+    expect(mocks.plan.onRun).toHaveBeenCalledWith("SubscriptionBudget");
+  });
+
+  it.each([
+    ["pending Graph permissions", () => { mocks.planPermissions = { ready: false, missing: null, error: null }; }],
+    ["failed Graph permissions", () => { mocks.planPermissions = { ready: false, missing: null, error: "Check failed" }; }],
+    ["missing Graph permissions", () => { mocks.planPermissions = { ready: false, missing: ["permission"], error: null }; }],
+    ["idle plan access", () => { mocks.planAccessStatus = "idle"; }],
+    ["unchecked plan access", () => { mocks.planAccessStatus = "checking"; }],
+    ["missing plan access", () => { mocks.planAccessStatus = "warning"; }],
+    ["failed plan access", () => { mocks.planAccessStatus = "error"; }],
+    ["idle providers", () => { mocks.providerStatus = "idle"; }],
+    ["unchecked providers", () => { mocks.providerStatus = "checking"; }],
+    ["unregistered providers", () => { mocks.providerStatus = "unregistered"; }],
+    ["failed provider check", () => { mocks.providerStatus = "error"; }],
+  ])("blocks the plan button and handler for %s", async (_label, block) => {
+    block();
+    const appCtx = createAppContext();
+    publishPrerequisites(appCtx);
+    const onCard = vi.fn<(card: UseBaseGithubActions) => void>();
+    function Probe() {
+      const card = useBaseGithubActionsMachine(appCtx, GA_SUBSCRIPTION_BUDGET_DEFINITION);
+      useEffect(() => onCard(card));
+      return null;
+    }
+    const container = document.createElement("div");
+    root = createRoot(container);
+    await act(async () => root!.render(<Providers><Probe /><GaSubscriptionBudget appCtx={appCtx} /></Providers>));
+    await act(async () => container.querySelector<HTMLButtonElement>(`#card-title-${GA_SUBSCRIPTION_BUDGET_CARD_ID} button`)?.click());
+    expect(buttonNamed(container, "Create plan")?.disabled).toBe(true);
+    await act(async () => onCard.mock.lastCall![0].privateContext.onRunStatusUpdate());
+    expect(mocks.plan.onRun).not.toHaveBeenCalled();
+  });
+
+  it("updates an edited card variable and confirms it with the owner", async () => {
     mocks.variables = { ...baseVariables, CONTACT_EMAILS: "old@example.com" };
     const rendered = await renderCard();
     root = rendered.root;
 
-    const input = rendered.container.querySelector<HTMLInputElement>("#stage_GA_SubscriptionBudget-variable-CONTACT_EMAILS")!;
+    const input = rendered.container.querySelector<HTMLInputElement>("#GA_SubscriptionBudget-variable-CONTACT_EMAILS")!;
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
       setter?.call(input, "new@example.com");
@@ -341,11 +425,11 @@ describe("GA stage cards", () => {
     root = rendered.root;
 
     expect(mocks.fetchPlan).toHaveBeenCalledWith("artifact-1", account, "repo", githubSession);
-    await expect.poll(() => mocks.plan.setStageSummary).toHaveBeenCalledWith("SubscriptionBudget", { create: 0, update: 0, delete: 0, replace: 0 });
+    await expect.poll(() => mocks.plan.setReportSummary).toHaveBeenCalledWith("SubscriptionBudget", { create: 0, update: 0, delete: 0, replace: 0 });
     await expect.poll(() => rendered.container.textContent).toContain("No changes detected.");
 
     await act(async () => [...rendered.container.querySelectorAll("button")].find((button) => button.textContent === "Deploy")?.click());
-    expect(mocks.plan.deployStage).toHaveBeenCalledOnce();
+    expect(mocks.plan.deployCard).toHaveBeenCalledOnce();
     expect(mocks.remoteStart).toHaveBeenCalledOnce();
   });
 
@@ -381,5 +465,28 @@ describe("GA stage cards", () => {
     const cancelled = await renderCard();
     root = cancelled.root;
     expect(cancelled.container.textContent).toContain("Cancelled");
+  });
+
+  it("checks consent before the plan app is found, without checking any roles", async () => {
+    mocks.planApp = {};
+    root = (await renderCard()).root;
+
+    expect(lastPlanRequest()).toMatchObject({ appConsent: APP_SCOPES, armRoles: [] });
+  });
+
+  it("leaves out the roles whose variables aren't known, instead of checking the signed-in user", async () => {
+    mocks.variables = { ...mocks.variables, TF_STATE_STORAGE_ACCOUNT: "" };
+    root = (await renderCard()).root;
+
+    expect(lastPlanRequest()?.armRoles).toEqual([{ scope: "subscription", objectId: "plan-app-object-id", actions: ["*/read"] }]);
+  });
+
+  it("asks for missing consent instead of showing the failed plan app lookup", async () => {
+    mocks.planConsent = APP_SCOPES;
+    mocks.planApp = { error: "invalid_grant: AADSTS65001" };
+    const card = await renderCard();
+    root = card.root;
+
+    expect(card.container.textContent).not.toContain("AADSTS65001");
   });
 });

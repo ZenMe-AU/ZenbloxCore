@@ -458,12 +458,12 @@ async function prepareCoreInfraCard(
         id: `/subscriptions/${mockSubscriptionId}/resourceGroups/${options.reusedStorageResourceGroup ?? "zbcore-pwtests-rg"}/providers/Microsoft.Storage/storageAccounts/zbcorepwtestsstor`,
       }] : [];
       return route.fulfill({ json: { value: [...stateStorage, {
-        name: "zeninstallerpvtwebmocksu",
-        id: `/subscriptions/${mockSubscriptionId}/resourceGroups/zeninstaller-private-rg/providers/Microsoft.Storage/storageAccounts/zeninstallerpvtwebmocksu`,
-        properties: { primaryEndpoints: { web: "https://zeninstallerpvtwebmocksu.z1.web.core.windows.net/" } },
+        name: `zp${companyShortCode}pvtweb`,
+        id: `/subscriptions/${mockSubscriptionId}/resourceGroups/zp-${companyShortCode}-rg/providers/Microsoft.Storage/storageAccounts/zp${companyShortCode}pvtweb`,
+        properties: { primaryEndpoints: { web: `https://zp${companyShortCode}pvtweb.z1.web.core.windows.net/` } },
       }] } });
     }
-    if (method === "GET" && path.endsWith("/providers/microsoft.web/sites/zeninstaller-private-app-mocksu")) {
+    if (method === "GET" && path.endsWith(`/providers/microsoft.web/sites/zp-${companyShortCode}-app`)) {
       return route.fulfill({ json: { id: url.pathname, identity: { principalId: "mock-function-principal" } } });
     }
     if (options.failRegionLookup && method === "GET" && path.endsWith("/locations")) {

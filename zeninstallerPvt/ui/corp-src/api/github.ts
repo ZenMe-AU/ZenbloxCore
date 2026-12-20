@@ -324,7 +324,6 @@ export function createGithubApi(token: string) {
     const res = await gh(`/repos/${account.login}/${repo}/deployments?${params}`);
     if (!res.ok) throw new Error(`Failed to fetch the report for "${dir}": ${res.status}`);
     const [latest] = (await res.json()) as { payload: unknown; created_at: string; sha?: string }[];
-    console.log(`🚧Fetched stage report for "${dir}" in env "${envName}":`, latest);
     return latest ? toStageReport(latest.payload, latest.created_at, latest.sha) : null;
   }
 

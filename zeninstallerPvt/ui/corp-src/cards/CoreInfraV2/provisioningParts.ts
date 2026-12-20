@@ -71,7 +71,9 @@ const coreTaskIds = {
   blobService: (storageAccount: string) => `arm:storage/${storageAccount}/blobServices/default`,
 };
 
-type Target = { azureAccount: AzureAccount | null; subscriptionId: string; tenantId?: string; location: string };
+type Target = { azureAccount: AzureAccount | null; subscriptionId: string; tenantId?: string; location: string; resourceGroupName?: string };
+
+const sameGroup = (group: string, expected: string) => group.toLowerCase() === expected.toLowerCase();
 
 // ─── Resource names ───────────────────────────────────────────────────────────
 
@@ -82,7 +84,7 @@ type NameRule = {
   charsetError: string;
   pattern: RegExp; // The whole name Azure accepts; checked on confirm.
   patternError: string;
-  // True when the name is this subscription's own resource, which is reused, or still free in Azure.
+  // True when the name can be reused at the target or is still free in Azure.
   usable: (target: Target & { azureAccount: AzureAccount }, name: string) => Promise<boolean>;
 };
 
@@ -93,8 +95,10 @@ export const STORAGE_NAME: NameRule = {
   charsetError: "Lowercase letters and digits only",
   pattern: /^[a-z0-9]{3,24}$/,
   patternError: "3-24 characters, lowercase letters and digits only",
-  usable: async ({ azureAccount, subscriptionId, tenantId }, name) =>
-    !!(await findStorageAccountGroup(azureAccount, subscriptionId, name, tenantId)) || storageAccountNameAvailable(azureAccount, subscriptionId, name, tenantId),
+  usable: async ({ azureAccount, subscriptionId, tenantId, resourceGroupName }, name) => {
+    const group = await findStorageAccountGroup(azureAccount, subscriptionId, name, tenantId);
+    return group ? !resourceGroupName || sameGroup(group, resourceGroupName) : storageAccountNameAvailable(azureAccount, subscriptionId, name, tenantId);
+  },
 };
 
 export const WEB_PUBSUB_NAME: NameRule = {
@@ -104,8 +108,10 @@ export const WEB_PUBSUB_NAME: NameRule = {
   charsetError: "Lowercase letters, digits and hyphens only",
   pattern: /^[a-z][a-z0-9-]{1,61}[a-z0-9]$/,
   patternError: "3-63 characters: lowercase letters, digits and hyphens, starting with a letter",
-  usable: async ({ azureAccount, subscriptionId, tenantId, location }, name) =>
-    !!(await findWebPubSubGroup(azureAccount, subscriptionId, name, tenantId)) || webPubSubNameAvailable(azureAccount, subscriptionId, location, name, tenantId),
+  usable: async ({ azureAccount, subscriptionId, tenantId, location, resourceGroupName }, name) => {
+    const group = await findWebPubSubGroup(azureAccount, subscriptionId, name, tenantId);
+    return group ? !resourceGroupName || sameGroup(group, resourceGroupName) : webPubSubNameAvailable(azureAccount, subscriptionId, location, name, tenantId);
+  },
 };
 
 export const FUNCTION_APP_NAME: NameRule = {
@@ -115,8 +121,10 @@ export const FUNCTION_APP_NAME: NameRule = {
   charsetError: "Lowercase letters, digits and hyphens only",
   pattern: /^[a-z0-9][a-z0-9-]{0,58}[a-z0-9]$/,
   patternError: "2-60 characters: lowercase letters, digits and hyphens, not starting or ending with a hyphen",
-  usable: async ({ azureAccount, subscriptionId, tenantId }, name) =>
-    !!(await findFunctionAppGroup(azureAccount, subscriptionId, name, tenantId)) || functionAppNameAvailable(azureAccount, subscriptionId, name, tenantId),
+  usable: async ({ azureAccount, subscriptionId, tenantId, resourceGroupName }, name) => {
+    const group = await findFunctionAppGroup(azureAccount, subscriptionId, name, tenantId);
+    return group ? !resourceGroupName || sameGroup(group, resourceGroupName) : functionAppNameAvailable(azureAccount, subscriptionId, name, tenantId);
+  },
 };
 
 // An editable resource name, in the shape the resource row's name editor takes.
@@ -132,7 +140,7 @@ export type ResourceName = {
 // The fallback is the name until one is typed; too long or bad characters show as you type, too short or taken on confirm.
 // The name in use is also checked on its own whenever it changes, e.g. one built from a new company code.
 export function useResourceName(target: Target, rule: NameRule, fallback: string): ResourceName {
-  const { azureAccount, subscriptionId, tenantId, location } = target;
+  const { azureAccount, subscriptionId, tenantId, location, resourceGroupName } = target;
   const [override, setOverride] = useState("");
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -152,7 +160,7 @@ export function useResourceName(target: Target, rule: NameRule, fallback: string
     setChecking(true);
     setError(null);
     try {
-      if (await rule.usable({ azureAccount, subscriptionId, tenantId, location }, candidate)) return true;
+      if (await rule.usable({ azureAccount, subscriptionId, tenantId, location, resourceGroupName }, candidate)) return true;
       setError("This name is taken somewhere in Azure — choose a different one");
       return false;
     } catch (e) {
@@ -161,14 +169,14 @@ export function useResourceName(target: Target, rule: NameRule, fallback: string
     } finally {
       setChecking(false);
     }
-  }, [azureAccount, subscriptionId, tenantId, location, name, rule]);
+  }, [azureAccount, subscriptionId, tenantId, location, resourceGroupName, name, rule]);
 
   const usableQuery = useQuery({
-    queryKey: ["resource-name-usable", rule.kind, azureAccount?.homeAccountId, subscriptionId, tenantId, location, name],
+    queryKey: ["resource-name-usable", rule.kind, azureAccount?.homeAccountId, subscriptionId, tenantId, location, resourceGroupName, name],
     enabled: !!azureAccount && !!subscriptionId && rule.pattern.test(name),
     staleTime: Infinity,
     retry: false,
-    queryFn: () => rule.usable({ azureAccount: azureAccount!, subscriptionId, tenantId, location }, name),
+    queryFn: () => rule.usable({ azureAccount: azureAccount!, subscriptionId, tenantId, location, resourceGroupName }, name),
   });
   // A lookup that failed doesn't hold the run back; the run reports a name Azure refuses.
   return { name, apply, check, checking: checking || usableQuery.isFetching, error, taken: usableQuery.data === false };
@@ -215,7 +223,7 @@ function groupAndWorkspace({ subscriptionId, tenantId, location }: Target, need:
 }
 
 // A storage account whose output is the group it lives in, which may not be the part's own.
-function storageAccount({ subscriptionId, tenantId, location }: Target, need: Need, task: { key: string; resourceKey: string; name: string; resourceGroupName: string }): ProvisionTaskDef {
+function storageAccount({ subscriptionId, tenantId, location }: Target, need: Need, task: { key: string; resourceKey: string; name: string; resourceGroupName: string; requireGroup?: boolean }): ProvisionTaskDef {
   const { key, resourceKey, name, resourceGroupName } = task;
   return {
     key,
@@ -224,8 +232,9 @@ function storageAccount({ subscriptionId, tenantId, location }: Target, need: Ne
     resourceKey,
     run: async () => {
       if (!STORAGE_NAME.pattern.test(name)) throw new ResourceNameError(`"${name}" can't be a storage account name (3-24 lowercase letters and digits) — edit it above`);
-      // Storage account names are global, so one that already exists has to be used where it is.
+      // Storage account names are global, so an existing account must be found before creation.
       const group = (await findStorageAccountGroup(need(), subscriptionId, name, tenantId)) ?? resourceGroupName;
+      if (task.requireGroup && !sameGroup(group, resourceGroupName)) throw new ResourceNameError(`"${name}" is taken somewhere in Azure — choose a different one`);
       return { ...exists(await ensureStorageAccount(need(), subscriptionId, group, name, location, tenantId)), output: { group } };
     },
   };
@@ -361,7 +370,7 @@ export function frontendPart(input: FrontendInput): ProvisionTaskDef[] {
   const need = accountOrThrow(azureAccount, !!subscriptionId, "Sign in to Azure and select a subscription first");
   return [
     ...groupAndWorkspace(input, need, resourceGroupName, lawName),
-    storageAccount(input, need, { key: "webStorage", resourceKey: "siteStorage", name: webStorageAccountName, resourceGroupName }),
+    storageAccount(input, need, { key: "webStorage", resourceKey: "siteStorage", name: webStorageAccountName, resourceGroupName, requireGroup: true }),
     {
       key: "webBlob",
       label: "Enable static website hosting and reach the blob service",
@@ -413,12 +422,25 @@ export function frontendPart(input: FrontendInput): ProvisionTaskDef[] {
       run: async () => {
         const siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, webStorageAccountName, tenantId);
         if (!siteUrl) throw new Error("The site's web endpoint is not available yet");
+        // TODO: Decide whether the custom domain should be the entry point.
+        const redirectUris = [
+          ...new Set([
+            siteUrl,
+            new URL(import.meta.env.BASE_URL, siteUrl).href,
+            `${siteUrl}/core/`
+          ])
+        ];
         const existingInstaller = await getExistingApp(need(), getPrivateInstallerAppName(), tenantId);
         const installerApp =
-          existingInstaller ?? (await createSpaAppRegistration(need(), getPrivateInstallerAppName(), [siteUrl], PRIVATE_INSTALLER_DELEGATED, tenantId));
-        // An app created just now already carries the uri; an older one predates this storage account.
-        const addedUri = existingInstaller ? await ensureSpaRedirectUri(need(), existingInstaller.id, siteUrl, tenantId) : false;
-        const outcome: TaskOutcome = addedUri ? { status: "completed", detail: `Added redirect URI ${siteUrl}` } : exists(existingInstaller ? "exists" : "created");
+          existingInstaller ?? (await createSpaAppRegistration(need(), getPrivateInstallerAppName(), redirectUris, PRIVATE_INSTALLER_DELEGATED, tenantId));
+        // An app created just now already carries the uris; an older one predates this storage account.
+        const addedUris: string[] = [];
+        if (existingInstaller) {
+          for (const uri of redirectUris) {
+            if (await ensureSpaRedirectUri(need(), existingInstaller.id, uri, tenantId)) addedUris.push(uri);
+          }
+        }
+        const outcome: TaskOutcome = addedUris.length ? { status: "completed", detail: `Added redirect URI ${addedUris.join(", ")}` } : exists(existingInstaller ? "exists" : "created");
         return { ...outcome, output: installerApp.appId };
       },
     },
@@ -473,7 +495,7 @@ export function backendPart(input: BackendInput): ProvisionTaskDef[] {
         return { ...exists(created), output: connection };
       },
     },
-    storageAccount(input, need, { key: "storage", resourceKey: "storage", name: storageAccountName, resourceGroupName }),
+    storageAccount(input, need, { key: "storage", resourceKey: "storage", name: storageAccountName, resourceGroupName, requireGroup: true }),
     {
       key: "table",
       label: `Create ${TERMINAL_SESSION_TABLE} table`,
@@ -492,8 +514,9 @@ export function backendPart(input: BackendInput): ProvisionTaskDef[] {
       dependsOn: ["rg"],
       resourceKey: "webPubSub",
       run: async () => {
-        // Its host is global, so one that already exists in this subscription is used where it is.
+        // Its host is global, so an existing resource must be found before creation.
         const group = (await findWebPubSubGroup(need(), subscriptionId, webPubSubName, tenantId)) ?? resourceGroupName;
+        if (!sameGroup(group, resourceGroupName)) throw new ResourceNameError(`"${webPubSubName}" is taken somewhere in Azure — choose a different one`);
         return { ...exists(await ensureWebPubSub(need(), subscriptionId, group, webPubSubName, location, "Free_F1", tenantId)), output: { group } };
       },
     },
@@ -509,8 +532,9 @@ export function backendPart(input: BackendInput): ProvisionTaskDef[] {
       dependsOn: ["rg"],
       resourceKey: "functionApp",
       run: async () => {
-        // Its host is global, so one that already exists in this subscription keeps its group, plan included.
+        // Its host is global, so an existing resource must be found before creation.
         const group = (await findFunctionAppGroup(need(), subscriptionId, functionAppName, tenantId)) ?? resourceGroupName;
+        if (!sameGroup(group, resourceGroupName)) throw new ResourceNameError(`"${functionAppName}" is taken somewhere in Azure — choose a different one`);
         return { ...exists(await ensureFlexServicePlan(need(), subscriptionId, group, planName, location, tenantId)), output: { group } };
       },
     },

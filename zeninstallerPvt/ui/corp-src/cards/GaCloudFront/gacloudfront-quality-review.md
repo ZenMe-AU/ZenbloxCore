@@ -1,15 +1,12 @@
 # GaCloudFront Quality Review
 
-Reviewed against the BaseGithubActions section of [card_design_rules.md](../card_design_rules.md). Summary: [summary-card-quality-review.md](../summary-card-quality-review.md). Static review only; lint/tests not run.
+Reviewed against the [card design rules](../card_design_rules.md) and [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md).
 
-## Alignment
+## Gaps and roadmap
 
-- Entrypoint is exactly `CardEntrypoint({ appCtx }: CardEntrypointProps)` rendering `<BaseGithubActions appCtx={appCtx} stageDef={GA_CLOUDFRONT_STAGE} />`.
-- All differences live in `config.ts`; card ID `stage_GA_CloudFront` follows `stage_GA_<StageName>` and is registered in `SharedCardDataById`.
-- Card-level prerequisites in `prerequisiteIds` (includes `repo_v2`); variables in `prerequisites`.
-- Access declared via `planAccess`/`deployAccess` (no per-stage branching in shared code).
-- Test present (`test/GaCloudFront.test.ts`).
+- **Shared workflow:** Deploy guidance, plan-input comparison, report reads, deploy-access handling, diagnostics, section isolation and the plan-run link affect this card. Track their implementation and shared tests in the [BaseGithubActions quality review](../../components/baseGithubActions/basegithubactions-quality-review.md).
+- **Card-specific coverage:** [GaCloudFront.test.ts](./test/GaCloudFront.test.ts) checks the card definition, access declaration and entrypoint. Add card-owned integration and UI coverage for CloudFront's plan Graph permissions, provider and DNS access, including failure and recovery; include the required UI snapshots. Avoid duplicating shared workflow tests.
 
-## Gaps and required changes
+## Alignment and verification
 
-None found. Correlation ID, error handling and styling are owned by `BaseGithubActions`; track the correlation ID work there (see summary C1) rather than in this card.
+The [entrypoint](./GaCloudFront.tsx) delegates to BaseGithubActions, and [config.ts](./config.ts) owns the card definition and registered card ID.

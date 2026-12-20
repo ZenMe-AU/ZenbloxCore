@@ -15,7 +15,7 @@ function assertNever(x: never): never {
 }
 
 export const cardId = "core_infra_v2" as const;
-export const cardTitle = "Private Zeninstaller environment" as const;
+export const cardTitle = "Private Zeninstaller Environment" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -23,6 +23,8 @@ declare module "../../appContext" {
       corpName: string | null;
       dnsName: string | null;
       location: string | null;
+      siteBaseUrl?: string;
+      siteStorageAccount?: string;
     };
   }
 }
@@ -188,6 +190,8 @@ export type StatusInput = {
   registeringProviders: boolean;
   variablesLoading: boolean;
   rolesError: boolean; // The check of those roles couldn't run.
+  verificationError?: boolean;
+  verificationPending?: boolean;
   missingSettings: readonly string[];
   nameProblem: string | null; // A name Azure would reject.
   nameChecking: boolean; // A confirmed name is being checked against Azure.
@@ -220,6 +224,7 @@ export function deriveStatus(state: State, input: StatusInput): Status {
     : !input.configured ? "Unavailable" : null;
   // A check couldn't run, as opposed to finding something missing.
   const checkError = input.accessStatus === "error" ? "Insufficient permissions to continue"
+    : input.verificationError ? "Couldn't verify the private hosting configuration"
     : input.rolesError ? "Couldn't check the roles the setup granted" : null;
   // Why the setup isn't settled yet, and whether that is a check in progress. Without the settings there are no names.
   const unsettled: [string, boolean] | null = input.missingSettings.length > 0 ? ["Set the GitHub settings first", false]
@@ -240,7 +245,7 @@ export function deriveStatus(state: State, input: StatusInput): Status {
     : input.missingSettings.length > 0 ? input.accessStatus === "warning" ? "permissions" : "configure"
     : input.done ? "complete"
     : saveError ? "error"
-    : input.runFinished ? "complete"
+    : input.runFinished && !input.verificationPending && !input.setupMissing ? "complete"
     : input.verifying ? "verifying"
     : input.accessStatus === "warning" ? "permissions"
     : unsettled ? "configure"

@@ -4,7 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerSession, triggerRemoteLogin, triggerWorkflow } from "../api";
+import { fetchGaReport, triggerRemoteLogin, triggerWorkflow } from "../api";
 import { SensitiveToken } from "../../../appContext";
 
 vi.mock("../../../auth/msal", () => ({ requireMsToken: vi.fn().mockResolvedValue("ms-token") }));
@@ -23,13 +23,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("GaStage API", () => {
+describe("GA card API", () => {
+  it.each(["object", "string"] as const)("reads an existing workflow report with a stage field (%s payload)", async (format) => {
+    const payload = { stage: "SubscriptionBudget", status: "success", runId: "123" };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([{
+      payload: format === "string" ? JSON.stringify(payload) : payload,
+      created_at: "2026-01-01T00:00:00Z",
+    }]), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const session = { mode: "direct" as const, token: new SensitiveToken("token") };
+
+    await expect(fetchGaReport(account, "repo", "PROD", "SubscriptionBudget", "plan", session))
+      .resolves.toMatchObject({ stage: payload });
+    expect(fetchMock.mock.calls[0][0]).toContain("task=plan%3ASubscriptionBudget");
+  });
+
   it("uses the copied direct GitHub workflow API for direct sign-in", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
     sessionStorage.setItem(authRecordKey, JSON.stringify({ mode: "direct", token: "test-token" }));
 
-    await triggerWorkflow(account, "repo", "deploy.yml", "PROD", "main", "GaStage");
+    await triggerWorkflow(account, "repo", "deploy.yml", "PROD", "main", "GaExample");
 
     expect(fetchMock).toHaveBeenCalledWith(
       "https://api.github.com/repos/owner/repo/actions/workflows/deploy.yml/dispatches",
@@ -45,7 +59,7 @@ describe("GaStage API", () => {
     vi.stubGlobal("fetch", fetchMock);
     sessionStorage.setItem(authRecordKey, JSON.stringify({ mode: "backend" }));
 
-    await triggerWorkflow(account, "repo", "deploy.yml", "PROD", "main", "GaStage");
+    await triggerWorkflow(account, "repo", "deploy.yml", "PROD", "main", "GaExample");
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringMatching(/\/triggerActions$/),
@@ -59,8 +73,8 @@ describe("GaStage API", () => {
     sessionStorage.setItem(authRecordKey, JSON.stringify({ mode: "direct", token: "old-token" }));
     const session = { mode, token: new SensitiveToken("v2-token") };
 
-    await triggerWorkflow(account, "repo", "plan.yml", "PROD", "main", "GaStage", session);
-    await triggerRemoteLogin(account, "repo", { workflowId: "deploy.yml", githubEnvName: "PROD", ref: "main", sessionId: "session", dir: "GaStage" }, session);
+    await triggerWorkflow(account, "repo", "plan.yml", "PROD", "main", "GaExample", session);
+    await triggerRemoteLogin(account, "repo", { workflowId: "deploy.yml", githubEnvName: "PROD", ref: "main", sessionId: "session", dir: "GaExample" }, session);
 
     for (const [url, options] of fetchMock.mock.calls) {
       expect(url).toMatch(mode === "direct" ? /^https:\/\/api\.github\.com\// : /\/triggerActions$/);
@@ -73,16 +87,17 @@ describe("GaStage API", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     sessionStorage.setItem(authRecordKey, JSON.stringify({ mode: "direct", token: "old-token" }));
-    await expect(triggerWorkflow(account, "repo", "plan.yml", "PROD", "main", "GaStage", null)).rejects.toThrow("GitHub sign-in is required");
+    await expect(triggerWorkflow(account, "repo", "plan.yml", "PROD", "main", "GaExample", null)).rejects.toThrow("GitHub sign-in is required");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("uses only Microsoft credentials for terminal registration", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
-    vi.stubGlobal("fetch", fetchMock);
-    sessionStorage.setItem(authRecordKey, JSON.stringify({ mode: "direct", token: "old-token" }));
-    await registerSession({ sessionId: "session", accessToken: "terminal-token" });
-    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ "Zb.Msal.Authorization": "Bearer ms-token" });
-    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty("Zb.Github.Authorization");
-  });
+  // Deprecated: Moved to ../../RemoteTerminal/test/remoteTerminalApi.test.ts; kept for reference.
+  // it("uses only Microsoft credentials for terminal registration", async () => {
+  //   const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+  //   vi.stubGlobal("fetch", fetchMock);
+  //   sessionStorage.setItem(authRecordKey, JSON.stringify({ mode: "direct", token: "old-token" }));
+  //   await registerSession({ sessionId: "session", accessToken: "terminal-token" });
+  //   expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ "Zb.Msal.Authorization": "Bearer ms-token" });
+  //   expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty("Zb.Github.Authorization");
+  // });
 });

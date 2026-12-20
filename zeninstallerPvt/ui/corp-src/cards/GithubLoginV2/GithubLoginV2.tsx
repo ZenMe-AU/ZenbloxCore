@@ -173,7 +173,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
                   setPatError("");
                 }}
                 error={!!patError}
-                helperText={patError || "Personal Access Token with repo + workflow scopes"}
+                helperText={patError || "Create Personal Access Token (Classic) in GitHub settings and select repo and workflow access scopes"}
                 aria-label="GitHub Personal Access Token"
                 className="corpTechnicalInput"
                 InputProps={{

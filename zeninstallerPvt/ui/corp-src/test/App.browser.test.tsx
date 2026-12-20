@@ -12,6 +12,7 @@ import App from "../App";
 import { createAppContext } from "../appContext";
 import { getAppProgress } from "../appProgress";
 import theme from "../theme";
+import { getAppInsights } from "../monitor/applicationInsights";
 
 vi.mock("../appContext", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../appContext")>();
@@ -19,6 +20,31 @@ vi.mock("../appContext", async (importOriginal) => {
 });
 
 describe("App - Home Page", () => {
+  it("locks every card with an error when Application Insights is not configured", async () => {
+    vi.mocked(getAppInsights).mockReturnValue(null);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(
+        <QueryClientProvider client={new QueryClient()}><ThemeProvider theme={theme}><App /></ThemeProvider></QueryClientProvider>
+      ));
+      expect(container.textContent).toContain("Application Insights is not configured correctly, so all the cards are locked.");
+      const titleButtons = [...container.querySelectorAll<HTMLButtonElement>('[id^="card-"] h3 button')];
+      expect(titleButtons.length).toBeGreaterThan(10);
+      await act(async () => titleButtons[0].click());
+      const card = container.querySelector<HTMLElement>("#card-github_login_v2")!;
+      const unlock = [...card.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "click here to force unlock this card.");
+      expect(unlock).toBeDefined();
+      await act(async () => unlock!.click());
+      expect(card.textContent).toContain("This card is force-unlocked");
+    } finally {
+      vi.mocked(getAppInsights).mockReturnValue({} as ReturnType<typeof getAppInsights>);
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it("waits for an off-path card to refresh before showing goal progress", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
@@ -140,11 +166,11 @@ describe("App - Home Page", () => {
         );
       });
 
-      await expect.poll(() => container.querySelectorAll("#card-stage_GA_SubscriptionBudget").length).toBe(1);
-      expect(container.querySelectorAll("#card-stage_GA_CloudFront")).toHaveLength(1);
+      await expect.poll(() => container.querySelectorAll("#card-GA_SubscriptionBudget").length).toBe(1);
+      expect(container.querySelectorAll("#card-GA_CloudFront")).toHaveLength(1);
       expect(container.querySelector("#card-stage_SubscriptionBudget")).toBeNull();
       expect(container.querySelector("#card-stage_CloudFront")).toBeNull();
-      const titleButton = container.querySelector<HTMLButtonElement>("#card-title-stage_GA_SubscriptionBudget button")!;
+      const titleButton = container.querySelector<HTMLButtonElement>("#card-title-GA_SubscriptionBudget button")!;
       await act(async () => titleButton.click());
       await expect.poll(() => titleButton.getAttribute("aria-expanded")).toBe("true");
     } finally {
@@ -164,8 +190,8 @@ describe("App - Home Page", () => {
       ));
       const repoButton = container.querySelector<HTMLButtonElement>("#card-title-repo_v2 button")!;
       if (repoButton.getAttribute("aria-expanded") === "true") await act(async () => repoButton.click());
-      await act(async () => container.querySelector<HTMLButtonElement>("#card-title-stage_GA_SubscriptionBudget button")?.click());
-      const requirement = [...container.querySelectorAll<HTMLButtonElement>("#card-stage_GA_SubscriptionBudget button")]
+      await act(async () => container.querySelector<HTMLButtonElement>("#card-title-GA_SubscriptionBudget button")?.click());
+      const requirement = [...container.querySelectorAll<HTMLButtonElement>("#card-GA_SubscriptionBudget button")]
         .find((button) => button.textContent?.includes("Repository & environment 2"));
       expect(requirement).toBeDefined();
       await act(async () => requirement!.click());

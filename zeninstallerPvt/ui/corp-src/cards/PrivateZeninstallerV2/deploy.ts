@@ -5,58 +5,41 @@
 
 import { useEffect } from "react";
 import JSZip from "jszip";
-import { deployZipToFunctionApp, findFunctionAppGroup, updateFunctionAppSettings } from "../../api/azureArm";
-import { ensureStaticSiteDataReadAccess, recordDeployedSite, uploadStaticSite } from "../../api/azureBlob";
-import type { ApiProvider } from "../../api/github";
+import { deployZipToFunctionApp, findFunctionAppGroup, updateFunctionAppSettings } from "./azureArm";
+import { ensureStaticSiteDataReadAccess, recordDeployedSite, uploadStaticSite } from "./azureBlob";
+import type { ApiProvider } from "./github";
 import { BACKEND_VERSION_KEYS } from "../../config/azureConfig";
-import type { CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
+import type { CardResourceAccessV2 } from "./useAzureCardAccessV2";
 import { getAzureAccessFailureKind } from "../../logic/azureAccessFailure";
-import type { DeployCardPresentation } from "../../logic/buildStatus";
-import { PRIVATE_RESOURCE_GROUP } from "../../logic/naming";
 import type { AzureAccount, SetupStep } from "../../types";
-import { canPartTransition, type PartError, type PartEvent, type PartState, type PartStatus } from "./stateMachine";
+import { canPartTransition, type PartError, type PartEvent, type PartState } from "./stateMachine";
 import type { Build, GithubTarget } from "./useLatestBuild";
+import { DeploymentError, reportError } from "./errors";
 
 export type PartTarget = {
   azureAccount: AzureAccount | null;
   subscriptionId: string;
+  resourceGroup: string;
   tenantId: string | undefined;
   api: ApiProvider | null;
   repository: GithubTarget | null;
-  access: CardResourceAccessV2; // Checked once by the card for both parts.
+  access: CardResourceAccessV2;
 };
-
-// What both parts show: their builds, what is live, the two commands and their progress.
-export type Part<Built extends Build, Deployed> = PartStatus & Omit<DeployCardPresentation, "status" | "summary"> & {
-  latest: Built | null;
-  deployed: Deployed | null;
-  loadingLatest: boolean;
-  loadingDeployed: boolean;
-  updateAvailable: boolean;
-  build: () => Promise<void>;
-  canBuild: boolean;
-  deploy: () => Promise<void>;
-  canDeploy: boolean;
-  steps: SetupStep[];
-  error: string | null;
-  failedBuildRunId: string | null; // The run to open when the latest build attempt failed.
-};
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // Runs a part's deploy and keeps its checklist; a call Azure denied is also reported to the access check.
-export async function runDeploy(dispatch: (event: PartEvent) => void, access: CardResourceAccessV2, steps: SetupStep[], deploy: (updateStep: (stepId: string, status: SetupStep["status"], detail?: string, progress?: number) => void) => Promise<void>) {
-  dispatch({ type: "deploy-started", steps });
+export async function runDeploy(dispatch: (event: PartEvent) => void, access: CardResourceAccessV2, steps: SetupStep[], correlationId: string, deploy: (updateStep: (stepId: string, status: SetupStep["status"], detail?: string, progress?: number) => void) => Promise<void>) {
+  dispatch({ type: "deploy-started", steps, correlationId });
   try {
-    await deploy((stepId, status, detail, progress) => dispatch({ type: "step-updated", stepId, status, detail, progress }));
-    dispatch({ type: "deploy-finished" });
+    await deploy((stepId, status, detail, progress) => dispatch({ type: "step-updated", correlationId, stepId, status, detail, progress }));
+    dispatch({ type: "deploy-finished", correlationId });
   } catch (error) {
-    if (getAzureAccessFailureKind(error) !== "request") access.reportFailure(error);
-    dispatch({ type: "deploy-finished", error: messageOf(error) });
+    reportError("deploy", error, correlationId);
+    if (getAzureAccessFailureKind(error) !== "request") access.reportFailure(error, () => "Could not verify deployment access. Recheck resource access.");
+    dispatch({ type: "deploy-finished", correlationId, error: error instanceof DeploymentError ? error.message : "Deployment failed. Check the browser console for details." });
   }
 }
 
-// A part's build settings live in GitHub, so it follows them each render: held in configure while one is missing.
+// Build settings do not invalidate a previously published package.
 export function syncConfiguration(state: PartState, dispatch: (event: PartEvent) => void, missingSetting: boolean) {
   if (missingSetting && canPartTransition(state, "configuration-missing")) dispatch({ type: "configuration-missing" });
   if (!missingSetting && canPartTransition(state, "configuration-set")) dispatch({ type: "configuration-set" });
@@ -67,9 +50,11 @@ export function useLiveReadFailure(error: Error | null, access: CardResourceAcce
   const { reportFailure } = access;
   const accessDenied = !!error && getAzureAccessFailureKind(error) !== "request";
   useEffect(() => {
-    if (accessDenied) reportFailure(error);
+    if (error) {
+      if (accessDenied) reportFailure(error, () => "Could not verify deployment access. Recheck resource access.");
+    }
   }, [accessDenied, error, reportFailure]);
-  return error && !accessDenied ? { message: error.message || "Could not read what is live", summary: "Deployment error" } : null;
+  return error && !accessDenied ? { message: error instanceof DeploymentError ? error.message : "Could not read what is live. Check the browser console for details.", summary: "Deployment error" } : null;
 }
 
 type UpdateStep = (stepId: string, status: SetupStep["status"], detail?: string, progress?: number) => void;
@@ -77,6 +62,7 @@ type UpdateStep = (stepId: string, status: SetupStep["status"], detail?: string,
 type DeployInput = {
   azureAccount: AzureAccount;
   subscriptionId: string;
+  resourceGroup: string;
   tenantId: string | undefined;
   api: ApiProvider;
   repository: GithubTarget;
@@ -94,9 +80,13 @@ function downloadArtifact({ api, repository, build, updateStep }: DeployInput): 
   );
 }
 
-// The same name the hosting card created; where it lives is asked of Azure, since it may be reused elsewhere.
-export async function functionAppGroup(azureAccount: AzureAccount, subscriptionId: string, appName: string, tenantId: string | undefined): Promise<string> {
-  return (await findFunctionAppGroup(azureAccount, subscriptionId, appName, tenantId)) ?? PRIVATE_RESOURCE_GROUP;
+// Check the Function App still belongs to the hosting card's resource group.
+export async function functionAppGroup(azureAccount: AzureAccount, subscriptionId: string, appName: string, tenantId: string | undefined, resourceGroup: string): Promise<string> {
+  const found = await findFunctionAppGroup(azureAccount, subscriptionId, appName, tenantId);
+  if (found && found.toLowerCase() !== resourceGroup.toLowerCase()) {
+    throw new DeploymentError(`"${appName}" is taken somewhere in Azure — choose a different one`);
+  }
+  return found ?? resourceGroup;
 }
 
 export const backendSteps = (appName: string): SetupStep[] => [
@@ -116,7 +106,7 @@ export async function deployBackend(input: DeployInput & { appName: string }): P
   const zip = await downloadArtifact(input);
   updateStep("download", "done", `${megabytes(zip.size)} MB`);
 
-  const resourceGroup = await functionAppGroup(azureAccount, subscriptionId, appName, tenantId);
+  const resourceGroup = await functionAppGroup(azureAccount, subscriptionId, appName, tenantId, input.resourceGroup);
   await deployZipToFunctionApp(azureAccount, subscriptionId, resourceGroup, appName, zip, tenantId ?? "", (phase) => {
     if (phase === "uploading") updateStep("upload", "running");
     else {
@@ -160,7 +150,7 @@ export async function deployWeb(input: DeployInput & { storageAccountName: strin
       .filter((file) => !file.dir)
       .map(async (file) => ({ path: file.name, body: await file.async("blob") }))
   );
-  if (files.length === 0) throw new Error("The artifact contained no files");
+  if (files.length === 0) throw new DeploymentError("The artifact contained no files. Build again before deploying.");
   updateStep("unpack", "done", `${files.length} files`);
 
   updateStep("upload", "running");

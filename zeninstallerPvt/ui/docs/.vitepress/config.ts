@@ -8,8 +8,6 @@ import { defineConfig } from "vitepress";
 const NOT_DOCS = [/^\/core\//, /^\/scripts\//];
 const IGNORE_DEAD_LINKS = [
   ...NOT_DOCS,
-  /^\.\/Set_up_GitHub_oidc_for_AZURE$/,
-  /^\.\/Set_up_GitHub_oidc_for_AWS$/,
 ];
 
 export default defineConfig({
@@ -51,20 +49,12 @@ export default defineConfig({
             link: "/Creating_AZURE_account",
           },
           {
-            text: "Set up GitHub oidc for AZURE",
-            link: "/Set_up_GitHub_oidc_for_AZURE",
-          },
-          {
             text: "Creating AWS account",
             link: "/Creating_AWS_account",
           },
           {
             text: "Create AWS bootstrap credentials",
             link: "/Create_AWS_bootstrap_credentials",
-          },
-          {
-            text: "Set up GitHub oidc for AWS",
-            link: "/Set_up_GitHub_oidc_for_AWS",
           },
         ],
       },

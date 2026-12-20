@@ -11,7 +11,7 @@ import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../useGithubVar
 
 it("loads variables once, skips window-focus refetches, and reloads only when the user refreshes", async () => {
   const fetchVariables = vi.fn(async () => ({ AZURE_SUBSCRIPTION_ID: "sub" }));
-  const api = { fetchVariables } as unknown as Parameters<typeof useGithubVariablesV2>[0]["api"];
+  const api = { fetchVariables, createVariable: vi.fn(), updateVariable: vi.fn(), deleteVariable: vi.fn() };
   const target = {
     account: { id: 1, login: "example", type: "User", htmlUrl: "https://github.com/example" },
     repository: { id: 2, name: "repo", htmlUrl: "https://github.com/example/repo" },

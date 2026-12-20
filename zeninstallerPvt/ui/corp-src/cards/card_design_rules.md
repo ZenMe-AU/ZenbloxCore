@@ -1,6 +1,6 @@
 # Card Design Standards
 
-## AI Agents, DO NOT CHANGE THIS FILE without first verifying the required changes with a human and obtaining design approval.
+## AI Agents, DO NOT CHANGE THIS FILE without first proposing any required changes with a human and obtaining design approval.
 
 **🔵 START HERE: Prefer [ProtoCard](./ProtoCard/ProtoCard.tsx) as your template when building new cards with BaseCard.**
 ProtoCard demonstrates all standards in this document with detailed developer directives. Copy its structure, follow its component pattern, and study its inline comments for each section.
@@ -9,13 +9,12 @@ This document describes the card architecture demonstrated by ProtoCard and give
 
 When creating or refactoring a card, follow the [State and Error Handling Guide](./STATE_AND_ERROR_HANDLING_GUIDE.md) for state management, error capture, issue prioritisation, console logging, and section error boundaries.
 
-BaseCard is the primary base design, and ProtoCard is the preferred standard for new cards using it. [BaseGithubActions](../components/baseGithubActions/BaseGithubActions.tsx) is the specialised base design for GitHub Actions deployment stages; it uses BaseCard for card presentation. The ProtoCard contract below describes the primary design, not the existing specialised stage interface. See the [UI design decision](../../README.md#design-decisions).
+BaseCard is the primary base design, and ProtoCard is the preferred standard for new cards using it. [BaseGithubActions](../components/baseGithubActions/README.md) is the specialised base design for GitHub Actions cards; it uses BaseCard for card presentation. The ProtoCard contract below describes the primary design, not the existing specialised GA card interface. See the [UI design decision](../../README.md#design-decisions).
 
 ## Design Goals
 
-- Each card owns its workflow state machine and domain behavior.
-- Follow domain-driven boundaries: card folders are bounded modules; card-specific domain behavior and dependencies remain inside the owning card unless a cross-card boundary is explicitly required.
-- Shared code is used only in rare situations and requires explicit approval. Do not move card-specific behavior into shared components, hooks, utilities, or types for convenience or anticipated reuse.
+- The application follows a modular, domain-driven design: reusable components are composed into self-contained cards, with each card representing a clear domain boundary. Cards are themselves reusable components, designed to be portable, composable and reusable.
+- Shared functionality belongs to a clearly defined, purpose-named reusable component. Sharing is exceptional and requires explicit approval, a design document and clearly defined test cases.
 - BaseCard owns shared card presentation: expansion, status chrome, loading and blocked content, force-unlock display, and the card info panel.
 - `AppContext` is the only cross-card contract. A card explicitly publishes the smallest typed projection that another card needs. It owns the card registry and the typed shared data cards publish for other cards to consume, including titles and lifecycle/status needed for prerequisite discovery and checks.
 - `baseCardContext` is the public BaseCard state consumed by the entrypoint and card UI.
@@ -27,7 +26,11 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 
 ## Ownership
 
-### AppContext
+### Application Ownership Boundary
+
+The application owns composition and application-wide integration. Playwright functional UI tests that exercise multiple cards together belong to the application boundary; tests focused on one card or component belong to that owner.
+
+#### AppContext
 
 - **Card registry and static card IDs:** `SharedCardDataById` is the source of truth for registered card IDs. Derive `AppContextCardId` from this registry; do not maintain a parallel ID union for new cards.
 - **Cross-card data:** Cards publish only the smallest typed projection another card needs. Prerequisite consumers read the registry's titles, lifecycle/status, and shared data.
@@ -36,13 +39,23 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 - **Additional consent:** If consent is missing, a card may request additional consent only after first confirming that the selected user, in the selected tenant and for the exact requested permissions, can provide consent before requesting it. Signing in, clicking an action, or holding an Azure subscription role is not confirmation of Entra consent authority. If authority is missing or cannot be verified without ungranted permissions, do not open a consent prompt; explain the required access or PIM activation and allow a silent recheck. Azure Login V2 follows its [card-specific consent request standard](./AzureLoginV2/README.md) instead.
 - **Private data:** Keep callbacks, dispatch, local workflow state, and card-only UI data out of AppContext.
 
-### Card state machine
+### UI Component Boundary
+
+UI components live in their own folders under `components`, and cards live in their own folders under `cards`. Each owns its implementation, public contract, unit tests, integration tests, UI tests and snapshots. Keep component-specific tests and snapshots in the owning component's folder. All shared components require explicit approval, a design document in their folder and clearly defined test cases.
+
+#### Shared UI component: BaseCard
+
+- **Shared presentation:** Own expansion, status chrome, loading and blocked content, prerequisite links, the force-unlock display override, and the card info panel.
+- **Override behavior:** Cards may provide intro or content slots. An opted-in card owns its force-unlock state in `baseCardContext`; the override bypasses that card's prerequisite completion gate, exposes available prerequisite data, and retains the actual unmet prerequisites. It does not complete upstream cards, supply missing data, or bypass access checks. Cards not yet opted in retain the display-only override.
+- **Shared rule:** Prerequisite matching is implemented once in `checkPrerequisites`; cards do not reimplement it.
+
+#### Card subcomponent: state machine
 
 - **Workflow state:** Own card-specific events, transitions, and transition guards.
 - **Card ID and title constants:** Define `cardId` and `cardTitle` as top-level `const` values in the state machine file. Use these constants in all state configuration, logging, and cross-card identification. This ensures card identity can be changed in one place and is consistent for console debugging and error reporting.
 - **Public BaseCard projection:** Keep card ID, title, prerequisite IDs, unmet prerequisite IDs, summary, lifecycle, state-machine snapshot, and completion data under `baseCardContext`. The hook return type (the private context of the hook) references this projection; do not duplicate its fields there.
 
-### Card hook as the hook return type
+#### Card subcomponent: hook
 
 - **Hook return type:** Define the card hook's return type (e.g. `UseAccessPassV2`) in types.ts. This is the canonical contract for the card's local runtime state. The hook return type is the private context of the hook.
 - **Hook return contract:** The hook returns the hook return type directly (not wrapped). Components receive this hook return type (the private context of the hook), sometimes called `privateContext` as a variable name.
@@ -58,15 +71,17 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 - **Publication boundary:** Private context is not shared automatically; only explicitly published AppContext data is available to other cards.
 - **Direct imports:** When importing the hook, perform direct import of any functions on the hook rather than destructuring them. This enables IDE navigation and clearer traceability.
 
-### BaseCard
-
-- **Shared presentation:** Own expansion, status chrome, loading and blocked content, prerequisite links, the force-unlock display override, and the card info panel.
-- **Override behavior:** Cards may provide intro or content slots. Force unlocking changes only BaseCard display state; it never completes prerequisites or the workflow.
-- **Shared rule:** Prerequisite matching is implemented once in `checkPrerequisites`; cards do not reimplement it.
-
-### Card components
+#### Card subcomponents: UI
 
 - **Card-specific UI:** Own panels, forms, actions, and domain presentation using `baseCardContext` plus the hook return type (the private context of the hook).
+
+#### Card quality and roadmap
+
+Each card maintains `<cardname>-quality-review.md` in its own folder as the record of its known quality gaps, bugs, enhancements and roadmap tasks with enough context and evidence to understand and verify each item. Keep the review current: revalidate existing items during each review and remove resolved gaps, implementation-status markers are not required.
+
+### Internal Component Boundary
+
+Non-UI shared components live in their own purpose-named folders, such as `auth` or `monitor`, rather than generic holding folders such as `hooks`, `config` or `api`. Each owns its implementation, public contract, design document, unit tests and integration tests in its folder. Shared components require explicit approval and clearly defined test cases.
 
 ## Context and State
 
@@ -136,6 +151,7 @@ There are two fundamentally different types of prerequisites that drive differen
 - **Examples:** Missing Azure RBAC roles, missing consent scopes, unregistered resource providers, missing service principal access.
 - **Result:** Card remains `ready` or other non-blocked state → entire card UI is visible and interactive.
 - **Implementation:** Action-level prerequisites are checked via `useCardResourceAccessV2()` or card-specific access checks (e.g., `useRbacCheck()`); they report status as "ready", "warning", or "error".
+- **Read and change access:** Separate the permissions and token scopes needed to read and verify the environment from those needed to create, update or deploy it. A card may be complete when its required state is verified, even if the user lacks change access. Missing or failed change-access checks must prevent the relevant action, not invalidate verified completion. If an essential read fails or is denied, show the issue and do not claim the state is verified or complete. Permissions required by the deployed environment itself remain part of verification.
 
 **When to use each:**
 - Use **card-level prerequisites** when the user cannot meaningfully interact with the card at all without the prerequisite (e.g., no account = no subscriptions to pick).
@@ -212,6 +228,12 @@ cards/<CardName>/
 ```
 
 Use `.tsx` for the hook file only if it contains JSX; otherwise use `.ts`. For example, <CardName> is organized as `cards/<CardName>/<CardName>.tsx` and `cards/<CardName>/Use<CardName>.ts`, and its hook result type is `Use<CardName>`. Do not use a different shortened or legacy name for the folder or paired files.
+
+## Coding Style
+
+### Comments
+
+Keep comments minimal. Explain intent or constraints that the code cannot convey; do not describe how the code works. Prefer concise, single-line comments at the end of the relevant code line. Use paragraph comments only above functions to describe their intent. Update affected comments when changing code.
 
 ## Styling and Theme
 
@@ -339,7 +361,7 @@ From `zeninstallerPvt/ui`, run the shared focused suites and type/lint checks:
 
 ```powershell
 pnpm exec tsc -b
-pnpm exec eslint corp-src/cards/<CardName> corp-src/components/BaseCard.tsx
+pnpm exec eslint corp-src/cards/<CardName> corp-src/components/baseCard
 pnpm exec vitest run corp-src/integration/test/basecardlifecycle.test.ts
 pnpm exec vitest run corp-src/cards/<CardName>/test
 ```
@@ -350,121 +372,4 @@ pnpm exec vitest run corp-src/cards/<CardName>/test
 pnpm exec vitest run --config corp-src/cards/<CardName>/vitest.config.ts
 ```
 
-Keep card and component unit tests in the owning card or component's `test` folder. Keep subsystem unit tests in that subsystem's `test` folder and cross-cutting unit tests in `corp-src/integration/test`. Browser tests and their snapshots may remain in `corp-src/test`.
-
-## BaseGithubActions: Deployment Stage Cards
-
-[BaseGithubActions](../components/baseGithubActions/BaseGithubActions.tsx) is the specialized base for GitHub Actions deployment stage cards (e.g., GaSubscriptionBudget, GaCloudFront). Every stage card runs the same plan + deploy flow; stage cards differ only in their definition: card ID, prerequisite cards, variables, Azure access, the Terraform folder to plan, and the intro text. So a stage card has no hook, state machine or components of its own: it owns a `config.ts` and a three-line entrypoint, and BaseGithubActions owns the rest.
-
-### Entry Pattern
-
-A stage card's entrypoint follows the same shape as every other card: `CardEntrypoint` receives `appCtx` through the shared `CardEntrypointProps`, which BaseGithubActions re-exports so stage cards import everything from it:
-
-```tsx
-// GaStageName.tsx
-import type { ReactElement } from "react";
-import BaseGithubActions, { type CardEntrypointProps } from "../../components/baseGithubActions/BaseGithubActions";
-import { GA_STAGE_NAME_STAGE } from "./config";
-
-function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
-  return <BaseGithubActions appCtx={appCtx} stageDef={GA_STAGE_NAME_STAGE} />;
-}
-
-export default CardEntrypoint;
-```
-
-App renders it like any other card: `<GaStageName appCtx={appCtxStore} />`. Pass props explicitly; do not spread a props object into BaseGithubActions.
-
-### Stage Definition
-
-All of a stage card's differences live in its `config.ts`, which also registers the card ID in AppContext the way other cards do in their state machine file:
-
-```ts
-// config.ts
-export const GA_STAGE_NAME_CARD_ID = "stage_GA_StageName" as const;
-
-declare module "../../appContext" {
-  interface SharedCardDataById {
-    [GA_STAGE_NAME_CARD_ID]: Record<never, never>;
-  }
-}
-
-export const GA_STAGE_NAME_STAGE = {
-  cardId: GA_STAGE_NAME_CARD_ID,
-  prerequisiteIds: ["repo_v2", "core_infra_v2"],
-  dir: "StageName",
-  label: "GA stage title",
-  description: "What this stage deploys.",
-  workflowId: "plan.yml",
-  deployWorkflowId: "deploy.yml",
-  planAccess: { resourceProviders: [], graphPermissions: [] },
-  deployAccess: (variables) => ({ resourceProviders: [], appConsent: [], armRoles: [], entraRoles: [] }),
-  prerequisites: [
-    { type: "varGroup", keys: AZURE_VARIABLE_KEYS, label: "Azure variables configured" },
-  ],
-} as const satisfies StageDefinition;
-```
-
-| Field | Meaning |
-|---|---|
-| `cardId` | The card's AppContext ID, `stage_GA_<StageName>`. |
-| `prerequisiteIds` | **Card-level prerequisites.** Cards that must be complete before this card unblocks; evaluated by the shared `checkPrerequisites` and shown by BaseCard while blocked. Include `repo_v2`: every stage plans in the selected repository and environment. |
-| `prerequisites` | **Action-level prerequisites.** GitHub environment variables a plan needs. `var` and `varGroup` show values another card owns; `stageVar` adds an editor for values this stage owns. Missing or changed variables warn and disable plan or deploy; they never block the card. |
-| `dir` | The Terraform folder the workflows plan and deploy; workflow reports are keyed by it. |
-| `label` | The card title. |
-| `description` | The card's intro. BaseGithubActions renders it as the card's `Intro`, including as `blockedIntro`, so stage cards do not define an `Intro` component. |
-| `planAccess` | What planning needs; plans run in GitHub Actions as the plan app (`AZURE_PLAN_CLIENT_ID`). `resourceProviders` must be registered before planning, because the plan app cannot register them. `graphPermissions` are the Microsoft Graph application permission IDs the plan app needs, for example to read an app registration Terraform manages. Read access to the subscription and the Terraform state is shared by every stage and is not repeated here. |
-| `deployAccess` | What deploying needs; deploys run in the remote terminal as the signed-in user. A function of the GitHub variables, so access can be scoped to resources another card named (for example the DNS zone in `CORE_RESOURCE_GROUP`). Return an empty list while a variable it needs is missing. Returns a `CardResourceAccessRequest`: ARM roles, Entra roles and app consent. |
-
-### Hook and State
-
-[useBaseGithubActionsMachine](../components/baseGithubActions/useBaseGithubActionsMachine.ts) is the shared card hook. It follows the standard hook pattern: it subscribes to AppContext through `useCardAppContext`, reads the GitHub session, repository and Azure account published by those cards, loads variables, branches and the stage's plan and deploy reports, runs the access checks, publishes the card's title and lifecycle to AppContext, and returns exactly `{ baseCardContext, privateContext }`.
-
-[createGaCardModel](../components/baseGithubActions/createGaCardModel.ts) holds the pure calculation: the stage's report, action-level prerequisite assessment, run state, whether plan or deploy is disabled, the lifecycle and the summary. Test stage behavior there without rendering.
-
-The lifecycle is derived from the stage on every render, then stored through the [state machine](../components/baseGithubActions/stateMachine.ts)'s `transition` event so BaseCard's card info panel can show the graph. Because the lifecycle is derived, any of blocked, loading, ready, action, complete and error can follow any other:
-
-| Lifecycle | When |
-|---|---|
-| `blocked` | A card in `prerequisiteIds` is not complete. |
-| `loading` | Variables, branches or stage reports are loading. |
-| `error` | Access check, branch load or run failed, or the last plan failed. |
-| `ready` | Plan inputs are missing, or no plan exists yet. |
-| `action` | A plan or deploy is running, or a successful plan awaits deployment. |
-| `complete` | The stage is deployed or skipped. |
-
-### Access Checking Hook
-
-[useBaseGithubActionsAccess](../components/baseGithubActions/useBaseGithubActionsAccess.ts), called by the card hook, runs the access checks from the stage definition:
-
-```ts
-const access = useBaseGithubActionsAccess({ stageDef, variableValues, azureAccount });
-// Returns: { managementAccess, planAccess, planAppError, providers }
-```
-
-- `managementAccess`: the signed-in user's access from `stageDef.deployAccess(variableValues)`; an error puts the card in `error` and Deploy re-checks it before starting.
-- `planAccess` / `planAppError`: the plan app's read access to the subscription and the Terraform state, the same for every stage.
-- `providers`: `stageDef.planAccess.resourceProviders` that are not registered yet; planning waits for them.
-
-BaseGithubActions checks `stageDef.planAccess.graphPermissions` on the plan app and offers to grant the missing ones; planning waits for them.
-
-The shared layer holds no per-stage access rules: it must not branch on a card ID or `dir`.
-
-### Error Handling
-
-BaseGithubActions logs operation errors to the console with a `[BaseGithubActions <dir>]` prefix, so two stage cards running at once stay distinguishable, and shows user-friendly messages in the UI. Error formatters follow the same pattern as BaseCard cards: map exceptions to contextual, non-technical text.
-
-### Differences from BaseCard
-
-- **Scope:** BaseGithubActions manages a single deployment **stage** (plan + deploy cycle). Prerequisite checks, variable editing and the remote terminal are built in.
-- **Ownership:** The card owns only its definition. Hook, state machine and UI are shared by every stage card, so the ProtoCard component order (`Intro`, panels, `CardContentMain`) lives in BaseGithubActions rather than in each card.
-- **Shared Rules:** Like other cards, stage cards use the shared `checkPrerequisites`, render through BaseCard (which owns blocked content, force unlock and expansion) and publish their lifecycle to AppContext.
-
-### Design Rule Summary
-
-✅ Stage card entrypoints **must** be `CardEntrypoint({ appCtx }: CardEntrypointProps)` rendering `<BaseGithubActions appCtx={appCtx} stageDef={...} />`, with `CardEntrypointProps` imported from BaseGithubActions.  
-✅ Everything that differs between stage cards (card ID, prerequisites, variables, access, folder, intro) **must** be in the card's `config.ts` stage definition.  
-✅ Shared BaseGithubActions code **must not** contain per-stage rules or branch on a card ID or `dir`.  
-✅ GA card IDs **must** follow the pattern `stage_GA_<StageName>` and be registered in `SharedCardDataById` from the card's `config.ts`.  
-✅ Card-level prerequisites **must** go in `prerequisiteIds`; variables in `prerequisites`.  
-✅ Permission and provider checks **must** use `useBaseGithubActionsAccess()` instead of calling access hooks directly.
+Keep card and component unit, integration and UI tests and snapshots in the owning card or component's folder. Internal components own their unit and integration tests. Application-level tests cover application-wide integration, including Playwright functional UI tests that exercise multiple cards together. The shared lifecycle suite above is an existing cross-cutting suite; owner-specific tests in it belong with their owner.

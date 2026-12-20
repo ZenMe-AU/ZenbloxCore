@@ -48,7 +48,7 @@ function WarningNotice({ children }: { children: ReactNode }) {
 
 // The settings the run reads from GitHub, what a setup found on opening is missing, and the access the run needs.
 function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
-  const { infra, createDomain, creationAccess, grantedAccess, corpName, dnsName, variables, missing, locations, locationsLoading, locationsError, location, suggestedLocation, otherRegions } = privateContext;
+  const { infra, createDomain, frontend, creationAccess, grantedAccess, corpName, dnsName, variables, missing, locations, locationsLoading, locationsError, location, suggestedLocation, otherRegions } = privateContext;
   const { resultMatches, containerName, result } = infra;
   const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   const [settingsToggled, setSettingsToggled] = useState<boolean | null>(null);
@@ -125,6 +125,18 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
         </>
       )}
       {createDomain.checkStatusError && <ErrorText>Couldn't check existing setup: {createDomain.checkStatusError}</ErrorText>}
+      {frontend.siteUrlError && (
+        <Box>
+          <ErrorText>Couldn't read the private site URL. Frontend deployment requires it.</ErrorText>
+          <Button onClick={frontend.retrySiteUrl} size="small">Retry</Button>
+        </Box>
+      )}
+      {frontend.installerCheckError && (
+        <Box>
+          <ErrorText>Couldn't verify the sign-in app registration. Check your Azure access and retry.</ErrorText>
+          <Button onClick={frontend.retryInstallerCheck} size="small">Retry</Button>
+        </Box>
+      )}
 
       {/* Whether the domain is already set up shows on its rows in the resource list, not here: saving only saves. */}
       {creationAccess.status === "error" && (

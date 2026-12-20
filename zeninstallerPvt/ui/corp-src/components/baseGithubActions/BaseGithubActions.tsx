@@ -18,12 +18,11 @@ import type {
   Account,
   GhEnv,
   Prerequisite,
-  PrerequisiteStageVar,
-  StageDefinition,
+  PrerequisiteCardVar,
+  GaCardDefinition,
 } from "./types";
 import { createVariable, updateVariable } from "./api";
 import type { GithubSession } from "./api";
-import { useAzurePermissions } from "../../hooks/util/useAzurePermissions";
 import WarningNotice from "../WarningNotice";
 // import { getApiStorageAccountName, getWebPubSubName } from "../../logic/naming"; // Deprecated: the terminal backend now only needs a sign-in to its tenant; kept for reference.
 import { useRemoteTerminal } from "../RemoteTerminal/useRemoteTerminal";
@@ -49,7 +48,7 @@ export type { CardEntrypointProps } from "../baseCard";
 
 export interface BaseGithubActionsEntrypointProps {
   appCtx: AppContext;
-  stageDef: StageDefinition;
+  cardDef: GaCardDefinition;
 }
 
 function checkPrerequisite(prereq: Prerequisite, variableValues: Record<string, string>): boolean {
@@ -57,7 +56,7 @@ function checkPrerequisite(prereq: Prerequisite, variableValues: Record<string, 
     case "var":
       return !!variableValues[prereq.key]?.trim();
     case "varGroup":
-    case "stageVar":
+    case "cardVar":
       return prereq.keys.every((k) => !!variableValues[k]?.trim());
   }
 }
@@ -71,7 +70,7 @@ function prereqLabel(prereq: Prerequisite, variableValues: Record<string, string
     }
     case "varGroup":
       return prereq.label;
-    case "stageVar": {
+    case "cardVar": {
       const setCount = prereq.keys.filter((k) => !!variableValues[k]?.trim()).length;
       return setCount === prereq.keys.length ? `${prereq.label} configured` : `${prereq.label} (${setCount}/${prereq.keys.length} set)`;
     }
@@ -81,7 +80,7 @@ function prereqLabel(prereq: Prerequisite, variableValues: Record<string, string
 function PrerequisiteStatusIcon({ met, changed }: { met: boolean; changed: boolean }) {
   if (met && changed) {
     return (
-      <InfoTip label="Changed since last plan" description="This value differs from the last plan. Refresh the plan before deploying.">
+      <InfoTip label="Changed since last plan" description="This value differs from the last plan. Use Update plan before deploying.">
         <WarningAmberIcon aria-hidden="true" sx={{ typography: "caption", color: "warning.main", flexShrink: 0 }} />
       </InfoTip>
     );
@@ -93,7 +92,7 @@ function PrerequisiteStatusIcon({ met, changed }: { met: boolean; changed: boole
   );
 }
 
-function StageVarEditor({
+function CardVarEditor({
   prereq,
   savedValues,
   deployedValues,
@@ -104,7 +103,7 @@ function StageVarEditor({
   idPrefix,
   githubSession,
 }: {
-  prereq: PrerequisiteStageVar;
+  prereq: PrerequisiteCardVar;
   savedValues: Record<string, string>;
   deployedValues?: Record<string, string>;
   account: Account | null;
@@ -247,13 +246,13 @@ function RunStatusUpdateButton({
   running,
   countdown,
   disabled,
-  label = "Get Updated Plan",
+  label,
 }: {
   onRun: () => Promise<void>;
   running: boolean;
   countdown: number;
   disabled: boolean;
-  label?: string;
+  label: string;
 }) {
   return (
     <Button
@@ -294,10 +293,11 @@ function Action({ repoFullName, runId }: { repoFullName: string | null; runId?: 
 function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGithubActions) {
   const {
     appContext,
-    stageDef,
-    stage,
+    cardDef,
+    report,
     latestSha,
     actionPrerequisites,
+    planPermissions,
     deployDisabled,
     deployedEnv,
     variableValues,
@@ -314,7 +314,6 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
     runError,
     branchError,
     retryBranches,
-    azureAccount,
     githubSession,
     githubSessionKey,
     managementAccess,
@@ -335,7 +334,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
     readPlanLogPending,
     readDeployLog,
     readDeployLogPending,
-  } = useGaArtifacts({ account, repoName, stage, readingDuringStatusUpdate: statusUpdateRunning, githubSession, githubSessionKey });
+  } = useGaArtifacts({ account, repoName, report, readingDuringStatusUpdate: statusUpdateRunning, githubSession, githubSessionKey });
   useEffect(() => {
     if (readPlan) onPlanSummary(readPlan.summary);
   }, [onPlanSummary, readPlan]);
@@ -348,20 +347,12 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   }
   const prerequisitesOpen = prerequisitesPanel?.open ?? false;
 
-  // One instance per card. The permissions come straight from this stage's definition, so there
-  // is no shared pending flag to leak and no union of every stage's permissions to over-grant.
-  const planPermissions = useAzurePermissions({
-    azureAccount,
-    spClientId: variableValues.AZURE_PLAN_CLIENT_ID ?? "",
-    tenantId: variableValues.AZURE_TENANT_ID || undefined,
-    permissions: stageDef.planAccess.graphPermissions,
-  });
   const remoteTerminal = useRemoteTerminal({
     account,
     repoName,
-    workflowId: stageDef.deployWorkflowId,
-    dir: stageDef.dir,
-    planRunId: stage.runId,
+    workflowId: cardDef.deployWorkflowId,
+    dir: cardDef.dir,
+    planRunId: report.runId,
     selectedEnv,
     githubSession,
   });
@@ -383,17 +374,15 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
       return remoteTerminal.start(isCurrent);
     }));
 
-  // Keep plan and deployment controls gated by card-level prerequisites only, even when force-unlocked.
-  // Variable prerequisites warn but don't block action.
+  // Keep actions gated by card-level prerequisites even when force-unlocked.
   const prerequisitesMet = !baseCardContext.unmetCardPrerequisites?.length;
-  const canRefreshPrerequisites = actionPrerequisites.changed.length > 0 && actionPrerequisites.missing.length === 0;
-  const hasDetails = stage.status === "success" && !!stage.planJsonId && stage.planJsonUrl !== "";
+  const hasDetails = report.status === "success" && !!report.planJsonId && report.planJsonUrl !== "";
   const repoFullName = account && repoName ? `${account.login}/${repoName}` : null;
 
   const renderOperationIntro = () => (
     <Box>
       <Typography variant="body1" color="text.secondary">
-        {stageDef.description ?? "This card allows you to manage the deployment of this stage: " + stageDef.label}
+        {cardDef.description ?? "This card allows you to manage the deployment: " + cardDef.label}
       </Typography>
       <RemoteTerminal session={remoteTerminal} />
     </Box>
@@ -401,10 +390,13 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   const accessNotice = managementAccess && (managementAccess.status === "checking" || managementAccess.status === "warning" || accessError)
     ? <AzureAccessCheck access={managementAccess} resourceAccess errorStyle />
     : undefined;
+  const managementProviders = managementAccess?.status === "warning" && managementAccess.registerProviders
+    ? managementAccess.unregisteredProviders.map((name) => name.toLowerCase()) : [];
+  const planProviders = providers?.unregistered.filter((name) => !managementProviders.includes(name.toLowerCase())) ?? [];
 
   const renderPrerequisitesSection = () => {
-    const cardPrereqDefs = stageDef.prerequisiteIds;
-    const actionPrereqDefs = stageDef.prerequisites;
+    const cardPrereqDefs = cardDef.prerequisiteIds;
+    const actionPrereqDefs = cardDef.prerequisites;
 
     return (
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
@@ -418,7 +410,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
               const prerequisite = appContext.cards[prerequisiteId];
               const met = !!prerequisite?.initialised && prerequisite.currentBaseCardStatus === "complete";
               return (
-                <Box key={`${stageDef.dir}-${prerequisiteId}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
+                <Box key={`${cardDef.dir}-${prerequisiteId}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
                   <PrerequisiteStatusIcon met={met} changed={false} />
                   <Typography color={met ? "text.secondary" : "text.muted"} sx={{ flex: 1 }}>
                     {prerequisite?.initialised ? prerequisite.title : prerequisiteId}
@@ -439,7 +431,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
                     const value = variableValues[key]?.trim() ?? "";
                     const changed = deployedEnv != null && (variableValues[key] ?? "") !== (deployedEnv[key] ?? "");
                     return (
-                      <Box key={`${stageDef.dir}-${key}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
+                      <Box key={`${cardDef.dir}-${key}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
                         <PrerequisiteStatusIcon met={!!value} changed={changed} />
                         <Typography data-sensitive="true" color={value ? "text.secondary" : "text.muted"} sx={{ wordBreak: "break-all" }}>
                           {key}: {value || "not set"}
@@ -448,10 +440,10 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
                     );
                   });
                 }
-                if (prerequisite.type === "stageVar") {
+                if (prerequisite.type === "cardVar") {
                   return (
-                    <StageVarEditor
-                      key={`${stageDef.dir}-${index}`}
+                    <CardVarEditor
+                      key={`${cardDef.dir}-${index}`}
                       prereq={prerequisite}
                       savedValues={variableValues}
                       deployedValues={deployedEnv ?? undefined}
@@ -467,7 +459,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
                 const met = checkPrerequisite(prerequisite, variableValues);
                 const changed = prerequisite.type === "var" && deployedEnv != null && (variableValues[prerequisite.key] ?? "") !== (deployedEnv[prerequisite.key] ?? "");
                 return (
-                  <Box key={`${stageDef.dir}-${index}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
+                  <Box key={`${cardDef.dir}-${index}`} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
                     <PrerequisiteStatusIcon met={met} changed={changed} />
                     <Typography color={met ? "text.secondary" : "text.muted"} sx={{ flex: 1 }}>
                       {prereqLabel(prerequisite, variableValues)}
@@ -478,37 +470,19 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
             </Box>
           </CollapsiblePanel>
         )}
-
-        {/* Refresh button: only for changed variables */}
-        {canRefreshPrerequisites && (
-          <Box role="group" aria-label="Refresh changed prerequisites" sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
-            <RunStatusUpdateButton
-              onRun={onRunStatusUpdate}
-              running={statusUpdateRunning}
-              countdown={statusUpdateCountdown}
-              disabled={statusUpdateDisabled}
-              label="Refresh plan"
-            />
-            {runError && <ErrorText>{runError}</ErrorText>}
-          </Box>
-        )}
       </Box>
     );
   };
 
-  const planRefreshBlocked = statusUpdateDisabled
-    || !!planPermissions.missing?.length
-    || planAccess?.status === "error"
-    || !!planAppError
-    || (!!providers && providers.status !== "ready" && providers.status !== "idle");
-
   const renderPlanControls = () => (
     <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
+      <Typography color="text.secondary">Run GitHub Actions to generate a plan. This does not deploy changes.</Typography>
       <RunStatusUpdateButton
         onRun={onRunStatusUpdate}
         running={statusUpdateRunning}
         countdown={statusUpdateCountdown}
-        disabled={planRefreshBlocked}
+        disabled={statusUpdateDisabled}
+        label={report.runId ? "Update plan" : "Create plan"}
       />
       {runError && <ErrorText>{runError}</ErrorText>}
       {branchError && (
@@ -519,10 +493,12 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
       )}
       {planAppError && <ErrorText>{planAppError}</ErrorText>}
       {planAccess && <AzureAccessCheck access={planAccess} resourceAccess errorStyle />}
-      {providers && (providers.status === "unregistered" || providers.status === "error") && !managementAccess?.unregisteredProviders.length && (
+      {planAccess?.status === "idle" && !planAppError && <Typography role="status">Checking plan app access...</Typography>}
+      {providers?.status === "checking" && <Typography role="status">Checking Azure resource providers...</Typography>}
+      {providers && (providers.status === "error" || (providers.status === "unregistered" && planProviders.length > 0)) && (
         <WarningNotice
           tone={!providers.error && providers.unregistered.length ? "info" : "warning"}
-          message={providers.error ?? "Planning needs some Azure services turned on in this subscription. To continue, click Register providers."}
+          message={providers.error ?? `Register these Azure resource providers before planning: ${planProviders.join(", ")}.`}
         >
           <Button
             size="small"
@@ -548,7 +524,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   );
 
   const renderPlanOutput = () => {
-    if (stage.status !== "failed" || !stage.planLogId) return null;
+    if (report.status !== "failed" || !report.planLogId) return null;
     return (
       <Box>
         <ButtonBase
@@ -603,15 +579,15 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
             accessNotice={accessNotice}
             accessError={accessError}
             onDeploy={onDeploy}
-            stagesStale={deployDisabled || (managementAccess != null && managementAccess.status !== "ready")}
-            behind={isPlanBehind(stage, latestSha)}
-            planSha={stage.planSha}
+            deployDisabled={deployDisabled || (managementAccess != null && managementAccess.status !== "ready")}
+            behind={isPlanBehind(report, latestSha)}
+            planSha={report.planSha}
             latestSha={latestSha}
           />
         )}
-        {!hasDetails && stage.status !== "pending" && (
-          <Typography color={stage.status === "failed" ? "error.main" : "text.disabled"} role="status">
-            No plan is available for this stage. Check the GitHub Actions run for errors, then create a new plan.
+        {!hasDetails && report.status !== "pending" && (
+          <Typography color={report.status === "failed" ? "error.main" : "text.disabled"} role="status">
+            No plan is available. Check the GitHub Actions run for errors, then create a new plan.
           </Typography>
         )}
         {renderPlanOutput()}
@@ -620,12 +596,12 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   };
 
   const renderLastDeployment = () => {
-    if (!stage.deployedAt && !stage.deployStatus) return null;
-    const statusIcon = stage.deployStatus === "success"
+    if (!report.deployedAt && !report.deployStatus) return null;
+    const statusIcon = report.deployStatus === "success"
       ? <CheckCircleIcon aria-hidden="true" sx={{ typography: "caption", color: "success.main", flexShrink: 0 }} />
-      : stage.deployStatus === "cancelled"
+      : report.deployStatus === "cancelled"
         ? <BlockIcon aria-hidden="true" sx={{ typography: "caption", color: "text.muted", flexShrink: 0 }} />
-        : stage.deployStatus === "failed"
+        : report.deployStatus === "failed"
           ? <WarningAmberIcon aria-hidden="true" sx={{ typography: "caption", color: "error.main", flexShrink: 0 }} />
           : null;
     return (
@@ -633,14 +609,14 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
         <Typography variant="sectionLabel" sx={{ mb: 0.75 }}>Last Deploy</Typography>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
           {statusIcon}
-          {stage.deployedAt && <Typography color="text.secondary">{relativeTime(stage.deployedAt)}</Typography>}
-          {repoFullName && stage.deployRunId && (
-            <ViewLink href={getWorkflowRunUrl(repoFullName, stage.deployRunId)} label="Open deployment run in GitHub" />
+          {report.deployedAt && <Typography color="text.secondary">{relativeTime(report.deployedAt)}</Typography>}
+          {repoFullName && report.deployRunId && (
+            <ViewLink href={getWorkflowRunUrl(repoFullName, report.deployRunId)} label="Open deployment run in GitHub" />
           )}
         </Box>
         <Box sx={{ pl: "21px" }}>
-          {stage.deployStatus === "cancelled" && <Typography color="text.muted">Cancelled</Typography>}
-          {stage.deployStatus === "failed" && <FailureLog fetched={!readDeployLogPending} text={readDeployLog} />}
+          {report.deployStatus === "cancelled" && <Typography color="text.muted">Cancelled</Typography>}
+          {report.deployStatus === "failed" && <FailureLog fetched={!readDeployLogPending} text={readDeployLog} />}
         </Box>
       </Box>
     );
@@ -651,7 +627,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
       baseCardContext={baseCardContext}
       appContext={appContext} privateContext={privateContext}
       action={baseCardContext.lifecycle !== "blocked"
-        ? <Action repoFullName={repoFullName} runId={stage.runId} />
+        ? <Action repoFullName={repoFullName} runId={report.runId} />
         : undefined}
       blockedIntro={renderOperationIntro()}
     >
@@ -665,8 +641,8 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   );
 }
 
-// Every deploy runs in the remote terminal, so every stage checks access.
-export default function BaseGithubActions({ appCtx, stageDef }: BaseGithubActionsEntrypointProps) {
-  const card = useBaseGithubActionsMachine(appCtx, stageDef);
+// Every deploy runs in the remote terminal, so every card checks access.
+export default function BaseGithubActions({ appCtx, cardDef }: BaseGithubActionsEntrypointProps) {
+  const card = useBaseGithubActionsMachine(appCtx, cardDef);
   return <BaseGithubActionsContent baseCardContext={card.baseCardContext} privateContext={card.privateContext} />;
 }

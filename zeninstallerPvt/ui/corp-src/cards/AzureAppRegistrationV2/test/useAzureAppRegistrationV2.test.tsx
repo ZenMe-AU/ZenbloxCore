@@ -28,6 +28,7 @@ const graph = vi.hoisted(() => ({
   ensureEntraActions: vi.fn(),
   ensureRbacRole: vi.fn(),
   ensureServicePrincipalAccess: vi.fn(),
+  getAppNameByAppId: vi.fn(),
   getExistingApp: vi.fn(),
   getExistingSP: vi.fn(),
   hasRbacRole: vi.fn(),
@@ -39,23 +40,29 @@ vi.mock("../../../hooks/util/useAzureAccessCheck", async (importOriginal) => ({
   ensureCardResourceAccess,
 }));
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), ensureScopeConsent: vi.fn(async () => false), hasScopeConsent: vi.fn(async () => true) }));
+const cardMocks = vi.hoisted(() => ({ accessStatus: "ready", savedValues: {} as Record<string, string> }));
 vi.mock("../../../hooks/util/useAzureCardAccessV2", async (importOriginal) => ({
   ...await importOriginal<object>(),
-  useCardResourceAccessV2: () => ({ status: "ready", check: vi.fn(), reportFailure: vi.fn(), retry: vi.fn() }),
+  useCardResourceAccessV2: () => ({ status: cardMocks.accessStatus, check: vi.fn(), reportFailure: vi.fn(), retry: vi.fn() }),
 }));
-vi.mock("../../../hooks/useGithubVariablesV2", () => ({ useGithubVariablesV2: () => ({ values: {}, loading: false }) }));
+vi.mock("../../../hooks/useGithubVariablesV2", () => ({ useGithubVariablesV2: () => ({ values: cardMocks.savedValues, loading: false }) }));
 
 const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 
-it("keeps the card out of loading while the name is typed, and looks it up once typing pauses", async () => {
-  graph.getExistingApp.mockResolvedValue(null);
-  const warn = vi.spyOn(console, "warn");
+function storeWithPrerequisites() {
   const store = createAppContext();
   const complete = { currentBaseCardStatus: "complete", currentStatus: "complete" } as const;
   store.update("azure_login_v2", { ...complete, title: "Azure login 2", azureTenantId: "tenant", azureAccount: { homeAccountId: "home", tenantId: "tenant" } as never });
   store.update("repo_v2", { ...complete, title: "Repo 2", githubRepository: { account: { login: "org", id: 1 }, repository: { id: 2, name: "repo" }, environment: { id: 3, name: "dev" } } as never });
   store.update("azure_subscription_v2", { ...complete, title: "Subscription 2", azureSubscription: { id: "sub", displayName: "Sub", tenantId: "tenant" } });
   store.update("github_login_v2", { ...complete, title: "GitHub login 2", githubAccount: null, githubMode: "direct", githubToken: { reveal: () => "token" } as never });
+  return store;
+}
+
+it("keeps the card out of loading while the name is typed, and looks it up once typing pauses", async () => {
+  graph.getExistingApp.mockResolvedValue(null);
+  const warn = vi.spyOn(console, "warn");
+  const store = storeWithPrerequisites();
   let latest: UseAzureAppRegistrationV2 | undefined;
   const lifecycles: string[] = [];
   function Harness() {
@@ -90,6 +97,35 @@ it("keeps the card out of loading while the name is typed, and looks it up once 
     expect(warn.mock.calls.filter(([message]) => String(message).includes("is not in stateGraph"))).toEqual([]);
   } finally {
     warn.mockRestore();
+    await act(async () => root.unmount());
+  }
+});
+
+it("is complete when GitHub holds the app and it has its role, even without the access to re-run", async () => {
+  cardMocks.accessStatus = "warning";
+  cardMocks.savedValues = { AZURE_CLIENT_ID: "client-id", AZURE_PLAN_CLIENT_ID: "client-id" };
+  graph.getAppNameByAppId.mockResolvedValue("zeninstaller-github");
+  graph.getExistingApp.mockResolvedValue({ appId: "client-id", id: "object-id" });
+  graph.getExistingSP.mockResolvedValue({ id: "sp-id" });
+  graph.hasRbacRole.mockResolvedValue(true);
+  const store = storeWithPrerequisites();
+  let latest: UseAzureAppRegistrationV2 | undefined;
+  function Harness() { latest = useAzureAppRegistrationV2(store); return null; }
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const root = createRoot(document.createElement("div"));
+
+  try {
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>));
+    await wait(10);
+
+    expect(latest?.baseCardContext.lifecycle).toBe("complete");
+    expect(latest?.privateContext.runAllowed).toBe(true);
+    expect(store.getSnapshot().cards.azure_app_registration_v2).toMatchObject({ azureClientId: "client-id", planClientId: "client-id" });
+  } finally {
+    cardMocks.accessStatus = "ready";
+    cardMocks.savedValues = {};
+    graph.getExistingSP.mockReset();
+    graph.hasRbacRole.mockReset();
     await act(async () => root.unmount());
   }
 });

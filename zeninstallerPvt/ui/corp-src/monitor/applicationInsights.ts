@@ -18,12 +18,28 @@ export interface MonitorOptions {
   debug?: boolean; // Opt in to logging telemetry envelopes to the console.
 }
 
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Same rules as the Playwright environment smoke test: a GUID key, and every endpoint an HTTP(S) URL.
+function isValidConnectionString(connectionString: string): boolean {
+  const settings = connectionString.split(";").filter(Boolean).map((setting) => {
+    const separator = setting.indexOf("=");
+    return separator < 0 ? ["", ""] : [setting.slice(0, separator).trim().toLowerCase(), setting.slice(separator + 1).trim()];
+  });
+  const key = settings.find(([name]) => name === "instrumentationkey")?.[1] ?? "";
+  return GUID.test(key) && settings.every(([name, value]) => !name.endsWith("endpoint") || (/^https?:\/\//.test(value) && URL.canParse(value)));
+}
+
 export function initMonitor({ page, connectionString, role = "ZenInstallerFrontend", debug }: MonitorOptions): boolean {
   if (debug !== undefined) debugEnabled = debug;
   if (appInsights) return true;
   const conn = connectionString || import.meta.env.VITE_APPINSIGHTS_CONNECTION_STRING || "";
   if (!conn) {
     if (debugEnabled) console.info("[monitor] no connection string — telemetry disabled");
+    return false;
+  }
+  if (!isValidConnectionString(conn)) {
+    console.error("[monitor] Application Insights connection string needs a GUID InstrumentationKey and HTTP(S) endpoints — telemetry disabled");
     return false;
   }
   try {

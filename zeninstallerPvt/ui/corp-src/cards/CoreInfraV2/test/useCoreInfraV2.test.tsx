@@ -9,14 +9,15 @@ import { ThemeProvider } from "@mui/material";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import {
-  armExists, findDnsZone, findFunctionAppGroup, findStorageAccountGroup, findWebPubSubGroup, getFunctionAppPrincipalId, listLocations, resourceGroupExists, storageAccountNameAvailable,
+  armExists, findDnsZone, findFunctionAppGroup, findStorageAccountGroup, findWebPubSubGroup, getFunctionAppPrincipalId, getStaticWebsiteUrl, listLocations, resourceGroupExists, storageAccountNameAvailable,
 } from "../../../api/azureArm";
-import { getEntraDomain } from "../../../api/azureGraph";
+import { getAppNameByAppId, getEntraDomain } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
+import { ResourceGroupList } from "../../../components/ResourceProvisioning";
 import { DEPLOYMENT_TERMINAL_KEYS } from "../../../logic/variables";
 import theme from "../../../theme";
 import { canLifecycleTransition, cardId, deriveStatus, initialState, reducer, type StatusInput } from "../stateMachine";
-import { getResourceGroupLocation, getUsageLocation, listServiceLocations } from "../api";
+import { getResourceGroupLocation, getUsageLocation, listServiceLocations, verifyInstallerRedirects } from "../api";
 import CoreInfraV2 from "../CoreInfraV2";
 import { useCoreInfraV2, type UseCoreInfraV2 } from "../useCoreInfraV2";
 
@@ -29,6 +30,7 @@ vi.mock("../../../api/azureArm", async (importOriginal) => ({
   findFunctionAppGroup: vi.fn(async () => null),
   findDnsZone: vi.fn(async () => null),
   getFunctionAppPrincipalId: vi.fn(async () => null),
+  getStaticWebsiteUrl: vi.fn(async () => "https://private.example"),
   armExists: vi.fn(async () => false),
   // Every name is free unless a test takes one.
   storageAccountNameAvailable: vi.fn(async () => true),
@@ -39,11 +41,13 @@ vi.mock("../api", () => ({
   getResourceGroupLocation: vi.fn(async () => null),
   getUsageLocation: vi.fn(async () => null),
   listServiceLocations: vi.fn(async () => []),
+  verifyInstallerRedirects: vi.fn(async () => true),
 }));
 vi.mock("../../../api/azureGraph", async (importOriginal) => ({
   ...await importOriginal<object>(),
   getEntraDomain: vi.fn(async () => null),
   getExistingSP: vi.fn(async () => ({ id: "sp-id" })),
+  getAppNameByAppId: vi.fn(async () => "zp-acme-pipeline"),
 }));
 vi.mock("../../../config/azureConfig", async (importOriginal) => ({ ...await importOriginal<object>(), AZURE_CLIENT_ID: "this-app" }));
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), getToken: vi.fn(async () => "token") }));
@@ -112,12 +116,16 @@ afterEach(() => {
   vi.mocked(findFunctionAppGroup).mockResolvedValue(null);
   vi.mocked(findDnsZone).mockResolvedValue(null);
   vi.mocked(getFunctionAppPrincipalId).mockResolvedValue(null);
+  vi.mocked(getStaticWebsiteUrl).mockReset().mockResolvedValue("https://private.example");
+  vi.unstubAllEnvs();
   vi.mocked(armExists).mockResolvedValue(false);
   vi.mocked(storageAccountNameAvailable).mockResolvedValue(true);
   vi.mocked(getEntraDomain).mockResolvedValue(null);
+  vi.mocked(getAppNameByAppId).mockReset().mockResolvedValue("zp-acme-pipeline");
   vi.mocked(getUsageLocation).mockResolvedValue(null);
   vi.mocked(getResourceGroupLocation).mockResolvedValue(null);
   vi.mocked(listServiceLocations).mockResolvedValue([]);
+  vi.mocked(verifyInstallerRedirects).mockReset().mockResolvedValue(true);
   vi.mocked(listLocations).mockResolvedValue([{ name: "australiaeast", displayName: "Australia East" }]);
   const offGraph = warn.mock.calls.filter(([message]) => String(message).includes("is not in stateGraph"));
   warn.mockRestore();
@@ -149,6 +157,65 @@ function completePrerequisites(store: ReturnType<typeof createAppContext>) {
   store.update("azure_app_registration_v2", { ...complete, title: "App registration 2", azureClientId: "client-id" });
 }
 
+it("loads available prerequisite data when unlocked and blocks again on undo", async () => {
+  const store = createAppContext();
+  completePrerequisites(store);
+  store.update("azure_app_registration_v2", {
+    title: "App registration 2", currentBaseCardStatus: "ready", currentStatus: "configure", azureClientId: "client-id",
+  });
+  vi.mocked(listLocations).mockClear();
+  const { card, unmount } = await render(store);
+  try {
+    expect(card().baseCardContext.lifecycle).toBe("blocked");
+    expect(card().privateContext.azureAccount).toBeNull();
+    await act(async () => card().baseCardContext.setForceUnlocked!(true));
+    await vi.waitFor(() => expect(listLocations).toHaveBeenCalled());
+    expect(card().privateContext.subscriptionId).toBe("sub");
+    expect(card().baseCardContext.unmetCardPrerequisites).toContain("azure_app_registration_v2");
+    expect(store.getSnapshot()).not.toHaveProperty("prerequisiteOverrides");
+    await act(async () => card().baseCardContext.setForceUnlocked!(false));
+    expect(card().baseCardContext.lifecycle).toBe("blocked");
+  } finally {
+    await unmount();
+  }
+});
+
+it("keeps provisioning disabled when unlocked without prerequisite data", async () => {
+  const { card, unmount } = await render(createAppContext());
+  try {
+    await act(async () => card().baseCardContext.setForceUnlocked!(true));
+    expect(card().privateContext.azureAccount).toBeNull();
+    expect(card().privateContext.runAllowed).toBe(false);
+  } finally {
+    await unmount();
+  }
+});
+
+it("publishes the private site URL after a failed lookup is retried", async () => {
+  githubValues.current = { NAME: "acme" };
+  vi.stubEnv("BASE_URL", "/another/path/");
+  vi.mocked(resourceGroupExists).mockResolvedValue(true);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(getStaticWebsiteUrl).mockRejectedValueOnce(new Error("lookup failed")).mockResolvedValue("https://private.example/");
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.frontend.siteUrlError).toBe(true));
+    expect(store.getSnapshot().cards[cardId]).toMatchObject({ siteBaseUrl: undefined });
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("Could not read the private site URL"), expect.any(Error));
+    await act(async () => card().privateContext.frontend.retrySiteUrl());
+    await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ siteBaseUrl: "https://private.example/another/path/" }));
+    vi.mocked(getStaticWebsiteUrl).mockRejectedValueOnce(new Error("recheck failed"));
+    await act(async () => card().privateContext.frontend.retrySiteUrl());
+    await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ siteBaseUrl: undefined }));
+  } finally {
+    await unmount();
+    error.mockRestore();
+  }
+});
+
 it("asks for the prerequisite variables before the resource names", async () => {
   githubValues.current = { NAME: "acme" };
   const store = createAppContext();
@@ -158,6 +225,22 @@ it("asks for the prerequisite variables before the resource names", async () => 
     await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("configure"));
     expect(card().baseCardContext.summary).toBe(`Set ${card().privateContext.missing.join(", ")}`);
     expect(card().privateContext.runAllowed).toBe(false);
+  } finally {
+    await unmount();
+  }
+});
+
+it("waits for the company code before looking up the private resource group", async () => {
+  githubValues.current = { DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    expect(card().privateContext.frontend.resourceGroupName).toBe("");
+    expect(card().privateContext.backend.storage.name).toBe("");
+    expect(card().privateContext.backend.webPubSub.name).toBe("");
+    expect(card().privateContext.groups.some((group) => group.id === "private")).toBe(false);
+    expect(vi.mocked(resourceGroupExists).mock.calls.every((call) => !!call[2])).toBe(true);
   } finally {
     await unmount();
   }
@@ -190,6 +273,122 @@ it("reads its target from the prerequisites and is ready to create", async () =>
   }
 });
 
+it("uses the company code for both private provisioning parts and updates it when the code changes", async () => {
+  githubValues.current = { NAME: "Acme Ltd", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, rerender, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.frontend.resourceGroupName).toBe("zp-acme-ltd-rg"));
+    expect(card().privateContext.frontend.lawName).toBe("zp-acme-ltd-law");
+    expect(card().privateContext.frontend.siteStorage.name).toBe("zpacmeltdpvtweb");
+    expect(card().privateContext.backend.storage.name).toBe("zpacmeltdapi");
+    expect(card().privateContext.backend.webPubSub.name).toBe("zp-acme-ltd-pub");
+    expect(card().privateContext.backend.functionApp.name).toBe("zp-acme-ltd-app");
+    expect(card().privateContext.backend.appInsightsName).toBe("zp-acme-ltd-ai");
+    expect(card().privateContext.backend.pipelineAppName).toBe("zp-acme-ltd-pipeline");
+    expect(card().privateContext.groups.find((group) => group.id === "private")?.name).toBe("zp-acme-ltd-rg");
+    const labels = [...card().privateContext.provisioning.plan.tasks.values()].map((task) => task.def.label);
+    expect(labels).toContain("Create Log Analytics workspace zp-acme-ltd-law");
+    expect(labels).toContain("Create Application Insights zp-acme-ltd-ai");
+    expect(labels).toContain("Create app registration zp-acme-ltd-pipeline");
+    const privateGroupTasks = () => [...card().privateContext.provisioning.plan.tasks.keys()].filter((id) => id.includes("/resourceGroups/zp-"));
+    expect(privateGroupTasks().every((id) => id.includes("/resourceGroups/zp-acme-ltd-rg"))).toBe(true);
+    expect(privateGroupTasks().length).toBeGreaterThan(0);
+
+    githubValues.current = { ...githubValues.current, NAME: "other" };
+    await rerender();
+    expect(card().privateContext.frontend.resourceGroupName).toBe("zp-other-rg");
+    expect(card().privateContext.frontend.lawName).toBe("zp-other-law");
+    expect(card().privateContext.frontend.siteStorage.name).toBe("zpotherpvtweb");
+    expect(card().privateContext.backend.storage.name).toBe("zpotherapi");
+    expect(card().privateContext.backend.webPubSub.name).toBe("zp-other-pub");
+    expect(card().privateContext.backend.functionApp.name).toBe("zp-other-app");
+    expect(card().privateContext.backend.appInsightsName).toBe("zp-other-ai");
+    expect(card().privateContext.backend.pipelineAppName).toBe("zp-other-pipeline");
+    expect(privateGroupTasks().every((id) => id.includes("/resourceGroups/zp-other-rg"))).toBe(true);
+
+    githubValues.current = { ...githubValues.current, API_STORAGE_ACCOUNT: "customapi", WEBPUBSUB_ENDPOINT: "customrelay.webpubsub.azure.com" };
+    await rerender();
+    expect(card().privateContext.backend.storage.name).toBe("customapi");
+    expect(card().privateContext.backend.webPubSub.name).toBe("customrelay");
+  } finally {
+    await unmount();
+  }
+});
+
+it("does not mark a pipeline registration with a different name as the requested app", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast", WEBPUBSUB_CLIENT_ID: "old-client" };
+  vi.mocked(getAppNameByAppId).mockResolvedValue("old-pipeline");
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(getAppNameByAppId).toHaveBeenCalledWith(expect.anything(), "old-client", "tenant", expect.any(AbortSignal)));
+    await vi.waitFor(() => expect(rows(card()).find((row) => row.key === "pipelineApp")).toMatchObject({
+      name: "zp-acme-pipeline", exists: false, checking: undefined,
+    }));
+  } finally {
+    await unmount();
+  }
+});
+
+it("reports a failed pipeline identity check rather than marking the setup complete", async () => {
+  githubValues.current = {
+    NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
+    ...Object.fromEntries(DEPLOYMENT_TERMINAL_KEYS.map((key) => [key, "saved"])),
+  };
+  vi.mocked(resourceGroupExists).mockResolvedValue(true);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(getEntraDomain).mockResolvedValue({ isVerified: true } as never);
+  vi.mocked(getAppNameByAppId).mockRejectedValue(new Error("lookup failed"));
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("error"));
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("pipeline app registration"), expect.any(Error));
+  } finally {
+    await unmount();
+    logged.mockRestore();
+  }
+});
+
+it("blocks a private resource name already used in a different resource group", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  vi.mocked(findStorageAccountGroup).mockImplementation(async (_account, _subscription, name) =>
+    name === "zpacmepvtweb" ? "another-group" : null);
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.nameProblem).toContain("is taken somewhere in Azure"));
+    expect(card().privateContext.runAllowed).toBe(false);
+  } finally {
+    await unmount();
+  }
+});
+
+it("reports a private resource group conflict found after the name check", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.runAllowed).toBe(true));
+    const task = [...card().privateContext.provisioning.plan.tasks.values()].find(
+      (item) => item.moduleId === "private_frontend_infra" && item.def.key === "webStorage",
+    );
+    expect(task).toBeDefined();
+    vi.mocked(findStorageAccountGroup).mockResolvedValue("other-rg");
+    await expect(task!.def.run({ output: () => { throw new Error("unexpected output"); } }))
+      .rejects.toThrow("is taken somewhere in Azure");
+  } finally {
+    await unmount();
+  }
+});
+
 it("isn't complete while Azure lacks some of a saved setup's resources", async () => {
   // GitHub holds every result and the roles check out, but Azure has no DNS zone, Web PubSub or Function App group.
   githubValues.current = {
@@ -197,7 +396,7 @@ it("isn't complete while Azure lacks some of a saved setup's resources", async (
     ...Object.fromEntries(DEPLOYMENT_TERMINAL_KEYS.map((key) => [key, "saved"])),
   };
   vi.mocked(resourceGroupExists).mockResolvedValue(true);
-  vi.mocked(findStorageAccountGroup).mockResolvedValue("group");
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("zp-acme-rg");
   vi.mocked(getFunctionAppPrincipalId).mockResolvedValue("function-app-id");
   vi.mocked(getEntraDomain).mockResolvedValue({ isVerified: true } as never);
   const store = createAppContext();
@@ -387,6 +586,8 @@ it("puts the summary and the button message for each step in one place", () => {
   expect(deriveStatus(checked, statusInput({ verifying: true }))).toMatchObject({ lifecycle: "verifying", summary: "Checking the saved setup", buttonMessage: "Checking the saved setup" });
   // A run that finished is complete straight away, before GitHub holds its results.
   expect(deriveStatus(checked, statusInput({ runFinished: true }))).toMatchObject({ lifecycle: "complete", summary: "Complete" });
+  expect(deriveStatus(checked, statusInput({ runFinished: true, verificationPending: true, setupMissing: true }))).toMatchObject({ lifecycle: "ready", runLabel: "Re-run" });
+  expect(deriveStatus(checked, statusInput({ runFinished: true, verificationPending: true, verifying: true }))).toMatchObject({ lifecycle: "verifying" });
   expect(deriveStatus(checked, statusInput({ runningTask: "Create storage" }))).toMatchObject({ lifecycle: "running", summary: "Create storage", buttonMessage: null });
   expect(deriveStatus(checked, statusInput({ done: true }))).toMatchObject({ lifecycle: "complete", summary: "Complete" });
 });
@@ -415,9 +616,9 @@ it("counts a saved setup whose Function App has no identity as missing, not as a
   // Every resource is in Azure, but the Function App's managed identity isn't.
   vi.mocked(resourceGroupExists).mockResolvedValue(true);
   vi.mocked(armExists).mockResolvedValue(true);
-  vi.mocked(findStorageAccountGroup).mockResolvedValue("group");
-  vi.mocked(findWebPubSubGroup).mockResolvedValue("group");
-  vi.mocked(findFunctionAppGroup).mockResolvedValue("group");
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(findWebPubSubGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(findFunctionAppGroup).mockResolvedValue("zp-acme-rg");
   vi.mocked(findDnsZone).mockResolvedValue({ txtValues: [] } as never);
   vi.mocked(getEntraDomain).mockResolvedValue({ isVerified: true } as never);
   const store = createAppContext();
@@ -447,9 +648,9 @@ it("leaves complete for the step a changed domain or a removed company code need
   githubValues.current = saved;
   vi.mocked(resourceGroupExists).mockResolvedValue(true);
   vi.mocked(armExists).mockResolvedValue(true);
-  vi.mocked(findStorageAccountGroup).mockResolvedValue("group");
-  vi.mocked(findWebPubSubGroup).mockResolvedValue("group");
-  vi.mocked(findFunctionAppGroup).mockResolvedValue("group");
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(findWebPubSubGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(findFunctionAppGroup).mockResolvedValue("zp-acme-rg");
   vi.mocked(findDnsZone).mockResolvedValue({ txtValues: [] } as never);
   vi.mocked(getEntraDomain).mockResolvedValue({ isVerified: true } as never);
   vi.mocked(getFunctionAppPrincipalId).mockResolvedValue("function-app-id");
@@ -473,6 +674,70 @@ it("leaves complete for the step a changed domain or a removed company code need
     expect(card().baseCardContext.summary).toMatch(/^Set /);
   } finally {
     await unmount();
+  }
+});
+
+it("marks a saved sign-in app with incorrect redirects as mismatched and allows a re-run", async () => {
+  githubValues.current = {
+    NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
+    ...Object.fromEntries(DEPLOYMENT_TERMINAL_KEYS.map((key) => [key, "saved"])),
+  };
+  vi.mocked(resourceGroupExists).mockResolvedValue(true);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(verifyInstallerRedirects).mockResolvedValue(false);
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.frontend.installerMismatch).toBe(true));
+    expect(rows(card()).find((row) => row.key === "installerApp")).toMatchObject({ name: "Zeninstaller Private", exists: true, configurationMismatch: true });
+    expect(card().baseCardContext.stateMachine?.currentState).toBe("ready");
+    expect(card().privateContext.runLabel).toBe("Re-run");
+    expect(card().privateContext.runAllowed).toBe(true);
+
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(
+        <ThemeProvider theme={theme}>
+          <ResourceGroupList groups={card().privateContext.groups} provisioning={card().privateContext.provisioning} title="Resources" editing={null} onEditingChange={() => {}} />
+        </ThemeProvider>
+      ));
+      const cells = container.querySelectorAll("#resource-row-installerApp td");
+      expect(cells[1].textContent).toContain("Zeninstaller Private");
+      expect(cells[1].textContent).not.toContain("mismatch");
+      expect(cells[2].textContent).toBe("Mismatch");
+      const installerRow = rows(card()).find((row) => row.key === "installerApp")!;
+      const state = Object.fromEntries(installerRow.taskIds.map((id) => [id, { status: "skipped" as const, attempts: 1, history: [] }]));
+      await act(async () => root.render(
+        <ThemeProvider theme={theme}>
+          <ResourceGroupList groups={card().privateContext.groups} provisioning={{ ...card().privateContext.provisioning, started: true, running: false, state }} title="Resources" editing={null} onEditingChange={() => {}} />
+        </ThemeProvider>
+      ));
+      expect(container.querySelectorAll("#resource-row-installerApp td")[2].textContent).toBe("Mismatch");
+    } finally {
+      await act(async () => root.unmount());
+    }
+  } finally {
+    await unmount();
+  }
+});
+
+it("does not claim completion when the sign-in registration check fails", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast", VITE_AZURE_CLIENT_ID: "installer" };
+  vi.mocked(resourceGroupExists).mockResolvedValue(true);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(verifyInstallerRedirects).mockRejectedValue(new Error("access denied"));
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.frontend.installerCheckError).toBe(true));
+    expect(card().baseCardContext.stateMachine?.currentState).toBe("error");
+  } finally {
+    await unmount();
+    logged.mockRestore();
   }
 });
 

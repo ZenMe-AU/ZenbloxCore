@@ -6,10 +6,13 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ThemeProvider } from "@mui/material";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import { findDnsZone } from "../../../api/azureArm";
 import { getEntraDomain, setPrimaryEntraDomain, verifyEntraDomain } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
+import theme from "../../../theme";
+import DnsVerifyV2 from "../DnsVerifyV2";
 import { cardId } from "../stateMachine";
 import { useDnsVerifyV2, type UseDnsVerifyV2 } from "../useDnsVerifyV2";
 
@@ -109,6 +112,7 @@ it("shows the zone's name servers, waits for propagation, then verifies and sets
       answer({ id: "acme.example", isVerified: true, isDefault: false });
       await verified;
     });
+
     expect(card().baseCardContext).toMatchObject({ lifecycle: "complete", summary: "Verified · acme.example" });
     expect(card().privateContext).toMatchObject({ nameServers: [], canVerify: false, canSetPrimary: true, primaryState: "optional" });
     expect(store.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "complete" });
@@ -121,6 +125,22 @@ it("shows the zone's name servers, waits for propagation, then verifies and sets
     expect(card().privateContext.primaryState).toBe("primary");
   } finally {
     await unmount();
+  }
+});
+
+it("links to the selected domain's GoDaddy DNS settings", async () => {
+  const store = createAppContext();
+  completePrerequisites(store);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  try {
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><DnsVerifyV2 appCtx={store} /></ThemeProvider></QueryClientProvider>));
+    await act(async () => container.querySelector<HTMLButtonElement>(`#card-title-${cardId} button`)?.click());
+    await vi.waitFor(() => expect(container.querySelector('a[aria-label="Open GoDaddy DNS settings (opens in new tab)"]')?.getAttribute("href"))
+      .toBe("https://dcc.godaddy.com/control/portfolio/acme.example/settings?tab=dns"));
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 

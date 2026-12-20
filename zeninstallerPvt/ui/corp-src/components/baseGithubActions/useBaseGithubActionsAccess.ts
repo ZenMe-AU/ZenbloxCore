@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { StageDefinition, AzureAccount } from "./types";
+import type { ArmRole, GaCardDefinition, AzureAccount } from "./types";
 import { useCardResourceAccess, type CardResourceAccess } from "../../hooks/util/useAzureCardAccess";
 import { useServicePrincipalId } from "../../hooks/util/useAzurePermissions";
 import { planAppAccess } from "./gaConfig";
@@ -16,26 +16,30 @@ export interface BaseGithubActionsAccessContext {
   providers?: UnregisteredProviders;
 }
 
+// An empty objectId would check the signed-in user.
+const checkable = (roles: readonly ArmRole[]) => roles.filter(({ scope, objectId }) =>
+  objectId !== "" && (typeof scope === "string" || (!!scope.resourceGroup && !scope.resource?.endsWith("/"))));
+
 export function useBaseGithubActionsAccess({
-  stageDef,
+  cardDef,
   variableValues,
   azureAccount,
 }: {
-  stageDef: StageDefinition;
+  cardDef: GaCardDefinition;
   variableValues: Record<string, string>;
   azureAccount: AzureAccount | null;
 }): BaseGithubActionsAccessContext {
   const subscriptionId = variableValues.AZURE_SUBSCRIPTION_ID ?? "";
   const tenantId = variableValues.AZURE_TENANT_ID || undefined;
 
-  // Check management access for the stage's resources
+  // Check management access for the card's resources
   const managementAccess = useCardResourceAccess(
     {
       azureAccount,
       subscriptionId,
       tenantId,
     },
-    stageDef.deployAccess(variableValues),
+    cardDef.deployAccess(variableValues),
   );
 
   // Check plan app service principal permissions
@@ -51,16 +55,18 @@ export function useBaseGithubActionsAccess({
     storageAccount: variableValues.TF_STATE_STORAGE_ACCOUNT ?? "",
   };
 
-  // Check plan app access to terraform state
-  // No subscription keeps the check idle, so a missing object id never falls back to checking the signed-in user.
+  // Check plan app access to terraform state, and the consent the plan checks need
+  const planRequest = planAppAccess(planApp.id ?? "", tfState);
   const planAccess = useCardResourceAccess(
     {
       azureAccount,
-      subscriptionId: planApp.id && tfState.resourceGroup && tfState.storageAccount ? subscriptionId : "",
+      subscriptionId,
       tenantId,
     },
-    planAppAccess(planApp.id ?? "", tfState),
+    { ...planRequest, appConsent: cardDef.planAccess.appConsent, armRoles: checkable(planRequest.armRoles) },
   );
+  // Without consent, app lookups only fail.
+  const consentUnsettled = planAccess.status === "checking" || !!planAccess.missingConsent.length;
 
   // Check unregistered providers
   const providers = useUnregisteredProviders(
@@ -69,8 +75,8 @@ export function useBaseGithubActionsAccess({
       subscriptionId,
       tenantId,
     },
-    stageDef.planAccess.resourceProviders,
+    cardDef.planAccess.resourceProviders,
   );
 
-  return { managementAccess, planAccess, planAppError: planApp.error, providers };
+  return { managementAccess, planAccess, planAppError: consentUnsettled ? undefined : planApp.error, providers };
 }

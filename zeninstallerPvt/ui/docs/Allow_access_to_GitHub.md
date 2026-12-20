@@ -1,8 +1,8 @@
 # Allow Zeninstaller access to GitHub
 
-ZenInstaller uses a GitHub OAuth App (an app that lets users authorize sign-in with GitHub) so you can sign in with your GitHub account. This is separate from the AWS/Azure OIDC setup — this app is what lets people log **into ZenInstaller itself**.
+ZenInstaller uses a GitHub OAuth App (an app that lets users authorize sign-in with GitHub) so you can sign in with your GitHub account. This is separate from the AWS/Azure OIDC setup; this app is what lets people log **into ZenInstaller itself**.
 
-Sign-in runs in the browser as an OAuth **authorization code flow with PKCE** (Proof Key for Code Exchange, which helps prevent an intercepted sign-in code from being reused). The frontend sends you to GitHub, GitHub returns a code to the frontend's own origin (the site's scheme, host, and port), and the backend's `getGhToken` endpoint swaps that code for an access token — the Client Secret never leaves the server.
+Sign-in runs in the browser as an OAuth **authorization code flow with PKCE** (Proof Key for Code Exchange, which helps prevent an intercepted sign-in code from being reused). The frontend sends you to GitHub, GitHub returns a code to the frontend's own origin (the site's scheme, host, and port), and the backend's `getGhToken` endpoint swaps that code for an access token; the Client Secret never leaves the server.
 
 ## Using the GitHub login card
 
@@ -17,13 +17,13 @@ If the token format is rejected, check that it starts with `ghp_` or `github_pat
 
 > For local development, `GITHUB_TOKEN` in `zeninstallerPvt/func/local.settings.json` can be used by the Functions backend as a development fallback for GitHub API requests. It does not skip the GitHub OAuth sign-in in the card's **Backend** mode. To sign into the local UI without configuring an OAuth app, use **Direct (PAT)**. Do not commit `local.settings.json` or `.env` files.
 
-## Step 1 — Add ZenInstaller app to your organisation
+## Step 1: Add ZenInstaller app to your organisation
 
 https://github.com/marketplace?query=zeninstaller
 
 ---
 
-## Step 2 — Create the OAuth App
+## Step 2: Create the OAuth App
 
 We do not need your GitHub Client Secret in ZenInstaller, but we do need a **Client ID** to allow your private ZenInstaller to communicate with your private GitHub repository. Here's how to create an OAuth app registration:
 
@@ -37,7 +37,7 @@ We do not need your GitHub Client Secret in ZenInstaller, but we do need a **Cli
 
 3. **Fill in the application details:**
    - **Application name:** A descriptive name for your app, e.g. `ZenInstaller` or `ZenInstaller Private`.
-   - **Homepage URL:** Use the full origin shown in your browser's address bar when accessing this ZenInstaller UI — for example, `https://zeninstaller.your-company.example` or `http://localhost:5173`.
+   - **Homepage URL:** Use the full origin shown in your browser's address bar when accessing this ZenInstaller UI; for example, `https://zeninstaller.your-company.example` or `http://localhost:5173`.
    - **Application description (optional):** Add a note like "OAuth app for private ZenInstaller deployment" to help you identify it later.
    - **Authorization callback URL:** Enter the same origin you used for **Homepage URL** exactly (including the scheme and port, if one is shown).
 
@@ -51,16 +51,16 @@ We do not need your GitHub Client Secret in ZenInstaller, but we do need a **Cli
 
 ---
 
-## Step 3 — Copy your Client ID
+## Step 3: Copy your Client ID
 
 1. **On your OAuth app's settings page**, look at the top section. You'll see your **Client ID** displayed (a long string of characters like `0v231kd55skxQZcs1HE`).
 2. **Copy the Client ID** and paste it into ZenInstaller's **OAuth App Client ID** field under **Build settings**.
 
-   > The Client ID is public and safe to share — it's intended to be in your frontend code and seen by browsers. Never confuse it with the Client Secret (which you do not need for ZenInstaller).
+   > The Client ID is public and safe to share; it's intended to be in your frontend code and seen by browsers. Never confuse it with the Client Secret (which you do not need for ZenInstaller).
 
 ---
 
-## Step 4 — Where to put the Client ID
+## Step 4: Where to put the Client ID
 
 The Client ID is public and belongs in the frontend build configuration.
 
@@ -74,6 +74,6 @@ Whenever the address you use to access this UI changes, update both OAuth app UR
 
 ---
 
-## Step 5 — Update the callback URL if the frontend URL ever changes
+## Step 5: Update the callback URL if the frontend URL ever changes
 
 Go back to the OAuth App's settings on GitHub and update **Homepage URL** and **Authorization callback URL** whenever the URL you use to access this UI changes. Otherwise sign-in fails with a redirect URI mismatch.

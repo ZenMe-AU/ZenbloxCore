@@ -118,6 +118,7 @@ function PrerequisitesPanel({ baseCardContext, privateContext }: UseAzureAppRegi
 function ResultsPanel({ baseCardContext, privateContext }: UseAzureAppRegistrationV2) {
   const { variables, runClientId, autoSaveCounter, rbacStatus, rbacMissingRoles, rbacError, planClientIdMismatch, managementAccess } = privateContext;
   const githubRepository = variables.target;
+  // BaseGithubActions/gaConfig.ts and its plan access checks consume these variable names.
   const populate = runClientId ? { AZURE_CLIENT_ID: runClientId, AZURE_PLAN_CLIENT_ID: runClientId } : undefined;
   const differsFromGithub = !!runClientId && AZURE_APP_KEYS.some((key) => variables.values[key] !== runClientId);
   const hasSavedValues = AZURE_APP_KEYS.some((key) => !!variables.values[key]);

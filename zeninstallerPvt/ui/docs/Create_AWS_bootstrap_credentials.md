@@ -6,13 +6,13 @@ Do not create or use access keys for the AWS root user (the account's highest-pr
 
 ---
 
-## Step 1 — Sign in to the AWS Console
+## Step 1: Sign in to the AWS Console
 
 Go to [https://console.aws.amazon.com/](https://console.aws.amazon.com/) and sign in as a user with permission to manage IAM.
 
 ---
 
-## Step 2 — Open the IAM User's Security Credentials
+## Step 2: Open the IAM User's Security Credentials
 
 1. Search for **IAM** in the top search bar and open it.
 2. In the left navigation, click **Users** and select the IAM user you will use for setup.
@@ -20,7 +20,7 @@ Go to [https://console.aws.amazon.com/](https://console.aws.amazon.com/) and sig
 
 ---
 
-## Step 3 — Create Access Keys
+## Step 3: Create Access Keys
 
 1. In the **Access keys** section, click **Create access key**.
 2. Select **Command Line Interface (CLI)** (the label for programmatic access) as the use case, tick the confirmation checkbox, and click **Next**.
@@ -36,7 +36,7 @@ Go to [https://console.aws.amazon.com/](https://console.aws.amazon.com/) and sig
 
 ---
 
-## Step 4 — Paste into ZenInstaller
+## Step 4: Paste into ZenInstaller
 
 Return to ZenInstaller and open the **AWS login** step. Paste the values into the **Access Key ID** and **Secret Access Key** fields, then complete the AWS setup card to create the OIDC role.
 
@@ -44,7 +44,7 @@ ZenInstaller will create the role and save its ARN (Amazon Resource Name, the ro
 
 ---
 
-## Step 5 — Delete the Access Keys (Recommended)
+## Step 5: Delete the Access Keys (Recommended)
 
 Once setup is complete, go back to the IAM user's **Security credentials** tab, find the access key you created, and deactivate and delete it. Do not delete the OIDC role; GitHub Actions uses that role to deploy.
 

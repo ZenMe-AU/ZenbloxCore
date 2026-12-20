@@ -56,7 +56,7 @@ AWS signup screens and account offers can change. Review the current plan and pr
 
 11. Click the **"Continue"** button.
 
-12. Click the **"Send SMS"** button — make sure the country or region code is correct and that your mobile number is correct.
+12. Click the **"Send SMS"** button; make sure the country or region code is correct and that your mobile number is correct.
 
     ![Send SMS verification screen](images/aws-account/image7.png)
 

@@ -30,39 +30,44 @@ export function getTerminalStorageAccountName(corpName: string): string {
   return `${corpName}term`.toLowerCase();
 }
 
-// One private installer environment per tenant, so these are fixed rather than derived from the corp.
-export const PRIVATE_RESOURCE_GROUP = "zeninstaller-private-rg";
-export const PRIVATE_LOG_ANALYTICS = "zeninstaller-private-law";
-export const PRIVATE_APP_INSIGHTS = "zeninstaller-private-ai";
-// The identity GitHub Actions mints Web PubSub tokens with, kept apart from the plan pipeline's.
-export const PRIVATE_PIPELINE_APP = "zeninstaller-private-pipeline";
-/*
- * Storage account names are globally unique across all of Azure, so a fixed one would be claimed by
- * whoever installs first. The subscription's own id is random, per-customer and stable, which keeps
- * the name both collision-free and the same on every re-run. 18 + 6 is Azure's limit of 24 exactly.
- */
-export function getWebStorageAccountName(subscriptionId: string): string {
-  return `zeninstallerpvtweb${subscriptionId.replace(/-/g, "").slice(0, 6)}`.toLowerCase();
+export function getPrivateResourceGroupName(corpName: string): string {
+  return `zp-${slug(corpName)}-rg`;
 }
 
-export function getFunctionAppName(subscriptionId: string): string {
-  return `zeninstaller-private-app-${subscriptionId.replace(/-/g, "").slice(0, 6)}`.toLowerCase();
+export function getPrivateLogAnalyticsName(corpName: string): string {
+  return `zp-${slug(corpName)}-law`;
+}
+
+export function getPrivateAppInsightsName(corpName: string): string {
+  return `zp-${slug(corpName)}-ai`;
+}
+
+// The identity GitHub Actions mints Web PubSub tokens with, kept apart from the plan pipeline's.
+export function getPrivatePipelineAppName(corpName: string): string {
+  return `zp-${slug(corpName)}-pipeline`;
+}
+export function getWebStorageAccountName(corpName: string): string {
+  return `zp${corpName.toLowerCase().replace(/[^a-z0-9]/g, "")}pvtweb`;
+}
+
+export function getFunctionAppName(corpName: string): string {
+  return `zp-${slug(corpName)}-app`;
 }
 
 export function functionAppFromApiUrl(apiUrl: string | undefined): string | undefined {
   return apiUrl?.match(/^https:\/\/([^.]+)\.azurewebsites\.net/i)?.[1];
 }
 
-export function getWebPubSubName(subscriptionId: string): string {
-  return `zeninstaller-private-wpubsub-${subscriptionId.replace(/-/g, "").slice(0, 6)}`.toLowerCase();
+export function getWebPubSubName(corpName: string): string {
+  return `zp-${slug(corpName)}-pub`;
 }
 
-// The backend's own account (session table, deployment package), on the same scheme as the site's.
-export function getApiStorageAccountName(subscriptionId: string): string {
-  return `zeninstallerpvtapi${subscriptionId.replace(/-/g, "").slice(0, 6)}`.toLowerCase();
+// The backend's own account (session table, deployment package).
+export function getApiStorageAccountName(corpName: string): string {
+  return `zp${corpName.toLowerCase().replace(/[^a-z0-9]/g, "")}api`; // Azure storage names allow only lowercase letters and digits, with a 24-character limit.
 }
 
-// The private installer's own sign-in app, so consent happens in the customer's tenant.
+// The private installer's own Oauth app, so consent happens in the user's tenant.
 export function getPrivateInstallerAppName(): string {
   return "Zeninstaller Private";
 }
