@@ -593,7 +593,7 @@ export async function ensureLogAnalyticsWorkspace(
   if (existing) return { id: existing.id ?? "", result: "exists" };
   const created = await gFetch(token, ARM, path, {
     method: "PUT",
-    body: JSON.stringify({ location, properties: { sku: { name: "PerGB2018" }, retentionInDays: 30 } }),
+    body: JSON.stringify({ location, properties: { sku: { name: "PerGB2018" }, retentionInDays: 730 } }),
   });
   await pollProvisioning(async () => {
     const t = await getToken(account, ARM_SCOPES, overrideTenantId);
