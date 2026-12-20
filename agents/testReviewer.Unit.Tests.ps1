@@ -28,31 +28,62 @@ $resolverEnd = $source.IndexOf('if (-not $componentRelativePath)', $resolverStar
 if ($resolverStart -lt 0 -or $resolverEnd -lt 0) { throw 'Could not locate component discovery.' }
 $resolveComponent = [scriptblock]::Create($source.Substring($resolverStart, $resolverEnd - $resolverStart))
 
-$parserStart = $source.IndexOf('$reviewText = ($reviewOutput | Out-String).Trim()')
+$parserStart = $source.IndexOf('$finalMessage = $null')
 $parserEnd = $source.IndexOf('if ($componentRelativePath) {', $parserStart)
 if ($parserStart -lt 0 -or $parserEnd -lt 0) { throw 'Could not locate review output parsing.' }
 $parseReview = [scriptblock]::Create($source.Substring($parserStart, $parserEnd - $parserStart) + "`n" + '$findings')
-$json = '{"mockFindings":["Example finding"],"integrationFindings":[],"generalFindings":[]}'
+function New-Event($type, $data) {
+    ConvertTo-Json -InputObject @{ type = $type; data = $data } -Depth 20 -Compress
+}
+$start0 = New-Event 'assistant.turn_start' @{ turnId = '0' }
+$end0 = New-Event 'assistant.turn_end' @{ turnId = '0' }
+$start1 = New-Event 'assistant.turn_start' @{ turnId = '1' }
+$end1 = New-Event 'assistant.turn_end' @{ turnId = '1' }
+$result = '{"type":"result","exitCode":0}'
+$draft = New-Event 'assistant.message' @{
+    turnId = '0'; content = '{"mockFindings":["Draft"],"integrationFindings":[],"generalFindings":[]}'; toolRequests = @()
+}
+$toolRequest = New-Event 'assistant.message' @{
+    turnId = '0'; content = 'Reading files'; toolRequests = @(@{ name = 'view' })
+}
+$toolStart = New-Event 'tool.execution_start' @{ turnId = '0' }
+$json = '{"mockFindings":["Final finding"],"integrationFindings":[],"generalFindings":[]}'
 $fence = [string]::new([char]96, 3)
-foreach ($reviewOutput in @(
-    $json
+foreach ($content in @(
+    $json,
     "Review commentary`n${fence}json`n$json`n${fence}"
 )) {
+    $final = New-Event 'assistant.message' @{ turnId = '1'; content = $content; toolRequests = @() }
+    $reviewOutput = @($start0, $draft, $toolRequest, $toolStart, $end0, $start1, $final, $end1, $result)
     $findings = & $parseReview
-    if ($findings.mockFindings.Count -ne 1 -or $findings.mockFindings[0] -ne 'Example finding') {
-        throw 'Review parsing must preserve findings.'
+    if ($findings.mockFindings.Count -ne 1 -or $findings.mockFindings[0] -ne 'Final finding') {
+        throw 'Review parsing must preserve the final message, not the draft.'
     }
 }
-foreach ($reviewOutput in @(
-    ''
-    "Review commentary`n$json"
-    "${fence}json`n{invalid}`n${fence}"
-    "${fence}json`n$json`n${fence}`n${fence}json`n$json`n${fence}"
-    '{"mockFindings":"bad","integrationFindings":[],"generalFindings":[]}'
+$validFinal = New-Event 'assistant.message' @{ turnId = '1'; content = $json; toolRequests = @() }
+foreach ($case in @(
+    @{ name = 'missing final message'; events = @($start0, $draft, $end0, $start1, $end1, $result) }
+    @{ name = 'unfinished final turn'; events = @($start0, $draft, $end0, $start1, $validFinal, $result) }
+    @{ name = 'missing result'; events = @($start1, $validFinal, $end1) }
+    @{ name = 'failed result'; events = @($start1, $validFinal, $end1, '{"type":"result","exitCode":1}') }
+    @{ name = 'malformed event'; events = @($start1, '{invalid}', $validFinal, $end1, $result) }
+    @{ name = 'tool after message'; events = @($start1, $validFinal, $toolStart, $end1, $result) }
+    @{ name = 'tool request as final'; events = @($start0, $toolRequest, $end0, $result) }
+    @{ name = 'empty final'; content = '' }
+    @{ name = 'invalid final'; content = 'not JSON' }
+    @{ name = 'invalid fenced final'; content = "${fence}json`n{invalid}`n${fence}" }
+    @{ name = 'ambiguous final'; content = "${fence}json`n$json`n${fence}`n${fence}json`n$json`n${fence}" }
+    @{ name = 'invalid findings'; content = '{"mockFindings":"bad","integrationFindings":[],"generalFindings":[]}' }
 )) {
+    $reviewOutput = if ($case.ContainsKey('events')) {
+        $case.events
+    } else {
+        $final = New-Event 'assistant.message' @{ turnId = '1'; content = $case.content; toolRequests = @() }
+        @($start0, $draft, $end0, $start1, $final, $end1, $result)
+    }
     $rejected = $false
     try { $null = & $parseReview } catch { $rejected = $true }
-    if (-not $rejected) { throw 'Invalid or ambiguous review output must be rejected.' }
+    if (-not $rejected) { throw "The $($case.name) must be rejected instead of saving a draft." }
 }
 
 $stub = @'
@@ -76,6 +107,7 @@ $tempDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "reviewer-tests-$([
 $null = New-Item -ItemType Directory -Path $tempDirectory
 $runnerPath = Join-Path $tempDirectory 'runner.ps1'
 $logPath = Join-Path $tempDirectory 'calls.log'
+$eventsPath = Join-Path $tempDirectory 'copilot-events.jsonl'
 $mappingRoot = Join-Path $tempDirectory 'mapping'
 try {
     [System.IO.File]::WriteAllText($runnerPath, "$stub`n$($source.Substring($workflowStart))")
@@ -185,6 +217,44 @@ try {
         throw "Tracked and untracked card changes must still be selected for review.`n$($output | Out-String)"
     }
 
+    [System.IO.File]::WriteAllText((Join-Path $fixtureAgents 'PTR.md'), 'Fixture guide')
+    $runner = @'
+param($Reviewer, $Spec, $Events, $Log)
+function copilot {
+    $null = @($input)
+    if ('--output-format' -notin $args -or 'json' -notin $args) {
+        throw 'Expected Copilot JSON event output.'
+    }
+    Get-Content -LiteralPath $Events
+    $global:LASTEXITCODE = 0
+}
+function pnpm {
+    Add-Content -LiteralPath $Log 'playwright'
+    $global:LASTEXITCODE = 0
+}
+& $Reviewer -TestFile $Spec
+'@
+    [System.IO.File]::WriteAllText($runnerPath, $runner, $utf8)
+    $manifestBefore = [System.IO.File]::ReadAllText($manifestPath)
+    $invalidFinal = New-Event 'assistant.message' @{ turnId = '1'; content = 'not JSON'; toolRequests = @() }
+    [System.IO.File]::WriteAllLines($eventsPath, [string[]]@($start0, $draft, $end0, $start1, $invalidFinal, $end1, $result), $utf8)
+    [System.IO.File]::WriteAllText($logPath, '', $utf8)
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $accessSpec $eventsPath $logPath 2>&1
+    if ($LASTEXITCODE -eq 0 -or [System.IO.File]::ReadAllText($manifestPath) -cne $manifestBefore -or
+        (Get-Item -LiteralPath $logPath).Length -ne 0) {
+        throw "An invalid final message must not save a draft or run verification.`n$($output | Out-String)"
+    }
+
+    [System.IO.File]::WriteAllLines($eventsPath, [string[]]@($start0, $draft, $end0, $start1, $validFinal, $end1, $result), $utf8)
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $accessSpec $eventsPath $logPath 2>&1
+    $saved = @(Get-Content -LiteralPath $manifestPath | ForEach-Object { ConvertFrom-Json -InputObject $_ -AsHashtable })
+    $savedReview = @($saved | Where-Object { $_.component.path -eq "$accessCard/AccessPassV2.tsx" })
+    if ($LASTEXITCODE -ne 0 -or $savedReview.Count -ne 1 -or
+        $savedReview[0].mockTest.findings[0] -cne 'Final finding' -or
+        @((Get-Content -LiteralPath $logPath)).Count -ne 1) {
+        throw "The valid final message must be saved and verified once.`n$($output | Out-String)"
+    }
+
     $invalid = "{invalid}`n"
     [System.IO.File]::WriteAllText($manifestPath, $invalid, $utf8)
     $rejected = $false
@@ -198,7 +268,7 @@ finally {
     if (Test-Path -LiteralPath $mappingRoot) {
         Remove-Item -LiteralPath $mappingRoot -Recurse -Force
     }
-    foreach ($path in @($runnerPath, $logPath)) {
+    foreach ($path in @($runnerPath, $logPath, $eventsPath)) {
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
     }
     Remove-Item -LiteralPath $tempDirectory -Force

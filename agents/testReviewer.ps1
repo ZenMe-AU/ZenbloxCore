@@ -378,7 +378,8 @@ reports. Do not edit files. Report application regressions, missing evidence,
 and snapshot mismatches rather than guessing. The calling script will run
 Playwright afterward; test editing and automated repairs are disabled.
 
-Return only one JSON object, without Markdown or other text. Its required
+Do not output progress reports or draft findings. In your final message,
+return only one JSON object, without Markdown or other text. Its required
 properties are mockFindings, integrationFindings, and generalFindings; each
 must be an array of strings, including an empty array when there are none.
 Put component and shared findings in generalFindings. Do not invent findings
@@ -389,9 +390,9 @@ $previousOutputEncoding = [Console]::OutputEncoding
 Push-Location -LiteralPath $repoRoot
 try {
     [Console]::OutputEncoding = $utf8
-    $reviewPrompt | & copilot --no-ask-user --silent `
+    $reviewOutput = @($reviewPrompt | & copilot --no-ask-user --silent --output-format json `
         '--available-tools=view,grep,glob' `
-        '--allow-tool=read' | Tee-Object -Variable reviewOutput
+        '--allow-tool=read')
     $reviewExitCode = $LASTEXITCODE
 }
 finally {
@@ -403,10 +404,71 @@ if ($reviewExitCode -ne 0) {
     exit $reviewExitCode
 }
 
-$reviewText = ($reviewOutput | Out-String).Trim()
-if ([string]::IsNullOrWhiteSpace($reviewText)) {
-    throw 'PTR returned no review output.'
+$finalMessage = $null
+$turnId = $null
+$turnComplete = $false
+$resultSeen = $false
+foreach ($line in $reviewOutput) {
+    if ([string]::IsNullOrWhiteSpace($line)) { continue }
+    if ($resultSeen) { throw 'PTR returned events after its final result.' }
+    try {
+        $event = ConvertFrom-Json -InputObject $line -AsHashtable -ErrorAction Stop
+    }
+    catch {
+        throw "PTR returned an invalid Copilot event. $($_.Exception.Message)"
+    }
+    if ($event -isnot [System.Collections.IDictionary] -or $event.type -isnot [string]) {
+        throw 'PTR returned an invalid Copilot event.'
+    }
+    switch ($event.type) {
+        'assistant.turn_start' {
+            if ($null -ne $turnId -and -not $turnComplete) {
+                throw 'PTR started another turn before completing the previous turn.'
+            }
+            if ($event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -isnot [string]) {
+                throw 'PTR returned a turn without an identifier.'
+            }
+            $turnId = $event.data.turnId
+            $turnComplete = $false
+            $finalMessage = $null
+        }
+        'assistant.message' {
+            if ($null -eq $turnId -or $turnComplete -or
+                $event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -cne $turnId) {
+                throw 'PTR returned an assistant message outside the active turn.'
+            }
+            $finalMessage = $event.data
+        }
+        'tool.execution_start' {
+            $finalMessage = $null
+        }
+        'assistant.turn_end' {
+            if ($null -eq $turnId -or $turnComplete -or
+                $event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -cne $turnId) {
+                throw 'PTR returned an unexpected turn completion.'
+            }
+            $turnComplete = $true
+        }
+        'result' {
+            if (-not $event.Contains('exitCode') -or $event.exitCode -isnot [long] -or $event.exitCode -ne 0) {
+                throw 'PTR did not report a successful Copilot result.'
+            }
+            $resultSeen = $true
+        }
+    }
 }
+if (-not $resultSeen -or -not $turnComplete -or
+    $finalMessage -isnot [System.Collections.IDictionary] -or
+    $finalMessage.content -isnot [string] -or
+    $finalMessage.toolRequests -isnot [array] -or $finalMessage.toolRequests.Count -ne 0) {
+    throw 'PTR did not return a completed final assistant message.'
+}
+
+$reviewText = $finalMessage.content.Trim()
+if ([string]::IsNullOrWhiteSpace($reviewText)) {
+    throw 'PTR returned an empty final assistant message.'
+}
+Write-Host $reviewText
 
 try {
     # Parse the full response when PTR returns raw JSON.
