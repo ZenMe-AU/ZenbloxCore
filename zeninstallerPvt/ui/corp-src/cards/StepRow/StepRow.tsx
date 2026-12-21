@@ -32,7 +32,11 @@ export default function StepRow({ step }: { step: SetupStep }) {
     ) : step.status === "error" ? (
       <ErrorOutlineIcon aria-hidden="true" sx={{ typography: "body2", color: (theme) => theme.vars.palette.error.light }} />
     ) : step.status === "running" ? (
-      <CircularProgress size={12} aria-label={`Running: ${step.label}`} sx={{ color: (theme) => theme.vars.palette.primary.main }} />
+      <CircularProgress
+        size={12}
+        aria-label={`Running: ${step.label}`}
+        sx={{ color: (theme) => theme.vars.palette.primary.main }}
+      />
     ) : (
       <RadioButtonUncheckedIcon aria-hidden="true" sx={{ typography: "body2", color: (theme) => theme.vars.palette.card.icon.unavailable }} />
     );

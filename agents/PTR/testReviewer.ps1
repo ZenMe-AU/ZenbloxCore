@@ -154,6 +154,38 @@ function Get-PTRFinalMessage([string[]]$ReviewOutput) {
     return @{ content = $finalMessage.content; sessionId = $sessionId }
 }
 
+function ConvertFrom-PTRJson([string]$Content) {
+    $text = $Content.Trim()
+    if ([string]::IsNullOrWhiteSpace($text)) {
+        throw [System.FormatException]::new('PTR returned an empty final assistant message.')
+    }
+    Write-Host $text
+    try {
+        $value = ConvertFrom-Json -InputObject $text -AsHashtable -NoEnumerate -ErrorAction Stop
+    }
+    catch {
+        $jsonFencePattern = '(?im)\A```json[ \t]*\r?\n(?<json>[\s\S]*?)^[ \t]*```[ \t]*\z'
+        $jsonBlocks = [regex]::Matches($text, $jsonFencePattern)
+        if ($jsonBlocks.Count -ne 1) {
+            throw [System.FormatException]::new('PTR final message must contain only one JSON object or fenced JSON block.')
+        }
+        $jsonText = $jsonBlocks[0].Groups['json'].Value.Trim()
+        if ([string]::IsNullOrWhiteSpace($jsonText)) {
+            throw [System.FormatException]::new('PTR returned an empty fenced JSON block.')
+        }
+        try {
+            $value = ConvertFrom-Json -InputObject $jsonText -AsHashtable -NoEnumerate -ErrorAction Stop
+        }
+        catch {
+            throw [System.FormatException]::new("PTR returned invalid JSON inside its fenced block. $($_.Exception.Message)")
+        }
+    }
+    if ($value -isnot [System.Collections.IDictionary]) {
+        throw [System.FormatException]::new('PTR must return one JSON object.')
+    }
+    return $value
+}
+
 function Get-AffectedCards([string[]]$ChangedFiles, [string[]]$ChangedCards, [System.IO.FileInfo[]]$MockSpecs) {
     $filesJson = ConvertTo-Json -InputObject $ChangedFiles -Compress
     $cardsJson = ConvertTo-Json -InputObject $ChangedCards -Compress
@@ -179,34 +211,66 @@ Return only one JSON object with these arrays of strings:
 examinedFiles (every changed file above), sharedDirectories (changed card
 directories that are shared components, not cards), affectedCards (repository-
 relative zeninstallerPvt/ui/corp-src/cards/<card> directories), uncertainties.
+Return the object itself, without Markdown, commentary, or draft selections.
 Do not edit files or run commands.
 "@
-    $previousOutputEncoding = [Console]::OutputEncoding
-    Push-Location -LiteralPath $repoRoot
-    try {
-        [Console]::OutputEncoding = $utf8
-        $output = @($prompt | & copilot --no-ask-user --silent --output-format json `
-            '--available-tools=view,grep,glob' '--allow-tool=read')
-        $exitCode = $LASTEXITCODE
-    }
-    finally {
-        [Console]::OutputEncoding = $previousOutputEncoding
-        Pop-Location
-    }
-    if ($exitCode -ne 0) { throw "PTR affected-card discovery failed with exit code $exitCode." }
-    $response = Get-PTRFinalMessage $output
-    try {
-        $selection = ConvertFrom-Json -InputObject $response.content -AsHashtable -ErrorAction Stop
-    }
-    catch {
-        throw "PTR affected-card discovery returned invalid JSON: $($_.Exception.Message)"
-    }
-    if ($selection -isnot [System.Collections.IDictionary]) {
-        throw 'PTR affected-card discovery must return a JSON object.'
-    }
-    foreach ($key in @('examinedFiles', 'sharedDirectories', 'affectedCards', 'uncertainties')) {
-        if ($selection[$key] -isnot [array] -or @($selection[$key] | Where-Object { $_ -isnot [string] -or [string]::IsNullOrWhiteSpace($_) }).Count) {
-            throw "PTR affected-card discovery must return '$key' as an array of non-empty strings."
+    $correctionPrompt = @"
+Your preceding final discovery response did not match the required JSON format.
+Return only one JSON object, without Markdown, commentary, or draft selections.
+Required properties: examinedFiles, sharedDirectories, affectedCards,
+uncertainties. Each must be an array of strings, empty when appropriate.
+Preserve your discovered consumers and all uncertainty; do not invent results
+or claim to have examined files you did not examine. If discovery was incomplete,
+explain that in uncertainties. Do not return review findings.
+Original changed files: $filesJson
+Original changed card directories: $cardsJson
+"@
+    for ($discoveryAttempt = 0; $discoveryAttempt -lt 2; $discoveryAttempt++) {
+        $previousOutputEncoding = [Console]::OutputEncoding
+        Push-Location -LiteralPath $repoRoot
+        try {
+            [Console]::OutputEncoding = $utf8
+            if ($discoveryAttempt -eq 0) {
+                $output = @($prompt | & copilot --no-ask-user --silent --output-format json `
+                    '--available-tools=view,grep,glob' '--allow-tool=read')
+            }
+            else {
+                $output = @($correctionPrompt | & copilot --resume $sessionId --no-ask-user --silent `
+                    --output-format json '--available-tools=')
+            }
+            $exitCode = $LASTEXITCODE
+        }
+        finally {
+            try { [Console]::OutputEncoding = $previousOutputEncoding }
+            finally { Pop-Location }
+        }
+        if ($exitCode -ne 0) { throw "PTR affected-card discovery failed with exit code $exitCode." }
+        $response = Get-PTRFinalMessage $output
+        if ($discoveryAttempt -eq 1) {
+            $returnedSessionId = [guid]::Empty
+            if ($response.sessionId -isnot [string] -or
+                -not [guid]::TryParse($response.sessionId, [ref]$returnedSessionId) -or
+                $returnedSessionId -ne $parsedSessionId) {
+                throw 'PTR discovery correction did not return the original discovery session.'
+            }
+        }
+        try {
+            $selection = ConvertFrom-PTRJson $response.content
+            foreach ($key in @('examinedFiles', 'sharedDirectories', 'affectedCards', 'uncertainties')) {
+                if ($selection[$key] -isnot [array] -or @($selection[$key] | Where-Object { $_ -isnot [string] -or [string]::IsNullOrWhiteSpace($_) }).Count) {
+                    throw [System.FormatException]::new("PTR affected-card discovery must return '$key' as an array of non-empty strings.")
+                }
+            }
+            break
+        }
+        catch [System.FormatException] {
+            if ($discoveryAttempt -eq 1) { throw }
+            $sessionId = $response.sessionId
+            $parsedSessionId = [guid]::Empty
+            if ($sessionId -isnot [string] -or -not [guid]::TryParse($sessionId, [ref]$parsedSessionId)) {
+                throw 'PTR returned invalid discovery JSON and no usable session ID for correction.'
+            }
+            Write-Warning "PTR returned invalid discovery JSON; requesting one correction. $($_.Exception.Message)"
         }
     }
     if ($selection.uncertainties.Count) {
@@ -585,37 +649,7 @@ or claim that a missing spec was reviewed.
 "@
 
 function ConvertFrom-PTRReview([string]$Content) {
-    $reviewText = $Content.Trim()
-    if ([string]::IsNullOrWhiteSpace($reviewText)) {
-        throw [System.FormatException]::new('PTR returned an empty final assistant message.')
-    }
-    Write-Host $reviewText
-
-    # Parse the full response when PTR returns raw JSON.
-    try {
-        $findings = ConvertFrom-Json -InputObject $reviewText -AsHashtable -ErrorAction Stop
-    }
-    catch {
-        $jsonFencePattern = '(?im)\A```json[ \t]*\r?\n(?<json>[\s\S]*?)^[ \t]*```[ \t]*\z'
-        $jsonBlocks = [regex]::Matches($reviewText, $jsonFencePattern)
-        if ($jsonBlocks.Count -ne 1) {
-            throw [System.FormatException]::new('PTR final message must contain only one JSON object or fenced JSON block.')
-        }
-        $jsonText = $jsonBlocks[0].Groups['json'].Value.Trim()
-        if ([string]::IsNullOrWhiteSpace($jsonText)) {
-            throw [System.FormatException]::new('PTR returned an empty fenced JSON block.')
-        }
-        try {
-            $findings = ConvertFrom-Json -InputObject $jsonText -AsHashtable -ErrorAction Stop
-        }
-        catch {
-            throw [System.FormatException]::new("PTR returned invalid JSON inside its fenced block. $($_.Exception.Message)")
-        }
-    }
-
-    if ($findings -isnot [System.Collections.IDictionary]) {
-        throw [System.FormatException]::new('PTR must return a JSON object containing the findings arrays.')
-    }
+    $findings = ConvertFrom-PTRJson $Content
     foreach ($key in @('mockFindings', 'integrationFindings', 'generalFindings')) {
         if (-not $findings.Contains($key) -or $findings[$key] -isnot [array]) {
             throw [System.FormatException]::new("PTR must return '$key' as an array of strings.")

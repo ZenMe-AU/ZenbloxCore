@@ -12,7 +12,11 @@ type Props = {
   children: ReactNode;
 };
 
-export default function ExternalLink({ href, label, children }: Props) {
+export default function ExternalLink({
+  href,
+  label,
+  children
+}: Props) {
   return (
     <Link
       href={href}

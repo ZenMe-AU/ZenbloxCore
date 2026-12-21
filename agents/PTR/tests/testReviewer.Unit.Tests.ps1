@@ -16,7 +16,7 @@ $activePtd = $ast.Find({
         $node.VariablePath.UserPath -match '^(ptdGuide|developerResult|writePermissions|repairTask|attempt)$')
 }, $true)
 if ($activePtd) { throw 'PTD setup, calls, and repair retries must remain commented out.' }
-foreach ($name in @('Update-ReviewManifest', 'Get-PTRFinalMessage', 'Get-AffectedCards', 'ConvertFrom-PTRReview', 'Read-WorkerReview', 'Get-BlobHash')) {
+foreach ($name in @('Update-ReviewManifest', 'Get-PTRFinalMessage', 'ConvertFrom-PTRJson', 'Get-AffectedCards', 'ConvertFrom-PTRReview', 'Read-WorkerReview', 'Get-BlobHash')) {
     $definition = $ast.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -77,6 +77,7 @@ foreach ($case in @(
     @{ name = 'truncated second report'; content = "${fence}json`n$json`n${fence}`n${fence}json`n{`"mockFindings`":[`n${fence}" }
     @{ name = 'draft followed by truncated raw report'; content = "${fence}json`n$json`n${fence}`n{`"mockFindings`":[" }
     @{ name = 'invalid findings'; content = '{"mockFindings":"bad","integrationFindings":[],"generalFindings":[]}' }
+    @{ name = 'array instead of object'; content = "[$json]" }
 )) {
     $reviewOutput = if ($case.ContainsKey('events')) {
         $case.events
@@ -228,15 +229,30 @@ exit $LASTEXITCODE
     $changedFiles = @($sharedFile, $sharedComponent, "$accessCard/AccessPassV2.tsx")
     $changedCards = @($sharedCard, $accessCard)
     $mockSpecs = @(Get-ChildItem -LiteralPath $mockDirectory -File)
+    $script:discoveryCalls = [System.Collections.Generic.List[string]]::new()
     function copilot {
-        $null = @($input)
-        $script:discoveryEvents
+        $promptText = @($input) -join "`n"
+        if ('--resume' -in $args) {
+            $script:discoveryCalls.Add('correction')
+            if ('11111111-1111-4111-8111-111111111111' -notin $args -or
+                '--available-tools=' -notin $args -or
+                $promptText -notmatch 'Preserve your discovered consumers and all uncertainty') {
+                throw 'Discovery correction must preserve uncertainty and resume the original session without tools.'
+            }
+            $script:discoveryCorrectionEvents
+        }
+        else {
+            $script:discoveryCalls.Add('discovery')
+            $script:discoveryEvents
+        }
         $global:LASTEXITCODE = 0
     }
     function Set-DiscoveryResponse($value) {
         $content = if ($value -is [string]) { $value } else { ConvertTo-Json -InputObject $value -Depth 10 -Compress }
         $message = New-Event 'assistant.message' @{ turnId = '1'; content = $content; toolRequests = @() }
         $script:discoveryEvents = @($start1, $message, $end1, $result)
+        $script:discoveryCorrectionEvents = $script:discoveryEvents
+        $script:discoveryCalls.Clear()
     }
     $selection = @{
         examinedFiles = $changedFiles
@@ -248,6 +264,53 @@ exit $LASTEXITCODE
     $affected = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
     if ($affected.Count -ne 2 -or $accessCard -notin $affected -or $galleryCard -notin $affected) {
         throw "Discovery must deduplicate direct and indirect cards and exclude shared components: $($affected -join ', ')."
+    }
+    $goodSelection = ConvertTo-Json -InputObject $selection -Depth 10 -Compress
+    $goodDiscoveryEvents = $script:discoveryEvents
+    Set-DiscoveryResponse "${fence}json`n$goodSelection`n${fence}"
+    $affected = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
+    if ($affected.Count -ne 2 -or ($script:discoveryCalls -join ',') -cne 'discovery') {
+        throw 'A single wholly fenced discovery object must be accepted without correction.'
+    }
+    foreach ($invalidContent in @(
+        'Based on my analysis, these cards are affected.'
+        "Based on my analysis:`n$goodSelection"
+        '{"affectedCards":[]}'
+        "[$goodSelection]"
+    )) {
+        Set-DiscoveryResponse $invalidContent
+        $script:discoveryCorrectionEvents = $goodDiscoveryEvents
+        $affected = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
+        if ($affected.Count -ne 2 -or ($script:discoveryCalls -join ',') -cne 'discovery,correction') {
+            throw 'Invalid discovery text or schema must request one correction and use the validated selection.'
+        }
+    }
+    foreach ($case in @('invalid correction', 'wrong session', 'no session', 'missing final', 'uncertain correction')) {
+        Set-DiscoveryResponse 'Based on my analysis, these cards are affected.'
+        switch ($case) {
+            'wrong session' {
+                $script:discoveryCorrectionEvents = @($goodDiscoveryEvents[0..2]) +
+                    '{"type":"result","exitCode":0,"sessionId":"22222222-2222-4222-8222-222222222222"}'
+            }
+            'no session' {
+                $script:discoveryEvents = @($script:discoveryEvents[0..2]) + '{"type":"result","exitCode":0}'
+            }
+            'missing final' { $script:discoveryEvents = @($start1, $end1, $result) }
+            'uncertain correction' {
+                $uncertain = ConvertFrom-Json -InputObject $goodSelection -AsHashtable
+                $uncertain.uncertainties = @('Could not resolve every consumer')
+                $message = New-Event 'assistant.message' @{
+                    turnId = '1'; content = (ConvertTo-Json -InputObject $uncertain -Depth 10 -Compress); toolRequests = @()
+                }
+                $script:discoveryCorrectionEvents = @($start1, $message, $end1, $result)
+            }
+        }
+        $rejected = $false
+        try { $null = Get-AffectedCards $changedFiles $changedCards $mockSpecs } catch { $rejected = $true }
+        $expectedCalls = if ($case -in @('no session', 'missing final')) { 'discovery' } else { 'discovery,correction' }
+        if (-not $rejected -or ($script:discoveryCalls -join ',') -cne $expectedCalls) {
+            throw "Discovery must fail safely for $case with no additional retries."
+        }
     }
     $selection.affectedCards = @()
     Set-DiscoveryResponse $selection
@@ -275,6 +338,9 @@ exit $LASTEXITCODE
         $rejected = $false
         try { $null = Get-AffectedCards $changedFiles $changedCards $mockSpecs } catch { $rejected = $true }
         if (-not $rejected) { throw "Discovery must reject $case." }
+        if ($case -ne 'invalid JSON' -and ($script:discoveryCalls -join ',') -cne 'discovery') {
+            throw 'Uncertain or invalid card selections must fail without a formatting correction.'
+        }
     }
     Remove-Item function:\copilot
 
