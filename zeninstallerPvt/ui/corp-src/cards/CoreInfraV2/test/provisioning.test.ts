@@ -253,6 +253,6 @@ describe("runPlan", () => {
   it("classifies consent and plain failures", () => {
     expect(classifyError(new TypeError("Failed to fetch"), {}).kind).toBe("transient");
     expect(classifyError(new Error("409 /x: AlreadyExists"), {}).kind).toBe("failed"); // No resource row to rename.
-    expect(classifyError("bad", {})).toEqual({ kind: "failed", code: "error", message: "Failed" });
+    expect(classifyError("bad", {})).toEqual({ kind: "failed", code: "error" });
   });
 });

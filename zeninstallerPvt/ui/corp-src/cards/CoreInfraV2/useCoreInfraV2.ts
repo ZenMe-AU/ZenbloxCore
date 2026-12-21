@@ -29,7 +29,7 @@ import type { ResourceGroupData } from "./ResourceProvisioning";
 import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
 import { ARM_SCOPES, AZURE_CLIENT_ID } from "./azureConfig";
 import { githubVariablesQueryRoot, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
-import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
+import { useCardResourceAccessV2, type CardResourceAccessV2 } from "./useAzureCardAccessV2";
 import { useProvisioning, type UseProvisioning } from "./useProvisioning";
 import { getCoreResourceGroupName, getPrivateInstallerAppName, getPrivateResourceGroupName } from "../../logic/naming";
 import { isSettled } from "./provisioning";
@@ -118,7 +118,7 @@ type PrivateContext = {
   otherRegions: string[]; // Existing groups' regions that differ from location.
   locations: AzureLocation[];
   locationsLoading: boolean;
-  locationsError: string | null;
+  locationsError: boolean;
   provisioning: UseProvisioning; // All four parts as one task graph.
   groups: ResourceGroupData[]; // Every resource the card makes, by where it lives, and whether Azure holds it.
   missing: string[]; // Settings the run needs before it can start.
@@ -132,7 +132,7 @@ type PrivateContext = {
   reset: () => void;
   refresh: () => Promise<void>; // Refresh saved prerequisites and all successful updates' read-only verification.
   refreshing: boolean; // The heading refresh or its access/verification checks are still running.
-  refreshError: string | null; // Safe recovery message for a failed refresh.
+  refreshError: { kind: "refresh_failed" } | null; // The owning UI provides recovery guidance.
   // The GitHub environment the results are saved to; where it lives is Repository & environment 2's githubRepository.
   variables: UseGithubVariablesV2;
 };
@@ -422,7 +422,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   const queryClient = useQueryClient();
   const [forceUnlocked, setForceUnlocked] = useState(false);
   const [refreshActive, setRefreshActive] = useState(false);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [refreshError, setRefreshError] = useState<PrivateContext["refreshError"]>(null);
   const refreshActiveRef = useRef(false);
   const { appContext, prerequisites, actualUnmet, blockedSummary } = useCardAppContext(appStore, initialCardContext, forceUnlocked);
   const azureAccount = prerequisites?.[azureLoginCardId]?.azureAccount ?? null;
@@ -495,17 +495,15 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   const target = { azureAccount, subscriptionId, tenantId, location };
   const infra = useTerraformStatePart({ ...target, corpName, spClientId, variableValues });
   const createDomain = useDomainPart({ ...target, corpName, dnsName });
-  const appOrigin = window.location.origin; // The site and the relay must allow this app's origin.
-  const frontend = useFrontendPart({ ...target, corpName, resourceGroupName: privateResourceGroup, variableValues, allowedOrigins: [appOrigin] });
+  const frontend = useFrontendPart({ ...target, corpName, resourceGroupName: privateResourceGroup, variableValues });
   const backend = useBackendPart({
     ...target,
     corpName,
     resourceGroupName: privateResourceGroup,
     variableValues,
-    // TODO: Decide whether the custom domain should be the entry point.
+    // TODO: Decide whether the custom domain should be allowed, or remove these hardcoded fallback origins.
     allowedOrigins: [...new Set([
-      appOrigin,
-      ...(dnsName ? [`https://www.${dnsName}`, `https://${dnsName}`] : []),
+      ...(dnsName ? [`https://zeninstaller.${dnsName}`, `https://${dnsName}`] : []),
       ...(frontend.siteBaseUrl ? [new URL(frontend.siteBaseUrl).origin] : []),
     ])],
     githubAccount: githubRepository?.account ?? null,
@@ -669,8 +667,8 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     setRefreshError(null);
     try {
       await variables.onRefresh();
-      creationAccess.retry();
-      grantedAccess.retry();
+      creationAccess.retry(correlationId);
+      grantedAccess.retry(correlationId);
       const results = await Promise.allSettled([
         queryClient.invalidateQueries({ queryKey: [queryRoot] }, { throwOnError: true }),
         provisioning.recheck(correlationId, true),
@@ -684,7 +682,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
       if (variableError) throw variableError;
     } catch (error) {
       console.error(`[${cardId}] Refresh failed`, { correlationId, errorType: error instanceof Error ? error.name : typeof error });
-      setRefreshError("Couldn't refresh the prerequisites or setup checks. Retry Refresh.");
+      setRefreshError({ kind: "refresh_failed" });
     } finally {
       refreshActiveRef.current = false;
       setRefreshActive(false);
@@ -739,7 +737,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
       setEditingName: (rowKey) => dispatch({ type: "name-editing-changed", rowKey }),
       locations: locationsQuery.data ?? [],
       locationsLoading: locationsQuery.isLoading,
-      locationsError: locationsQuery.error?.message ?? null,
+      locationsError: locationsQuery.isError,
       provisioning,
       groups,
       missing,

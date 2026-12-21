@@ -35,8 +35,6 @@ export interface UseFrontendPartParams extends AzureTarget {
   corpName: string;
   resourceGroupName: string;
   variableValues: Record<string, string>;
-  // Origins the browser calls /register and /negotiate from; without them every session fails on CORS.
-  allowedOrigins: string[];
 }
 
 export interface UseFrontendPart extends Pick<CardHook, "done">, ResettableHook {
@@ -67,7 +65,6 @@ export function useFrontendPart({
   location,
   corpName,
   resourceGroupName,
-  allowedOrigins,
   variableValues,
 }: UseFrontendPartParams): UseFrontendPart {
   const [result, setResult] = useState<PrivateFrontendInfraResult | null>(loadResult);
@@ -139,8 +136,8 @@ export function useFrontendPart({
       saveResult(finished);
       setRunNonce((n) => n + 1);
     },
-    tasks: frontendPart({ azureAccount, subscriptionId, tenantId, location, resourceGroupName, lawName, webStorageAccountName, allowedOrigins }),
-  }), [allowedOrigins, lawName, resourceGroupName, azureAccount, location, subscriptionId, tenantId, webStorageAccountName]);
+    tasks: frontendPart({ azureAccount, subscriptionId, tenantId, location, resourceGroupName, lawName, webStorageAccountName }),
+  }), [lawName, resourceGroupName, azureAccount, location, subscriptionId, tenantId, webStorageAccountName]);
 
   const reset = useCallback(() => {
     setResult(null);

@@ -32,16 +32,17 @@ import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
 import RemoveCircleOutlineIcon from "@mui/icons-material/RemoveCircleOutline";
 import UndoIcon from "@mui/icons-material/Undo";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
-import { isSettled, stageStatus, type StageStatus, type TaskState, type TaskStatus } from "./provisioning";
+import { isSettled, stageStatus, type StageStatus, type TaskState, type TaskStatus, type TaskError } from "./provisioning";
 import type { UseProvisioning } from "./useProvisioning";
 import ErrorText from "../../components/ErrorText";
+import type { NameIssue } from "./provisioningParts";
 
 // ─── Data a card passes in ────────────────────────────────────────────────────
 
 type ResourceNameEdit = {
   check: (name: string) => Promise<boolean>; // Format and availability; false leaves its message in `error`.
   apply: (name: string) => void; // Makes the name the one the next task uses.
-  error?: string | null; // Why the last check failed; shown in the editor for the name it checked.
+  error?: NameIssue | null; // Why the last check failed; shown in the editor for the name it checked.
   checking: boolean;
 };
 
@@ -72,6 +73,33 @@ const TASK_LABEL: Record<TaskStatus, string> = {
   retrying: "Retrying",
   failed: "Failed",
 };
+
+function taskErrorText(error: TaskError): string {
+  switch (error.kind) {
+    case "name_conflict": return "Azure can't use this resource name. Choose a valid, available name, then retry.";
+    case "forbidden": return "Azure denied this update. Check the required access, then retry.";
+    case "transient": return "Azure couldn't complete this update temporarily. Retry when the service or connection is available.";
+    case "failed": return error.code === "401"
+      ? "Azure requires you to sign in again before retrying this update."
+      : "Couldn't complete this update. Check the setup and retry.";
+  }
+}
+
+function nameErrorText(issue: NameIssue): string {
+  switch (issue.kind) {
+    case "too_long": return `${issue.length} characters; Azure allows ${issue.maxLength}`;
+    case "taken": return "This name is taken somewhere in Azure — choose a different one";
+    case "check_failed": return "Could not check the name. Check your Azure access and retry.";
+    case "invalid_characters": return issue.resourceKind === "storage-account"
+      ? "Lowercase letters and digits only" : "Lowercase letters, digits and hyphens only";
+    case "invalid_format":
+      switch (issue.resourceKind) {
+        case "storage-account": return "3-24 characters, lowercase letters and digits only";
+        case "web-pubsub": return "3-63 characters: lowercase letters, digits and hyphens, starting with a letter";
+        case "function-app": return "2-60 characters: lowercase letters, digits and hyphens, not starting or ending with a hyphen";
+      }
+  }
+}
 
 const STAGE_LABEL: Record<StageStatus, string> = {
   pending: "Pending",
@@ -171,7 +199,7 @@ function NameEditor({ row, edit, onDone }: { row: ResourceRowData; edit: Resourc
   // The draft whose check failed: the message is about that name, so it goes once the draft changes or the edit is undone.
   const [failed, setFailed] = useState<string | null>(null);
   const request = useRef(0);
-  const error = failed === draft ? (edit.error ?? "Could not check the name") : null;
+  const error = failed === draft ? (edit.error ? nameErrorText(edit.error) : "Could not check the name") : null;
 
   const apply = async () => {
     const token = ++request.current;
@@ -337,7 +365,7 @@ export function ResourceGroupList({ groups, provisioning, title, editing, onEdit
                                 )}
                               </Box>
                             )}
-                            {error && editing !== row.key && <ErrorText>{error.message}</ErrorText>}
+                            {error && editing !== row.key && <ErrorText>{taskErrorText(error)}</ErrorText>}
                           </TableCell>
                           <TableCell sx={{ verticalAlign: "top" }}>
                             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
@@ -449,10 +477,9 @@ function TaskRow({ domId, label, task, sharedWith }: { domId: string; label: str
           </Box>
         </Typography>
         {sharedWith.length > 0 && <Typography color="text.muted">Shared with {sharedWith.join(", ")}; runs once</Typography>}
-        {task.detail && (
+        {(task.error || task.detail) && (
           <Typography data-sensitive="true" sx={{ color: (theme) => theme.vars.palette.card.mutedText }}>
-            {task.error ? `${task.error.code}: ` : ""}
-            {task.detail}
+            {task.error ? taskErrorText(task.error) : task.detail}
           </Typography>
         )}
       </Box>

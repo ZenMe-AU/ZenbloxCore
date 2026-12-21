@@ -63,6 +63,7 @@ import { ResourceNameError, type ProvisionTaskDef, type TaskContext, type TaskOu
 import type { Account, AzureAccount } from "../../types";
 import { coreInfraVerification, installerRedirectUris } from "./verification";
 import { updateInstallerRedirects } from "./api";
+import { errorStatus } from "./accessErrors";
 
 // Ids for tasks several hosting parts do on the same target, so a combined run does each once.
 const coreTaskIds = {
@@ -79,12 +80,10 @@ const sameGroup = (group: string, expected: string) => group.toLowerCase() === e
 // ─── Resource names ───────────────────────────────────────────────────────────
 
 type NameRule = {
-  kind: string; // Which Azure namespace the name is global in.
+  kind: "storage-account" | "web-pubsub" | "function-app"; // Which Azure namespace the name is global in.
   maxLength: number;
   charset: RegExp; // What may be typed; checked on every keystroke.
-  charsetError: string;
   pattern: RegExp; // The whole name Azure accepts; checked on confirm.
-  patternError: string;
   // True when the name can be reused at the target or is still free in Azure.
   usable: (target: Target & { azureAccount: AzureAccount }, name: string) => Promise<boolean>;
 };
@@ -93,9 +92,7 @@ export const STORAGE_NAME: NameRule = {
   kind: "storage-account",
   maxLength: 24,
   charset: /^[a-z0-9]*$/,
-  charsetError: "Lowercase letters and digits only",
   pattern: /^[a-z0-9]{3,24}$/,
-  patternError: "3-24 characters, lowercase letters and digits only",
   usable: async ({ azureAccount, subscriptionId, tenantId, resourceGroupName }, name) => {
     const group = await findStorageAccountGroup(azureAccount, subscriptionId, name, tenantId);
     return group ? !resourceGroupName || sameGroup(group, resourceGroupName) : storageAccountNameAvailable(azureAccount, subscriptionId, name, tenantId);
@@ -106,9 +103,7 @@ export const WEB_PUBSUB_NAME: NameRule = {
   kind: "web-pubsub",
   maxLength: 63,
   charset: /^[a-z0-9-]*$/,
-  charsetError: "Lowercase letters, digits and hyphens only",
   pattern: /^[a-z][a-z0-9-]{1,61}[a-z0-9]$/,
-  patternError: "3-63 characters: lowercase letters, digits and hyphens, starting with a letter",
   usable: async ({ azureAccount, subscriptionId, tenantId, location, resourceGroupName }, name) => {
     const group = await findWebPubSubGroup(azureAccount, subscriptionId, name, tenantId);
     return group ? !resourceGroupName || sameGroup(group, resourceGroupName) : webPubSubNameAvailable(azureAccount, subscriptionId, location, name, tenantId);
@@ -119,9 +114,7 @@ export const FUNCTION_APP_NAME: NameRule = {
   kind: "function-app",
   maxLength: 60,
   charset: /^[a-z0-9-]*$/,
-  charsetError: "Lowercase letters, digits and hyphens only",
   pattern: /^[a-z0-9][a-z0-9-]{0,58}[a-z0-9]$/,
-  patternError: "2-60 characters: lowercase letters, digits and hyphens, not starting or ending with a hyphen",
   usable: async ({ azureAccount, subscriptionId, tenantId, resourceGroupName }, name) => {
     const group = await findFunctionAppGroup(azureAccount, subscriptionId, name, tenantId);
     return group ? !resourceGroupName || sameGroup(group, resourceGroupName) : functionAppNameAvailable(azureAccount, subscriptionId, name, tenantId);
@@ -129,12 +122,17 @@ export const FUNCTION_APP_NAME: NameRule = {
 };
 
 // An editable resource name, in the shape the resource row's name editor takes.
+export type NameIssue =
+  | { kind: "too_long"; length: number; maxLength: number }
+  | { kind: "invalid_characters" | "invalid_format"; resourceKind: NameRule["kind"] }
+  | { kind: "taken" | "check_failed" };
+
 export type ResourceName = {
   name: string;
   apply: (name: string) => void;
   check: (name?: string) => Promise<boolean>;
   checking: boolean;
-  error: string | null;
+  error: NameIssue | null;
   taken: boolean; // Azure says someone else holds the name in use now, so the run would fail creating it.
 };
 
@@ -144,28 +142,31 @@ export function useResourceName(target: Target, rule: NameRule, fallback: string
   const { azureAccount, subscriptionId, tenantId, location, resourceGroupName } = target;
   const [override, setOverride] = useState("");
   const [checking, setChecking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<NameIssue | null>(null);
   const name = override || fallback;
 
   const apply = useCallback((next: string) => {
     setOverride(next);
-    setError(next.length > rule.maxLength ? `${next.length} characters; Azure allows ${rule.maxLength}` : rule.charset.test(next) ? null : rule.charsetError);
+    setError(next.length > rule.maxLength ? { kind: "too_long", length: next.length, maxLength: rule.maxLength }
+      : rule.charset.test(next) ? null : { kind: "invalid_characters", resourceKind: rule.kind });
   }, [rule]);
 
   const check = useCallback(async (candidate = name): Promise<boolean> => {
     if (!rule.pattern.test(candidate)) {
-      setError(rule.patternError);
+      setError({ kind: "invalid_format", resourceKind: rule.kind });
       return false;
     }
     if (!azureAccount || !subscriptionId) return true;
     setChecking(true);
     setError(null);
+    const correlationId = crypto.randomUUID().replaceAll("-", "");
     try {
       if (await rule.usable({ azureAccount, subscriptionId, tenantId, location, resourceGroupName }, candidate)) return true;
-      setError("This name is taken somewhere in Azure — choose a different one");
+      setError({ kind: "taken" });
       return false;
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not check the name");
+    } catch (error) {
+      console.error("[core_infra_v2] Resource name check failed", { correlationId, resourceKind: rule.kind, status: errorStatus(error) });
+      setError({ kind: "check_failed" });
       return false;
     } finally {
       setChecking(false);
@@ -211,8 +212,8 @@ function clientIdFromResult(outcome: TaskOutcome): string {
 type Need = () => AzureAccount;
 
 // A 403 on a subscription path goes to the part's access check.
-export const onForbidden = (report: (error: unknown) => void) => (error: unknown) => {
-  if (error instanceof Error && /^403 \/subscriptions\//.test(error.message)) report(error);
+export const onForbidden = (report: (error: unknown, correlationId?: string) => void) => (error: unknown, correlationId?: string) => {
+  if (errorStatus(error) === 403) report(error, correlationId);
 };
 
 // The group and its workspace; parts on the same group share both tasks through their ids.
@@ -416,13 +417,13 @@ export function domainPart(input: DomainInput): ProvisionTaskDef[] {
 
 // ─── Frontend ─────────────────────────────────────────────────────────────────
 
-type FrontendInput = Target & { resourceGroupName: string; lawName: string; webStorageAccountName: string; allowedOrigins: string[] };
+type FrontendInput = Target & { resourceGroupName: string; lawName: string; webStorageAccountName: string };
 
 export type InstallerAppOutput = { clientId: string; siteBaseUrl: string };
 
 // The private group and workspace are shared with the backend, the app registration waits for static hosting.
 export function frontendPart(input: FrontendInput): ProvisionTaskDef[] {
-  const { azureAccount, subscriptionId, tenantId, resourceGroupName, lawName, webStorageAccountName, allowedOrigins } = input;
+  const { azureAccount, subscriptionId, tenantId, resourceGroupName, lawName, webStorageAccountName } = input;
   const need = accountOrThrow(azureAccount, !!subscriptionId, "Sign in to Azure and select a subscription first");
   const verify = coreInfraVerification(input, need);
   return [
@@ -434,10 +435,22 @@ export function frontendPart(input: FrontendInput): ProvisionTaskDef[] {
       dependsOn: ["webStorage"],
       lockKeys: [coreTaskIds.blobService(webStorageAccountName)],
       run: async ({ output }) => {
+        let siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, webStorageAccountName, tenantId);
+        if (!siteUrl) {
+          // A new account may expose its web endpoint only after static hosting is enabled.
+          await ensureBlobServiceProperties(need(), subscriptionId, groupOf(output, "webStorage"), webStorageAccountName, [], tenantId);
+          siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, webStorageAccountName, tenantId);
+        }
+        if (!siteUrl) throw new Error("The site's web endpoint is not available yet");
+        const allowedOrigins = [new URL(siteUrl).origin];
         await ensureBlobServiceProperties(need(), subscriptionId, groupOf(output, "webStorage"), webStorageAccountName, allowedOrigins, tenantId);
         return { status: "completed", detail: allowedOrigins.join(", ") };
       },
-      verify: (context) => verify.staticWebsite(context, groupOf(context.output, "webStorage"), webStorageAccountName, allowedOrigins),
+      verify: async (context) => {
+        const siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, webStorageAccountName, tenantId);
+        if (!siteUrl) throw new Error("The site's web endpoint is not available yet");
+        return verify.staticWebsite(context, groupOf(context.output, "webStorage"), webStorageAccountName, [new URL(siteUrl).origin]);
+      },
     },
     // Owner does not reach the blob data plane, so the browser needs this to upload the built site.
     {

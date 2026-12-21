@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { findDnsZone } from "./azureArm";
 import { getEntraDomain, getDomainVerificationTxt } from "../../api/azureGraph";
@@ -14,6 +14,7 @@ import { isDomainName } from "../../logic/variables";
 import type { ProvisionModule } from "./provisioning";
 import { domainPart } from "./provisioningParts";
 import type { ResettableHook, AzureTarget, CardHook } from "../../types";
+import { logAccessFailure } from "./accessErrors";
 
 export type CreateDomainResult = {
   corpName: string;
@@ -32,7 +33,7 @@ export interface UseDomainPartParams extends AzureTarget {
 export interface UseDomainPart extends Pick<CardHook, "done">, ResettableHook {
   provisioning: ProvisionModule; // This part's tasks, for a card that runs several parts as one graph.
   checkingStatus: boolean;
-  checkStatusError: string | null;
+  checkStatusError: { kind: "domain_check_failed" } | null;
   resourceGroupName: string;
   runNonce: number;
 }
@@ -72,7 +73,11 @@ export function useDomainPart({ azureAccount, subscriptionId, location, corpName
   const checkingStatus = statusQuery.isFetching;
   const statusError = statusQuery.error?.message ?? null;
   // Expected before Domain.ReadWrite.All is granted; the access check asks for that consent.
-  const checkStatusError = statusQuery.isError && !isConsentError(statusError ?? "") ? statusError || "Failed to check domain status" : null;
+  const checkStatusError: UseDomainPart["checkStatusError"] =
+    statusQuery.isError && !isConsentError(statusError ?? "") ? { kind: "domain_check_failed" } : null;
+  useEffect(() => {
+    if (statusQuery.error) logAccessFailure(statusQuery.error, "check", crypto.randomUUID().replaceAll("-", ""));
+  }, [statusQuery.error]);
   // A result from this browser counts only for the current NAME/DNS/subscription; Graph's answer counts either way.
   const done = !!result && result.corpName === corpName && result.dnsName === dnsName && result.subscriptionId === subscriptionId
     || statusQuery.data === true;

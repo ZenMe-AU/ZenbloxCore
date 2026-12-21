@@ -5,13 +5,15 @@
 
 // Core Infra's task graph; tasks sharing an id run once. Pure, no React or api.
 
+import { errorStatus } from "./accessErrors";
+
 export type TaskStatus = "pending" | "running" | "completed" | "skipped" | "blocked" | "action_required" | "retrying" | "failed";
 
 export type TaskOutcome = { status: "completed" | "skipped"; detail?: string; output?: unknown };
 
 type TaskErrorKind = "transient" | "name_conflict" | "forbidden" | "failed";
 
-type TaskError = { kind: TaskErrorKind; code: string; message: string };
+export type TaskError = { kind: TaskErrorKind; code: string };
 
 export type TaskContext = {
   correlationId?: string;
@@ -36,7 +38,7 @@ export type ProvisionModule = {
   tasks: readonly ProvisionTaskDef[];
   // Runs once every task of the module succeeded or was validly skipped, with the module's outputs by key.
   onComplete?: (output: <T>(key: string) => T) => void;
-  onTaskError?: (error: unknown) => void; // e.g. hand a 403 to the module's access check.
+  onTaskError?: (error: unknown, correlationId?: string) => void; // e.g. hand a 403 to the module's access check.
 };
 
 type PlanTask = {
@@ -132,10 +134,7 @@ export function initialState(plan: Plan, previous: PlanState = {}): PlanState {
 
 // Leading status code of the api layer's errors ("409 /subscriptions/...: {...}").
 function httpStatus(error: unknown): number | null {
-  const status = (error as { status?: unknown })?.status;
-  if (typeof status === "number") return status;
-  const match = error instanceof Error ? /^(\d{3}) /.exec(error.message) : null;
-  return match ? Number(match[1]) : null;
+  return errorStatus(error) ?? null;
 }
 
 const NAME_TAKEN = /AlreadyExists|AlreadyTaken|NameNotAvailable|NameUnavailable|already (?:taken|in use|exists)|is not available/i;
@@ -152,12 +151,12 @@ export class ResourceNameError extends Error {
 export function classifyError(error: unknown, task: Pick<PlanTask, "resourceKey">): TaskError {
   const message = error instanceof Error ? error.message : "Failed";
   const status = httpStatus(error);
-  if (error instanceof ResourceNameError) return { kind: "name_conflict", code: "invalid_name", message };
-  if (status === 403) return { kind: "forbidden", code: "403", message };
-  if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) return { kind: "transient", code: String(status), message };
-  if (error instanceof TypeError && /fetch|network/i.test(error.message)) return { kind: "transient", code: "network", message };
-  if (task.resourceKey && (status === 409 || status === 400) && NAME_TAKEN.test(message)) return { kind: "name_conflict", code: String(status), message };
-  return { kind: "failed", code: status ? String(status) : "error", message };
+  if (error instanceof ResourceNameError) return { kind: "name_conflict", code: "invalid_name" };
+  if (status === 403) return { kind: "forbidden", code: "403" };
+  if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) return { kind: "transient", code: String(status) };
+  if (error instanceof TypeError && /fetch|network/i.test(error.message)) return { kind: "transient", code: "network" };
+  if (task.resourceKey && (status === 409 || status === 400) && NAME_TAKEN.test(message)) return { kind: "name_conflict", code: String(status) };
+  return { kind: "failed", code: status ? String(status) : "error" };
 }
 
 // Retry requests that arrive while a run is still going, so a fixed task joins it instead of waiting.
@@ -225,7 +224,7 @@ export async function runPlan(getPlan: () => Plan, start: PlanState, options: Ru
   const set = (id: string, patch: Partial<TaskState>) => {
     const previous = state[id];
     const history = patch.status && patch.status !== previous.status
-      ? [...previous.history, { attempt: patch.attempts ?? previous.attempts, status: patch.status, message: patch.error?.message ?? patch.detail, at: Date.now() }]
+      ? [...previous.history, { attempt: patch.attempts ?? previous.attempts, status: patch.status, message: patch.detail, at: Date.now() }]
       : previous.history;
     state = { ...state, [id]: { ...previous, ...patch, history } };
     onUpdate?.(state);
@@ -262,14 +261,15 @@ export async function runPlan(getPlan: () => Plan, start: PlanState, options: Ru
           outcome = await task.def.run(context);
         } catch (error) {
           const classified = classifyError(error, task);
+          console.error("[core_infra_v2] Update failed", { correlationId, taskId: task.id, ...classified });
           if (classified.kind === "transient" && tries < maxAttempts) {
-            set(task.id, { status: "retrying", error: classified, detail: `${classified.message} — retrying` });
+            set(task.id, { status: "retrying", error: classified });
             await sleep(retryDelay(error, tries, random));
             continue;
           }
-          for (const id of task.stageIds) plan.modules.get(id)?.onTaskError?.(error);
+          for (const id of task.stageIds) plan.modules.get(id)?.onTaskError?.(error, correlationId);
           const status: TaskStatus = classified.kind === "name_conflict" ? "action_required" : "failed";
-          set(task.id, { status, error: classified, detail: classified.message, completedAt: Date.now() });
+          set(task.id, { status, error: classified, completedAt: Date.now() });
           return;
         }
         // Verification is outside the write's retry catch: a failed read must never repeat a successful update.

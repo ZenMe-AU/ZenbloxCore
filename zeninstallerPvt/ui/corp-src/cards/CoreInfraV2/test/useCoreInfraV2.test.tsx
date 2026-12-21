@@ -9,7 +9,7 @@ import { ThemeProvider } from "@mui/material";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import {
-  armExists, findDnsZone, findFunctionAppGroup, findStorageAccountGroup, findWebPubSubGroup, getFunctionAppPrincipalId, getStaticWebsiteUrl, listLocations, resourceGroupExists, storageAccountNameAvailable,
+  armExists, ensureBlobServiceProperties, findDnsZone, findFunctionAppGroup, findStorageAccountGroup, findWebPubSubGroup, getFunctionAppPrincipalId, getStaticWebsiteUrl, listLocations, resourceGroupExists, storageAccountNameAvailable,
 } from "../azureArm";
 import { getAppNameByAppId, getEntraDomain } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
@@ -33,6 +33,7 @@ vi.mock("../azureArm", async (importOriginal) => ({
   findDnsZone: vi.fn(async () => null),
   getFunctionAppPrincipalId: vi.fn(async () => null),
   getStaticWebsiteUrl: vi.fn(async () => "https://private.example"),
+  ensureBlobServiceProperties: vi.fn(async () => {}),
   armExists: vi.fn(async () => false),
   // Every name is free unless a test takes one.
   storageAccountNameAvailable: vi.fn(async () => true),
@@ -54,14 +55,20 @@ vi.mock("../../../api/azureGraph", async (importOriginal) => ({
 }));
 vi.mock("../azureConfig", async (importOriginal) => ({ ...await importOriginal<object>(), AZURE_CLIENT_ID: "this-app" }));
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), getToken: vi.fn(async () => "token") }));
-const accessChecks = vi.hoisted(() => ({ roles: 0 }));
-vi.mock("../../../hooks/util/useAzureCardAccessV2", async (importOriginal) => ({
+const accessChecks = vi.hoisted(() => ({ roles: 0, creationWarning: false }));
+vi.mock("../useAzureCardAccessV2", async (importOriginal) => ({
   ...await importOriginal<object>(),
   // Idle without a subscription, as the real check is.
   useCardResourceAccessV2: ({ subscriptionId }: { subscriptionId: string }, request: { resourceProviders: string[] }) => {
     // The role check is the one that registers no providers.
     if (subscriptionId && !request.resourceProviders.length) accessChecks.roles += 1;
-    return { status: subscriptionId ? "ready" : "idle", check: vi.fn(), reportFailure: vi.fn(), retry: vi.fn() };
+    const warning = !!subscriptionId && !!request.resourceProviders.length && accessChecks.creationWarning;
+    return {
+      status: subscriptionId ? (warning ? "warning" : "ready") : "idle",
+      missingEntra: warning ? { role: "Global Administrator", permissions: ["microsoft.directory/applications/create"] } : null,
+      failure: null, missingRoles: [], missingConsent: [], unregisteredProviders: [], needsElevation: false,
+      check: vi.fn(), reportFailure: vi.fn(), retry: vi.fn(),
+    };
   },
 }));
 const githubValues = vi.hoisted(() => ({ current: {} as Record<string, string> }));
@@ -116,6 +123,7 @@ afterEach(() => {
   githubValues.current = {};
   githubTarget.current = null;
   accessChecks.roles = 0;
+  accessChecks.creationWarning = false;
   vi.mocked(resourceGroupExists).mockResolvedValue(false);
   vi.mocked(findStorageAccountGroup).mockResolvedValue(null);
   vi.mocked(findWebPubSubGroup).mockResolvedValue(null);
@@ -123,6 +131,7 @@ afterEach(() => {
   vi.mocked(findDnsZone).mockResolvedValue(null);
   vi.mocked(getFunctionAppPrincipalId).mockResolvedValue(null);
   vi.mocked(getStaticWebsiteUrl).mockReset().mockResolvedValue("https://private.example");
+  vi.mocked(ensureBlobServiceProperties).mockClear();
   vi.unstubAllEnvs();
   vi.mocked(armExists).mockResolvedValue(false);
   vi.mocked(storageAccountNameAvailable).mockResolvedValue(true);
@@ -655,7 +664,69 @@ it("retains the actual site URL from a successful update when subsequent Azure r
   }
 });
 
+it.each([
+  ["https://first.z8.web.core.windows.net/core/", false],
+  ["https://second.z9.web.core.windows.net/another/path/", true],
+])("configures Blob CORS from the actual hosting endpoint %s", async (siteUrl, enableFirst) => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.frontend.resourceGroupName).not.toBe(""));
+    vi.mocked(getStaticWebsiteUrl).mockReset().mockResolvedValue(siteUrl);
+    if (enableFirst) vi.mocked(getStaticWebsiteUrl).mockResolvedValueOnce(null);
+    const task = card().privateContext.frontend.provisioning.tasks.find((task) => task.key === "webBlob")!;
+    const outcome = await task.run({ output: <T,>() => ({ group: "hosting-rg" }) as T });
+    expect(ensureBlobServiceProperties).toHaveBeenCalledTimes(enableFirst ? 2 : 1);
+    expect(ensureBlobServiceProperties).toHaveBeenLastCalledWith(
+      expect.anything(), "sub", "hosting-rg", card().privateContext.frontend.siteStorage.name, [new URL(siteUrl).origin], "tenant",
+    );
+    expect(outcome).toMatchObject({ status: "completed", detail: new URL(siteUrl).origin });
+    expect(vi.mocked(ensureBlobServiceProperties).mock.calls.flatMap((call) => call[4])).not.toContain(window.location.origin);
+    const response = (origin: string) => new Response(JSON.stringify({
+      properties: {
+        staticWebsite: { enabled: true, indexDocument: "index.html", errorDocument404Path: "index.html" },
+        cors: { corsRules: [{
+          allowedOrigins: [origin], allowedMethods: ["GET", "HEAD", "OPTIONS", "PUT"],
+          allowedHeaders: ["*"], exposedHeaders: ["*"], maxAgeInSeconds: 3600,
+        }] },
+      },
+    }), { status: 200 });
+    const read = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(response(new URL(siteUrl).origin))
+      .mockResolvedValueOnce(response(window.location.origin));
+    try {
+      const context = { correlationId: "1234567890abcdef1234567890abcdef", output: <T,>() => ({ group: "hosting-rg" }) as T };
+      await expect(task.verify!(context, outcome)).resolves.toBe(true);
+      await expect(task.verify!(context, outcome)).resolves.toBe(false);
+    } finally {
+      read.mockRestore();
+    }
+  } finally {
+    await unmount();
+  }
+});
+
+it("fails explicitly when Azure still cannot provide the hosting endpoint", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.frontend.resourceGroupName).not.toBe(""));
+    vi.mocked(getStaticWebsiteUrl).mockReset().mockResolvedValue(null);
+    const task = card().privateContext.frontend.provisioning.tasks.find((task) => task.key === "webBlob")!;
+    await expect(task.run({ output: <T,>() => ({ group: "hosting-rg" }) as T })).rejects.toThrow("The site's web endpoint is not available yet");
+    expect(ensureBlobServiceProperties).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(ensureBlobServiceProperties).mock.calls[0][4]).toEqual([]);
+  } finally {
+    await unmount();
+  }
+});
+
 it("refreshes prerequisites and all verification from the heading instead of the prerequisite panel", async () => {
+  accessChecks.creationWarning = true;
   githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
   const store = createAppContext();
   completePrerequisites(store);
@@ -680,6 +751,13 @@ it("refreshes prerequisites and all verification from the heading instead of the
     expect(button).not.toBeNull();
     await vi.waitFor(() => expect(button.disabled).toBe(false));
     expect(container.querySelector("#core-environment-v2-settings .refresh-button")).toBeNull();
+    expect(container.querySelectorAll('[role="region"][aria-label="Prerequisites"]')).toHaveLength(1);
+    const prerequisites = container.querySelector("#core-environment-v2-settings")!;
+    expect(prerequisites.querySelector("input")).not.toBeNull();
+    expect(prerequisites.textContent).toContain("Global Administrator");
+    expect(prerequisites.textContent).toContain("microsoft.directory/applications/create");
+    expect(prerequisites.textContent).toContain("Recheck Entra roles");
+    expect(container.querySelector('[aria-controls="core-environment-v2-settings"]')?.getAttribute("aria-expanded")).toBe("true");
     await act(async () => button.click());
     expect(githubRefresh).toHaveBeenCalledTimes(1);
     expect(recheck).toHaveBeenCalledWith(expect.stringMatching(/^[0-9a-f]{32}$/), true);
@@ -704,11 +782,32 @@ it("reports a refresh failure without exposing raw errors", async () => {
   try {
     await act(async () => card().privateContext.refresh());
     expect(card().privateContext.refreshing).toBe(false);
-    expect(card().privateContext.refreshError).toBe("Couldn't refresh the prerequisites or setup checks. Retry Refresh.");
+    expect(card().privateContext.refreshError).toEqual({ kind: "refresh_failed" });
     expect(JSON.stringify(log.mock.calls)).not.toContain("sensitive response");
   } finally {
     await unmount();
     invalidate.mockRestore();
+    log.mockRestore();
+  }
+});
+
+it("keeps name-check exceptions out of the card context", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    vi.mocked(findStorageAccountGroup).mockRejectedValueOnce(new Error("sensitive name-check details"));
+    await act(async () => {
+      expect(await card().privateContext.frontend.siteStorage.check("validname")).toBe(false);
+    });
+    expect(card().privateContext.frontend.siteStorage.error).toEqual({ kind: "check_failed" });
+    expect(JSON.stringify(card().privateContext.frontend.siteStorage)).not.toContain("sensitive");
+    expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ correlationId: expect.stringMatching(/^[0-9a-f]{32}$/) }));
+    expect(JSON.stringify(log.mock.calls)).not.toContain("sensitive");
+  } finally {
+    await unmount();
     log.mockRestore();
   }
 });

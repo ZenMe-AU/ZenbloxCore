@@ -402,6 +402,13 @@ function grantsArmAction(permissions: ArmPermission[], action: string, data = fa
 export type ArmPermission = { actions: string[]; notActions?: string[]; dataActions?: string[]; notDataActions?: string[] };
 export type ManagementAccessRequirement = { scope: string; actions: readonly string[]; dataActions?: readonly string[] };
 
+export class ManagementAccessError extends MissingAccessError {
+  constructor(readonly requirements: readonly ManagementAccessRequirement[]) {
+    super("Azure management access is missing", requirements.map(({ scope }) => scope));
+    this.name = "ManagementAccessError";
+  }
+}
+
 // Reads the signed-in caller's management grants at a management group, subscription, group, or resource scope.
 export async function readPermissionsAtScope(account: AzureAccount, scope: string, overrideTenantId?: string): Promise<ArmPermission[]> {
   if (!/^\/subscriptions\/[^/?#]+(?:\/resourceGroups\/[^/?#]+(?:\/providers\/[^?#]+)?)?$/i.test(scope) &&
@@ -478,8 +485,7 @@ Recent role changes may take time to propagate. If prompted, sign in again.`;
 
 // Evaluates the authenticated caller's grants, not another principal's role assignments or data access.
 export async function ensureManagementAccess(account: AzureAccount, requirements: readonly ManagementAccessRequirement[], overrideTenantId?: string,
-  read = (scope: string) => readPermissionsAtScope(account, scope, overrideTenantId),
-  guidance = `Ask an administrator for the required access at the listed scopes or activate eligible roles in PIM at ${AZURE_PIM_ACTIVATION_URL} and recheck.`
+  read = (scope: string) => readPermissionsAtScope(account, scope, overrideTenantId)
 ): Promise<void> {
   const byScope = new Map<string, { actions: Set<string>; dataActions: Set<string> }>();
   for (const { scope, actions, dataActions = [] } of requirements) {
@@ -499,14 +505,11 @@ export async function ensureManagementAccess(account: AzureAccount, requirements
     const denied = [...actions].filter((action) => !grantsArmAction(permissions, action));
     const deniedData = [...dataActions].filter((action) => !grantsArmAction(permissions, action, true));
     return denied.length || deniedData.length
-      ? { scope, message: `Azure access required at ${scope}${denied.length ? `\n\nMissing permissions: ${denied.join(", ")}` : ""}${deniedData.length ? `\n\nMissing data permissions: ${deniedData.join(", ")}` : ""}` }
+      ? { scope, actions: denied, dataActions: deniedData }
       : null;
   }))).filter((gap) => gap !== null);
   if (missing.length) {
-    throw new MissingAccessError(
-      `${missing.map((gap) => gap.message).join("\n\n")}\n\n${guidance}\nRecent role changes may take time to propagate. If prompted, sign in again.`,
-      missing.map((gap) => gap.scope),
-    );
+    throw new ManagementAccessError(missing);
   }
 }
 
