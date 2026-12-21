@@ -214,7 +214,10 @@ export function coreInfraVerification(target: Target, account: () => AzureAccoun
     if (!web || !contains(object(object(web.properties).cors).allowedOrigins, origins)) return false;
     // App settings use a read-only POST list operation, not an update.
     const configured = await arm(context, `${id}/config/appsettings/list`, "2023-12-01", "POST");
-    return !!configured && Object.entries(settings).every(([key, value]) => object(configured.properties)[key] === value);
+    return !!configured && Object.entries(settings).every(([key, value]) => {
+      const saved = object(configured.properties)[key];
+      return key === "ALLOWED_ORIGINS" ? contains(String(saved).split(","), origins) : saved === value;
+    });
   }
 
   async function role(context: TaskContext, scope: string, principalId: string, roleName: string): Promise<boolean> {

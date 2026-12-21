@@ -121,6 +121,12 @@ describe("buildPlan", () => {
     expect(plan.stages[1].steps[0]).toMatchObject({ key: "rg", taskId: "shared:rg", label: "Ensure group" });
   });
 
+  it("lets a task wait for another module's task by its canonical id", () => {
+    const site: ProvisionModule = { id: "site", label: "Site", tasks: [task("storage")] };
+    const relay: ProvisionModule = { id: "relay", label: "Relay", tasks: [task("app", ["site:storage"])] };
+    expect(buildPlan([relay, site]).tasks.get("relay:app")!.dependsOn).toEqual(["site:storage"]);
+  });
+
   it("rejects unknown dependencies, duplicate keys and cycles before anything runs", () => {
     expect(() => buildPlan([{ id: "m", label: "M", tasks: [task("a", ["missing"])] }])).toThrow(/unknown task "missing"/);
     expect(() => buildPlan([{ id: "m", label: "M", tasks: [task("a"), task("a")] }])).toThrow(/duplicate task key/);

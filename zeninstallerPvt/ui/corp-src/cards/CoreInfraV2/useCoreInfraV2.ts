@@ -503,7 +503,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     variableValues,
     // TODO: Decide whether the custom domain should be allowed, or remove these hardcoded fallback origins.
     allowedOrigins: [...new Set([
-      ...(dnsName ? [`https://zeninstaller.${dnsName}`, `https://${dnsName}`] : []),
+      ...(dnsName ? [`https://www.${dnsName.toLowerCase()}`, `https://${dnsName.toLowerCase()}`] : []),
       ...(frontend.siteBaseUrl ? [new URL(frontend.siteBaseUrl).origin] : []),
     ])],
     githubAccount: githubRepository?.account ?? null,

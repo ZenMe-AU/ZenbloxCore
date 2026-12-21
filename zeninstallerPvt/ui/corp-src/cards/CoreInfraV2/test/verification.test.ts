@@ -62,9 +62,11 @@ it("checks the Function App runtime, deployment, identity, CORS and app settings
     },
   };
   const web = { properties: { cors: { allowedOrigins: ["https://site"] } } };
-  const fetch = responses(app, web, { properties: { HUB_NAME: "terminal" } }, app, web, { properties: { HUB_NAME: "wrong" } });
-  const check = () => verify.functionApp(context, "rg", "app", "/plan", deploymentUrl, { HUB_NAME: "terminal" }, ["https://site"]);
+  const fetch = responses(app, web, { properties: { HUB_NAME: "terminal", ALLOWED_ORIGINS: "https://extra,https://site" } },
+    app, web, { properties: { HUB_NAME: "wrong", ALLOWED_ORIGINS: "https://site" } }, app, web, { properties: { HUB_NAME: "terminal", ALLOWED_ORIGINS: "https://extra" } });
+  const check = () => verify.functionApp(context, "rg", "app", "/plan", deploymentUrl, { HUB_NAME: "terminal", ALLOWED_ORIGINS: "https://site" }, ["https://site"]);
   await expect(check()).resolves.toBe(true);
+  await expect(check()).resolves.toBe(false);
   await expect(check()).resolves.toBe(false);
   expect(fetch.mock.calls[2][0]).toContain("/config/appsettings/list?");
   expect(fetch.mock.calls[2][1]).toMatchObject({ method: "POST", cache: "no-store" });

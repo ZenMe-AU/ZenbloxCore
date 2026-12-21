@@ -535,7 +535,9 @@ type BackendInput = Target & {
   functionAppName: string;
   planName: string;
   pipelineAppName: string;
-  allowedOrigins: string[];
+  siteStorageAccountName: string;
+  siteStorageTaskId: string; // Another part's task, so the caller supplies it.
+  allowedOrigins: string[]; // The private site's own origin is added once its storage exists.
   githubAccount: Account | null;
   githubRepo: string;
   githubRepoId: number | null;
@@ -560,11 +562,15 @@ function terminalAppSettings(storageAccountName: string, webPubSubName: string, 
 
 // The private group and workspace are shared with the frontend, the Function App waits for storage and Web PubSub.
 export function backendPart(input: BackendInput): ProvisionTaskDef[] {
-  const { azureAccount, subscriptionId, tenantId, location, resourceGroupName, lawName, appInsightsName, storageAccountName, webPubSubName, functionAppName, planName, pipelineAppName, allowedOrigins } = input;
+  const { azureAccount, subscriptionId, tenantId, location, resourceGroupName, lawName, appInsightsName, storageAccountName, webPubSubName, functionAppName, planName, pipelineAppName, siteStorageAccountName, siteStorageTaskId } = input;
   const { githubAccount, githubRepo, githubRepoId, githubEnvName } = input;
   const need = accountOrThrow(azureAccount, !!subscriptionId, "Sign in to Azure and select a subscription first");
   const verify = coreInfraVerification(input, need);
-  const appSettings = terminalAppSettings(storageAccountName, webPubSubName, allowedOrigins);
+  const readAllowedOrigins = async () => {
+    const siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, siteStorageAccountName, tenantId);
+    if (!siteUrl) throw new Error("The site's web endpoint is not available yet");
+    return [...new Set([...input.allowedOrigins, new URL(siteUrl).origin])];
+  };
   const deploymentUrl = `https://${storageAccountName}.blob.core.windows.net/${TERMINAL_DEPLOY_CONTAINER}`;
   const storageScope = (context: TaskContext) => storageAccountScope(subscriptionId, groupOf(context.output, "storage"), storageAccountName);
   const pubSubScope = (context: TaskContext) => webPubSubScope(subscriptionId, groupOf(context.output, "wps"), webPubSubName);
@@ -634,10 +640,11 @@ export function backendPart(input: BackendInput): ProvisionTaskDef[] {
     {
       key: "app",
       label: `Create Function App ${functionAppName}`,
-      dependsOn: ["plan", "storage", "container", "wps"],
+      dependsOn: ["plan", "storage", "container", "wps", siteStorageTaskId],
       resourceKey: "functionApp",
       run: async ({ output }) => {
         const appGroup = groupOf(output, "plan");
+        const allowedOrigins = await readAllowedOrigins();
         const { result: appResult, principalId } = await ensureFlexFunctionApp(
           need(),
           subscriptionId,
@@ -646,15 +653,16 @@ export function backendPart(input: BackendInput): ProvisionTaskDef[] {
           location,
           servicePlanId(subscriptionId, appGroup, planName),
           deploymentUrl,
-          appSettings,
+          terminalAppSettings(storageAccountName, webPubSubName, allowedOrigins),
           allowedOrigins,
           tenantId
         );
         return { ...exists(appResult), output: principalId };
       },
-      verify: (context) => {
+      verify: async (context) => {
         const group = groupOf(context.output, "plan");
-        return verify.functionApp(context, group, functionAppName, servicePlanId(subscriptionId, group, planName), deploymentUrl, appSettings, allowedOrigins);
+        const allowedOrigins = await readAllowedOrigins();
+        return verify.functionApp(context, group, functionAppName, servicePlanId(subscriptionId, group, planName), deploymentUrl, terminalAppSettings(storageAccountName, webPubSubName, allowedOrigins), allowedOrigins);
       },
     },
     roleAssignment(input, need, { key: "blobRbac", label: "Grant the Function App Storage Blob Data Contributor", dependsOn: ["app", "storage"], scope: storageScope, principal: appPrincipal, role: "Storage Blob Data Contributor" }),
