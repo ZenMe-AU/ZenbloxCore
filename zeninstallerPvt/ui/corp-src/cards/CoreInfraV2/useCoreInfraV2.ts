@@ -503,6 +503,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     resourceGroupName: privateResourceGroup,
     variableValues,
     siteStorageAccountName: frontend.siteStorage.name,
+    siteStorageTaskId: `${frontend.provisioning.id}:webStorage`,
     // TODO: Decide whether the custom domain should be the entry point.
     // Browsers send the origin in lowercase.
     allowedOrigins: [appOrigin, ...(dnsName ? [`https://www.${dnsName.toLowerCase()}`, `https://${dnsName.toLowerCase()}`] : [])],

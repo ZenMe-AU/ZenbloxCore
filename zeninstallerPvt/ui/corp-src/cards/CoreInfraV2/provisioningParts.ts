@@ -523,6 +523,7 @@ type BackendInput = Target & {
   planName: string;
   pipelineAppName: string;
   siteStorageAccountName: string;
+  siteStorageTaskId: string; // Another part's task, so the caller supplies it.
   allowedOrigins: string[]; // The private site's own origin is added once its storage exists.
   githubAccount: Account | null;
   githubRepo: string;
@@ -548,7 +549,7 @@ function terminalAppSettings(storageAccountName: string, webPubSubName: string, 
 
 // The private group and workspace are shared with the frontend, the Function App waits for storage and Web PubSub.
 export function backendPart(input: BackendInput): ProvisionTaskDef[] {
-  const { azureAccount, subscriptionId, tenantId, location, resourceGroupName, lawName, appInsightsName, storageAccountName, webPubSubName, functionAppName, planName, pipelineAppName, siteStorageAccountName } = input;
+  const { azureAccount, subscriptionId, tenantId, location, resourceGroupName, lawName, appInsightsName, storageAccountName, webPubSubName, functionAppName, planName, pipelineAppName, siteStorageAccountName, siteStorageTaskId } = input;
   const { githubAccount, githubRepo, githubRepoId, githubEnvName } = input;
   const need = accountOrThrow(azureAccount, !!subscriptionId, "Sign in to Azure and select a subscription first");
   const verify = coreInfraVerification(input, need);
@@ -626,7 +627,7 @@ export function backendPart(input: BackendInput): ProvisionTaskDef[] {
     {
       key: "app",
       label: `Create Function App ${functionAppName}`,
-      dependsOn: ["plan", "storage", "container", "wps", "private_frontend_infra:webStorage"],
+      dependsOn: ["plan", "storage", "container", "wps", siteStorageTaskId],
       resourceKey: "functionApp",
       run: async ({ output }) => {
         const appGroup = groupOf(output, "plan");
