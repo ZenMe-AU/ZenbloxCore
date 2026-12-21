@@ -41,10 +41,7 @@ export function CopyButton({ label, value, text = "Copy", iconOnly = false }: { 
           onClick={copy}
           sx={copyButtonColorSx}
         >
-          <ContentCopyIcon
-            aria-hidden="true"
-            sx={copyIconSx}
-          />
+          <ContentCopyIcon aria-hidden="true" sx={copyIconSx} />
         </IconButton>
       </Tooltip>
     );

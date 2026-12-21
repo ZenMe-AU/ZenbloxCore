@@ -233,16 +233,31 @@ exit $LASTEXITCODE
     function copilot {
         $promptText = @($input) -join "`n"
         if ('--resume' -in $args) {
-            $script:discoveryCalls.Add('correction')
-            if ('11111111-1111-4111-8111-111111111111' -notin $args -or
-                '--available-tools=' -notin $args -or
-                $promptText -notmatch 'Preserve your discovered consumers and all uncertainty') {
-                throw 'Discovery correction must preserve uncertainty and resume the original session without tools.'
+            if ('11111111-1111-4111-8111-111111111111' -notin $args) {
+                throw 'Discovery follow-ups must resume the original session.'
             }
-            $script:discoveryCorrectionEvents
+            if ('--available-tools=' -in $args) {
+                $script:discoveryCalls.Add('correction')
+                if ($promptText -notmatch 'Preserve your discovered consumers and all uncertainty') {
+                    throw 'Discovery correction must preserve uncertainty.'
+                }
+                $script:discoveryCorrectionEvents
+            }
+            else {
+                $script:discoveryCalls.Add('investigation')
+                if ('--available-tools=view,grep,glob' -notin $args -or '--allow-tool=read' -notin $args -or
+                    $promptText -notmatch 'Unresolved points:' -or $promptText -notmatch [regex]::Escape($galleryCard)) {
+                    throw 'Discovery investigation must use read-only tools and include unresolved points and directory candidates.'
+                }
+                $script:discoveryInvestigationEvents
+            }
         }
         else {
             $script:discoveryCalls.Add('discovery')
+            if ($promptText -notmatch 'Existing directory candidates:' -or
+                $promptText -notmatch [regex]::Escape($galleryCard)) {
+                throw 'Discovery must be given existing directories, including unchanged candidates.'
+            }
             $script:discoveryEvents
         }
         $global:LASTEXITCODE = 0
@@ -252,6 +267,7 @@ exit $LASTEXITCODE
         $message = New-Event 'assistant.message' @{ turnId = '1'; content = $content; toolRequests = @() }
         $script:discoveryEvents = @($start1, $message, $end1, $result)
         $script:discoveryCorrectionEvents = $script:discoveryEvents
+        $script:discoveryInvestigationEvents = $script:discoveryEvents
         $script:discoveryCalls.Clear()
     }
     $selection = @{
@@ -303,14 +319,55 @@ exit $LASTEXITCODE
                     turnId = '1'; content = (ConvertTo-Json -InputObject $uncertain -Depth 10 -Compress); toolRequests = @()
                 }
                 $script:discoveryCorrectionEvents = @($start1, $message, $end1, $result)
+                $script:discoveryInvestigationEvents = $script:discoveryCorrectionEvents
             }
         }
         $rejected = $false
         try { $null = Get-AffectedCards $changedFiles $changedCards $mockSpecs } catch { $rejected = $true }
-        $expectedCalls = if ($case -in @('no session', 'missing final')) { 'discovery' } else { 'discovery,correction' }
+        $expectedCalls = if ($case -in @('no session', 'missing final')) {
+            'discovery'
+        } elseif ($case -eq 'uncertain correction') {
+            'discovery,correction,investigation'
+        } else {
+            'discovery,correction'
+        }
         if (-not $rejected -or ($script:discoveryCalls -join ',') -cne $expectedCalls) {
             throw "Discovery must fail safely for $case with no additional retries."
         }
+    }
+    $uncertain = ConvertFrom-Json -InputObject $goodSelection -AsHashtable
+    $uncertain.affectedCards += 'zeninstallerPvt/ui/corp-src/cards/CloudVariableDetailV2'
+    $uncertain.uncertainties = @('Top-level CloudVariableDetailV2.tsx classification and nested card consumers were not fully examined')
+    Set-DiscoveryResponse $uncertain
+    $uncertainDiscoveryEvents = $script:discoveryEvents
+    $script:discoveryInvestigationEvents = $goodDiscoveryEvents
+    $affected = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
+    if ($affected.Count -ne 2 -or $accessCard -notin $affected -or $galleryCard -notin $affected -or
+        ($script:discoveryCalls -join ',') -cne 'discovery,investigation') {
+        throw 'Unfinished classification must trigger read-only investigation and use only validated real card directories.'
+    }
+    Set-DiscoveryResponse 'Prose followed by an invalid selection'
+    $script:discoveryCorrectionEvents = $uncertainDiscoveryEvents
+    $script:discoveryInvestigationEvents = $goodDiscoveryEvents
+    $affected = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
+    if ($affected.Count -ne 2 -or ($script:discoveryCalls -join ',') -cne 'discovery,correction,investigation') {
+        throw 'A formatting correction must not prevent a subsequent read-only investigation.'
+    }
+    Set-DiscoveryResponse $uncertain
+    $message = New-Event 'assistant.message' @{ turnId = '1'; content = 'Investigation completed, but not JSON'; toolRequests = @() }
+    $script:discoveryInvestigationEvents = @($start1, $message, $end1, $result)
+    $script:discoveryCorrectionEvents = $goodDiscoveryEvents
+    $affected = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
+    if ($affected.Count -ne 2 -or ($script:discoveryCalls -join ',') -cne 'discovery,investigation,correction') {
+        throw 'A read-only investigation must retain the one formatting correction when it has not been used.'
+    }
+    Set-DiscoveryResponse $uncertain
+    $script:discoveryInvestigationEvents = @($goodDiscoveryEvents[0..2]) +
+        '{"type":"result","exitCode":0,"sessionId":"22222222-2222-4222-8222-222222222222"}'
+    $rejected = $false
+    try { $null = Get-AffectedCards $changedFiles $changedCards $mockSpecs } catch { $rejected = $true }
+    if (-not $rejected -or ($script:discoveryCalls -join ',') -cne 'discovery,investigation') {
+        throw 'Read-only investigation must fail if it returns another session.'
     }
     $selection.affectedCards = @()
     Set-DiscoveryResponse $selection
@@ -338,8 +395,13 @@ exit $LASTEXITCODE
         $rejected = $false
         try { $null = Get-AffectedCards $changedFiles $changedCards $mockSpecs } catch { $rejected = $true }
         if (-not $rejected) { throw "Discovery must reject $case." }
-        if ($case -ne 'invalid JSON' -and ($script:discoveryCalls -join ',') -cne 'discovery') {
-            throw 'Uncertain or invalid card selections must fail without a formatting correction.'
+        $expectedCalls = switch ($case) {
+            'invalid JSON' { 'discovery,correction' }
+            'uncertainty' { 'discovery,investigation' }
+            default { 'discovery' }
+        }
+        if (($script:discoveryCalls -join ',') -cne $expectedCalls) {
+            throw 'Discovery must bound formatting corrections and investigations separately.'
         }
     }
     Remove-Item function:\copilot
