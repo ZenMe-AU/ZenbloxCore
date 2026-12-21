@@ -38,7 +38,9 @@ export default function StepRow({ step }: { step: SetupStep }) {
     );
 
   return (
-    <Box sx={{ display: "grid", gridTemplateColumns: "18px minmax(0, 1fr)", minWidth: 0, alignItems: "start", py: 0.5 }}>
+    <Box
+      sx={{ display: "grid", gridTemplateColumns: "18px minmax(0, 1fr)", minWidth: 0, alignItems: "start", py: 0.5 }}
+    >
       <Box sx={{ display: "flex", alignItems: "center", height: "1.2em" }}>{icon}</Box>
       <Box sx={{ minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "normal" }}>
         {/* The lighter dark-scheme error color preserves readable contrast on dark surfaces. */}

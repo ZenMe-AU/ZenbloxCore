@@ -14,7 +14,12 @@ type Props = {
 
 export default function ExternalLink({ href, label, children }: Props) {
   return (
-    <Link href={href} target="_blank" rel="noopener noreferrer" aria-label={`${label} (opens in new tab)`}>
+    <Link
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`${label} (opens in new tab)`}
+    >
       {children}
     </Link>
   );

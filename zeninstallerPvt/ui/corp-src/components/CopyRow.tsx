@@ -35,7 +35,12 @@ export function CopyButton({ label, value, text = "Copy", iconOnly = false }: { 
   if (iconOnly) {
     return (
       <Tooltip title={copyLabel}>
-        <IconButton aria-label={`${copyLabel} ${label}`} size="small" onClick={copy} sx={copyButtonColorSx}>
+        <IconButton
+          aria-label={`${copyLabel} ${label}`}
+          size="small"
+          onClick={copy}
+          sx={copyButtonColorSx}
+        >
           <ContentCopyIcon aria-hidden="true" sx={copyIconSx} />
         </IconButton>
       </Tooltip>
