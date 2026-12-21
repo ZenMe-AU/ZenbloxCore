@@ -16,7 +16,7 @@ $activePtd = $ast.Find({
         $node.VariablePath.UserPath -match '^(ptdGuide|developerResult|writePermissions|repairTask|attempt)$')
 }, $true)
 if ($activePtd) { throw 'PTD setup, calls, and repair retries must remain commented out.' }
-foreach ($name in @('Update-ReviewManifest', 'Get-PTRFinalMessage', 'Get-AffectedCards', 'ConvertFrom-PTRReview')) {
+foreach ($name in @('Update-ReviewManifest', 'Get-PTRFinalMessage', 'Get-AffectedCards', 'ConvertFrom-PTRReview', 'Read-WorkerReview', 'Get-BlobHash')) {
     $definition = $ast.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -421,6 +421,114 @@ exit $LASTEXITCODE
     if ($LASTEXITCODE -ne 1 -or $calls.Count -ne 2 -or
         $calls[0] -notmatch 'AccessPassV2' -or $calls[1] -notmatch 'NewCard') {
         throw "Changed-card execution must continue after a failing spec and report failure.`n$($output | Out-String)"
+    }
+
+    $workerLogs = Join-Path $fixturePtr 'worker-logs'
+    $null = New-Item -ItemType Directory -Path $workerLogs
+    [System.IO.File]::WriteAllLines((Join-Path $fixturePtr 'worker-events.jsonl'), [string[]]@($start1, $validFinal, $end1, $result), $utf8)
+    $workerStub = @'
+function copilot {
+    $null = @($input)
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($specPath)
+    $logs = Join-Path $PSScriptRoot 'worker-logs'
+    $control = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'worker-control.json') -Raw | ConvertFrom-Json
+    [System.IO.File]::WriteAllText((Join-Path $logs "$name.started"), [DateTime]::UtcNow.Ticks.ToString())
+    [System.IO.File]::WriteAllText((Join-Path $logs "$name.result-path"), $ResultPath)
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        while (@(Get-ChildItem -LiteralPath $logs -Filter '*.started').Count -lt 2) {
+            if ([DateTime]::UtcNow -gt $deadline) { throw 'Workers did not run concurrently.' }
+            Start-Sleep -Milliseconds 50
+        }
+        Start-Sleep -Milliseconds 300
+        if ([System.IO.File]::ReadAllText($manifestPath) -cne
+            [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'manifest-before.txt'))) {
+            throw 'Manifest changed before all workers finished.'
+        }
+        if ($name -in $control.failCards) { $global:LASTEXITCODE = 7; return }
+        Get-Content -LiteralPath (Join-Path $PSScriptRoot 'worker-events.jsonl')
+        $global:LASTEXITCODE = 0
+    }
+    finally {
+        [System.IO.File]::WriteAllText((Join-Path $logs "$name.finished"), [DateTime]::UtcNow.Ticks.ToString())
+    }
+}
+'@
+    $singleMarker = '# --------------------------- SINGLE SPEC WORKFLOW ------------------------------------------'
+    [System.IO.File]::WriteAllText($fixtureScript, $source.Replace($singleMarker, "$singleMarker`n$workerStub"), $utf8)
+    $changedFiles = @(Get-ChangedSourceFiles $repoRoot 'HEAD' -IncludeRenamedSources | Where-Object {
+        $_ -cmatch '^zeninstallerPvt/ui/corp-src/.+\.(tsx?|mts)$'
+    })
+    $discovery = @{
+        examinedFiles = $changedFiles; sharedDirectories = @($sharedCard)
+        affectedCards = @($galleryCard); uncertainties = @()
+    } | ConvertTo-Json -Compress
+    $message = New-Event 'assistant.message' @{ turnId = '1'; content = $discovery; toolRequests = @() }
+    [System.IO.File]::WriteAllLines($eventsPath, [string[]]@($start1, $message, $end1, $result), $utf8)
+    [System.IO.File]::WriteAllText($runnerPath, $batchRunner.Replace('-BaseRef HEAD', '-BaseRef HEAD -MaxWorkers 2'), $utf8)
+    foreach ($failCards in @(@(), @('NewCard.spec'))) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $workerLogs -File)) { Remove-Item -LiteralPath $file.FullName }
+        [System.IO.File]::WriteAllText((Join-Path $fixturePtr 'worker-control.json'), (ConvertTo-Json -InputObject @{ failCards = $failCards }), $utf8)
+        $before = [System.IO.File]::ReadAllText($manifestPath)
+        [System.IO.File]::WriteAllText((Join-Path $fixturePtr 'manifest-before.txt'), $before, $utf8)
+        $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $eventsPath 2>&1
+        $expectedExit = if ($failCards.Count) { 1 } else { 0 }
+        if ($LASTEXITCODE -ne $expectedExit) {
+            throw "Parallel review expected exit $expectedExit.`n$($output | Out-String)"
+        }
+        $intervals = @(Get-ChildItem -LiteralPath $workerLogs -Filter '*.started' | ForEach-Object {
+            @{
+                Start = [long][System.IO.File]::ReadAllText($_.FullName)
+                End = [long][System.IO.File]::ReadAllText($_.FullName.Replace('.started', '.finished'))
+            }
+        })
+        $peak = ($intervals | ForEach-Object {
+            $time = $_.Start
+            @($intervals | Where-Object { $_.Start -le $time -and $_.End -gt $time }).Count
+        } | Measure-Object -Maximum).Maximum
+        if ($intervals.Count -ne 3 -or $peak -ne 2) {
+            throw "Expected three card reviews with exactly two concurrent workers; got $($intervals.Count) reviews, peak $peak."
+        }
+        $resultPaths = @(Get-ChildItem -LiteralPath $workerLogs -Filter '*.result-path' | ForEach-Object {
+            [System.IO.File]::ReadAllText($_.FullName)
+        })
+        if (@($resultPaths | Sort-Object -Unique).Count -ne 3 -or
+            @($resultPaths | Where-Object { Test-Path -LiteralPath (Split-Path -Parent $_) }).Count) {
+            throw 'Workers must use unique result files and clean up their temporary directory.'
+        }
+        $saved = @(Get-Content -LiteralPath $manifestPath | ForEach-Object { ConvertFrom-Json -InputObject $_ -AsHashtable })
+        if ($saved.Count -ne 4 -or @($saved | Where-Object { $_.component.path -eq 'General' }).Count -ne 1) {
+            throw 'Parallel merge must preserve unrelated records and save one record per card.'
+        }
+        foreach ($card in @($accessCard, $galleryCard, 'zeninstallerPvt/ui/corp-src/cards/NewCard')) {
+            $review = @($saved | Where-Object { $_.component.path.StartsWith("$card/") })
+            if ($review.Count -ne 1 -or $review[0].mockTest.findings[0] -ne 'Final finding') {
+                throw "Missing or duplicate parallel result for $card."
+            }
+        }
+        if ($failCards.Count) {
+            $oldNewCard = @(($before -split "`n" | Where-Object { $_.Trim() } | ForEach-Object {
+                ConvertFrom-Json -InputObject $_ -AsHashtable
+            }) | Where-Object { $_.component.path -like '*/NewCard/*' })[0] | ConvertTo-Json -Depth 20 -Compress
+            $newNewCard = @($saved | Where-Object { $_.component.path -like '*/NewCard/*' })[0] | ConvertTo-Json -Depth 20 -Compress
+            if ($oldNewCard -cne $newNewCard) { throw 'A failed worker must preserve its previous review.' }
+        }
+    }
+
+    $workerRecord = @($saved | Where-Object { $_.component.path -eq "$accessCard/AccessPassV2.tsx" })[0]
+    $workerResultPath = Join-Path $fixturePtr 'validation-result.json'
+    $worker = [pscustomobject]@{ CardDirectory = $accessCard; SpecPath = $accessSpec; ResultPath = $workerResultPath }
+    foreach ($case in @('malformed', 'wrong card', 'stale hash')) {
+        $invalidRecord = ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $workerRecord -Depth 20) -AsHashtable
+        switch ($case) {
+            'wrong card' { $invalidRecord.component.path = "$galleryCard/AvdGalleryV2.tsx" }
+            'stale hash' { $invalidRecord.mockTest.gitHash = 'outdated' }
+        }
+        $content = if ($case -eq 'malformed') { '{invalid}' } else { ConvertTo-Json -InputObject $invalidRecord -Depth 20 }
+        [System.IO.File]::WriteAllText($workerResultPath, $content, $utf8)
+        $rejected = $false
+        try { $null = Read-WorkerReview $worker } catch { $rejected = $true }
+        if (-not $rejected) { throw "Parent must reject $case worker results." }
     }
 
     Move-Item -LiteralPath (Join-Path $componentDirectory 'BeforeRename.tsx') -Destination (Join-Path $componentDirectory 'AfterRename.tsx')
