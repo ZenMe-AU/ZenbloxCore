@@ -15,7 +15,11 @@ import ErrorText from "../../components/ErrorText";
 import ExternalLink from "../../components/ExternalLink";
 import RefreshButton from "../../components/RefreshButton";
 import ViewLink from "../../components/ViewLink";
-import { getEntraGroupsUrl, getEntraPimUrl, getEntraUsersUrl } from "../../logic/consoleUrls";
+import {
+  getEntraGroupsUrl,
+  getEntraPimUrl,
+  getEntraUsersUrl,
+} from "../../logic/consoleUrls";
 import { getEntraGroupIdUrl } from "./consoleUrls";
 import { newCorrelationId } from "./logic";
 import SetAccessPass from "./SetAccessPass";

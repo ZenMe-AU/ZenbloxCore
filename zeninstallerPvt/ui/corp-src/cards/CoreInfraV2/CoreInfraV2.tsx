@@ -19,7 +19,11 @@ import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
-import { DeploymentDetails, ProvisioningProgress, ResourceGroupList } from "../../components/ResourceProvisioning";
+import {
+  DeploymentDetails,
+  ProvisioningProgress,
+  ResourceGroupList,
+} from "../../components/ResourceProvisioning";
 import { warningMessageIconSx } from "../../config/styles";
 import {
   CORE_RESOURCE_GROUP_KEYS,
