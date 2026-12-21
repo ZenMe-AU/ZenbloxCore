@@ -501,6 +501,8 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     corpName,
     resourceGroupName: privateResourceGroup,
     variableValues,
+    siteStorageAccountName: frontend.siteStorage.name,
+    siteStorageTaskId: `${frontend.provisioning.id}:webStorage`,
     // TODO: Decide whether the custom domain should be allowed, or remove these hardcoded fallback origins.
     allowedOrigins: [...new Set([
       ...(dnsName ? [`https://www.${dnsName.toLowerCase()}`, `https://${dnsName.toLowerCase()}`] : []),
