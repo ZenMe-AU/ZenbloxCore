@@ -63,7 +63,24 @@ In [useCoreInfraV2.ts](./useCoreInfraV2.ts), [useDomainPart.ts](./useDomainPart.
 - Refresh the relevant reads and prechecks without writes or output-save callbacks.
 - These card-load reads guide the user's update decision; they are not optimistic-concurrency guards. Updates retain explicit, last-write-wins semantics.
 
-### 5. Align resolvers, transitions and action guards
+### 5. Replace task-array wiring with explicit resource orchestration
+
+In [provisioningParts.ts](./provisioningParts.ts), [provisioning.ts](./provisioning.ts), [useProvisioning.ts](./useProvisioning.ts) and their card-local callers:
+
+- Move static resource labels, task descriptions and status wording into the owning UI. Keep meaningful technical identifiers, typed parameters and structured outcomes in the operation layer.
+- Group update and verification logic by resource. Prefer explicit `updateResource` and `verifyResource` entry points; if one function is clearer, use a discriminated `mode: "update" | "verify"` rather than a boolean.
+- The update path performs the requested update and then verifies it. The verify path is strictly read-only and must never provision or repair.
+- Preserve update success separately from verification success. Failed verification must not retry a successful write or discard known resource outputs; retain the approved manual-verification completion policy.
+- Replace string-based `dependsOn` and caller-cast `output<T>(key)` lookups with ordinary async functions passing typed resource results directly into dependent operations.
+- Make the card's execution order readable through named calls and `await`. Use `Promise.all` only for independent operations that do not conflict.
+- Inventory non-data ordering requirements before removing the task graph: provider registration, shared-resource writes, locks and stage-output save sequencing still need explicit handling. Preserve existing propagation handling where required.
+- Make the Function App's site-origin input depend on the static-website operation that obtains the actual endpoint, not merely storage-account creation. Never substitute the current browser origin or fabricate an endpoint.
+- Preserve partial progress, transient-update retry policy, failed-only retry, dependency blocking, concurrency protection and successful-stage output-save behavior. Read-only refresh/recheck must not repeat writes or save outputs.
+- Keep orchestration in explicitly invoked async code. React renders state and progress; do not trigger or chain infrastructure writes through `useEffect`, component mounting or render changes.
+- Use existing TanStack Query patterns for card-load reads, caching and refresh, including dependent reads where appropriate. Keep reducer/resolver ownership of workflow facts, lifecycle and issues; do not add another generic workflow framework.
+- Remove obsolete task-array/scheduler machinery only once its required behavior is represented and tested in the replacement.
+
+### 6. Align resolvers, transitions and action guards
 
 In [stateMachine.ts](./stateMachine.ts) and [useCoreInfraV2.ts](./useCoreInfraV2.ts):
 
@@ -76,7 +93,7 @@ In [stateMachine.ts](./stateMachine.ts) and [useCoreInfraV2.ts](./useCoreInfraV2
 - Ensure hook/reducer guards and transition graph agree; enabling the button alone is insufficient.
 - Choosing to proceed does not clear issues, fabricate read results or grant access.
 
-### 6. Render purpose and outcomes explicitly
+### 7. Render purpose and outcomes explicitly
 
 In [AzureAccessCheck.tsx](./AzureAccessCheck.tsx), [CoreInfraV2.tsx](./CoreInfraV2.tsx) and [ResourceProvisioning.tsx](./ResourceProvisioning.tsx):
 
@@ -85,9 +102,10 @@ In [AzureAccessCheck.tsx](./AzureAccessCheck.tsx), [CoreInfraV2.tsx](./CoreInfra
 - Show unknown status on each resource whose read failed; retain confirmed results for unaffected resources.
 - Keep Run/Re-run available despite access warnings or initial read errors when non-access guards permit an attempt.
 - Clearly distinguish update success, verification success and unconfirmed verification.
+- Render resource/task labels and descriptions locally from meaningful operation identifiers, without returning presentation strings from resource operations.
 - Build guidance and links from typed issue data near the UI. Obtain approval for new user-facing wording before changing it.
 
-### 7. Validate and update the quality review
+### 8. Validate and update the quality review
 
 Add focused card-owned tests for:
 
@@ -104,5 +122,10 @@ Add focused card-owned tests for:
 - Successful updates awaiting manual verification retaining the approved completion policy.
 - Refresh/rechecks remaining read-only and silent, with no repeated writes or stage-output saves.
 - Resolver priorities and legal transitions for all newly reachable warning/error-to-run paths.
+- Typed resource-result chaining, including static-website endpoint availability before Function App origin configuration.
+- Independent operations retaining parallel execution while conflicting shared-resource writes remain ordered.
+- Failed-only and transient retries preserving successful work; a dependent failure or verification failure must not repeat a successful update.
+- Partial progress and stage-output saves remaining correct after replacing the task graph.
+- React rerenders/remounts not initiating updates, and explicit verification paths performing no writes.
 
 Run targeted Core Infra tests, TypeScript and focused lint. Check unchanged consumers where needed to confirm isolation. Update [the quality review](./coreinfrav2-quality-review.md) with verified behavior and remaining gaps. Remove this temporary plan after implementation is completed or superseded.
