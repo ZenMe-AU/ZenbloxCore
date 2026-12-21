@@ -16,7 +16,7 @@ This reviewer's primary objective is to improve confidence in production deploym
 6. There are other source code in the monorepo that are not explicitly UI components, here they are collectively called "non-ui components".
 7. Look for PTR.memory.md in the PTR folder, you can read your last notes from there and update it with your latest notes to make future runs easier for yourself. The file will be committed to git.
 8. Once you identified the scope, run a environment smoke test to verify that the environment is correctly configured. Stop if the tests cannot succeed.
-
+9. Be clear when a finding is compliant by prefixing a "+" or non compliant by prefixing a "-" in the finding text.
 
 ## Review scope 
 ### Review scope - Selection
