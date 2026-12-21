@@ -108,6 +108,8 @@ Issue rules are separate from lifecycle rules and independently use first-match 
 
 An issue is structured, card-local data. It should identify its kind, severity, affected source or sources, and owning scope; add information only when it serves decisions or presentation. Resolver output contains no JSX or raw exception. Map issue kinds to user-friendly content and links in the UI, with exhaustive handling of the card's supported kinds.
 
+Follow the **Error handling** rule in the [card design rules](./card_design_rules.md) for constructing messages and recovery guidance in the owning UI component or its local presentation formatter. Inferring links, layout, actions or behaviour from formatted upstream text requires explicit design instructions.
+
 Define priority **within the scope that owns the issue**. For example, Access Pass V2 presents at most one prerequisite issue, in this order: consent, role, other check failure, disabled policy, then missing membership. It can group affected sources for a selected kind. This does not imply one issue for the entire card: an operation-step failure remains visible in its action content, and a result persistence failure belongs in Results.
 
 If a scope shows only the highest-priority issue, keep all current facts available for the next resolution. When the selected issue clears, the next matching issue becomes visible. Do not discard errors or hide a condition that the user needs to understand an action's failure or recovery.
