@@ -47,6 +47,31 @@ export async function updateFunctionAppSettings(
   });
 }
 
+// Adds what is missing to both the platform CORS and the relay's own list; true when anything changed.
+export async function allowFunctionAppOrigins(
+  account: AzureAccount,
+  subscriptionId: string,
+  resourceGroup: string,
+  name: string,
+  origins: string[],
+  overrideTenantId?: string
+): Promise<boolean> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const path = `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.Web/sites/${name}/config/web?api-version=${WEB_API}`;
+  const platform = (await gFetch(token, ARM, path) as ArmResource).properties?.cors?.allowedOrigins ?? [];
+  const relay = ((await readFunctionAppSettings(account, subscriptionId, resourceGroup, name, overrideTenantId)).ALLOWED_ORIGINS ?? "").split(",").filter(Boolean);
+  const missingFrom = (allowed: string[]) => origins.filter((origin) => !allowed.includes(origin));
+  const platformMissing = missingFrom(platform);
+  const relayMissing = missingFrom(relay);
+  if (platformMissing.length) {
+    await gFetch(token, ARM, path, { method: "PATCH", body: JSON.stringify({ properties: { cors: { allowedOrigins: [...platform, ...platformMissing] } } }) });
+  }
+  if (relayMissing.length) {
+    await updateFunctionAppSettings(account, subscriptionId, resourceGroup, name, { ALLOWED_ORIGINS: [...relay, ...relayMissing].join(",") }, overrideTenantId);
+  }
+  return platformMissing.length > 0 || relayMissing.length > 0;
+}
+
 export type DeployedBackend = {
   version: string;
   sha: string;
@@ -160,6 +185,7 @@ export type ArmResource = {
   properties?: {
     provisioningState?: string;
     nameServers?: string[];
+    cors?: { allowedOrigins?: string[] };
     TXTRecords?: { value: string[] }[];
     description?: string;
     osType?: string;
@@ -1214,6 +1240,7 @@ export async function ensureFlexFunctionApp(
   const token = await getToken(account, ARM_SCOPES, overrideTenantId);
   const path = `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.Web/sites/${name}?api-version=${WEB_API}`;
   const existing = await armGet(token, path);
+  const originsAdded = !!existing && await allowFunctionAppOrigins(account, subscriptionId, resourceGroup, name, allowedOrigins, overrideTenantId);
 
   if (!existing) {
     await gFetch(token, ARM, path, {
@@ -1252,7 +1279,7 @@ export async function ensureFlexFunctionApp(
   const site = await armGet(t, path);
   const principalId = site?.identity?.principalId;
   if (!principalId) throw new Error(`Function App ${name} has no system-assigned identity`);
-  return { result: existing ? "exists" : "created", principalId };
+  return { result: existing && !originsAdded ? "exists" : "created", principalId };
 }
 
 export function webPubSubScope(subscriptionId: string, resourceGroup: string, name: string): string {

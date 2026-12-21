@@ -40,6 +40,7 @@ export interface UseBackendPartParams extends AzureTarget {
   corpName: string;
   resourceGroupName: string;
   variableValues: Record<string, string>;
+  siteStorageAccountName: string;
   // Origins the browser calls /register and /negotiate from; without them every session fails on CORS.
   allowedOrigins: string[];
   githubAccount: Account | null;
@@ -73,6 +74,7 @@ export function useBackendPart({
   location,
   corpName,
   resourceGroupName,
+  siteStorageAccountName,
   allowedOrigins,
   githubAccount,
   githubRepo,
@@ -123,11 +125,11 @@ export function useBackendPart({
     },
     tasks: backendPart({
       azureAccount, subscriptionId, tenantId, location, resourceGroupName, lawName, appInsightsName, storageAccountName,
-      webPubSubName, functionAppName, planName, pipelineAppName, allowedOrigins, githubAccount, githubRepo, githubRepoId, githubEnvName,
+      webPubSubName, functionAppName, planName, pipelineAppName, siteStorageAccountName, allowedOrigins, githubAccount, githubRepo, githubRepoId, githubEnvName,
     }),
   }), [
     allowedOrigins, appInsightsName, azureAccount, functionAppName, lawName, location, planName, resourceGroupName,
-    githubAccount, githubEnvName, githubRepo, githubRepoId, pipelineAppName, storageAccountName, subscriptionId, tenantId, webPubSubName,
+    githubAccount, githubEnvName, githubRepo, githubRepoId, pipelineAppName, siteStorageAccountName, storageAccountName, subscriptionId, tenantId, webPubSubName,
   ]);
 
   const runProblem = backendRunProblem({ githubAccount, githubRepo, githubRepoId, githubEnvName, storageAccountName, functionAppName, webPubSubName });

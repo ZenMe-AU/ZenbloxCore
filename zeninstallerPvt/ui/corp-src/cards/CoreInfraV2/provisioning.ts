@@ -23,7 +23,7 @@ export type ProvisionTaskDef = {
   key: string; // The module's own step id, e.g. "rg".
   id?: string; // Canonical id when another module does the same operation; defaults to "<module>:<key>".
   label: string;
-  dependsOn?: readonly string[]; // Keys in the same module.
+  dependsOn?: readonly string[]; // Keys in the same module, or the canonical id of another module's task.
   lockKeys?: readonly string[]; // Targets other tasks may also write; tasks sharing a key never run at once.
   resourceKey?: string; // The resource row this task creates: a name conflict here asks for a new name in that row.
   run: (ctx: TaskContext) => Promise<TaskOutcome>;
@@ -74,6 +74,7 @@ const canonicalId = (module: ProvisionModule, def: ProvisionTaskDef) => def.id ?
 export function buildPlan(modules: readonly ProvisionModule[]): Plan {
   const tasks = new Map<string, PlanTask>();
   const stages: PlanStage[] = [];
+  const allIds = new Set(modules.flatMap((module) => module.tasks.map((def) => canonicalId(module, def))));
   for (const module of modules) {
     const ids = new Map<string, string>();
     for (const def of module.tasks) {
@@ -83,7 +84,7 @@ export function buildPlan(modules: readonly ProvisionModule[]): Plan {
     for (const def of module.tasks) {
       const id = ids.get(def.key)!;
       const dependsOn = (def.dependsOn ?? []).map((key) => {
-        const dependency = ids.get(key);
+        const dependency = ids.get(key) ?? (allIds.has(key) ? key : undefined);
         if (!dependency) throw new Error(`${module.id}:${def.key} depends on unknown task "${key}"`);
         return dependency;
       });

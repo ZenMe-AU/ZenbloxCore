@@ -502,12 +502,10 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     corpName,
     resourceGroupName: privateResourceGroup,
     variableValues,
+    siteStorageAccountName: frontend.siteStorage.name,
     // TODO: Decide whether the custom domain should be the entry point.
-    allowedOrigins: [...new Set([
-      appOrigin,
-      ...(dnsName ? [`https://www.${dnsName}`, `https://${dnsName}`] : []),
-      ...(frontend.siteBaseUrl ? [new URL(frontend.siteBaseUrl).origin] : []),
-    ])],
+    // Browsers send the origin in lowercase.
+    allowedOrigins: [appOrigin, ...(dnsName ? [`https://www.${dnsName.toLowerCase()}`, `https://${dnsName.toLowerCase()}`] : [])],
     githubAccount: githubRepository?.account ?? null,
     githubRepo: githubRepository?.repository.name ?? "",
     githubRepoId: typeof githubRepository?.repository.id === "number" ? githubRepository.repository.id : null,
