@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-20T12:16:03.954Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="4">
+<section id="ptr-report" data-generated="2026-12-21T01:31:05.290Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="5">
 <h1>PTR Review Report</h1>
 <article data-component="zeninstallerPvt/ui/corp-src/cards/AzureLoginV2/AzureLoginV2.tsx" data-name="AzureLoginV2" data-group="cards" data-git-hash="853797a9e12ae580c3ab57526ce3e30c07705899" data-reviewed="2026-12-17T01:17:16.0409139Z" data-max-severity="critical" data-critical="1" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="9">
 <h2>AzureLoginV2</h2>
@@ -66,59 +66,104 @@
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/CoreInfraV2/CoreInfraV2.tsx" data-name="CoreInfraV2" data-group="cards" data-git-hash="0fbab51a127cdb818af2c747a32e6a63ecec34c2" data-reviewed="2026-12-20T12:08:25.6709347Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="3">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AccessPassV2/AccessPassV2.tsx" data-name="AccessPassV2" data-group="cards" data-git-hash="2a45c74c4a8081d4f3e93171d41b17026df18e56" data-reviewed="2026-12-21T01:28:27.4249593Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="12">
+<h2>AccessPassV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AccessPassV2/AccessPassV2.tsx</dd>
+<dt>Git hash</dt><dd>2a45c74c4a8081d4f3e93171d41b17026df18e56</dd>
+<dt>Reviewed</dt><dd>2026-12-21T01:28:27.4249593Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AccessPassV2.spec.mts" data-git-hash="ba5d226a053a1e380f77960ac8b44193198f6d1e">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Integration test restores real Azure V2 session storage and waits for login completion with 120s timeout</li>
+<li data-severity="info">Integration happy path only tests identity confirmation and cancellation without issuing a pass, leaving full end-to-end pass creation scenario unverified in integration tests</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AccessPassV2.spec.mts" data-git-hash="dae8dca40b83f16d3928d42b7b5ccc8e821d4779">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Mock test seeds Azure authentication and Graph API responses via installMockAzure with consistent mocked tenant, user, and policy data</li>
+<li data-severity="info">installRelayNetworkGuard blocks external requests and validates test isolation</li>
+<li data-severity="info">Happy path confirms card is complete and access-pass controls are visible before exercising creation workflow</li>
+<li data-severity="info">Edge cases properly isolated into separate tests: identity confirmation requirement, policy access denied, locked state without Azure login</li>
+<li data-severity="info">prepare() function waits for Azure login completion with explicit status expectations before navigation</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">Both tests import test fixture from .playwright/viewportFixture.mjs which wraps coverage-fixture for V8 JavaScript coverage collection via Monocart</li>
+<li data-severity="info">ViewportFixture correctly parameterizes happy path tests across Desktop/Mobile and dark/light themes for mock tests</li>
+<li data-severity="info">Component AccessPassV2.tsx properly implements card lifecycle (blocked, loading, ready, complete, error) with prerequisites validation gating access-pass controls</li>
+<li data-severity="info">No build errors or linting issues detected in component or test files</li>
+<li data-severity="info">Previously reported typo in intro text has been resolved</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/CoreInfraV2/CoreInfraV2.tsx" data-name="CoreInfraV2" data-group="cards" data-git-hash="a9b4c44b6b08b56c4e34c5edc57fda7e0eea5af5" data-reviewed="2026-12-21T01:30:08.7716277Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="7">
 <h2>CoreInfraV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/CoreInfraV2/CoreInfraV2.tsx</dd>
-<dt>Git hash</dt><dd>0fbab51a127cdb818af2c747a32e6a63ecec34c2</dd>
-<dt>Reviewed</dt><dd>2026-12-20T12:08:25.6709347Z</dd>
+<dt>Git hash</dt><dd>a9b4c44b6b08b56c4e34c5edc57fda7e0eea5af5</dd>
+<dt>Reviewed</dt><dd>2026-12-21T01:30:08.7716277Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/CoreInfraV2.spec.mts" data-git-hash="f609b77cc623533fddce6e3d0d64bc5765b76993">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">Integration test properly completes all prerequisite cards (github_login_v2, repo_v2, azure_login_v2, azure_subscription_v2, azure_app_registration_v2) before testing CoreInfraV2 card, satisfying PTR requirement to verify completion state prerequisites</li>
+<li data-severity="info">Integration test does not explicitly verify CoreInfraV2 card is unlocked and visible before happy-path execution; prepareCoreInfraCard() completes prerequisites via helpers without visible-state assertions confirming the action button is enabled</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/CoreInfraV2.spec.mts" data-git-hash="b9c311cabbd03594b31620a694679863b77c4a8e">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">Mock test properly imports from viewportFixture.mjs which extends coverage-fixture.mts for V8 coverage collection</li>
+<li data-severity="info">Mock tests do not explicitly verify CoreInfraV2 card is unlocked and visible before exercising mocked behavior; prepareCoreInfraCard() completes prerequisites via helper functions but provides no visible-state assertion confirming the target action button is enabled before test execution</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">Type error in CoreInfraV2.tsx: PrerequisitesPanel and ResultsPanel function signatures accept only { privateContext } destructured from UseCoreInfraV2, but CardContentMain passes baseCardContext as additional prop not defined in their parameter types</li>
+<li data-severity="info">Coverage fixture correctly implemented via coverage-fixture.mts extending test with V8 JS coverage collection for Monocart reporting</li>
+<li data-severity="info">ViewportFixture correctly configures test variants with Desktop/Mobile viewports and dark/light themes for &#39;Happy path&#39; mock test</li>
+<li data-severity="info">Component correctly implements accessibility: role=&#39;status&#39; aria-live=&#39;polite&#39; on warnings, aria-expanded/aria-controls on toggles, aria-label on sections</li>
+<li data-severity="info">Component correctly hides backend GitHub variables (TF_STATE_RESOURCE_GROUP, TF_STATE_STORAGE_ACCOUNT, TF_STATE_CONTAINER) from UI via CloudVariableDetailV2 hiddenKeys</li>
+<li data-severity="info">Mock test infrastructure properly establishes Azure Management API and GitHub API mocks with stateful resource tracking and role assignments</li>
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/CreateAdminUsersV2/CreateAdminUsersV2.tsx" data-name="CreateAdminUsersV2" data-group="cards" data-git-hash="94b5c69b62a0f1758beb0ec53f9201db7a934311" data-reviewed="2026-12-20T11:48:54.5038610Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="5">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/CreateAdminUsersV2/CreateAdminUsersV2.tsx" data-name="CreateAdminUsersV2" data-group="cards" data-git-hash="d1c87bc82b7965536cbdc56d28af94fe9a117643" data-reviewed="2026-12-21T01:31:01.8107419Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="10">
 <h2>CreateAdminUsersV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/CreateAdminUsersV2/CreateAdminUsersV2.tsx</dd>
-<dt>Git hash</dt><dd>94b5c69b62a0f1758beb0ec53f9201db7a934311</dd>
-<dt>Reviewed</dt><dd>2026-12-20T11:48:54.5038610Z</dd>
+<dt>Git hash</dt><dd>d1c87bc82b7965536cbdc56d28af94fe9a117643</dd>
+<dt>Reviewed</dt><dd>2026-12-21T01:31:01.8107419Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/CreateAdminUsersV2.spec.mts" data-git-hash="73729560c759a7f1836b3b04609347f98404b111">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">Integration test properly waits for prerequisite cards (azure_login_v2, azure_subscription_v2) to be complete before proceeding, using restored session storage</li>
+<li data-severity="info">Integration test correctly restores session storage from upstream card executions via restoreGithubV2SessionStorage() and restoreAzureV2SessionStorage() (lines 31-32)</li>
+<li data-severity="info">Integration test properly validates upstream prerequisites reach &#39;Complete&#39; status using expectCardComplete checks before testing the CreateAdminUsersV2 card (lines 34-35)</li>
+<li data-severity="info">Integration test happy path respects the blocked state: &#39;Add user&#39; button is not visible until both upstream prerequisites complete naturally</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/CreateAdminUsersV2.spec.mts" data-git-hash="2ec95c127537810727d426c3b8c111ab8042f604">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">CardContentMain component type mismatch: function expects UseCreateAdminUsersV2 interface but is called with separate baseCardContext and privateContext props on line 231</li>
+<li data-severity="info">Mock test Happy path does not seed prerequisite card completion states via mock authentication/session state; instead it waits for upstream cards (azure_login_v2, azure_subscription_v2) to reach &#39;Complete&#39; status after setup, contradicting PTR requirement to seed all required previous cards&#39; completion states before navigation</li>
+<li data-severity="info">prepare() function installs custom Graph API mocks (installAdminGraphMock) and Azure auth mocks (installAzureAuth), but does not mock or seed the upstream cards&#39; completion state data that satisfies their actual completion predicates</li>
+<li data-severity="info">Prerequisites are explicitly declared in component&#39;s stateMachine.ts (prerequisiteIds: [azureLoginCardId, subscriptionCardId]), but mock test setup does not provide mocked completion evidence for these upstream cards before testing the target card</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">Mock test properly seeds Graph API mock state for admin groups and users to satisfy application completion predicates</li>
-<li data-severity="info">Mock test verifies prerequisite cards are complete before testing the target card</li>
-<li data-severity="info">Integration test is appropriately scoped to form interaction without mock infrastructure, respecting test separation</li>
+<li data-severity="info">Component correctly declares prerequisite dependencies in stateMachine.ts and implements blocked lifecycle state enforcement</li>
+<li data-severity="info">BaseCard wrapper properly uses blockedIntro prop to show Intro when card lifecycle is blocked</li>
+<li data-severity="info">Card implements comprehensive access control checks (useCardResourceAccessV2 hook, access.status conditions) that interact correctly with prerequisite completion logic</li>
+<li data-severity="info">Both test files correctly import test fixture from .playwright/viewportFixture.mjs which provides V8 coverage collection</li>
 </ul>
 </section>
 </article>
