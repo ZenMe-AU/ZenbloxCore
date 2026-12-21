@@ -110,7 +110,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
               startIcon={redirecting ? <CircularProgress size={14} sx={{ color: "text.disabled" }} /> : undefined}
               sx={{ alignSelf: "flex-start" }}
             >
-              {redirecting ? "Connecting..." : "Sign in with Azure"}
+              {redirecting ? "Connecting..." : "Sign in to Azure"}
             </Button>
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexWrap: "wrap" }}>
               <Typography variant="body1">To create a new Azure account, follow this guide:</Typography>
