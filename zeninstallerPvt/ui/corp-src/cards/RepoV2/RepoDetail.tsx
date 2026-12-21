@@ -4,13 +4,14 @@
  */
 
 import { useRef, useState } from "react";
-import { Box, Button, CircularProgress, Collapse, FormControlLabel, MenuItem, Select, Switch, TextField, Tooltip, Typography } from "@mui/material";
+import { Box, Button, CircularProgress, Collapse, FormControlLabel, Link, MenuItem, Select, Switch, TextField, Tooltip, Typography } from "@mui/material";
 import Autocomplete, { createFilterOptions } from "@mui/material/Autocomplete";
 import AddIcon from "@mui/icons-material/Add";
 import BusinessIcon from "@mui/icons-material/Business";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import PersonIcon from "@mui/icons-material/Person";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import type { Account, Repo, RepoOption } from "../../types";
@@ -95,7 +96,15 @@ type Props = {
 export function Intro() {
   return (
     <Typography variant="body1" color="text.secondary">
-      ZenInstaller uses GitHub to store the all environment code and private settings. Select your GitHub account and enter a name like "ZenInstaller" or any of your choosing.
+      ZenInstaller uses GitHub to store the all environment code and private settings. Select your GitHub account and either:
+      <ul>
+        <li>Clone a new repo from the{" "}
+          <Link href="https://github.com/ZenMe-AU/ZenbloxCore">
+            ZenMe-AU/ZenbloxCore <OpenInNewIcon fontSize="inherit" />
+          </Link>{" "}
+          template by entering a name like "ZenInstaller" in the text field.</li>
+        <li>Choose an existing repo from the dropdown.</li>
+      </ul>
     </Typography>
   );
 }
@@ -186,18 +195,20 @@ export default function RepoDetail({
             value={selectedRepo}
             onChange={(_, newVal) => {
               if (typeof newVal === "string") return;
+              if (newVal?.isPrompt) return;
               onRepoChange(newVal);
             }}
             filterOptions={(options, params) => {
               const typed = params.inputValue.trim();
               const filtered = filterOptions(options, params);
-              if (!typed) return filtered;
+              if (!typed) return [{ id: "repo-name-prompt", name: "Type new repository name to clone from template", isPrompt: true }, ...filtered];
               // Enter takes the first option: lead with the case-insensitive exact match, or "Clone as..." when there is none.
               const exact = options.find((o) => o.name.toLowerCase() === typed.toLowerCase());
               if (exact) return [exact, ...filtered.filter((o) => o.name !== exact.name)];
               return [{ id: `new-${typed}`, name: typed, isNew: true }, ...filtered];
             }}
             autoHighlight
+            getOptionDisabled={(option) => option.isPrompt ?? false}
             open={repoOpen}
             onOpen={() => setRepoOpen(true)}
             onClose={() => setRepoOpen(false)}
@@ -212,8 +223,21 @@ export default function RepoDetail({
             getOptionLabel={(o) => (typeof o === "string" ? o : o.name)}
             isOptionEqualToValue={(o, v) => o.name === v.name}
             renderOption={({ key, ...props }, option) => (
-              <Box key={key} component="li" {...props}>
-                {option.isNew ? (
+              <Box
+                key={key}
+                component="li"
+                {...props}
+                sx={option.isPrompt ? {
+                  opacity: "1 !important",
+                  cursor: "default",
+                  "& *": { opacity: "1 !important" },
+                } : undefined}
+              >
+                {option.isPrompt ? (
+                  <Box sx={{ color: "primary.main", width: "100%", pointerEvents: "none" }}>
+                    {option.name}
+                  </Box>
+                ) : option.isNew ? (
                   <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "primary.main" }}>
                     <AddIcon aria-hidden="true" sx={{ typography: "body1" }} />
                     Clone as &ldquo;{option.name}&rdquo;
@@ -261,7 +285,8 @@ export default function RepoDetail({
           {templateName && (
             <>
               <Typography color="text.muted">origin template:</Typography>
-              <Box
+              <Link
+                href={`https://github.com/${templateName}`}
                 sx={{
                   px: 1,
                   py: 0.25,
@@ -269,12 +294,12 @@ export default function RepoDetail({
                   backgroundColor: "background.default",
                   border: "1px solid",
                   borderColor: "divider",
-                  color: "text.secondary",
                   typography: "technicalBody",
                 }}
               >
                 {templateName}
-              </Box>
+                <OpenInNewIcon fontSize="inherit" />
+              </Link>
             </>
           )}
         </Box>

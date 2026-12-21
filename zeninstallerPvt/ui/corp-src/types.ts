@@ -159,6 +159,7 @@ export type RepoOption = {
   id: number | string;
   name: string;
   isNew?: boolean;
+  isPrompt?: boolean;
 };
 
 // ─── Branch ───────────────────────────────────────────────────────────────────
