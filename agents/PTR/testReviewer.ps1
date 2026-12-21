@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Reviews Playwright specs for changed installer cards or one selected spec.
+Reviews Playwright specs for cards affected by changed UI source or one selected spec.
 
 .PARAMETER TestFile
 Selects one Playwright spec. Accepts an absolute path or a path relative to
@@ -13,7 +13,8 @@ Retained for compatibility. Reviewing an integration spec does not run it.
 .PARAMETER BaseRef
 Compares the working tree against this Git revision in changed-card mode.
 Defaults to HEAD. Non-ignored untracked files are also considered.
-Changed-card mode selects mock specs. PTD editing and repair are disabled.
+Changed-card mode uses PTR to discover consumers of changed UI source and
+selects their mock specs. PTD editing and repair are disabled.
 Specs are matched by card folder name first, then by UI component headers for
 naming exceptions. Missing or ambiguous matches are reported as failures.
 
@@ -45,6 +46,9 @@ param(
     [Parameter(ParameterSetName = 'SingleSpec')]
     [switch]$AllowIntegration,
 
+    [Parameter(ParameterSetName = 'SingleSpec')]
+    [string]$ChangedUIFiles,
+
     [Parameter(ParameterSetName = 'ChangedCards')]
     [string]$BaseRef = 'HEAD'
 )
@@ -69,6 +73,151 @@ function Get-BlobHash([string]$Path) {
         throw "Could not hash '$Path'."
     }
     return $hash
+}
+
+function Get-PTRFinalMessage([string[]]$ReviewOutput) {
+    $finalMessage = $null
+    $turnId = $null
+    $turnComplete = $false
+    $resultSeen = $false
+    $sessionId = $null
+    foreach ($line in $ReviewOutput) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        if ($resultSeen) { throw 'PTR returned events after its final result.' }
+        try {
+            $event = ConvertFrom-Json -InputObject $line -AsHashtable -ErrorAction Stop
+        }
+        catch {
+            throw "PTR returned an invalid Copilot event. $($_.Exception.Message)"
+        }
+        if ($event -isnot [System.Collections.IDictionary] -or $event.type -isnot [string]) {
+            throw 'PTR returned an invalid Copilot event.'
+        }
+        switch ($event.type) {
+            'assistant.turn_start' {
+                if ($null -ne $turnId -and -not $turnComplete) {
+                    throw 'PTR started another turn before completing the previous turn.'
+                }
+                if ($event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -isnot [string]) {
+                    throw 'PTR returned a turn without an identifier.'
+                }
+                $turnId = $event.data.turnId
+                $turnComplete = $false
+                $finalMessage = $null
+            }
+            'assistant.message' {
+                if ($null -eq $turnId -or $turnComplete -or
+                    $event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -cne $turnId) {
+                    throw 'PTR returned an assistant message outside the active turn.'
+                }
+                $finalMessage = $event.data
+            }
+            'tool.execution_start' {
+                $finalMessage = $null
+            }
+            'assistant.turn_end' {
+                if ($null -eq $turnId -or $turnComplete -or
+                    $event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -cne $turnId) {
+                    throw 'PTR returned an unexpected turn completion.'
+                }
+                $turnComplete = $true
+            }
+            'result' {
+                if (-not $event.Contains('exitCode') -or $event.exitCode -isnot [long] -or $event.exitCode -ne 0) {
+                    throw 'PTR did not report a successful Copilot result.'
+                }
+                $sessionId = $event.sessionId
+                $resultSeen = $true
+            }
+        }
+    }
+    if (-not $resultSeen -or -not $turnComplete -or
+        $finalMessage -isnot [System.Collections.IDictionary] -or
+        $finalMessage.content -isnot [string] -or
+        $finalMessage.toolRequests -isnot [array] -or $finalMessage.toolRequests.Count -ne 0) {
+        throw 'PTR did not return a completed final assistant message.'
+    }
+    return @{ content = $finalMessage.content; sessionId = $sessionId }
+}
+
+function Get-AffectedCards([string[]]$ChangedFiles, [string[]]$ChangedCards, [System.IO.FileInfo[]]$MockSpecs) {
+    $filesJson = ConvertTo-Json -InputObject $ChangedFiles -Compress
+    $cardsJson = ConvertTo-Json -InputObject $ChangedCards -Compress
+    $prompt = @"
+Act as PTR, the Playwright test reviewer. Inspect the repository with read-only
+tools to find every installer card directly or indirectly using the changed
+UI source files below. Follow imports, re-exports and other relevant references,
+including shared components inside the cards directory. Deleted files may no
+longer exist; investigate their remaining references and report uncertainty
+if you cannot determine their consumers.
+
+Changed files: $filesJson
+Changed card directories: $cardsJson
+
+The script will review every changed card directory itself. Identify a changed
+directory as shared only when it is a shared component, not an installer card;
+an installer card without tests is still a card. List all affected installer
+card directories, even if they have no tests. If any dependency or
+classification cannot be determined, explain it in uncertainties rather than
+guessing. An empty affectedCards array is valid when there are no consumers.
+
+Return only one JSON object with these arrays of strings:
+examinedFiles (every changed file above), sharedDirectories (changed card
+directories that are shared components, not cards), affectedCards (repository-
+relative zeninstallerPvt/ui/corp-src/cards/<card> directories), uncertainties.
+Do not edit files or run commands.
+"@
+    $previousOutputEncoding = [Console]::OutputEncoding
+    Push-Location -LiteralPath $repoRoot
+    try {
+        [Console]::OutputEncoding = $utf8
+        $output = @($prompt | & copilot --no-ask-user --silent --output-format json `
+            '--available-tools=view,grep,glob' '--allow-tool=read')
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        [Console]::OutputEncoding = $previousOutputEncoding
+        Pop-Location
+    }
+    if ($exitCode -ne 0) { throw "PTR affected-card discovery failed with exit code $exitCode." }
+    $response = Get-PTRFinalMessage $output
+    try {
+        $selection = ConvertFrom-Json -InputObject $response.content -AsHashtable -ErrorAction Stop
+    }
+    catch {
+        throw "PTR affected-card discovery returned invalid JSON: $($_.Exception.Message)"
+    }
+    if ($selection -isnot [System.Collections.IDictionary]) {
+        throw 'PTR affected-card discovery must return a JSON object.'
+    }
+    foreach ($key in @('examinedFiles', 'sharedDirectories', 'affectedCards', 'uncertainties')) {
+        if ($selection[$key] -isnot [array] -or @($selection[$key] | Where-Object { $_ -isnot [string] -or [string]::IsNullOrWhiteSpace($_) }).Count) {
+            throw "PTR affected-card discovery must return '$key' as an array of non-empty strings."
+        }
+    }
+    if ($selection.uncertainties.Count) {
+        throw "PTR could not determine all affected cards: $($selection.uncertainties -join '; ')"
+    }
+    if (@(Compare-Object -ReferenceObject $ChangedFiles -DifferenceObject $selection.examinedFiles -CaseSensitive).Count -or
+        @($selection.examinedFiles | Sort-Object -Unique).Count -ne $ChangedFiles.Count) {
+        throw 'PTR did not examine exactly the changed UI files.'
+    }
+    foreach ($directory in $selection.sharedDirectories) {
+        if ($directory -cnotin $ChangedCards -or
+            @(Get-CardMockMatches $repoRoot $directory $MockSpecs).Count -gt 0 -or
+            (Test-Path -LiteralPath (Join-Path $repoRoot "$directory/stateMachine.ts") -PathType Leaf)) {
+            throw "PTR returned an invalid shared directory: $directory"
+        }
+    }
+    foreach ($directory in $selection.affectedCards) {
+        if ($directory -cnotmatch '^zeninstallerPvt/ui/corp-src/cards/[A-Za-z0-9_-]+$' -or
+            -not (Test-Path -LiteralPath (Join-Path $repoRoot $directory) -PathType Container) -or
+            $directory -cin $selection.sharedDirectories) {
+            throw "PTR returned an invalid affected card: $directory"
+        }
+    }
+    return @(@($ChangedCards | Where-Object { $_ -cnotin $selection.sharedDirectories }) + $selection.affectedCards |
+        Sort-Object -Unique)
 }
 
 function Save-Review([string]$Component, [string]$Record) {
@@ -163,19 +312,29 @@ function Update-ReviewManifest {
 
 # --------------------------- CHANGED CARD WORKFLOW ------------------------------------------
 
-# Find changed card directories, match their mock specs
-# by filename or UI component header and review each spec in an isolated process.
+# Discover affected cards and review their mock specs in isolated processes.
 if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
-    $cardDirectories = @(Get-ChangedCardDirectories $repoRoot $BaseRef)
-    Update-ReviewManifest
-
-    if ($cardDirectories.Count -eq 0) {
+    $changedFiles = @(Get-ChangedSourceFiles $repoRoot $BaseRef -IncludeRenamedSources | Where-Object {
+        $_ -cmatch '^zeninstallerPvt/ui/corp-src/.+\.(tsx?|mts)$'
+    })
+    if ($changedFiles.Count -eq 0) {
+        Update-ReviewManifest
         Write-Host 'No changed installer card files found.'
         exit 0
     }
 
-    $mockSpecs = Get-ChildItem -LiteralPath $mockTestDir -File |
-        Where-Object { $_.Name -match '\.spec\.(ts|mts)$' }
+    $changedCards = @($changedFiles | ForEach-Object {
+        if ($_ -cmatch '^(zeninstallerPvt/ui/corp-src/cards/[^/]+)/') { $Matches[1] }
+    } | Where-Object { Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Container } | Sort-Object -Unique)
+    $mockSpecs = @(Get-ChildItem -LiteralPath $mockTestDir -File |
+        Where-Object { $_.Name -match '\.spec\.(ts|mts)$' })
+    Write-Host 'Discovering cards affected by changed UI files.'
+    $cardDirectories = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
+    Update-ReviewManifest
+    if ($cardDirectories.Count -eq 0) {
+        Write-Host 'No affected installer cards found.'
+        exit 0
+    }
 
     $itemsNeedingAttention = [System.Collections.Generic.List[string]]::new()
 
@@ -191,7 +350,8 @@ if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
 
         # Use a separate PowerShell process so one failed spec cannot exit the batch.
         Write-Host "Reviewing $($spec.Name) for $cardDirectory"
-        & (Join-Path $PSHOME 'pwsh') -NoProfile -File $PSCommandPath -TestFile $spec.FullName
+        & (Join-Path $PSHOME 'pwsh') -NoProfile -File $PSCommandPath -TestFile $spec.FullName `
+            -ChangedUIFiles ($changedFiles -join "`n")
 
         if ($LASTEXITCODE -ne 0) {
             $itemsNeedingAttention.Add($spec.Name)
@@ -297,6 +457,10 @@ Resolved card implementation: $componentRelativePath
 Use this path, or the UI component header when available. Inspect the
 card's implementation and report actionable findings for the user.
 
+Changed UI files (when running a changed-file review):
+$ChangedUIFiles
+Consider their effect on this card and its tests.
+
 For this scripted run, skip PTR's manifest access, hash and staleness
 checks, and shell-based diagnostics. Do not run jq, git, or Playwright.
 
@@ -312,71 +476,6 @@ must be an array of strings, including an empty array when there are none.
 Put component and shared findings in generalFindings. Do not invent findings
 or claim that a missing spec was reviewed.
 "@
-
-function Get-PTRFinalMessage([string[]]$ReviewOutput) {
-    $finalMessage = $null
-    $turnId = $null
-    $turnComplete = $false
-    $resultSeen = $false
-    $sessionId = $null
-    foreach ($line in $ReviewOutput) {
-        if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        if ($resultSeen) { throw 'PTR returned events after its final result.' }
-        try {
-            $event = ConvertFrom-Json -InputObject $line -AsHashtable -ErrorAction Stop
-        }
-        catch {
-            throw "PTR returned an invalid Copilot event. $($_.Exception.Message)"
-        }
-        if ($event -isnot [System.Collections.IDictionary] -or $event.type -isnot [string]) {
-            throw 'PTR returned an invalid Copilot event.'
-        }
-        switch ($event.type) {
-            'assistant.turn_start' {
-                if ($null -ne $turnId -and -not $turnComplete) {
-                    throw 'PTR started another turn before completing the previous turn.'
-                }
-                if ($event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -isnot [string]) {
-                    throw 'PTR returned a turn without an identifier.'
-                }
-                $turnId = $event.data.turnId
-                $turnComplete = $false
-                $finalMessage = $null
-            }
-            'assistant.message' {
-                if ($null -eq $turnId -or $turnComplete -or
-                    $event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -cne $turnId) {
-                    throw 'PTR returned an assistant message outside the active turn.'
-                }
-                $finalMessage = $event.data
-            }
-            'tool.execution_start' {
-                $finalMessage = $null
-            }
-            'assistant.turn_end' {
-                if ($null -eq $turnId -or $turnComplete -or
-                    $event.data -isnot [System.Collections.IDictionary] -or $event.data.turnId -cne $turnId) {
-                    throw 'PTR returned an unexpected turn completion.'
-                }
-                $turnComplete = $true
-            }
-            'result' {
-                if (-not $event.Contains('exitCode') -or $event.exitCode -isnot [long] -or $event.exitCode -ne 0) {
-                    throw 'PTR did not report a successful Copilot result.'
-                }
-                $sessionId = $event.sessionId
-                $resultSeen = $true
-            }
-        }
-    }
-    if (-not $resultSeen -or -not $turnComplete -or
-        $finalMessage -isnot [System.Collections.IDictionary] -or
-        $finalMessage.content -isnot [string] -or
-        $finalMessage.toolRequests -isnot [array] -or $finalMessage.toolRequests.Count -ne 0) {
-        throw 'PTR did not return a completed final assistant message.'
-    }
-    return @{ content = $finalMessage.content; sessionId = $sessionId }
-}
 
 function ConvertFrom-PTRReview([string]$Content) {
     $reviewText = $Content.Trim()

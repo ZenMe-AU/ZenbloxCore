@@ -16,7 +16,7 @@ $activePtd = $ast.Find({
         $node.VariablePath.UserPath -match '^(ptdGuide|developerResult|writePermissions|repairTask|attempt)$')
 }, $true)
 if ($activePtd) { throw 'PTD setup, calls, and repair retries must remain commented out.' }
-foreach ($name in @('Update-ReviewManifest', 'Get-PTRFinalMessage', 'ConvertFrom-PTRReview')) {
+foreach ($name in @('Update-ReviewManifest', 'Get-PTRFinalMessage', 'Get-AffectedCards', 'ConvertFrom-PTRReview')) {
     $definition = $ast.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -103,7 +103,8 @@ try {
     $mockDirectory = Join-Path $uiRoot 'pwtests\corp-src\mock-tests'
     $accessDirectory = Join-Path $uiRoot 'corp-src\cards\AccessPassV2'
     $galleryDirectory = Join-Path $uiRoot 'corp-src\cards\AvdGalleryV2'
-    foreach ($directory in @($mockDirectory, $accessDirectory, $galleryDirectory)) {
+    $componentDirectory = Join-Path $uiRoot 'corp-src\components'
+    foreach ($directory in @($mockDirectory, $accessDirectory, $galleryDirectory, $componentDirectory)) {
         $null = New-Item -ItemType Directory -Path $directory -Force
     }
     $accessCard = 'zeninstallerPvt/ui/corp-src/cards/AccessPassV2'
@@ -115,6 +116,7 @@ try {
     $galleryHeader = '// UI component: ../../../corp-src/cards/AvdGalleryV2/AvdGalleryV2.tsx'
     [System.IO.File]::WriteAllText((Join-Path $accessDirectory 'AccessPassV2.tsx'), '')
     [System.IO.File]::WriteAllText((Join-Path $galleryDirectory 'AvdGalleryV2.tsx'), '')
+    [System.IO.File]::WriteAllText((Join-Path $componentDirectory 'BeforeRename.tsx'), 'shared component')
     [System.IO.File]::WriteAllText($accessSpec, '// No header required')
     [System.IO.File]::WriteAllText($legacySpec, $accessHeader)
     [System.IO.File]::WriteAllText($gallerySpec, $galleryHeader)
@@ -192,11 +194,89 @@ try {
     $null = New-Item -ItemType Directory -Path $newCard -Force
     [System.IO.File]::WriteAllText((Join-Path $newCard 'NewCard.tsx'), '')
     [System.IO.File]::WriteAllText((Join-Path $accessDirectory 'AccessPassV2.tsx'), 'changed')
-    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $fixtureScript -BaseRef HEAD 2>&1
+    $changedFiles = @(Get-ChangedSourceFiles $mappingRoot 'HEAD' | Where-Object {
+        $_ -cmatch '^zeninstallerPvt/ui/corp-src/.+\.(tsx?|mts)$'
+    })
+    $discovery = @{ examinedFiles = $changedFiles; sharedDirectories = @(); affectedCards = @(); uncertainties = @() } |
+        ConvertTo-Json -Compress
+    $discoveryFinal = New-Event 'assistant.message' @{ turnId = '1'; content = $discovery; toolRequests = @() }
+    [System.IO.File]::WriteAllLines($eventsPath, [string[]]@($start1, $discoveryFinal, $end1, $result), $utf8)
+    $batchRunner = @'
+param($Reviewer, $Events)
+function copilot {
+    $null = @($input)
+    Get-Content -LiteralPath $Events
+    $global:LASTEXITCODE = 0
+}
+& $Reviewer -BaseRef HEAD
+exit $LASTEXITCODE
+'@
+    [System.IO.File]::WriteAllText($runnerPath, $batchRunner, $utf8)
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $eventsPath 2>&1
     if ($LASTEXITCODE -ne 1 -or ($output | Out-String) -notmatch 'Expected one mock spec for .*NewCard' -or
         ($output | Out-String) -notmatch 'Expected one mock spec for .*AccessPassV2') {
         throw "Tracked and untracked card changes must still be selected for review.`n$($output | Out-String)"
     }
+
+    $sharedCard = 'zeninstallerPvt/ui/corp-src/cards/StepRow'
+    $sharedFile = "$sharedCard/StepRow.tsx"
+    $sharedComponent = 'zeninstallerPvt/ui/corp-src/components/Shared.tsx'
+    $null = New-Item -ItemType Directory -Path (Join-Path $repoRoot $sharedCard) -Force
+    $null = New-Item -ItemType Directory -Path (Join-Path $uiRoot 'corp-src\components') -Force
+    [System.IO.File]::WriteAllText((Join-Path $repoRoot $sharedFile), '')
+    [System.IO.File]::WriteAllText((Join-Path $repoRoot $sharedComponent), '')
+    $changedFiles = @($sharedFile, $sharedComponent, "$accessCard/AccessPassV2.tsx")
+    $changedCards = @($sharedCard, $accessCard)
+    $mockSpecs = @(Get-ChildItem -LiteralPath $mockDirectory -File)
+    function copilot {
+        $null = @($input)
+        $script:discoveryEvents
+        $global:LASTEXITCODE = 0
+    }
+    function Set-DiscoveryResponse($value) {
+        $content = if ($value -is [string]) { $value } else { ConvertTo-Json -InputObject $value -Depth 10 -Compress }
+        $message = New-Event 'assistant.message' @{ turnId = '1'; content = $content; toolRequests = @() }
+        $script:discoveryEvents = @($start1, $message, $end1, $result)
+    }
+    $selection = @{
+        examinedFiles = $changedFiles
+        sharedDirectories = @($sharedCard)
+        affectedCards = @($accessCard, $galleryCard)
+        uncertainties = @()
+    }
+    Set-DiscoveryResponse $selection
+    $affected = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
+    if ($affected.Count -ne 2 -or $accessCard -notin $affected -or $galleryCard -notin $affected) {
+        throw "Discovery must deduplicate direct and indirect cards and exclude shared components: $($affected -join ', ')."
+    }
+    $selection.affectedCards = @()
+    Set-DiscoveryResponse $selection
+    $affected = @(Get-AffectedCards $changedFiles @($sharedCard) $mockSpecs)
+    if ($affected.Count -ne 0) { throw 'A shared component without consumers must not select a card.' }
+    $selection.affectedCards = @('zeninstallerPvt/ui/corp-src/cards/NewCard')
+    Set-DiscoveryResponse $selection
+    $affected = @(Get-AffectedCards $changedFiles @($sharedCard) $mockSpecs)
+    if ($affected.Count -ne 1 -or $affected[0] -ne 'zeninstallerPvt/ui/corp-src/cards/NewCard') {
+        throw 'A discovered card without a mock spec must remain selected for the missing-spec failure.'
+    }
+    foreach ($case in @('invalid JSON', 'uncertainty', 'unexamined', 'traversal', 'missing', 'card marked shared')) {
+        $selection = @{
+            examinedFiles = $changedFiles; sharedDirectories = @($sharedCard)
+            affectedCards = @(); uncertainties = @()
+        }
+        switch ($case) {
+            'invalid JSON' { Set-DiscoveryResponse '{invalid}' }
+            'uncertainty' { $selection.uncertainties = @('Cannot resolve imports'); Set-DiscoveryResponse $selection }
+            'unexamined' { $selection.examinedFiles = @($sharedFile); Set-DiscoveryResponse $selection }
+            'traversal' { $selection.affectedCards = @("$accessCard/../Other"); Set-DiscoveryResponse $selection }
+            'missing' { $selection.affectedCards = @('zeninstallerPvt/ui/corp-src/cards/Missing'); Set-DiscoveryResponse $selection }
+            'card marked shared' { $selection.sharedDirectories = @($accessCard); Set-DiscoveryResponse $selection }
+        }
+        $rejected = $false
+        try { $null = Get-AffectedCards $changedFiles $changedCards $mockSpecs } catch { $rejected = $true }
+        if (-not $rejected) { throw "Discovery must reject $case." }
+    }
+    Remove-Item function:\copilot
 
     [System.IO.File]::WriteAllText((Join-Path $fixtureAgents 'PTR.md'), 'Fixture guide')
     $runner = @'
@@ -341,6 +421,15 @@ exit $LASTEXITCODE
     if ($LASTEXITCODE -ne 1 -or $calls.Count -ne 2 -or
         $calls[0] -notmatch 'AccessPassV2' -or $calls[1] -notmatch 'NewCard') {
         throw "Changed-card execution must continue after a failing spec and report failure.`n$($output | Out-String)"
+    }
+
+    Move-Item -LiteralPath (Join-Path $componentDirectory 'BeforeRename.tsx') -Destination (Join-Path $componentDirectory 'AfterRename.tsx')
+    git -C $repoRoot add -- 'zeninstallerPvt/ui/corp-src/components/BeforeRename.tsx' 'zeninstallerPvt/ui/corp-src/components/AfterRename.tsx'
+    if ($LASTEXITCODE -ne 0) { throw 'Could not stage renamed shared component.' }
+    $renamedFiles = @(Get-ChangedSourceFiles $repoRoot 'HEAD' -IncludeRenamedSources)
+    if ('zeninstallerPvt/ui/corp-src/components/BeforeRename.tsx' -cnotin $renamedFiles -or
+        'zeninstallerPvt/ui/corp-src/components/AfterRename.tsx' -cnotin $renamedFiles) {
+        throw 'Discovery must receive both the old and new names of a renamed component.'
     }
 
     $invalid = "{invalid}`n"

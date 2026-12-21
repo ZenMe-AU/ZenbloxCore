@@ -8,7 +8,7 @@ function Get-HeaderComponentPath([string]$SpecPath) {
     }
 }
 
-function Get-CardMockSpec([string]$RepoRoot, [string]$CardDirectory, [System.IO.FileInfo[]]$MockSpecs) {
+function Get-CardMockMatches([string]$RepoRoot, [string]$CardDirectory, [System.IO.FileInfo[]]$MockSpecs) {
     $cardName = Split-Path -Leaf $CardDirectory
     $matchingSpecs = @($MockSpecs | Where-Object {
         $_.Name -match "^$([regex]::Escape($cardName))\.spec\.(ts|mts)$"
@@ -22,6 +22,11 @@ function Get-CardMockSpec([string]$RepoRoot, [string]$CardDirectory, [System.IO.
             }
         })
     }
+    return $matchingSpecs
+}
+
+function Get-CardMockSpec([string]$RepoRoot, [string]$CardDirectory, [System.IO.FileInfo[]]$MockSpecs) {
+    $matchingSpecs = @(Get-CardMockMatches $RepoRoot $CardDirectory $MockSpecs)
     if ($matchingSpecs.Count -ne 1) {
         throw [System.InvalidOperationException]::new(
             "Expected one mock spec for $CardDirectory by filename or UI component header; found $($matchingSpecs.Count)."
@@ -30,12 +35,13 @@ function Get-CardMockSpec([string]$RepoRoot, [string]$CardDirectory, [System.IO.
     return $matchingSpecs[0]
 }
 
-function Get-ChangedCardDirectories([string]$RepoRoot, [string]$BaseRef) {
+function Get-ChangedSourceFiles([string]$RepoRoot, [string]$BaseRef, [switch]$IncludeRenamedSources) {
     $baseCommit = git -C $RepoRoot rev-parse --verify --end-of-options "$BaseRef^{commit}"
     if ($LASTEXITCODE -ne 0) {
         throw "Could not resolve Git revision '$BaseRef'."
     }
-    $trackedChanges = @(git -C $RepoRoot -c core.quotepath=false diff --name-only $baseCommit --)
+    $renameOptions = @(if ($IncludeRenamedSources) { '--no-renames' })
+    $trackedChanges = @(git -C $RepoRoot -c core.quotepath=false diff --name-only @renameOptions $baseCommit --)
     if ($LASTEXITCODE -ne 0) {
         throw "Could not list changes against '$BaseRef'."
     }
@@ -43,7 +49,11 @@ function Get-ChangedCardDirectories([string]$RepoRoot, [string]$BaseRef) {
     if ($LASTEXITCODE -ne 0) {
         throw 'Could not list untracked files.'
     }
-    ($trackedChanges + $untrackedFiles) |
+    ($trackedChanges + $untrackedFiles) | Sort-Object -Unique
+}
+
+function Get-ChangedCardDirectories([string]$RepoRoot, [string]$BaseRef) {
+    @(Get-ChangedSourceFiles $RepoRoot $BaseRef) |
         ForEach-Object {
             if ($_ -match '^(zeninstallerPvt/ui/corp-src/cards/[^/]+)/.+\.(tsx?|mts)$') {
                 $Matches[1]
@@ -53,4 +63,4 @@ function Get-ChangedCardDirectories([string]$RepoRoot, [string]$BaseRef) {
         Sort-Object -Unique
 }
 
-Export-ModuleMember -Function Get-HeaderComponentPath, Get-CardMockSpec, Get-ChangedCardDirectories
+Export-ModuleMember -Function Get-HeaderComponentPath, Get-CardMockMatches, Get-CardMockSpec, Get-ChangedSourceFiles, Get-ChangedCardDirectories
