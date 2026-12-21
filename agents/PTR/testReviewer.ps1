@@ -7,6 +7,10 @@ Selects one Playwright spec. Accepts an absolute path or a path relative to
 the repository root. Its existing same-named mock or integration counterpart
 is also reviewed.
 
+.PARAMETER CardDirectory
+Reviews a card's source and whichever mock and integration specs exist.
+Missing specs are recorded as findings, not execution failures.
+
 .PARAMETER AllowIntegration
 Retained for compatibility. Reviewing an integration spec does not run it.
 
@@ -14,15 +18,15 @@ Retained for compatibility. Reviewing an integration spec does not run it.
 Compares the working tree against this Git revision in changed-card mode.
 Defaults to HEAD. Non-ignored untracked files are also considered.
 Changed-card mode uses PTR to discover consumers of changed UI source and
-selects their mock specs. PTD editing and repair are disabled.
+reviews their source and available specs. PTD editing and repair are disabled.
 Specs are matched by card folder name first, then by UI component headers for
-naming exceptions. Missing or ambiguous matches are reported as failures.
+naming exceptions. Ambiguous matches are reported as failures.
 
 .PARAMETER MaxWorkers
 Maximum concurrent card reviews in changed-card mode. Defaults to 3.
 
 .PARAMETER ResultPath
-Writes a validated single-spec review to this worker result file instead of
+Writes a validated card or single-spec review to this worker result file instead of
 updating the manifest. Used internally by changed-card mode.
 
 .NOTES
@@ -50,13 +54,18 @@ param(
     [Parameter(Mandatory, Position = 0, ParameterSetName = 'SingleSpec')]
     [string]$TestFile,
 
+    [Parameter(Mandatory, ParameterSetName = 'SingleCard')]
+    [string]$CardDirectory,
+
     [Parameter(ParameterSetName = 'SingleSpec')]
     [switch]$AllowIntegration,
 
     [Parameter(ParameterSetName = 'SingleSpec')]
+    [Parameter(ParameterSetName = 'SingleCard')]
     [string]$ChangedUIFiles,
 
     [Parameter(ParameterSetName = 'SingleSpec')]
+    [Parameter(ParameterSetName = 'SingleCard')]
     [string]$ResultPath,
 
     [Parameter(ParameterSetName = 'ChangedCards')]
@@ -330,7 +339,7 @@ candidates, never paths invented from module filenames. Do not edit files or run
     }
     foreach ($directory in $selection.sharedDirectories) {
         if ($directory -cnotin $ChangedCards -or
-            @(Get-CardMockMatches $repoRoot $directory $MockSpecs).Count -gt 0 -or
+            @(Get-CardSpecMatches $repoRoot $directory $MockSpecs).Count -gt 0 -or
             (Test-Path -LiteralPath (Join-Path $repoRoot "$directory/stateMachine.ts") -PathType Leaf)) {
             throw "PTR returned an invalid shared directory: $directory"
         }
@@ -344,6 +353,51 @@ candidates, never paths invented from module filenames. Do not edit files or run
     }
     return @(@($ChangedCards | Where-Object { $_ -cnotin $selection.sharedDirectories }) + $selection.affectedCards |
         Sort-Object -Unique)
+}
+
+function Get-CardReviewInputs([string]$Directory) {
+    $cardPath = [System.IO.Path]::GetFullPath($Directory, $repoRoot)
+    $relative = [System.IO.Path]::GetRelativePath($repoRoot, $cardPath).Replace('\', '/')
+    if ($relative -cnotmatch '^zeninstallerPvt/ui/corp-src/cards/[A-Za-z0-9_-]+$' -or
+        -not (Test-Path -LiteralPath $cardPath -PathType Container)) {
+        throw "Invalid installer card directory: $Directory"
+    }
+    $inputs = @{ ComponentPath = ''; MockPath = ''; IntegrationPath = '' }
+    foreach ($suite in @(
+        @{ Kind = 'mock'; Directory = $mockTestDir; Key = 'MockPath' }
+        @{ Kind = 'integration'; Directory = $integrationTestDir; Key = 'IntegrationPath' }
+    )) {
+        $specs = @(if (Test-Path -LiteralPath $suite.Directory -PathType Container) {
+            Get-ChildItem -LiteralPath $suite.Directory -File | Where-Object { $_.Name -match '\.spec\.(ts|mts)$' }
+        })
+        $matches = @(Get-CardSpecMatches $repoRoot $relative $specs)
+        if ($matches.Count -gt 1) {
+            throw "Expected one $($suite.Kind) spec for $relative by filename or UI component header; found $($matches.Count)."
+        }
+        if ($matches.Count) { $inputs[$suite.Key] = $matches[0].FullName }
+    }
+    $name = Split-Path -Leaf $cardPath
+    $candidates = @(foreach ($extension in @('tsx', 'ts', 'mts')) {
+        $path = Join-Path $cardPath "$name.$extension"
+        if (Test-Path -LiteralPath $path -PathType Leaf) { $path }
+    })
+    if ($candidates.Count -eq 0) {
+        $candidates = @(@($inputs.MockPath, $inputs.IntegrationPath) | Where-Object { $_ } |
+            ForEach-Object { Get-HeaderComponentPath $_ } | Sort-Object -Unique)
+    }
+    if ($candidates.Count -eq 0) {
+        $candidates = @(Get-ChildItem -LiteralPath $cardPath -File -Filter '*.tsx' | Select-Object -ExpandProperty FullName)
+    }
+    if ($candidates.Count -ne 1) {
+        throw "No unique entry component identified for $relative; found $($candidates.Count) candidates."
+    }
+    $component = [System.IO.Path]::GetRelativePath($repoRoot, $candidates[0]).Replace('\', '/')
+    if (-not $component.StartsWith("$relative/", [StringComparison]::Ordinal) -or
+        $component -cnotmatch '\.(tsx?|mts)$' -or -not (Test-Path -LiteralPath $candidates[0] -PathType Leaf)) {
+        throw "Invalid entry component for $relative."
+    }
+    $inputs.ComponentPath = $candidates[0]
+    return $inputs
 }
 
 function Read-WorkerReview($Worker) {
@@ -361,13 +415,14 @@ function Read-WorkerReview($Worker) {
         [System.IO.Path]::GetRelativePath($repoRoot, (Join-Path $repoRoot $component)).Replace('\', '/') -cne $component) {
         throw 'Review component does not belong to the selected card.'
     }
-    $expectedMock = [System.IO.Path]::GetRelativePath($repoRoot, $Worker.SpecPath).Replace('\', '/')
-    $integration = Join-Path $integrationTestDir (Split-Path -Leaf $Worker.SpecPath)
-    $expectedIntegration = if (Test-Path -LiteralPath $integration -PathType Leaf) {
-        [System.IO.Path]::GetRelativePath($repoRoot, $integration).Replace('\', '/')
-    } else { '' }
-    if ($record.mockTest.path -cne $expectedMock -or $record.integrationTest.path -cne $expectedIntegration) {
-        throw 'Review specs do not match the selected card.'
+    $inputs = Get-CardReviewInputs $Worker.CardDirectory
+    foreach ($entry in @(
+        @{ Record = $record.component; Path = $inputs.ComponentPath }
+        @{ Record = $record.mockTest; Path = $inputs.MockPath }
+        @{ Record = $record.integrationTest; Path = $inputs.IntegrationPath }
+    )) {
+        $expected = if ($entry.Path) { [System.IO.Path]::GetRelativePath($repoRoot, $entry.Path).Replace('\', '/') } else { '' }
+        if ($entry.Record.path -cne $expected) { throw 'Review files do not match the selected card.' }
     }
     foreach ($findings in @(
         @{ Value = $record.mockTest.findings }
@@ -376,6 +431,11 @@ function Read-WorkerReview($Worker) {
     )) {
         if ($findings.Value -isnot [array] -or @($findings.Value | Where-Object { $_ -isnot [string] }).Count) {
             throw 'Review findings must be arrays of strings.'
+        }
+    }
+    foreach ($suite in @($record.mockTest, $record.integrationTest)) {
+        if (-not $suite.path -and $suite.findings.Count -eq 0) {
+            throw 'Absent specs must have an explicit missing-spec finding.'
         }
     }
     foreach ($file in @($record.component, $record.mockTest, $record.integrationTest)) {
@@ -505,8 +565,9 @@ if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
     $changedCards = @($changedFiles | ForEach-Object {
         if ($_ -cmatch '^(zeninstallerPvt/ui/corp-src/cards/[^/]+)/') { $Matches[1] }
     } | Where-Object { Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Container } | Sort-Object -Unique)
-    $mockSpecs = @(Get-ChildItem -LiteralPath $mockTestDir -File |
-        Where-Object { $_.Name -match '\.spec\.(ts|mts)$' })
+    $mockSpecs = @(if (Test-Path -LiteralPath $mockTestDir -PathType Container) {
+        Get-ChildItem -LiteralPath $mockTestDir -File | Where-Object { $_.Name -match '\.spec\.(ts|mts)$' }
+    })
     Write-Host 'Discovering cards affected by changed UI files.'
     $cardDirectories = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
     Update-ReviewManifest
@@ -516,32 +577,18 @@ if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
     }
 
     $itemsNeedingAttention = [System.Collections.Generic.List[string]]::new()
-    $workItems = @(
-        foreach ($cardDirectory in $cardDirectories) {
-            try {
-                $spec = Get-CardMockSpec $repoRoot $cardDirectory $mockSpecs
-            }
-            catch [System.InvalidOperationException] {
-                Write-Warning $_.Exception.Message
-                $itemsNeedingAttention.Add($cardDirectory)
-                continue
-            }
-
-            [pscustomobject]@{ CardDirectory = $cardDirectory; SpecPath = $spec.FullName }
-        }
-    )
     $resultDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "ptr-workers-$([guid]::NewGuid().ToString('N'))"
     $null = New-Item -ItemType Directory -Path $resultDirectory
     try {
         $reviewerPath = $PSCommandPath
         $changedUIFileList = $changedFiles -join "`n"
-        $workerResults = @($workItems | ForEach-Object -Parallel {
+        $workerResults = @($cardDirectories | ForEach-Object -Parallel {
             $ErrorActionPreference = 'Stop'
-            $item = $_
+            $directory = $_
             $resultPath = Join-Path $using:resultDirectory "$([guid]::NewGuid().ToString('N')).json"
             try {
                 $output = @(& (Join-Path $PSHOME 'pwsh') -NoProfile -File $using:reviewerPath `
-                    -TestFile $item.SpecPath -ChangedUIFiles $using:changedUIFileList -ResultPath $resultPath 2>&1)
+                    -CardDirectory $directory -ChangedUIFiles $using:changedUIFileList -ResultPath $resultPath 2>&1)
                 $exitCode = $LASTEXITCODE
             }
             catch {
@@ -549,7 +596,7 @@ if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
                 $exitCode = 1
             }
             [pscustomobject]@{
-                CardDirectory = $item.CardDirectory; SpecPath = $item.SpecPath
+                CardDirectory = $directory
                 ResultPath = $resultPath; ExitCode = $exitCode; Output = $output
             }
         } -ThrottleLimit $MaxWorkers)
@@ -587,81 +634,83 @@ if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
 
 # --------------------------- SINGLE SPEC WORKFLOW ------------------------------------------
 
-# Validate the selected spec, then locate its counterpart and card.
-$specPath = [System.IO.Path]::GetFullPath($TestFile, $repoRoot)
-$specDirectory = Split-Path -Parent $specPath
-
-if (
-    $specDirectory -notin @($mockTestDir, $integrationTestDir) -or
-    $specPath -notmatch '\.spec\.(ts|mts)$'
-) {
-    throw 'Provide one .spec.ts or .spec.mts file directly inside the corp-src mock-tests or integration-tests folder.'
-}
-
-if (-not (Test-Path -LiteralPath $specPath -PathType Leaf)) {
-    throw "Playwright spec not found at '$specPath'."
-}
-
 if (-not (Test-Path -LiteralPath $ptrGuide -PathType Leaf)) {
     throw "PTR guide not found at '$ptrGuide'."
 }
 
-$specRelativePath = [System.IO.Path]::GetRelativePath($repoRoot, $specPath).Replace('\', '/')
-$counterpartDir = if ($specDirectory -eq $mockTestDir) { $integrationTestDir } else { $mockTestDir }
-$counterpartPath = Join-Path $counterpartDir (Split-Path -Leaf $specPath)
-$counterpartExists = Test-Path -LiteralPath $counterpartPath -PathType Leaf
-$editableSpecs = @($specRelativePath)
-if ($counterpartExists) {
-    $editableSpecs += [System.IO.Path]::GetRelativePath($repoRoot, $counterpartPath).Replace('\', '/')
-} else {
-    Write-Warning "No matching counterpart spec found at '$counterpartPath'."
-}
-$editableSpecList = ($editableSpecs | ForEach-Object { "- $_" }) -join "`n"
-# $writePermissions = ($editableSpecs | ForEach-Object { "write($_)" }) -join ','
-
-# Capture input hashes before PTR runs so the manifest records the files
-# actually reviewed, rather than any later PTD edits.
-$specName = (Split-Path -Leaf $specPath) -replace '\.spec\.(ts|mts)$', ''
-$cardPath = Join-Path $uiRoot "corp-src\cards\$specName"
-$componentCandidates = @(
-    foreach ($extension in @('tsx', 'ts', 'mts')) {
-        $candidate = Join-Path $cardPath "$specName.$extension"
-        if (Test-Path -LiteralPath $candidate -PathType Leaf) { $candidate }
-    }
-)
-if ($componentCandidates.Count -gt 1) {
-    throw "Multiple entry components match '$specName'; cannot identify the card unambiguously."
-}
-$componentPath = if ($componentCandidates.Count -eq 1) {
-    $componentCandidates[0]
-} else {
-    Get-HeaderComponentPath $specPath
-}
-$componentRelativePath = $null
-if ($componentPath) {
-    $candidatePath = [System.IO.Path]::GetRelativePath($repoRoot, $componentPath).Replace('\', '/')
-    if ($candidatePath -match '^zeninstallerPvt/ui/corp-src/cards/[^/]+/.+\.(tsx?|mts)$') {
-        if (-not (Test-Path -LiteralPath $componentPath -PathType Leaf)) {
-            throw "UI component not found at '$componentPath'."
-        }
-        $componentRelativePath = $candidatePath
-    }
-}
-if (-not $componentRelativePath) {
-    throw "No installer card identified by filename or UI component header in '$specRelativePath'."
+if ($PSCmdlet.ParameterSetName -eq 'SingleCard') {
+    $inputs = Get-CardReviewInputs $CardDirectory
+    $componentPath = $inputs.ComponentPath
+    $componentRelativePath = [System.IO.Path]::GetRelativePath($repoRoot, $componentPath).Replace('\', '/')
+    $mockPath = $inputs.MockPath
+    $integrationPath = $inputs.IntegrationPath
 }
 else {
-    if (-not $ResultPath -and -not (Get-Command jq -ErrorAction SilentlyContinue)) {
-        throw 'jq is required to save PTR findings in the review manifest.'
+    $specPath = [System.IO.Path]::GetFullPath($TestFile, $repoRoot)
+    $specDirectory = Split-Path -Parent $specPath
+    if ($specDirectory -notin @($mockTestDir, $integrationTestDir) -or $specPath -notmatch '\.spec\.(ts|mts)$') {
+        throw 'Provide one .spec.ts or .spec.mts file directly inside the corp-src mock-tests or integration-tests folder.'
     }
-    if (-not $ResultPath -and -not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
-        throw "Review manifest not found at '$manifestPath'."
+    if (-not (Test-Path -LiteralPath $specPath -PathType Leaf)) {
+        throw "Playwright spec not found at '$specPath'."
     }
-    $reviewedFiles = @($componentPath, $specPath)
-    if ($counterpartExists) { $reviewedFiles += $counterpartPath }
-    $reviewedHashes = @{}
-    foreach ($path in $reviewedFiles) { $reviewedHashes[$path] = Get-BlobHash $path }
+    $specRelativePath = [System.IO.Path]::GetRelativePath($repoRoot, $specPath).Replace('\', '/')
+    $counterpartDir = if ($specDirectory -eq $mockTestDir) { $integrationTestDir } else { $mockTestDir }
+    $counterpartPath = Join-Path $counterpartDir (Split-Path -Leaf $specPath)
+    $counterpartExists = Test-Path -LiteralPath $counterpartPath -PathType Leaf
+
+    $specName = (Split-Path -Leaf $specPath) -replace '\.spec\.(ts|mts)$', ''
+    $cardPath = Join-Path $uiRoot "corp-src\cards\$specName"
+    $componentCandidates = @(
+        foreach ($extension in @('tsx', 'ts', 'mts')) {
+            $candidate = Join-Path $cardPath "$specName.$extension"
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { $candidate }
+        }
+    )
+    if ($componentCandidates.Count -gt 1) {
+        throw "Multiple entry components match '$specName'; cannot identify the card unambiguously."
+    }
+    $componentPath = if ($componentCandidates.Count -eq 1) {
+        $componentCandidates[0]
+    } else {
+        Get-HeaderComponentPath $specPath
+    }
+    $componentRelativePath = $null
+    if ($componentPath) {
+        $candidatePath = [System.IO.Path]::GetRelativePath($repoRoot, $componentPath).Replace('\', '/')
+        if ($candidatePath -match '^zeninstallerPvt/ui/corp-src/cards/[^/]+/.+\.(tsx?|mts)$') {
+            if (-not (Test-Path -LiteralPath $componentPath -PathType Leaf)) {
+                throw "UI component not found at '$componentPath'."
+            }
+            $componentRelativePath = $candidatePath
+        }
+    }
+    if (-not $componentRelativePath) {
+        throw "No installer card identified by filename or UI component header in '$specRelativePath'."
+    }
+    $mockPath = if ($specDirectory -eq $mockTestDir) { $specPath } elseif ($counterpartExists) { $counterpartPath } else { '' }
+    $integrationPath = if ($specDirectory -eq $integrationTestDir) { $specPath } elseif ($counterpartExists) { $counterpartPath } else { '' }
 }
+$cardRelativePath = ($componentRelativePath -split '/')[0..4] -join '/'
+$mockExists = -not [string]::IsNullOrEmpty($mockPath)
+$integrationExists = -not [string]::IsNullOrEmpty($integrationPath)
+$editableSpecs = @(@($mockPath, $integrationPath) | Where-Object { $_ } |
+    ForEach-Object { [System.IO.Path]::GetRelativePath($repoRoot, $_).Replace('\', '/') })
+$editableSpecList = if ($editableSpecs.Count) { ($editableSpecs | ForEach-Object { "- $_" }) -join "`n" } else { '(none)' }
+$missingSpecList = @(
+    if (-not $mockExists) { 'Mock spec is missing.' }
+    if (-not $integrationExists) { 'Integration spec is missing.' }
+) -join "`n"
+if ($missingSpecList) { Write-Warning $missingSpecList }
+if (-not $ResultPath -and -not (Get-Command jq -ErrorAction SilentlyContinue)) {
+    throw 'jq is required to save PTR findings in the review manifest.'
+}
+if (-not $ResultPath -and -not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+    throw "Review manifest not found at '$manifestPath'."
+}
+$reviewedFiles = @(@($componentPath, $mockPath, $integrationPath) | Where-Object { $_ })
+$reviewedHashes = @{}
+foreach ($path in $reviewedFiles) { $reviewedHashes[$path] = Get-BlobHash $path }
 
 # --------------------------- PTR WORKFLOW ------------------------------------------
 
@@ -670,8 +719,10 @@ else {
 $reviewPrompt = @"
 Read agents/PTR.md and use its Playwright review criteria for this task.
 
-Review the card associated with "$specRelativePath" and its existing specs:
+Review the card "$cardRelativePath" and its existing specs:
 $editableSpecList
+Missing specs:
+$missingSpecList
 Resolved card implementation: $componentRelativePath
 Use this path, or the UI component header when available. Inspect the
 card's implementation and report actionable findings for the user.
@@ -693,7 +744,8 @@ return only one JSON object, without Markdown or other text. Its required
 properties are mockFindings, integrationFindings, and generalFindings; each
 must be an array of strings, including an empty array when there are none.
 Put component and shared findings in generalFindings. Do not invent findings
-or claim that a missing spec was reviewed.
+or claim that a missing spec was reviewed. When a suite is missing, leave its
+findings array empty; the script will record the missing-spec finding itself.
 "@
 
 function ConvertFrom-PTRReview([string]$Content) {
@@ -762,7 +814,15 @@ for ($reviewAttempt = 0; $reviewAttempt -lt 2; $reviewAttempt++) {
 }
 
 if ($componentRelativePath) {
-    if ((Test-Path -LiteralPath $counterpartPath -PathType Leaf) -ne $counterpartExists) {
+    if ($PSCmdlet.ParameterSetName -eq 'SingleCard') {
+        $currentInputs = Get-CardReviewInputs $CardDirectory
+        foreach ($key in @('ComponentPath', 'MockPath', 'IntegrationPath')) {
+            if ($currentInputs[$key] -cne $inputs[$key]) {
+                throw "Card review inputs changed during PTR review; the manifest was not updated."
+            }
+        }
+    }
+    elseif ((Test-Path -LiteralPath $counterpartPath -PathType Leaf) -ne $counterpartExists) {
         throw "'$counterpartPath' changed during PTR review; the manifest was not updated."
     }
     foreach ($path in $reviewedFiles) {
@@ -770,10 +830,12 @@ if ($componentRelativePath) {
             throw "'$path' changed during PTR review; the manifest was not updated."
         }
     }
-    $mockPath = if ($specDirectory -eq $mockTestDir) { $specPath } else { $counterpartPath }
-    $integrationPath = if ($specDirectory -eq $integrationTestDir) { $specPath } else { $counterpartPath }
-    $mockExists = $specDirectory -eq $mockTestDir -or $counterpartExists
-    $integrationExists = $specDirectory -eq $integrationTestDir -or $counterpartExists
+    if (-not $mockExists) {
+        $findings.mockFindings = @("Missing mock Playwright spec for $cardRelativePath; no mock spec was reviewed.")
+    }
+    if (-not $integrationExists) {
+        $findings.integrationFindings = @("Missing integration Playwright spec for $cardRelativePath; no integration spec was reviewed.")
+    }
     $record = [ordered]@{
         component = @{
             path = $componentRelativePath

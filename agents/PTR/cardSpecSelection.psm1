@@ -8,13 +8,13 @@ function Get-HeaderComponentPath([string]$SpecPath) {
     }
 }
 
-function Get-CardMockMatches([string]$RepoRoot, [string]$CardDirectory, [System.IO.FileInfo[]]$MockSpecs) {
+function Get-CardSpecMatches([string]$RepoRoot, [string]$CardDirectory, [System.IO.FileInfo[]]$Specs) {
     $cardName = Split-Path -Leaf $CardDirectory
-    $matchingSpecs = @($MockSpecs | Where-Object {
+    $matchingSpecs = @($Specs | Where-Object {
         $_.Name -match "^$([regex]::Escape($cardName))\.spec\.(ts|mts)$"
     })
     if ($matchingSpecs.Count -eq 0) {
-        $matchingSpecs = @($MockSpecs | Where-Object {
+        $matchingSpecs = @($Specs | Where-Object {
             $componentPath = Get-HeaderComponentPath $_.FullName
             if ($componentPath) {
                 $relativePath = [System.IO.Path]::GetRelativePath($RepoRoot, $componentPath).Replace('\', '/')
@@ -26,7 +26,7 @@ function Get-CardMockMatches([string]$RepoRoot, [string]$CardDirectory, [System.
 }
 
 function Get-CardMockSpec([string]$RepoRoot, [string]$CardDirectory, [System.IO.FileInfo[]]$MockSpecs) {
-    $matchingSpecs = @(Get-CardMockMatches $RepoRoot $CardDirectory $MockSpecs)
+    $matchingSpecs = @(Get-CardSpecMatches $RepoRoot $CardDirectory $MockSpecs)
     if ($matchingSpecs.Count -ne 1) {
         throw [System.InvalidOperationException]::new(
             "Expected one mock spec for $CardDirectory by filename or UI component header; found $($matchingSpecs.Count)."
@@ -63,4 +63,4 @@ function Get-ChangedCardDirectories([string]$RepoRoot, [string]$BaseRef) {
         Sort-Object -Unique
 }
 
-Export-ModuleMember -Function Get-HeaderComponentPath, Get-CardMockMatches, Get-CardMockSpec, Get-ChangedSourceFiles, Get-ChangedCardDirectories
+Export-ModuleMember -Function Get-HeaderComponentPath, Get-CardSpecMatches, Get-CardMockSpec, Get-ChangedSourceFiles, Get-ChangedCardDirectories

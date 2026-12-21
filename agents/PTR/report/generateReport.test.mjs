@@ -60,3 +60,26 @@ test('reports malformed manifest lines as an error', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('renders missing-spec findings with empty suite paths and hashes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ptr-report-test-'));
+  try {
+    const manifest = join(dir, 'manifest.jsonl');
+    const html = join(dir, 'report.html');
+    const markdown = join(dir, 'report.md');
+    writeFileSync(manifest, JSON.stringify({
+      component: { path: 'cards/SourceOnly/SourceOnly.tsx', gitHash: 'abc' },
+      mockTest: { path: '', gitHash: '', findings: ['Missing mock Playwright spec; no mock spec was reviewed.'] },
+      integrationTest: { path: '', gitHash: '', findings: ['Missing integration Playwright spec; no integration spec was reviewed.'] },
+    }));
+    const result = spawnSync(process.execPath, [generator, '--in', manifest, '--out', html, '--markdown-out', markdown, '--no-host'], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    for (const output of [readFileSync(html, 'utf8'), readFileSync(markdown, 'utf8')]) {
+      assert.match(output, /Missing mock Playwright spec/);
+      assert.match(output, /Missing integration Playwright spec/);
+    }
+    assert.match(readFileSync(html, 'utf8'), /data-suite="mock" data-path="" data-git-hash=""/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

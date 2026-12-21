@@ -16,7 +16,7 @@ $activePtd = $ast.Find({
         $node.VariablePath.UserPath -match '^(ptdGuide|developerResult|writePermissions|repairTask|attempt)$')
 }, $true)
 if ($activePtd) { throw 'PTD setup, calls, and repair retries must remain commented out.' }
-foreach ($name in @('Update-ReviewManifest', 'Get-PTRFinalMessage', 'ConvertFrom-PTRJson', 'Get-AffectedCards', 'ConvertFrom-PTRReview', 'Read-WorkerReview', 'Get-BlobHash')) {
+foreach ($name in @('Update-ReviewManifest', 'Get-PTRFinalMessage', 'ConvertFrom-PTRJson', 'Get-AffectedCards', 'ConvertFrom-PTRReview', 'Get-CardReviewInputs', 'Read-WorkerReview', 'Get-BlobHash')) {
     $definition = $ast.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -102,6 +102,8 @@ try {
     $repoRoot = $mappingRoot
     $uiRoot = Join-Path $repoRoot 'zeninstallerPvt\ui'
     $mockDirectory = Join-Path $uiRoot 'pwtests\corp-src\mock-tests'
+    $mockTestDir = $mockDirectory
+    $integrationTestDir = Join-Path $uiRoot 'pwtests\corp-src\integration-tests'
     $accessDirectory = Join-Path $uiRoot 'corp-src\cards\AccessPassV2'
     $galleryDirectory = Join-Path $uiRoot 'corp-src\cards\AvdGalleryV2'
     $componentDirectory = Join-Path $uiRoot 'corp-src\components'
@@ -158,6 +160,7 @@ try {
     $fixtureAgents = Join-Path $mappingRoot 'agents'
     $fixturePtr = Join-Path $fixtureAgents 'PTR'
     $null = New-Item -ItemType Directory -Path $fixturePtr -Force
+    [System.IO.File]::WriteAllText((Join-Path $fixtureAgents 'PTR.md'), 'Fixture guide')
     $fixtureScript = Join-Path $fixturePtr 'testReviewer.ps1'
     Copy-Item -LiteralPath $script -Destination $fixtureScript
     $fixturePlaywright = Join-Path $fixturePtr 'runPlaywright.ps1'
@@ -193,7 +196,7 @@ try {
 
     $newCard = Join-Path $uiRoot 'corp-src\cards\NewCard'
     $null = New-Item -ItemType Directory -Path $newCard -Force
-    [System.IO.File]::WriteAllText((Join-Path $newCard 'NewCard.tsx'), '')
+    [System.IO.File]::WriteAllText((Join-Path $newCard 'stateMachine.ts'), '')
     [System.IO.File]::WriteAllText((Join-Path $accessDirectory 'AccessPassV2.tsx'), 'changed')
     $changedFiles = @(Get-ChangedSourceFiles $mappingRoot 'HEAD' | Where-Object {
         $_ -cmatch '^zeninstallerPvt/ui/corp-src/.+\.(tsx?|mts)$'
@@ -214,10 +217,11 @@ exit $LASTEXITCODE
 '@
     [System.IO.File]::WriteAllText($runnerPath, $batchRunner, $utf8)
     $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $eventsPath 2>&1
-    if ($LASTEXITCODE -ne 1 -or ($output | Out-String) -notmatch 'Expected one mock spec for .*NewCard' -or
+    if ($LASTEXITCODE -ne 1 -or ($output | Out-String) -notmatch 'No unique entry component identified for .*NewCard' -or
         ($output | Out-String) -notmatch 'Expected one mock spec for .*AccessPassV2') {
-        throw "Tracked and untracked card changes must still be selected for review.`n$($output | Out-String)"
+        throw "Ambiguous spec mappings and unidentified card sources must still fail.`n$($output | Out-String)"
     }
+    [System.IO.File]::WriteAllText((Join-Path $newCard 'NewCard.tsx'), '')
 
     $sharedCard = 'zeninstallerPvt/ui/corp-src/cards/StepRow'
     $sharedFile = "$sharedCard/StepRow.tsx"
@@ -377,7 +381,7 @@ exit $LASTEXITCODE
     Set-DiscoveryResponse $selection
     $affected = @(Get-AffectedCards $changedFiles @($sharedCard) $mockSpecs)
     if ($affected.Count -ne 1 -or $affected[0] -ne 'zeninstallerPvt/ui/corp-src/cards/NewCard') {
-        throw 'A discovered card without a mock spec must remain selected for the missing-spec failure.'
+        throw 'A discovered card without a mock spec must remain selected for source review.'
     }
     foreach ($case in @('invalid JSON', 'uncertainty', 'unexamined', 'traversal', 'missing', 'card marked shared')) {
         $selection = @{
@@ -406,7 +410,6 @@ exit $LASTEXITCODE
     }
     Remove-Item function:\copilot
 
-    [System.IO.File]::WriteAllText((Join-Path $fixtureAgents 'PTR.md'), 'Fixture guide')
     $runner = @'
 param($Reviewer, $Spec, $Events, $CorrectionEvents, $Log, $Requests)
 function copilot {
@@ -475,6 +478,8 @@ function pnpm {
     $savedReview = @($saved | Where-Object { $_.component.path -eq "$accessCard/AccessPassV2.tsx" })
     if ($LASTEXITCODE -ne 0 -or $savedReview.Count -ne 1 -or
         $savedReview[0].mockTest.findings[0] -cne 'Final finding' -or
+        $savedReview[0].integrationTest.path -cne '' -or $savedReview[0].integrationTest.gitHash -cne '' -or
+        $savedReview[0].integrationTest.findings[0] -notmatch 'Missing integration Playwright spec' -or
         (Get-Item -LiteralPath $logPath).Length -ne 0 -or
         ((Get-Content -LiteralPath $requestsPath) -join ',') -cne 'review,correction') {
         throw "The valid correction must be saved without running Playwright.`n$($output | Out-String)"
@@ -557,7 +562,7 @@ exit $LASTEXITCODE
     $workerStub = @'
 function copilot {
     $null = @($input)
-    $name = [System.IO.Path]::GetFileNameWithoutExtension($specPath)
+    $name = (Split-Path -Leaf $CardDirectory) + '.spec'
     $logs = Join-Path $PSScriptRoot 'worker-logs'
     $control = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'worker-control.json') -Raw | ConvertFrom-Json
     [System.IO.File]::WriteAllText((Join-Path $logs "$name.started"), [DateTime]::UtcNow.Ticks.ToString())
@@ -643,9 +648,56 @@ function copilot {
         }
     }
 
+    Remove-Item -LiteralPath (Join-Path $mockDirectory 'NewCard.spec.mts')
+    Remove-Item -LiteralPath $gallerySpec
+    $galleryIntegration = Join-Path $integrationDirectory 'RenamedGallery.spec.ts'
+    [System.IO.File]::WriteAllText($galleryIntegration, $galleryHeader)
+    foreach ($file in @(Get-ChildItem -LiteralPath $workerLogs -File)) { Remove-Item -LiteralPath $file.FullName }
+    [System.IO.File]::WriteAllText((Join-Path $fixturePtr 'worker-control.json'), '{"failCards":[]}', $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $fixturePtr 'manifest-before.txt'), [System.IO.File]::ReadAllText($manifestPath), $utf8)
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $eventsPath 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Missing specs must not fail the changed-card batch.`n$($output | Out-String)" }
+    $saved = @(Get-Content -LiteralPath $manifestPath | ForEach-Object { ConvertFrom-Json -InputObject $_ -AsHashtable })
+    $sourceOnlyReview = @($saved | Where-Object { $_.component.path -like '*/NewCard/*' })[0]
+    $integrationOnlyReview = @($saved | Where-Object { $_.component.path -like '*/AvdGalleryV2/*' })[0]
+    if ($saved.Count -ne 4 -or -not $sourceOnlyReview.component.gitHash -or
+        $sourceOnlyReview.mockTest.path -cne '' -or $sourceOnlyReview.mockTest.gitHash -cne '' -or
+        $sourceOnlyReview.integrationTest.path -cne '' -or $sourceOnlyReview.integrationTest.gitHash -cne '' -or
+        $sourceOnlyReview.mockTest.findings.Count -ne 1 -or $sourceOnlyReview.mockTest.findings[0] -notmatch 'Missing mock Playwright spec' -or
+        $sourceOnlyReview.integrationTest.findings.Count -ne 1 -or $sourceOnlyReview.integrationTest.findings[0] -notmatch 'Missing integration Playwright spec') {
+        throw 'Source-only reviews must replace old suite paths, hashes and claims with explicit missing-spec findings.'
+    }
+    if ($integrationOnlyReview.mockTest.path -cne '' -or $integrationOnlyReview.mockTest.gitHash -cne '' -or
+        $integrationOnlyReview.mockTest.findings[0] -notmatch 'Missing mock Playwright spec' -or
+        $integrationOnlyReview.integrationTest.path -cne [System.IO.Path]::GetRelativePath($repoRoot, $galleryIntegration).Replace('\', '/') -or
+        -not $integrationOnlyReview.integrationTest.gitHash) {
+        throw 'Integration-only reviews must resolve header aliases and report the absent mock spec.'
+    }
+    $missingResult = Join-Path $fixturePtr 'missing-result.json'
+    $sourceOnlyReview.mockTest.findings = @()
+    [System.IO.File]::WriteAllText($missingResult, (ConvertTo-Json -InputObject $sourceOnlyReview -Depth 20), $utf8)
+    $rejected = $false
+    try { $null = Read-WorkerReview ([pscustomobject]@{ CardDirectory = 'zeninstallerPvt/ui/corp-src/cards/NewCard'; ResultPath = $missingResult }) }
+    catch { $rejected = $true }
+    if (-not $rejected) { throw 'The parent must reject missing suites without missing-spec findings.' }
+
+    $duplicateIntegration = Join-Path $integrationDirectory 'AccessPassV2.spec.ts'
+    [System.IO.File]::WriteAllText($duplicateIntegration, '')
+    $rejected = $false
+    try { $null = Get-CardReviewInputs $accessCard } catch { $rejected = $true }
+    Remove-Item -LiteralPath $duplicateIntegration
+    if (-not $rejected) { throw 'Ambiguous integration specs must still fail rather than be treated as missing.' }
+    $originalEntry = Join-Path $newCard 'NewCard.tsx'
+    $renamedEntry = Join-Path $newCard 'DifferentEntry.tsx'
+    Move-Item -LiteralPath $originalEntry -Destination $renamedEntry
+    if ((Get-CardReviewInputs 'zeninstallerPvt/ui/corp-src/cards/NewCard').ComponentPath -cne $renamedEntry) {
+        throw 'A source-only card with one top-level TSX entry must not require a matching filename.'
+    }
+    Move-Item -LiteralPath $renamedEntry -Destination $originalEntry
+
     $workerRecord = @($saved | Where-Object { $_.component.path -eq "$accessCard/AccessPassV2.tsx" })[0]
     $workerResultPath = Join-Path $fixturePtr 'validation-result.json'
-    $worker = [pscustomobject]@{ CardDirectory = $accessCard; SpecPath = $accessSpec; ResultPath = $workerResultPath }
+    $worker = [pscustomobject]@{ CardDirectory = $accessCard; ResultPath = $workerResultPath }
     foreach ($case in @('malformed', 'wrong card', 'stale hash')) {
         $invalidRecord = ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $workerRecord -Depth 20) -AsHashtable
         switch ($case) {
