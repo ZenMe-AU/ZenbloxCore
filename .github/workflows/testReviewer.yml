@@ -33,9 +33,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install Playwright Chromium
-        run: pnpm exec playwright install --with-deps chromium
-
       - name: Install Copilot CLI
         run: npm install -g @github/copilot
 
@@ -49,7 +46,7 @@ jobs:
           if ($env:BASE_REF -match '^0+$') {
             throw 'Cannot determine a comparison commit for a new branch.'
           }
-          ./agents/testReviewer.ps1 -BaseRef $env:BASE_REF
+          ./agents/PTR/testReviewer.ps1 -BaseRef $env:BASE_REF
           exit $LASTEXITCODE
 
       - name: Generate PTR report

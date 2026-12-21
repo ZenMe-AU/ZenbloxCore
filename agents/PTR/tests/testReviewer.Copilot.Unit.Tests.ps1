@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$script = Join-Path $PSScriptRoot '..\testReviewerSmoke.ps1'
+$script = Join-Path $PSScriptRoot 'testReviewer.Copilot.Smoke.ps1'
 
 function global:Get-Command {
     param($Name, $CommandType)

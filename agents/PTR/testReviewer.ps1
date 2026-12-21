@@ -1,22 +1,19 @@
 <#
 .SYNOPSIS
-Reviews Playwright specs for changed installer cards or one selected spec, then verifies them.
+Reviews Playwright specs for changed installer cards or one selected spec.
 
 .PARAMETER TestFile
 Selects one Playwright spec. Accepts an absolute path or a path relative to
 the repository root. Its existing same-named mock or integration counterpart
-is also reviewed; only the selected spec is run.
+is also reviewed.
 
 .PARAMETER AllowIntegration
-Allows a spec from the integration-tests directory to run. Use this
-switch only after checking the spec and confirming that its configured
-test environment can safely handle any external changes it makes.
+Retained for compatibility. Reviewing an integration spec does not run it.
 
 .PARAMETER BaseRef
 Compares the working tree against this Git revision in changed-card mode.
 Defaults to HEAD. Non-ignored untracked files are also considered.
-Changed-card mode runs mock specs only. Each selected spec runs once through
-Playwright, using its configured retries. PTD editing and repair are disabled.
+Changed-card mode selects mock specs. PTD editing and repair are disabled.
 Specs are matched by card folder name first, then by UI component headers for
 naming exceptions. Missing or ambiguous matches are reported as failures.
 
@@ -25,19 +22,19 @@ Requires jq to update agents/PTR/reviewManifest.jsonl. Findings and Git blob
 hashes identify the reviewed file versions. This script does not edit specs.
 
 .EXAMPLE
-.\agents\testReviewer.ps1
+.\agents\PTR\testReviewer.ps1
 
 .EXAMPLE
-.\agents\testReviewer.ps1 -BaseRef HEAD~1
+.\agents\PTR\testReviewer.ps1 -BaseRef HEAD~1
 
 .EXAMPLE
-pwsh -NoProfile -File .\agents\testReviewer.ps1 -BaseRef HEAD~1
+pwsh -NoProfile -File .\agents\PTR\testReviewer.ps1 -BaseRef HEAD~1
 
 .EXAMPLE
-.\agents\testReviewer.ps1 -TestFile 'zeninstallerPvt/ui/pwtests/corp-src/mock-tests/GithubLoginV2.spec.mts'
+.\agents\PTR\testReviewer.ps1 -TestFile 'zeninstallerPvt/ui/pwtests/corp-src/mock-tests/GithubLoginV2.spec.mts'
 
 .EXAMPLE
-.\agents\testReviewer.ps1 -TestFile 'zeninstallerPvt/ui/pwtests/corp-src/integration-tests/GithubLoginV2.spec.mts' -AllowIntegration
+.\agents\PTR\testReviewer.ps1 -TestFile 'zeninstallerPvt/ui/pwtests/corp-src/integration-tests/GithubLoginV2.spec.mts'
 #>
 
 [CmdletBinding(DefaultParameterSetName = 'ChangedCards')]
@@ -53,14 +50,15 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'cardSpecSelection.psm1')
 
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $uiRoot = Join-Path $repoRoot 'zeninstallerPvt\ui'
 $integrationTestDir = Join-Path $uiRoot 'pwtests\corp-src\integration-tests'
 $mockTestDir = Join-Path $uiRoot 'pwtests\corp-src\mock-tests'
-$ptrGuide = Join-Path $PSScriptRoot 'PTR.md'
-# $ptdGuide = Join-Path $PSScriptRoot 'PTD.md'
-$manifestPath = Join-Path $PSScriptRoot 'PTR\reviewManifest.jsonl'
+$ptrGuide = Join-Path $PSScriptRoot '..\PTR.md'
+# $ptdGuide = Join-Path $PSScriptRoot '..\PTD.md'
+$manifestPath = Join-Path $PSScriptRoot 'reviewManifest.jsonl'
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 
 # Manifest workflow: record the reviewed file versions and replace one
@@ -71,38 +69,6 @@ function Get-BlobHash([string]$Path) {
         throw "Could not hash '$Path'."
     }
     return $hash
-}
-
-function Get-HeaderComponentPath([string]$SpecPath) {
-    $header = Select-String -LiteralPath $SpecPath `
-        -Pattern '^\s*//\s*UI component:\s*(.+?)\s*$' | Select-Object -First 1
-    if ($header) {
-        return [System.IO.Path]::GetFullPath(
-            (Join-Path (Split-Path -Parent $SpecPath) $header.Matches[0].Groups[1].Value)
-        )
-    }
-}
-
-function Get-CardMockSpec([string]$CardDirectory, [System.IO.FileInfo[]]$MockSpecs) {
-    $cardName = Split-Path -Leaf $CardDirectory
-    $matchingSpecs = @($MockSpecs | Where-Object {
-        $_.Name -match "^$([regex]::Escape($cardName))\.spec\.(ts|mts)$"
-    })
-    if ($matchingSpecs.Count -eq 0) {
-        $matchingSpecs = @($MockSpecs | Where-Object {
-            $componentPath = Get-HeaderComponentPath $_.FullName
-            if ($componentPath) {
-                $relativePath = [System.IO.Path]::GetRelativePath($repoRoot, $componentPath).Replace('\', '/')
-                $relativePath.StartsWith("$CardDirectory/", [StringComparison]::Ordinal)
-            }
-        })
-    }
-    if ($matchingSpecs.Count -ne 1) {
-        throw [System.InvalidOperationException]::new(
-            "Expected one mock spec for $CardDirectory by filename or UI component header; found $($matchingSpecs.Count)."
-        )
-    }
-    return $matchingSpecs[0]
 }
 
 function Save-Review([string]$Component, [string]$Record) {
@@ -200,36 +166,8 @@ function Update-ReviewManifest {
 # Find changed card directories, match their mock specs
 # by filename or UI component header and review each spec in an isolated process.
 if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
-    # Resolve the revision to a commit before passing it to git diff.
-    $baseCommit = git -C $repoRoot rev-parse --verify --end-of-options "$BaseRef^{commit}"
-    if ($LASTEXITCODE -ne 0) {
-        throw "Could not resolve Git revision '$BaseRef'."
-    }
-
-    # Compare tracked files in the working tree with the base commit.
-    $trackedChanges = @(git -C $repoRoot -c core.quotepath=false diff --name-only $baseCommit --)
-    if ($LASTEXITCODE -ne 0) {
-        throw "Could not list changes against '$BaseRef'."
-    }
-
-    # Git diff omits untracked files, so collect those separately.
-    $untrackedFiles = @(git -C $repoRoot -c core.quotepath=false ls-files --others --exclude-standard)
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Could not list untracked files.'
-    }
-
-    # A change anywhere inside a card's folder selects that card once.
+    $cardDirectories = @(Get-ChangedCardDirectories $repoRoot $BaseRef)
     Update-ReviewManifest
-    $cardDirectories = @(
-        ($trackedChanges + $untrackedFiles) |
-            ForEach-Object {
-                if ($_ -match '^(zeninstallerPvt/ui/corp-src/cards/[^/]+)/.+\.(tsx?|mts)$') {
-                    $Matches[1]
-                }
-            } |
-            Where-Object { Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Container } |
-            Sort-Object -Unique
-    )
 
     if ($cardDirectories.Count -eq 0) {
         Write-Host 'No changed installer card files found.'
@@ -243,7 +181,7 @@ if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
 
     foreach ($cardDirectory in $cardDirectories) {
         try {
-            $spec = Get-CardMockSpec $cardDirectory $mockSpecs
+            $spec = Get-CardMockSpec $repoRoot $cardDirectory $mockSpecs
         }
         catch [System.InvalidOperationException] {
             Write-Warning $_.Exception.Message
@@ -261,7 +199,7 @@ if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
     }
 
     if ($itemsNeedingAttention.Count -gt 0) {
-        Write-Warning "Review or verification needed for $($itemsNeedingAttention -join ', ')."
+        Write-Warning "Review needed for $($itemsNeedingAttention -join ', ')."
         exit 1
     }
 
@@ -270,8 +208,7 @@ if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
 
 # --------------------------- SINGLE SPEC WORKFLOW ------------------------------------------
 
-# Validate the selected spec and integration opt-in,
-# then locate its counterpart and the card identified by filename or header.
+# Validate the selected spec, then locate its counterpart and card.
 $specPath = [System.IO.Path]::GetFullPath($TestFile, $repoRoot)
 $specDirectory = Split-Path -Parent $specPath
 
@@ -284,10 +221,6 @@ if (
 
 if (-not (Test-Path -LiteralPath $specPath -PathType Leaf)) {
     throw "Playwright spec not found at '$specPath'."
-}
-
-if ($specDirectory -eq $integrationTestDir -and -not $AllowIntegration) {
-    throw 'Pass -AllowIntegration to run the selected integration spec.'
 }
 
 if (-not (Test-Path -LiteralPath $ptrGuide -PathType Leaf)) {
@@ -351,11 +284,6 @@ else {
     foreach ($path in $reviewedFiles) { $reviewedHashes[$path] = Get-BlobHash $path }
 }
 
-# Playwright matches positional filters as regexes against full test paths.
-$escapedPathParts = $specRelativePath.Split('/') |
-    ForEach-Object { [regex]::Escape($_) }
-$playwrightFilter = '[\\/]' + ($escapedPathParts -join '[\\/]') + '$'
-
 # --------------------------- PTR WORKFLOW ------------------------------------------
 
 # PTR workflow: request a read-only review, validate its structured findings,
@@ -371,12 +299,11 @@ card's implementation and report actionable findings for the user.
 
 For this scripted run, skip PTR's manifest access, hash and staleness
 checks, and shell-based diagnostics. Do not run jq, git, or Playwright.
-PowerShell will run the selected spec after you finish.
 
 Use the PTR checks that can be performed by reading source and available
 reports. Do not edit files. Report application regressions, missing evidence,
-and snapshot mismatches rather than guessing. The calling script will run
-Playwright afterward; test editing and automated repairs are disabled.
+and snapshot mismatches rather than guessing. Playwright is not run by this
+review; test editing and automated repairs are disabled.
 
 Do not output progress reports or draft findings. In your final message,
 return only one JSON object, without Markdown or other text. Its required
@@ -582,24 +509,4 @@ if ($componentRelativePath) {
     Write-Host "Saved PTR findings for $componentRelativePath."
 }
 
-# Verification workflow: run the selected spec once, without PTD repairs.
-# for ($attempt = 0; $attempt -le 2; $attempt++) {
-    $previousDebug = $env:DEBUG
-    $previousOutputEncoding = [Console]::OutputEncoding
-    Push-Location -LiteralPath $uiRoot
-    try {
-        [Console]::OutputEncoding = $utf8
-        $env:DEBUG = (@($previousDebug, '-pw:api') | Where-Object { $_ }) -join ','
-        & pnpm exec playwright test --config (Join-Path $repoRoot 'playwright.config.ts') $playwrightFilter 2>&1 | Tee-Object -Variable testOutput
-        $playwrightExitCode = $LASTEXITCODE
-    }
-    finally {
-        $env:DEBUG = $previousDebug
-        try { [Console]::OutputEncoding = $previousOutputEncoding }
-        finally { Pop-Location }
-    }
-
-    if ($playwrightExitCode -eq 0) {
-        exit 0
-    }
-    exit $playwrightExitCode
+exit 0

@@ -1,5 +1,8 @@
 $ErrorActionPreference = 'Stop'
-$script = Join-Path $PSScriptRoot 'testReviewer.ps1'
+$ptrRoot = Split-Path -Parent $PSScriptRoot
+$script = Join-Path $ptrRoot 'testReviewer.ps1'
+$playwrightScript = Join-Path $ptrRoot 'runPlaywright.ps1'
+Import-Module (Join-Path $ptrRoot 'cardSpecSelection.psm1')
 $source = Get-Content -LiteralPath $script -Raw
 $tokens = $null
 $parseErrors = $null
@@ -13,9 +16,7 @@ $activePtd = $ast.Find({
         $node.VariablePath.UserPath -match '^(ptdGuide|developerResult|writePermissions|repairTask|attempt)$')
 }, $true)
 if ($activePtd) { throw 'PTD setup, calls, and repair retries must remain commented out.' }
-$workflowStart = $source.IndexOf('# Verification workflow: run the selected spec once, without PTD repairs.')
-if ($workflowStart -lt 0) { throw 'Could not locate the reviewer verification workflow.' }
-foreach ($name in @('Get-HeaderComponentPath', 'Get-CardMockSpec', 'Update-ReviewManifest', 'Get-PTRFinalMessage', 'ConvertFrom-PTRReview')) {
+foreach ($name in @('Update-ReviewManifest', 'Get-PTRFinalMessage', 'ConvertFrom-PTRReview')) {
     $definition = $ast.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -88,23 +89,6 @@ foreach ($case in @(
     if (-not $rejected) { throw "The $($case.name) must be rejected instead of saving a draft." }
 }
 
-$stub = @'
-param([int]$TestExitCode, [string]$LogPath)
-$ErrorActionPreference = 'Stop'
-$repoRoot = $PSScriptRoot
-$uiRoot = $PSScriptRoot
-$utf8 = [System.Text.UTF8Encoding]::new($false)
-$playwrightFilter = 'mock.spec.mts'
-function copilot {
-    throw 'Verification must not invoke PTD.'
-}
-function pnpm {
-    Add-Content -LiteralPath $LogPath 'playwright'
-    $global:LASTEXITCODE = $TestExitCode
-    'Stub Playwright output'
-}
-'@
-
 $tempDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "reviewer-tests-$([guid]::NewGuid().ToString('N'))"
 $null = New-Item -ItemType Directory -Path $tempDirectory
 $runnerPath = Join-Path $tempDirectory 'runner.ps1'
@@ -114,16 +98,6 @@ $correctionEventsPath = Join-Path $tempDirectory 'copilot-correction-events.json
 $requestsPath = Join-Path $tempDirectory 'copilot-requests.log'
 $mappingRoot = Join-Path $tempDirectory 'mapping'
 try {
-    [System.IO.File]::WriteAllText($runnerPath, "$stub`n$($source.Substring($workflowStart))")
-    foreach ($expectedExitCode in @(0, 7)) {
-        [System.IO.File]::WriteAllText($logPath, '')
-        $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath -TestExitCode $expectedExitCode -LogPath $logPath 2>&1
-        $exitCode = $LASTEXITCODE
-        $calls = @(Get-Content -LiteralPath $logPath)
-        if ($exitCode -ne $expectedExitCode -or $calls.Count -ne 1 -or $calls[0] -ne 'playwright') {
-            throw "Expected one verification run and exit $expectedExitCode; got exit $exitCode and calls $($calls -join ', ').`n$($output | Out-String)"
-        }
-    }
     $repoRoot = $mappingRoot
     $uiRoot = Join-Path $repoRoot 'zeninstallerPvt\ui'
     $mockDirectory = Join-Path $uiRoot 'pwtests\corp-src\mock-tests'
@@ -145,7 +119,7 @@ try {
     [System.IO.File]::WriteAllText($legacySpec, $accessHeader)
     [System.IO.File]::WriteAllText($gallerySpec, $galleryHeader)
     $mockSpecs = @(Get-ChildItem -LiteralPath $mockDirectory -File)
-    if ((Get-CardMockSpec $accessCard $mockSpecs).FullName -ne $accessSpec) {
+    if ((Get-CardMockSpec $repoRoot $accessCard $mockSpecs).FullName -ne $accessSpec) {
         throw 'Filename matching must take precedence over header aliases.'
     }
     $specPath = $accessSpec
@@ -153,7 +127,7 @@ try {
     if ($componentRelativePath -ne "$accessCard/AccessPassV2.tsx") {
         throw 'Headerless filename matching must resolve the component for the manifest.'
     }
-    if ((Get-CardMockSpec $galleryCard $mockSpecs).FullName -ne $gallerySpec) {
+    if ((Get-CardMockSpec $repoRoot $galleryCard $mockSpecs).FullName -ne $gallerySpec) {
         throw 'Header matching must support naming exceptions.'
     }
     $specPath = $gallerySpec
@@ -171,7 +145,7 @@ try {
         }
         $rejected = $false
         try {
-            $null = Get-CardMockSpec $case.Card @(Get-ChildItem -LiteralPath $mockDirectory -File)
+            $null = Get-CardMockSpec $repoRoot $case.Card @(Get-ChildItem -LiteralPath $mockDirectory -File)
         }
         catch [System.InvalidOperationException] { $rejected = $true }
         if (-not $rejected) { throw "Missing or ambiguous mapping must fail for $($case.Card)." }
@@ -181,8 +155,11 @@ try {
     $fixtureAgents = Join-Path $mappingRoot 'agents'
     $fixturePtr = Join-Path $fixtureAgents 'PTR'
     $null = New-Item -ItemType Directory -Path $fixturePtr -Force
-    $fixtureScript = Join-Path $fixtureAgents 'testReviewer.ps1'
+    $fixtureScript = Join-Path $fixturePtr 'testReviewer.ps1'
     Copy-Item -LiteralPath $script -Destination $fixtureScript
+    $fixturePlaywright = Join-Path $fixturePtr 'runPlaywright.ps1'
+    Copy-Item -LiteralPath $playwrightScript -Destination $fixturePlaywright
+    Copy-Item -LiteralPath (Join-Path $ptrRoot 'cardSpecSelection.psm1') -Destination $fixturePtr
     $manifestPath = Join-Path $fixturePtr 'reviewManifest.jsonl'
     $record = @{
         component = @{ path = "$accessCard/AccessPassV2.tsx"; gitHash = 'outdated' }
@@ -290,9 +267,9 @@ function pnpm {
     $savedReview = @($saved | Where-Object { $_.component.path -eq "$accessCard/AccessPassV2.tsx" })
     if ($LASTEXITCODE -ne 0 -or $savedReview.Count -ne 1 -or
         $savedReview[0].mockTest.findings[0] -cne 'Final finding' -or
-        @((Get-Content -LiteralPath $logPath)).Count -ne 1 -or
+        (Get-Item -LiteralPath $logPath).Length -ne 0 -or
         ((Get-Content -LiteralPath $requestsPath) -join ',') -cne 'review,correction') {
-        throw "The valid correction must be saved and verified once.`n$($output | Out-String)"
+        throw "The valid correction must be saved without running Playwright.`n$($output | Out-String)"
     }
 
     [System.IO.File]::WriteAllLines($eventsPath, [string[]]@($start0, $draft, $end0, $start1, $validFinal, $end1, $result), $utf8)
@@ -300,8 +277,70 @@ function pnpm {
     [System.IO.File]::WriteAllText($requestsPath, '', $utf8)
     $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $accessSpec $eventsPath $correctionEventsPath $logPath $requestsPath 2>&1
     if ($LASTEXITCODE -ne 0 -or ((Get-Content -LiteralPath $requestsPath) -join ',') -cne 'review' -or
-        @((Get-Content -LiteralPath $logPath)).Count -ne 1) {
-        throw "A valid first response must not trigger a correction.`n$($output | Out-String)"
+        (Get-Item -LiteralPath $logPath).Length -ne 0) {
+        throw "A valid first response must not trigger a correction or run Playwright.`n$($output | Out-String)"
+    }
+
+    $integrationDirectory = Join-Path $uiRoot 'pwtests\corp-src\integration-tests'
+    $null = New-Item -ItemType Directory -Path $integrationDirectory -Force
+    $integrationSpec = Join-Path $integrationDirectory 'AccessPassV2.spec.mts'
+    [System.IO.File]::WriteAllText($integrationSpec, '// Integration fixture')
+    [System.IO.File]::WriteAllText($requestsPath, '', $utf8)
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixtureScript $integrationSpec $eventsPath $correctionEventsPath $logPath $requestsPath 2>&1
+    if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath $logPath).Length -ne 0) {
+        throw "Reviewing an integration spec must not require execution opt-in or run Playwright.`n$($output | Out-String)"
+    }
+
+    $playwrightRunner = @'
+param($Runner, $Mode, $Spec, $Log, [int]$TestExitCode)
+function copilot { throw 'Playwright execution must not invoke Copilot.' }
+function pnpm {
+    Add-Content -LiteralPath $Log ($args -join '|')
+    if ($Mode -eq 'batch' -and $args[-1] -match 'AccessPassV2') {
+        $global:LASTEXITCODE = 7
+    } else {
+        $global:LASTEXITCODE = $TestExitCode
+    }
+}
+switch ($Mode) {
+    'single' { & $Runner -TestFile $Spec }
+    'integration-denied' { & $Runner -TestFile $Spec }
+    'integration-allowed' { & $Runner -TestFile $Spec -AllowIntegration }
+    'batch' { & $Runner -BaseRef HEAD }
+}
+exit $LASTEXITCODE
+'@
+    [System.IO.File]::WriteAllText($runnerPath, $playwrightRunner, $utf8)
+    foreach ($expectedExitCode in @(0, 7)) {
+        [System.IO.File]::WriteAllText($logPath, '', $utf8)
+        $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixturePlaywright 'single' $accessSpec $logPath $expectedExitCode 2>&1
+        $actualExitCode = $LASTEXITCODE
+        $calls = @(Get-Content -LiteralPath $logPath)
+        if ($actualExitCode -ne $expectedExitCode -or $calls.Count -ne 1 -or
+            $calls[0] -notmatch 'exec\|playwright\|test\|--config\|' -or
+            $calls[0] -notmatch 'AccessPassV2\\\.spec\\\.mts\$') {
+            throw "Expected one exact mock spec run and exit $expectedExitCode; got exit $actualExitCode and calls $($calls -join ', ').`n$($output | Out-String)"
+        }
+    }
+    [System.IO.File]::WriteAllText($logPath, '', $utf8)
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixturePlaywright 'integration-denied' $integrationSpec $logPath 0 2>&1
+    if ($LASTEXITCODE -eq 0 -or (Get-Item -LiteralPath $logPath).Length -ne 0 -or
+        ($output | Out-String) -notmatch 'Pass -AllowIntegration') {
+        throw "Integration execution must require explicit opt-in.`n$($output | Out-String)"
+    }
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixturePlaywright 'integration-allowed' $integrationSpec $logPath 0 2>&1
+    if ($LASTEXITCODE -ne 0 -or @((Get-Content -LiteralPath $logPath)).Count -ne 1) {
+        throw "Integration execution with opt-in must run once.`n$($output | Out-String)"
+    }
+
+    Remove-Item -LiteralPath (Join-Path $mockDirectory 'AccessPassV2.spec.ts')
+    [System.IO.File]::WriteAllText((Join-Path $mockDirectory 'NewCard.spec.mts'), '// Mock fixture')
+    [System.IO.File]::WriteAllText($logPath, '', $utf8)
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -File $runnerPath $fixturePlaywright 'batch' $accessSpec $logPath 0 2>&1
+    $calls = @(Get-Content -LiteralPath $logPath)
+    if ($LASTEXITCODE -ne 1 -or $calls.Count -ne 2 -or
+        $calls[0] -notmatch 'AccessPassV2' -or $calls[1] -notmatch 'NewCard') {
+        throw "Changed-card execution must continue after a failing spec and report failure.`n$($output | Out-String)"
     }
 
     $invalid = "{invalid}`n"
@@ -311,7 +350,7 @@ function pnpm {
     if (-not $rejected -or [System.IO.File]::ReadAllText($manifestPath) -ne $invalid) {
         throw 'Invalid manifest must fail without modifying it.'
     }
-    Write-Host 'Reviewer parser, verification, mapping, and manifest maintenance tests passed (no Copilot requests or Playwright runs).'
+    Write-Host 'Reviewer and Playwright runner tests passed (no Copilot requests or Playwright runs).'
 }
 finally {
     if (Test-Path -LiteralPath $mappingRoot) {
