@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-21T05:48:22.962Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="15">
+<section id="ptr-report" data-generated="2026-12-21T07:14:58.584Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="15">
 <h1>PTR Review Report</h1>
 <article data-component="zeninstallerPvt/ui/corp-src/cards/AzureSubscriptionV2/AzureSubscriptionV2.tsx" data-name="AzureSubscriptionV2" data-group="cards" data-git-hash="9686aeec2c704426862c5bd8a56fb0dacd6838e5" data-reviewed="2026-12-21T05:45:21.0148649Z" data-max-severity="critical" data-critical="1" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="8">
 <h2>AzureSubscriptionV2</h2>
@@ -188,29 +188,38 @@
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/AzureLoginV2/AzureLoginV2.tsx" data-name="AzureLoginV2" data-group="cards" data-git-hash="853797a9e12ae580c3ab57526ce3e30c07705899" data-reviewed="2026-12-21T05:43:41.2362453Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="2">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AzureLoginV2/AzureLoginV2.tsx" data-name="AzureLoginV2" data-group="cards" data-git-hash="e644c573cc6bca0e7cc1cb52cfcc6d48960a90b6" data-reviewed="2026-12-21T07:14:54.1584986Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="11">
 <h2>AzureLoginV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AzureLoginV2/AzureLoginV2.tsx</dd>
-<dt>Git hash</dt><dd>853797a9e12ae580c3ab57526ce3e30c07705899</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:43:41.2362453Z</dd>
+<dt>Git hash</dt><dd>e644c573cc6bca0e7cc1cb52cfcc6d48960a90b6</dd>
+<dt>Reviewed</dt><dd>2026-12-21T07:14:54.1584986Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AzureLoginV2.spec.mts" data-git-hash="d3da258ded9b8015466bfbd0bb9c10ba69280e48">
 <h3>Integration tests</h3>
 <ul>
+<li data-severity="info">- Import path uses incorrect extension: imports from &#39;.playwright/viewportFixture.mjs&#39; but file is &#39;.playwright/viewportFixture.mts&#39;, causing module resolution failure</li>
+<li data-severity="info">- Import path uses incorrect extension: imports from &#39;.playwright/testHelper.js&#39; but file is &#39;.playwright/testHelper.ts&#39;, causing module resolution failure</li>
+<li data-severity="info">- Component renders &#39;Sign in to Azure&#39; button but tests expect &#39;Sign in with Azure&#39; (exact match), causing test failures across multiple test cases</li>
+<li data-severity="info">- Happy path test does not assert that the AzureLoginV2 card reaches &#39;Complete&#39; state before validating downstream subscription card prerequisites</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AzureLoginV2.spec.mts" data-git-hash="c9277b63e3a72618f293c613be89024e49385752">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">Line 137: Mock test expects link aria-label &#39;Find your Tenant ID in Microsoft Entra (opens in new tab)&#39; but component (AzureLoginV2.tsx line 155) provides label &#39;Find your Tenant ID in Microsoft Entra ID (opens in new tab)&#39; - text mismatch with extra &#39;ID&#39; word</li>
+<li data-severity="info">- Import path uses incorrect extension: imports from &#39;.playwright/viewportFixture.mjs&#39; but file is &#39;.playwright/viewportFixture.mts&#39;, causing module resolution failure</li>
+<li data-severity="info">- Import path uses incorrect extension: imports from &#39;.playwright/testHelper.js&#39; but file is &#39;.playwright/testHelper.ts&#39;, causing module resolution failure</li>
+<li data-severity="info">- Component renders &#39;Sign in to Azure&#39; button but tests expect &#39;Sign in with Azure&#39; (exact match), causing test failures across multiple test cases</li>
+<li data-severity="info">- Happy path test does not explicitly verify the card&#39;s initial locked/unlocked state or that unlock controls are visible before conducting sign-in operations</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">ExternalLink component correctly implements aria-label format with &#39;(opens in new tab)&#39; suffix as expected by all tests</li>
+<li data-severity="info">- Button text mismatch: component (AzureLoginV2.tsx line ~100) renders &#39;Sign in to Azure&#39; but tests expect &#39;Sign in with Azure&#39;, requiring component update or test correction</li>
+<li data-severity="info">- Inconsistent prerequisite button naming between mock test (&#39;Azure Login (azure_login_v2)&#39;) and integration test (&#39;Azure login 2 (azure_login_v2)&#39;) indicates test maintenance drift</li>
+<li data-severity="info">- Module resolution will fail at runtime due to file extension mismatches (.mjs vs .mts for viewportFixture, .js vs .ts for testHelper), preventing test execution entirely</li>
 </ul>
 </section>
 </article>
