@@ -15,12 +15,11 @@ import { PRIVAVD_PAW_DESCRIPTION } from "../config";
 import { pawImageCardId } from "../stateMachine";
 import { usePawDeployV2 } from "../usePawDeployV2";
 
-const mocks = vi.hoisted(() => ({ deployment: vi.fn(), variables: vi.fn(), access: vi.fn() }));
+const mocks = vi.hoisted(() => ({ deployment: vi.fn(), variables: vi.fn(), access: vi.fn(), refetchResources: vi.fn() }));
 vi.mock("../../../hooks/util/usePrivAvdDeployV2", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../hooks/util/usePrivAvdDeployV2")>()),
   usePrivAvdDeployV2: mocks.deployment,
-  // Nothing is found in Azure; the gallery test covers the lookup.
-  usePrivAvdFound: () => ({ data: [], refetch: () => {} }),
+  usePrivAvdFound: () => ({ data: [], refetch: mocks.refetchResources }),
 }));
 vi.mock("../../../hooks/useGithubVariablesV2", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../hooks/useGithubVariablesV2")>()),
@@ -126,7 +125,31 @@ describe("PawDeployV2", () => {
     await card.unmount();
   });
 
-  it("links its header action to the deploy workflow, then to the last deploy run", async () => {
+  it("refreshes variables, Azure resources, and deployment from a single ribbon button", async () => {
+    setGithubTarget(store);
+    setImage(store, "complete");
+    const onRefresh = vi.fn();
+    const refresh = vi.fn();
+    const clear = vi.fn();
+    mocks.refetchResources.mockClear();
+    mocks.variables.mockReturnValue({ ...variables, target, onRefresh });
+    mocks.deployment.mockReturnValue(deployment({ refresh, terminal: { clear } }));
+    const card = await renderCard(store);
+    await act(async () => card.container.querySelector<HTMLButtonElement>('h3 button[aria-expanded="false"]')?.click());
+    await act(async () => card.container.querySelector<HTMLButtonElement>('button[aria-label="View results"]')!.click());
+
+    const buttons = card.container.querySelectorAll<HTMLButtonElement>('button[aria-label="Refresh"]');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].closest('[role="region"]')).toBeNull();
+    await act(async () => buttons[0].click());
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refetchResources).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledTimes(1);
+    await card.unmount();
+  });
+
+  it("links its ribbon action to the deploy workflow, then to the last deploy run", async () => {
     setImage(store, "complete");
     mocks.variables.mockReturnValue({ ...variables, target });
     const card = await renderCard(store);

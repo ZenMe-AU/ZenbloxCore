@@ -4,16 +4,16 @@
  */
 
 import { Alert, Box, Button, Typography } from "@mui/material";
-import { useMemo, type ReactElement } from "react";
-import type { AppContext } from "../../appContext";
+import { useMemo, useRef, type ReactElement, type Ref } from "react";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import ExternalLink from "../../components/ExternalLink";
 import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
+import RefreshButton from "../../components/RefreshButton";
 import ViewLink from "../../components/ViewLink";
 import { getAzureResourceUrl } from "../../logic/consoleUrls";
 import { DEPLOY_WORKFLOW } from "../../hooks/util/usePrivAvdDeployV2";
+import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
 import { PRIVAVD_IMAGE_DESCRIPTION, PRIVAVD_IMAGE_RESOURCES, galleryImageVersion, packageStorageAccount } from "./config";
 import { usePawImageV2, type UsePawImageV2 } from "./usePawImageV2";
@@ -36,8 +36,7 @@ function Action({ privateContext }: Pick<UsePawImageV2, "privateContext">) {
   );
 }
 
-function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
-  void baseCardContext;
+function CardContentMain({ privateContext, refreshResourcesRef }: Pick<UsePawImageV2, "privateContext"> & { refreshResourcesRef: Ref<() => void> }) {
   const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken, vmSizes, vmSizesLoading, vmSizesError, vmSizePickerUrl, latestImageVersion, packageAccountName, galleryLocationCheck } = privateContext;
   const vmSizeOptions = useMemo(
     () => vmSizes.map((size) => ({ value: size.name, label: `${size.name.replace(/^Standard_/, "")} · ${size.vCpus} vCPU, ${size.memoryGb} GiB` })),
@@ -97,6 +96,7 @@ function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
         deployBlocked={!deployAllowed}
         tenantId={tenantId}
         getAzureToken={getAzureToken}
+        refreshResourcesRef={refreshResourcesRef}
         saveVariable={async (key, value, savedValue) => {
           const api = variables.api;
           if (!api || !target) throw new Error("Connect to GitHub and select an environment before saving variables");
@@ -111,11 +111,28 @@ function CardContentMain({ baseCardContext, privateContext }: UsePawImageV2) {
 
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = usePawImageV2(appCtx);
+  const { deployment, selectedEnv, variables } = card.privateContext;
+  const refreshResourcesRef = useRef<(() => void) | null>(null);
+  const { refreshResult, markClicked } = useRefreshIndicator(variables.refreshing, variables.error);
   return (
     <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} privateContext={card.privateContext} blockedIntro={<Intro />}
-      action={<Action privateContext={card.privateContext} />}>
+      ribbonButtonsPanel={<>
+        <RefreshButton
+          busy={variables.refreshing}
+          result={refreshResult}
+          disabled={!selectedEnv || variables.loading || variables.refreshing}
+          onClick={() => {
+            markClicked();
+            void variables.onRefresh();
+            refreshResourcesRef.current?.();
+            void deployment.refresh();
+            deployment.terminal.clear();
+          }}
+        />
+        <Action privateContext={card.privateContext} />
+      </>}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        <CardContentMain baseCardContext={card.baseCardContext} privateContext={card.privateContext} />
+        <CardContentMain privateContext={card.privateContext} refreshResourcesRef={refreshResourcesRef} />
       </Box>
     </BaseCard>
   );

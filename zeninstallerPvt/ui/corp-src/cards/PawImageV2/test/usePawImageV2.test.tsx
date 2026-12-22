@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   vmSizes: vi.fn(),
   latestVersion: vi.fn(),
   armResource: vi.fn(),
+  refetchResources: vi.fn(),
 }));
 vi.mock("../../../api/azureArm", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../api/azureArm")>()),
@@ -40,7 +41,7 @@ vi.mock("../../../hooks/util/usePrivAvdDeployV2", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../hooks/util/usePrivAvdDeployV2")>()),
   usePrivAvdDeployV2: mocks.deployment,
   // Nothing is found in Azure; the gallery test covers the lookup.
-  usePrivAvdFound: () => ({ data: [], refetch: () => {} }),
+  usePrivAvdFound: () => ({ data: [], refetch: mocks.refetchResources }),
 }));
 vi.mock("../../../hooks/useGithubVariablesV2", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../hooks/useGithubVariablesV2")>()),
@@ -400,30 +401,35 @@ describe("PawImageV2", () => {
     await card.unmount();
   });
 
-  it("clears an ended terminal and reads the deploy result again on Refresh, along with reloading the variables", async () => {
+  it("refreshes variables, Azure resources, and deployment from a single ribbon button", async () => {
     setGithubTarget(store);
     setGallery(store, "complete");
     const clear = vi.fn();
     const refresh = vi.fn(async () => {});
     const onRefresh = vi.fn();
+    mocks.refetchResources.mockClear();
     mocks.deployment.mockReturnValue(deployment({ terminal: { clear }, refresh }));
     mocks.variables.mockReturnValue({ ...variables, onRefresh, target, values: savedSettings });
     const card = await renderCard(store);
-    // The Deploy row's Refresh, after the Prerequisites table's own.
-    const refreshButton = [...card.container.querySelectorAll("button")].filter((element) => element.textContent === "Refresh").at(-1)!;
+    await act(async () => card.container.querySelector<HTMLButtonElement>('h3 button[aria-expanded="false"]')?.click());
+    const refreshButtons = card.container.querySelectorAll<HTMLButtonElement>('button[aria-label="Refresh"]');
+    expect(refreshButtons).toHaveLength(1);
+    const refreshButton = refreshButtons[0];
+    expect(refreshButton.closest('[role="region"]')).toBeNull();
     await act(async () => refreshButton.click());
-    expect(onRefresh).toHaveBeenCalled();
-    expect(clear).toHaveBeenCalled();
-    expect(refresh).toHaveBeenCalled();
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refetchResources).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
     await card.unmount();
   });
 
-  it("links its header action to the deploy workflow, then to the last deploy run", async () => {
+  it("links its ribbon action to the deploy workflow, then to the last deploy run", async () => {
     setGallery(store, "complete");
     mocks.variables.mockReturnValue({ ...variables, target });
     const card = await renderCard(store);
     const link = () => card.container.querySelector<HTMLAnchorElement>('a[href*="/actions/"]')?.href;
-    await act(async () => card.container.querySelector<HTMLButtonElement>("h3 button")!.click());
+    await act(async () => card.container.querySelector<HTMLButtonElement>('h3 button[aria-expanded="false"]')?.click());
     expect(link()).toBe("https://github.com/example/repo/actions/workflows/deployPrivAvd.yml");
 
     mocks.deployment.mockReturnValue(deployment({ report: { stage: "image", status: "success", deployRunId: "42" } }));

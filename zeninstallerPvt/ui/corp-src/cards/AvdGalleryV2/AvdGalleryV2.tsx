@@ -4,15 +4,17 @@
  */
 
 import { Box, Typography } from "@mui/material";
-import { useMemo, useState, type ReactElement } from "react";
+import { useMemo, useRef, useState, type ReactElement, type Ref } from "react";
 import type { AppContext } from "../../appContext";
 import AzureAccessCheck from "../../components/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
+import RefreshButton from "../../components/RefreshButton";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import ViewLink from "../../components/ViewLink";
 import { DEPLOY_WORKFLOW, hiddenVariableKeys, savedVariableKeys } from "../../hooks/util/usePrivAvdDeployV2";
+import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
 import { PRIVAVD_GALLERY_DESCRIPTION, PRIVAVD_GALLERY_RESOURCES } from "./config";
 import type { UseAvdGalleryV2 } from "./useAvdGalleryV2";
@@ -40,7 +42,7 @@ function Action({ privateContext }: Pick<UseAvdGalleryV2, "privateContext">) {
   );
 }
 
-function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
+function CardContentMain({ baseCardContext, privateContext, refreshResourcesRef }: UseAvdGalleryV2 & { refreshResourcesRef: Ref<() => void> }) {
   void baseCardContext;
   const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken, locations, locationsLoading, locationsError, suggestedLocation } = privateContext;
   // The location is picked from the subscription's regions, like Private hosting environment 2's.
@@ -72,6 +74,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
         deployBlocked={!deployAllowed}
         tenantId={tenantId}
         getAzureToken={getAzureToken}
+        refreshResourcesRef={refreshResourcesRef}
         saveVariable={async (key, value, savedValue) => {
           const api = variables.api;
           if (!api || !target) throw new Error("Connect to GitHub and select an environment before saving variables");
@@ -92,6 +95,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
             hiddenKeys={hiddenVariableKeys(PRIVAVD_GALLERY_RESOURCES)}
             variables={variables}
             title="Results saved to GitHub"
+            showRefresh={false}
           />
         </CollapsiblePanel>
       )}
@@ -101,11 +105,28 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
 
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = useAvdGalleryV2(appCtx);
+  const { deployment, selectedEnv, variables } = card.privateContext;
+  const refreshResourcesRef = useRef<(() => void) | null>(null);
+  const { refreshResult, markClicked } = useRefreshIndicator(variables.refreshing, variables.error);
   return (
     <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} privateContext={card.privateContext} blockedIntro={<Intro />}
-      action={<Action privateContext={card.privateContext} />}>
+      ribbonButtonsPanel={<>
+        <RefreshButton
+          busy={variables.refreshing}
+          result={refreshResult}
+          disabled={!selectedEnv || variables.loading || variables.refreshing}
+          onClick={() => {
+            markClicked();
+            void variables.onRefresh();
+            refreshResourcesRef.current?.();
+            void deployment.refresh();
+            deployment.terminal.clear();
+          }}
+        />
+        <Action privateContext={card.privateContext} />
+      </>}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        <CardContentMain baseCardContext={card.baseCardContext} privateContext={card.privateContext} />
+        <CardContentMain baseCardContext={card.baseCardContext} privateContext={card.privateContext} refreshResourcesRef={refreshResourcesRef} />
       </Box>
     </BaseCard>
   );

@@ -438,6 +438,38 @@ describe("AvdGalleryV2", () => {
     await card.unmount();
   });
 
+  it("refreshes variables, resources, and deployment from a single ribbon button", async () => {
+    const refreshVariables = vi.fn();
+    const refreshResources = vi.fn();
+    const refreshDeployment = vi.fn();
+    const clearTerminal = vi.fn();
+    const repo = appStore.getSnapshot().cards.repo_v2;
+    variablesHook.mockReturnValue({
+      values: { TF_VAR_PAW_LOCATION: "australiaeast" },
+      loading: false,
+      refreshing: false,
+      error: false,
+      onRefresh: refreshVariables,
+      target: repo?.initialised ? repo.githubRepository : null,
+    });
+    foundHook.mockReturnValue({ data: [], refetch: refreshResources });
+    deploymentHook.mockReturnValue({ done: false, refresh: refreshDeployment, terminal: { clear: clearTerminal } });
+
+    const card = await renderCard(appStore);
+    await act(async () => card.container.querySelector<HTMLButtonElement>('h3 button[aria-expanded="false"]')?.click());
+    await act(async () => card.container.querySelector<HTMLButtonElement>('button[aria-label="View results"]')!.click());
+    const refreshButtons = card.container.querySelectorAll<HTMLButtonElement>('button[aria-label="Refresh"]');
+    expect(refreshButtons).toHaveLength(1);
+    const refresh = refreshButtons[0];
+    expect(refresh.closest('[role="region"]')).toBeNull();
+    await act(async () => refresh.click());
+    expect(refreshVariables).toHaveBeenCalledTimes(1);
+    expect(refreshResources).toHaveBeenCalledTimes(1);
+    expect(refreshDeployment).toHaveBeenCalledTimes(1);
+    expect(clearTerminal).toHaveBeenCalledTimes(1);
+    await card.unmount();
+  });
+
   it("shows Deploy, then the resource table", async () => {
     const card = await renderCard(appStore);
     const text = card.container.textContent ?? "";
