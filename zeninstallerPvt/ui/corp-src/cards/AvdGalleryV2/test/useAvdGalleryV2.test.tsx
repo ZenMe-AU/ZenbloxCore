@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import AvdGalleryV2 from "../AvdGalleryV2";
-import { avdGalleryAccess, PRIVAVD_GALLERY_DESCRIPTION, PRIVAVD_GALLERY_RESOURCES } from "../config";
+import { avdGalleryAccess, PRIVAVD_GALLERY_RESOURCES } from "../config";
 import { savedVariableKeys } from "../../../hooks/util/usePrivAvdDeployV2";
 import { useAvdGalleryV2 } from "../useAvdGalleryV2";
 import { coreInfraCardId, initialCardContext, initialState, reducer, repoCardId } from "../stateMachine";
@@ -355,7 +355,7 @@ describe("AvdGalleryV2", () => {
   it("shows its intro and the force unlock while blocked; force unlocking shows the content but leaves the card blocked", async () => {
     setCoreInfra(appStore, "ready");
     const card = await renderCard(appStore);
-    expect(card.container.textContent).toContain(PRIVAVD_GALLERY_DESCRIPTION);
+    expect(card.container.textContent).toContain("Create the Azure Gallery using Terraform on GitHub Actions.");
     expect(card.container.textContent).not.toContain("Resources");
 
     await act(async () => card.button("click here to force unlock this card.")!.click());
@@ -372,7 +372,7 @@ describe("AvdGalleryV2", () => {
     expect(card.container.textContent).not.toContain("Resources");
 
     await act(async () => setCoreInfra(appStore, "complete"));
-    expect(card.container.textContent).toContain(PRIVAVD_GALLERY_DESCRIPTION);
+    expect(card.container.textContent).toContain("Create the Azure Gallery using Terraform on GitHub Actions.");
     expect(card.container.textContent).toContain("Resources");
     expect(card.container.textContent).toContain("Missing Microsoft.Compute/galleries/write");
     expect(card.button("Deploy")!.disabled).toBe(true);

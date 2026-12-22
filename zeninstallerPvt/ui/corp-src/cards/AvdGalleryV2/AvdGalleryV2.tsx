@@ -16,14 +16,14 @@ import ViewLink from "../../components/ViewLink";
 import { DEPLOY_WORKFLOW, hiddenVariableKeys, savedVariableKeys } from "../../hooks/util/usePrivAvdDeployV2";
 import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
-import { PRIVAVD_GALLERY_DESCRIPTION, PRIVAVD_GALLERY_RESOURCES } from "./config";
+import { PRIVAVD_GALLERY_RESOURCES } from "./config";
 import type { UseAvdGalleryV2 } from "./useAvdGalleryV2";
 import { useAvdGalleryV2 } from "./useAvdGalleryV2";
 
 function Intro() {
   return (
-    <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.7 }}>
-      {PRIVAVD_GALLERY_DESCRIPTION}
+    <Typography variant="body1" color="text.secondary">
+      Create the Azure Gallery using Terraform on GitHub Actions. This is where virtual machine images for the privileged access workstation are stored.
     </Typography>
   );
 }
