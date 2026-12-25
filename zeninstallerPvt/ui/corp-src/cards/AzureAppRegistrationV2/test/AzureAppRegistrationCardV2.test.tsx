@@ -192,6 +192,16 @@ it("distinguishes the app's Reader role from the operator's subscription access"
   expect(container.textContent).not.toContain("Contributor or higher");
 });
 
+it("explains a missing GitHub link and offers a re-run", async () => {
+  card.privateContext.rbacStatus = "missing-credential";
+  card.privateContext.variables.values = { AZURE_CLIENT_ID: "client-id", AZURE_PLAN_CLIENT_ID: "client-id" };
+  await openCard();
+  expect(panelToggle("results").getAttribute("aria-expanded")).toBe("true");
+  expect(container.querySelector("#azure-app-registration-v2-results")!.textContent).toContain("The app isn't linked to this GitHub repository and environment.");
+  expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toContain("Re-run app registration");
+  expect(container.textContent).not.toContain("This replaces the saved Azure app IDs");
+});
+
 it("keeps unsaved results expanded and reports a real auto-save failure after a run", async () => {
   const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
   vi.mocked(card.privateContext.variables.api!.createVariable).mockRejectedValue(new Error("GitHub unavailable"));

@@ -70,12 +70,14 @@ function useActionState(baseCardContext: UseAzureAppRegistrationV2["baseCardCont
 
   const spNotFound = rbacStatus === "sp-not-found";
   const rbacMissing = rbacStatus === "missing-role";
+  const credentialMissing = rbacStatus === "missing-credential";
   const varHasAny = AZURE_APP_KEYS.some((key) => !!variables.values[key]);
 
   return {
     done,
     spNotFound,
     rbacMissing,
+    credentialMissing,
     varHasAny,
     canRun: managementAccess.status === "ready" && appName.trim(),
     isDisabled: !managementAccess.status || managementAccess.status !== "ready" || !appName.trim(),
@@ -125,7 +127,8 @@ function ResultsPanel({ baseCardContext, privateContext }: UseAzureAppRegistrati
   const missingSavedValues = hasSavedValues && AZURE_APP_KEYS.some((key) => !variables.values[key]);
   const spNotFound = rbacStatus === "sp-not-found";
   const rbacMissing = rbacStatus === "missing-role";
-  const needsAttention = differsFromGithub || missingSavedValues || spNotFound || rbacMissing
+  const credentialMissing = rbacStatus === "missing-credential";
+  const needsAttention = differsFromGithub || missingSavedValues || spNotFound || rbacMissing || credentialMissing
     || planClientIdMismatch || !!rbacError || variables.error;
   const lifecycle = baseCardContext.lifecycle;
   const defaultOpen = lifecycle === "complete" || needsAttention;
@@ -144,6 +147,7 @@ function ResultsPanel({ baseCardContext, privateContext }: UseAzureAppRegistrati
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         {spNotFound && <Warning>This app registration doesn't exist in the selected tenant — create a new one.</Warning>}
         {rbacMissing && <Warning>The app is missing <b>{rbacMissingRoles.join(", ") || "access"}</b> on the selected subscription. Re-run this card to assign it.</Warning>}
+        {credentialMissing && <Warning>The app isn't linked to this GitHub repository and environment. Re-run this card to link it.</Warning>}
         {planClientIdMismatch && <Warning>AZURE_PLAN_CLIENT_ID doesn't match AZURE_CLIENT_ID — re-run to bring it back in sync.</Warning>}
         {!privateContext.running && rbacError && managementAccess.status !== "checking" && managementAccess.status !== "warning" && <ErrorText>Failed to verify access roles — check your permissions and try again.</ErrorText>}
         {variables.error && <ErrorText>Couldn't load the saved GitHub variables. Refresh to try again.</ErrorText>}
@@ -177,7 +181,7 @@ function ActionContent({ baseCardContext, privateContext }: UseAzureAppRegistrat
     managementAccess,
   } = privateContext;
 
-  const { done, spNotFound, rbacMissing, varHasAny, isDisabled } = useActionState(baseCardContext, privateContext);
+  const { done, spNotFound, rbacMissing, credentialMissing, varHasAny, isDisabled } = useActionState(baseCardContext, privateContext);
 
   if (steps.length === 0) {
     return (
@@ -189,12 +193,12 @@ function ActionContent({ baseCardContext, privateContext }: UseAzureAppRegistrat
             disabled={!runAllowed || isDisabled}
             sx={{ py: 0.85, px: 2.5 }}
           >
-            {rbacMissing ? "Re-run to assign Reader access on this subscription" : done ? "Re-run app registration" : "Create app registration"}
+            {rbacMissing ? "Re-run to assign Reader access on this subscription" : done || credentialMissing ? "Re-run app registration" : "Create app registration"}
           </Button>
           {managementAccess.status === "error" && (
             <WarningNotice message="Couldn't verify the required access. Assigning Reader to the app requires permission to manage role assignments on the selected subscription, such as Owner, User Access Administrator or Role Based Access Control Administrator. Global Administrator and organisation consent do not grant Azure subscription access. Check the prerequisites above, then recheck." />
           )}
-          {varHasAny && !done && !rbacMissing && !spNotFound && (
+          {varHasAny && !done && !rbacMissing && !credentialMissing && !spNotFound && (
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
               <WarningAmberIcon aria-hidden="true" sx={{ ...warningMessageIconSx, color: "warning.main" }} />
               <Typography color="warning.main">This replaces the saved Azure app IDs for the selected GitHub environment.</Typography>
