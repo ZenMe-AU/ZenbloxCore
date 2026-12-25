@@ -55,7 +55,7 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
       WEBPUBSUB_CLIENT_ID: pipelineClientId,
       WEBPUBSUB_TENANT_ID: mockTenantId,
       VITE_GITHUB_CLIENT_ID: options.missingClient ? "" : "mock-oauth-client",
-      TF_VAR_GALLERY_RG: "paw_gallery",
+      TF_VAR_IMAGE_GALLERY_NAME: "paw_gallery",
       TF_VAR_IMAGE_NAME: "PrivilegedWorkstation",
       TF_VAR_IMAGE_VERSION: "1.0",
       TF_VAR_BUILD_VM_SIZE: "Standard_D4s_v5",

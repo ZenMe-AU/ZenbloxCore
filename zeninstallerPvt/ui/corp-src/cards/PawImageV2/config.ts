@@ -20,8 +20,8 @@ export const PRIVAVD_IMAGE_RESOURCES = [
     group: true,
     defaultValue: "",
     // Made by PAW image gallery 2; the build adds to it.
-    display: (value) => value("TF_VAR_GALLERY_RG"),
-    arm: (value) => ({ resourceGroup: value("TF_VAR_GALLERY_RG"), apiVersion: "2021-04-01" }),
+    display: (value) => value("TF_VAR_IMAGE_GALLERY_NAME"),
+    arm: (value) => ({ resourceGroup: value("TF_VAR_IMAGE_GALLERY_NAME"), apiVersion: "2021-04-01" }),
   },
   {
     key: "TF_VAR_IMAGE_VERSION",
@@ -54,9 +54,9 @@ export const galleryImageVersion = (latest: string | null): PrivAvdResource => (
   display: (value) => `${value("TF_VAR_IMAGE_NAME")}/${latest ?? `${value("TF_VAR_IMAGE_VERSION")}.<build timestamp>`}`,
   ...(latest && {
     arm: (value) => ({
-      resourceGroup: value("TF_VAR_GALLERY_RG"),
+      resourceGroup: value("TF_VAR_IMAGE_GALLERY_NAME"),
       type: "Microsoft.Compute/galleries",
-      name: `${value("TF_VAR_GALLERY_RG")}/images/${value("TF_VAR_IMAGE_NAME")}/versions/${latest}`,
+      name: `${value("TF_VAR_IMAGE_GALLERY_NAME")}/images/${value("TF_VAR_IMAGE_NAME")}/versions/${latest}`,
       apiVersion: "2023-07-03",
     }),
   }),
@@ -68,7 +68,7 @@ export const packageStorageAccount = (accountName: string): PrivAvdResource => (
   label: "Storage account",
   defaultValue: "",
   display: () => accountName,
-  arm: (value) => ({ resourceGroup: value("TF_VAR_GALLERY_RG"), type: "Microsoft.Storage/storageAccounts", name: accountName, apiVersion: "2023-01-01" }),
+  arm: (value) => ({ resourceGroup: value("TF_VAR_IMAGE_GALLERY_NAME"), type: "Microsoft.Storage/storageAccounts", name: accountName, apiVersion: "2023-01-01" }),
 });
 
 // Packer builds in a resource group of its own, made and removed each build: a Windows VM it reaches over WinRM, with the certificate in a Key Vault.

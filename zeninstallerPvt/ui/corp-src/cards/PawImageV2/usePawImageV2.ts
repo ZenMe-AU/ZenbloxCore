@@ -88,7 +88,7 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
     retry: false,
     queryFn: () => listTrustedLaunchVmSizes(azureAccount!, subscriptionId, location, tenantId),
   });
-  const galleryGroup = values.TF_VAR_GALLERY_RG ?? "";
+  const galleryGroup = values.TF_VAR_IMAGE_GALLERY_NAME ?? "";
   const packageAccountQuery = useQuery({
     queryKey: ["paw_image_v2", "package_account", subscriptionId, galleryGroup],
     enabled: !!subscriptionId && !!galleryGroup,

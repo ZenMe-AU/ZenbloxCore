@@ -16,7 +16,7 @@ provider "azurerm" {
 }
 
 locals {
-  package_storage_account_hash = sha256(join("/", [var.SUBSCRIPTION_ID, var.GALLERY_RG]))
+  package_storage_account_hash = sha256(join("/", [var.SUBSCRIPTION_ID, var.IMAGE_GALLERY_NAME]))
   package_storage_account_name = "pawpkg${substr(local.package_storage_account_hash, 0, 18)}"
 }
 

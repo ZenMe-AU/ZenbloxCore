@@ -15,28 +15,28 @@ export const USER_READ_SCOPES = ["https://graph.microsoft.com/User.Read"]; // Re
 export const LOCATION_SERVICES: readonly `${string}/${string}`[] = ["Microsoft.DesktopVirtualization/hostPools"];
 export const PRIVAVD_GALLERY_RESOURCES = [
   {
-    key: "TF_VAR_GALLERY_RG",
+    key: "TF_VAR_IMAGE_GALLERY_NAME",
     label: "Resource group",
     group: true,
     defaultValue: GALLERY_GROUP_DEFAULT,
-    arm: (value) => ({ resourceGroup: value("TF_VAR_GALLERY_RG"), apiVersion: "2021-04-01" }),
+    arm: (value) => ({ resourceGroup: value("TF_VAR_IMAGE_GALLERY_NAME"), apiVersion: "2021-04-01" }),
   },
   {
     key: "compute-gallery",
     label: "Compute gallery",
     defaultValue: "",
     // The gallery is named after its group.
-    display: (value) => value("TF_VAR_GALLERY_RG"),
-    arm: (value) => ({ resourceGroup: value("TF_VAR_GALLERY_RG"), type: "Microsoft.Compute/galleries", name: value("TF_VAR_GALLERY_RG"), apiVersion: "2023-07-03" }),
+    display: (value) => value("TF_VAR_IMAGE_GALLERY_NAME"),
+    arm: (value) => ({ resourceGroup: value("TF_VAR_IMAGE_GALLERY_NAME"), type: "Microsoft.Compute/galleries", name: value("TF_VAR_IMAGE_GALLERY_NAME"), apiVersion: "2023-07-03" }),
   },
   {
     key: "TF_VAR_IMAGE_NAME",
     label: "Image definition",
     defaultValue: "PrivilegedWorkstation",
     arm: (value) => ({
-      resourceGroup: value("TF_VAR_GALLERY_RG"),
+      resourceGroup: value("TF_VAR_IMAGE_GALLERY_NAME"),
       type: "Microsoft.Compute/galleries",
-      name: `${value("TF_VAR_GALLERY_RG")}/images/${value("TF_VAR_IMAGE_NAME")}`,
+      name: `${value("TF_VAR_IMAGE_GALLERY_NAME")}/images/${value("TF_VAR_IMAGE_NAME")}`,
       apiVersion: "2023-07-03",
     }),
   },

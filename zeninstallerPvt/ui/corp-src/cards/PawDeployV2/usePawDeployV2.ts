@@ -58,7 +58,7 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
   // Checked as Azure login 2's account against the subscription and names the workflow reads from the environment, once they are in.
   const subscriptionId = variables.loading ? "" : values.AZURE_SUBSCRIPTION_ID ?? "";
   const tfState = { resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "" };
-  const galleryGroup = values.TF_VAR_GALLERY_RG ?? "";
+  const galleryGroup = values.TF_VAR_IMAGE_GALLERY_NAME ?? "";
   const imageName = values.TF_VAR_IMAGE_NAME ?? "";
   // Check only after names are saved.
   const namesIn = !!galleryGroup && !!imageName && !!tfState.resourceGroup && !!tfState.storageAccount;

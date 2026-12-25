@@ -170,7 +170,7 @@ describe("AvdGalleryV2", () => {
       ]) } } },
     });
     variablesHook.mockReturnValue({
-      values: { TF_VAR_GALLERY_RG: "new-gallery" }, loading: false, refreshing: false, error: false,
+      values: { TF_VAR_IMAGE_GALLERY_NAME: "new-gallery" }, loading: false, refreshing: false, error: false,
       onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null,
     });
     await render();
@@ -513,7 +513,7 @@ describe("AvdGalleryV2", () => {
 
   it("leaves the PAW location, shown in Prerequisites, out of Results saved to GitHub", () => {
     expect(savedVariableKeys(PRIVAVD_GALLERY_RESOURCES)).not.toContain("TF_VAR_PAW_LOCATION");
-    expect(savedVariableKeys(PRIVAVD_GALLERY_RESOURCES)).toContain("TF_VAR_GALLERY_RG");
+    expect(savedVariableKeys(PRIVAVD_GALLERY_RESOURCES)).toContain("TF_VAR_IMAGE_GALLERY_NAME");
   });
 
   it("waits for Private hosting environment 2 in AppContext", () => {

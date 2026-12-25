@@ -166,7 +166,7 @@ describe("PawImageV2", () => {
       target,
       values: {
         AZURE_SUBSCRIPTION_ID: "sub",
-        TF_VAR_GALLERY_RG: "paw_gallery",
+        TF_VAR_IMAGE_GALLERY_NAME: "paw_gallery",
         TF_VAR_IMAGE_NAME: "PrivilegedWorkstation",
         TF_VAR_PAW_LOCATION: "australiaeast",
         TF_VAR_IMAGE_VERSION: "1.0",
@@ -200,7 +200,7 @@ describe("PawImageV2", () => {
     mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub" } });
     const hook = await renderHook(store);
     expect(mocks.access).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "" }), expect.anything());
-    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_GALLERY_RG: "paw_gallery", TF_VAR_IMAGE_NAME: "PrivilegedWorkstation" } });
+    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_IMAGE_GALLERY_NAME: "paw_gallery", TF_VAR_IMAGE_NAME: "PrivilegedWorkstation" } });
     await hook.rerender();
     expect(mocks.access).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "sub" }), expect.anything());
     await hook.unmount();
@@ -274,7 +274,7 @@ describe("PawImageV2", () => {
     setGithubTarget(store);
     setAzureLogin(store);
     setGallery(store, "complete");
-    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_GALLERY_RG: "paw_gallery", TF_VAR_IMAGE_NAME: "PrivilegedWorkstation" } });
+    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_IMAGE_GALLERY_NAME: "paw_gallery", TF_VAR_IMAGE_NAME: "PrivilegedWorkstation" } });
     const card = await renderCard(store);
     await vi.waitFor(() => expect(card.container.textContent).toContain("PrivilegedWorkstation/1.0.<build timestamp>"));
 
