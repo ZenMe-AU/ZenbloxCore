@@ -130,8 +130,8 @@ function AppDashboard() {
 
           {!appContext.monitoring && (
             <Box sx={{ mt: 3 }}>
-              <WarningNotice message="Application Insights is not configured correctly, so all the cards are locked.">
-                <Typography color="text.secondary">Set VITE_APPINSIGHTS_CONNECTION_STRING and rebuild.</Typography>
+              <WarningNotice message="Unable to proceed: Environment Variables are not configured correctly.">
+                <Typography color="text.secondary">Check that these environment variables are correctly configured: VITE_APPINSIGHTS_CONNECTION_STRING</Typography>
               </WarningNotice>
             </Box>
           )}
