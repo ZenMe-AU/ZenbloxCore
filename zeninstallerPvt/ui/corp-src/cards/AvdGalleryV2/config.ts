@@ -64,7 +64,8 @@ const tfStateKeyAccess = (resourceGroup: string, storageAccount: string): ArmRol
 
 // What initImageGallery runs as: the gallery's group, the gallery (named after the group) and its image definition, with Terraform state in Core infra 2's storage.
 export const avdGalleryAccess = (galleryGroup: string, state: { resourceGroup: string; storageAccount: string }): CardResourceAccessRequest => ({
-  resourceProviders: ["Microsoft.Compute", "Microsoft.Storage"] as const,
+  // Winget-Repo was removed; nothing uses the package storage account.
+  resourceProviders: ["Microsoft.Compute" /* , "Microsoft.Storage" */] as const,
   appConsent: [] as const,
   armRoles: [
     tfStateKeyAccess(state.resourceGroup, state.storageAccount),
@@ -75,13 +76,13 @@ export const avdGalleryAccess = (galleryGroup: string, state: { resourceGroup: s
           "Microsoft.Resources/subscriptions/resourceGroups",
           "Microsoft.Compute/galleries",
           "Microsoft.Compute/galleries/images",
-          "Microsoft.Storage/storageAccounts",
+          // "Microsoft.Storage/storageAccounts",
         ),
         "Microsoft.Resources/subscriptions/resourceGroups/delete",
         "Microsoft.Compute/galleries/delete",
         "Microsoft.Compute/galleries/images/delete",
-        "Microsoft.Storage/storageAccounts/delete",
-        "Microsoft.Storage/storageAccounts/listKeys/action",
+        // "Microsoft.Storage/storageAccounts/delete",
+        // "Microsoft.Storage/storageAccounts/listKeys/action",
       ],
     },
   ],

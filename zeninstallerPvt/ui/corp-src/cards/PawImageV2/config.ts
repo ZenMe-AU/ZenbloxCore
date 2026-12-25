@@ -5,7 +5,7 @@
 
 import type { PrivAvdResource } from "../../components/PrivAvdDeployCard";
 import { readWrite } from "../../config/azureConfig";
-import { sha256, toHex } from "../../logic/crypto";
+// import { sha256, toHex } from "../../logic/crypto";
 import type { CardResourceAccessRequest } from "../../types";
 
 export const PRIVAVD_IMAGE_DIR = "buildImage";
@@ -41,10 +41,11 @@ export const PRIVAVD_IMAGE_RESOURCES = [
   },
 ] as const satisfies readonly PrivAvdResource[];
 
+// Winget-Repo was removed; nothing uses this account.
 // upload-packages.ps1 names the packages' storage account after a hash of the subscription and gallery group.
-export async function packageStorageAccountName(subscriptionId: string, galleryGroup: string): Promise<string> {
-  return `pawpkg${toHex(await sha256(`${subscriptionId}/${galleryGroup}`)).slice(0, 18)}`;
-}
+// export async function packageStorageAccountName(subscriptionId: string, galleryGroup: string): Promise<string> {
+//   return `pawpkg${toHex(await sha256(`${subscriptionId}/${galleryGroup}`)).slice(0, 18)}`;
+// }
 
 // The image version the last build published, linked once it is found; before any build, the name the next one will get.
 export const galleryImageVersion = (latest: string | null): PrivAvdResource => ({
@@ -63,13 +64,13 @@ export const galleryImageVersion = (latest: string | null): PrivAvdResource => (
 });
 
 // The packages' storage account, once its name is worked out.
-export const packageStorageAccount = (accountName: string): PrivAvdResource => ({
-  key: "package-storage-account",
-  label: "Storage account",
-  defaultValue: "",
-  display: () => accountName,
-  arm: (value) => ({ resourceGroup: value("TF_VAR_IMAGE_GALLERY_NAME"), type: "Microsoft.Storage/storageAccounts", name: accountName, apiVersion: "2023-01-01" }),
-});
+// export const packageStorageAccount = (accountName: string): PrivAvdResource => ({
+//   key: "package-storage-account",
+//   label: "Storage account",
+//   defaultValue: "",
+//   display: () => accountName,
+//   arm: (value) => ({ resourceGroup: value("TF_VAR_IMAGE_GALLERY_NAME"), type: "Microsoft.Storage/storageAccounts", name: accountName, apiVersion: "2023-01-01" }),
+// });
 
 // Packer builds in a resource group of its own, made and removed each build: a Windows VM it reaches over WinRM, with the certificate in a Key Vault.
 const PACKER_BUILD = [
@@ -87,14 +88,13 @@ const PACKER_BUILD = [
   "Microsoft.KeyVault/vaults/write",
 ] as const;
 
-// What buildImage runs as: the build itself, the packages it uploads to a storage account in the gallery's group with the account key,
-// and the image version it publishes to the gallery (named after its group).
+// What buildImage runs as: the build itself and the image version it publishes to the gallery (named after its group).
 export const pawImageAccess = (galleryGroup: string, imageName: string): CardResourceAccessRequest => ({
-  resourceProviders: ["Microsoft.Compute", "Microsoft.Network", "Microsoft.Storage", "Microsoft.KeyVault"] as const,
+  resourceProviders: ["Microsoft.Compute", "Microsoft.Network", /* "Microsoft.Storage", */ "Microsoft.KeyVault"] as const,
   appConsent: [] as const,
   armRoles: [
     { scope: "subscription" as const, actions: PACKER_BUILD },
-    { scope: { resourceGroup: galleryGroup }, actions: [...readWrite("Microsoft.Storage/storageAccounts"), "Microsoft.Storage/storageAccounts/listKeys/action"] },
+    // { scope: { resourceGroup: galleryGroup }, actions: [...readWrite("Microsoft.Storage/storageAccounts"), "Microsoft.Storage/storageAccounts/listKeys/action"] },
     {
       scope: { resourceGroup: galleryGroup, resource: `Microsoft.Compute/galleries/${galleryGroup}/images/${imageName}`, mustExist: true },
       actions: readWrite("Microsoft.Compute/galleries/images/versions"),

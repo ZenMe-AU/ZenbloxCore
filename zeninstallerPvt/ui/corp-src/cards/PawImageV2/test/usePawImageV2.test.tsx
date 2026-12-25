@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import PawImageV2 from "../PawImageV2";
-import { PRIVAVD_IMAGE_DESCRIPTION, packageStorageAccountName } from "../config";
+import { PRIVAVD_IMAGE_DESCRIPTION /* , packageStorageAccountName */ } from "../config";
 import { avdGalleryCardId, cardId } from "../stateMachine";
 import { usePawImageV2 } from "../usePawImageV2";
 
@@ -439,9 +439,10 @@ describe("PawImageV2", () => {
   });
 });
 
+// Winget-Repo was removed; nothing uses this account.
 // Must match upload-packages.ps1, or the card lists a storage account the build never made.
-describe("packageStorageAccountName", () => {
-  it("hashes the subscription and gallery group the way upload-packages.ps1 does", async () => {
-    expect(await packageStorageAccountName("00000000-0000-0000-0000-000000000001", "paw_gallery")).toBe("pawpkg6c7f7853a500a44d0c");
-  });
-});
+// describe("packageStorageAccountName", () => {
+//   it("hashes the subscription and gallery group the way upload-packages.ps1 does", async () => {
+//     expect(await packageStorageAccountName("00000000-0000-0000-0000-000000000001", "paw_gallery")).toBe("pawpkg6c7f7853a500a44d0c");
+//   });
+// });
