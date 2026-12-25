@@ -24,7 +24,7 @@ There is no wizard or global navigation; a completion summary and next-action cu
 flowchart TB
   subgraph Page["Page (min-height 100vh; follows system color scheme, persists explicit light/dark choice)"]
     Skip["Skip link (visible on focus)"]
-    Header["header: ZB mark + h1 (document.title) + color-scheme toggle"]
+    Header["header: logo + h1 (document.title) + color-scheme toggle"]
     subgraph Main["main#main-content (max-width 1280px)"]
       Intro["Intro panel: prerequisites ol + GoDaddy link"]
       subgraph Section["section aria-label: 'Deployment setup progress'"]
@@ -496,7 +496,7 @@ ESLint ([eslint.config.js](eslint.config.js)): recommended `jsx-a11y`; `no-restr
 | Landmarks / headings | skip link, `header`, `main`, `footer`; one `h1`; `h2` "Deployment setup progress" and "Help & information"; cards are `h3`; footer content has no subgroup headings |
 | Keyboard | native buttons, links and form controls; title and chevron are separate tab stops; Enter/Space toggle; requirement rows are buttons; informational `InfoTip` spans are named and focusable without implying a command |
 | Focus | global `:focus-visible` and explicit card/help focus styles; skip link focus reveal; prerequisite and next-step jumps focus the destination heading, ordinary toggles retain focus, and collapse-all returns focus from closing content to its heading |
-| Names | toggle name = visible title + summary + hidden status ("Locked" wins); icon-only buttons labelled; new-tab links announce "(opens in new tab)"; inputs tied to `FieldLabel`; variable help is referenced by `aria-describedby`; decorative ZB mark is `aria-hidden` and h1 follows `document.title` |
+| Names | toggle name = visible title + summary + hidden status ("Locked" wins); icon-only buttons labelled; new-tab links announce "(opens in new tab)"; inputs tied to `FieldLabel`; variable help is referenced by `aria-describedby`; decorative Zenblox logo is `aria-hidden` and h1 follows `document.title` |
 | Status | decorative icons `aria-hidden`; `StepRow` status is text; `StatusText` / `ErrorText` give `status` / `alert`; terminal status bar `role=status`; toast `status` |
 | Motion | global `prefers-reduced-motion` reset |
 | Reflow | fluid grid; automated check at 320px |
