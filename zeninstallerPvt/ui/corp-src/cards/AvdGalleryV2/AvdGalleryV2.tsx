@@ -13,6 +13,7 @@ import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
 import RefreshButton from "../../components/RefreshButton";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import ViewLink from "../../components/ViewLink";
+import WarningNotice from "../../components/WarningNotice";
 import { DEPLOY_WORKFLOW, hiddenVariableKeys, savedVariableKeys } from "../../hooks/util/usePrivAvdDeployV2";
 import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
@@ -44,7 +45,7 @@ function Action({ privateContext }: Pick<UseAvdGalleryV2, "privateContext">) {
 
 function CardContentMain({ baseCardContext, privateContext, refreshResourcesRef }: UseAvdGalleryV2 & { refreshResourcesRef: Ref<() => void> }) {
   void baseCardContext;
-  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken, locations, locationsLoading, locationsError, suggestedLocation } = privateContext;
+  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken, locations, locationsLoading, locationsError, suggestedLocation, locationMismatch } = privateContext;
   // The location is picked from the subscription's regions, like Private hosting environment 2's.
   // Kept as one list between renders: the searchable box resets what is typed whenever its options change.
   const locationOptions = useMemo(() => locations.map((region) => ({ value: region.name, label: region.displayName })), [locations]);
@@ -57,6 +58,7 @@ function CardContentMain({ baseCardContext, privateContext, refreshResourcesRef 
         optionsError: locationsError ? "Couldn't load the Azure region list — type the region name manually." : null,
       }
     : resource);
+  const regionLabel = (name: string) => locations.find((region) => region.name === name)?.displayName ?? name;
   const target = variables.target;
   const [resultsOpen, setResultsOpen] = useState(false);
   return (
@@ -64,6 +66,9 @@ function CardContentMain({ baseCardContext, privateContext, refreshResourcesRef 
       <Intro />
       <PrivAvdDeployContent
         prerequisites={(access.status === "warning" || access.status === "error") && <AzureAccessCheck access={access} resourceAccess />}
+        deployNotice={locationMismatch && (
+          <WarningNotice message={`The existing resource group ${locationMismatch.galleryGroup} is in ${regionLabel(locationMismatch.existing)}, but Location is ${regionLabel(locationMismatch.configured)}. Deploying would try to delete the gallery and recreate it in ${regionLabel(locationMismatch.configured)}. To keep it, change Location to ${regionLabel(locationMismatch.existing)}.`} />
+        )}
         resources={resources}
         privAvd={deployment}
         account={target?.account ?? null}
@@ -119,6 +124,7 @@ function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
             markClicked();
             void variables.onRefresh();
             refreshResourcesRef.current?.();
+            card.privateContext.refreshGroupLocation();
             void deployment.refresh();
             deployment.terminal.clear();
           }}
