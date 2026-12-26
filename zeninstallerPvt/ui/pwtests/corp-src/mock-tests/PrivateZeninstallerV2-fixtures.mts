@@ -239,6 +239,10 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
         json: { value: type && name ? [{ name, id: `/subscriptions/${mockSubscriptionId}/resourceGroups/${group}/providers/${type}/${name}` }] : [] },
       });
     }
+    if (path.includes(`/storageAccounts/${storage}/blobServices/default/containers/`))
+      return route.fulfill({
+        json: { properties: { metadata: Object.fromEntries(Object.entries(metadata).map(([key, value]) => [key.replace("x-ms-meta-", ""), value])) } },
+      });
     if (/\/resourceGroups\/[^/]+/i.test(path))
       return route.fulfill({
         json: { id: path, identity: { principalId: "mock-function-principal" }, properties: { provisioningState: "Succeeded", TXTRecords: [] } },

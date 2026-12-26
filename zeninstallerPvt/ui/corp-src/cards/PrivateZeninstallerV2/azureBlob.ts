@@ -3,20 +3,22 @@
  * @license SPDX-License-Identifier: MIT
  */
 
+import { findResourceGroupOf } from "../../api/azureArm";
+import { ARM, AzureHttpError, azFetch } from "../../api/azureFetch";
 import { getToken } from "../../auth/msal";
-import { STORAGE_SCOPES } from "../../config/azureConfig";
+import { ARM_SCOPES, STORAGE_SCOPES } from "../../config/azureConfig";
 import type { AzureAccount } from "../../types";
 
 const API_VERSION = "2021-08-06";
+const STORAGE_API = "2023-01-01";
 const WEB_CONTAINER = "$web";
 
-async function blobFetch(account: AzureAccount, accountName: string, path: string, init: RequestInit, overrideTenantId?: string, allowMissing = false): Promise<Response | null> {
+async function blobFetch(account: AzureAccount, accountName: string, path: string, init: RequestInit, overrideTenantId?: string): Promise<Response> {
   const token = await getToken(account, STORAGE_SCOPES, overrideTenantId);
   const res = await fetch(`https://${accountName}.blob.core.windows.net${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, "x-ms-version": API_VERSION, ...init.headers },
   });
-  if (res.status === 404 && allowMissing) return null;
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     throw new Error(`${res.status} ${path}: ${body.slice(0, 300)}`);
@@ -77,12 +79,22 @@ export async function recordDeployedSite(account: AzureAccount, accountName: str
   }, overrideTenantId);
 }
 
-export async function readDeployedSite(account: AzureAccount, accountName: string, overrideTenantId?: string): Promise<DeployedSite | null> {
-  const res = await blobFetch(account, accountName, `/${WEB_CONTAINER}?restype=container&comp=metadata`, { method: "GET", cache: "no-store" }, overrideTenantId, true);
-  const version = res?.headers.get("x-ms-meta-version");
-  const sha = res?.headers.get("x-ms-meta-sha");
+// Through ARM: the blob endpoint refuses this browser once the site is closed to the internet.
+export async function readDeployedSite(account: AzureAccount, subscriptionId: string, accountName: string, overrideTenantId?: string): Promise<DeployedSite | null> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const resourceGroup = await findResourceGroupOf(token, subscriptionId, `Microsoft.Storage/storageAccounts/${accountName}`);
+  if (!resourceGroup) return null;
+  const path = `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.Storage/storageAccounts/${accountName}/blobServices/default/containers/${WEB_CONTAINER}?api-version=${STORAGE_API}`;
+  let container: { properties?: { metadata?: Record<string, string> } } | null;
+  try {
+    container = await azFetch(token, ARM, path);
+  } catch (error) {
+    if (error instanceof AzureHttpError && error.status === 404) return null;
+    throw error;
+  }
+  const { version, sha, builtat } = container?.properties?.metadata ?? {};
   if (!version || !sha) return null;
-  return { version, sha, builtAt: Number(res?.headers.get("x-ms-meta-builtat") ?? 0) };
+  return { version, sha, builtAt: Number(builtat ?? 0) };
 }
 
 /** Verify container read access; Azure enforces write access during upload. */
