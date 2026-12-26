@@ -154,6 +154,7 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
           : [],
       });
     }
+    if (method === "GET" && path.endsWith("/actions/workflows/deployPrivAvd.yml/runs")) return route.fulfill({ json: { workflow_runs: [] } });
     if (method === "POST" && path.endsWith("/actions/workflows/deployPrivAvd.yml/dispatches")) {
       const body = request.postDataJSON() as { ref: string; inputs: { dir: string; github_env_name: string; session_id: string } };
       dispatches.push(body);

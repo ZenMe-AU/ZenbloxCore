@@ -200,7 +200,7 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
     values.TF_VAR_IMAGE_GALLERY_NAME, values.TF_STATE_RESOURCE_GROUP, values.TF_STATE_STORAGE_ACCOUNT]);
 
   // Deploy is offered only where the graph lets the card move to action, once its Azure access check passed.
-  const deployAllowed = canTransition(state, "action") && access.status === "ready";
+  const deployAllowed = state.lifecycle !== "configure" && canTransition(state, "action") && access.status === "ready";
   return {
     baseCardContext,
     privateContext: {

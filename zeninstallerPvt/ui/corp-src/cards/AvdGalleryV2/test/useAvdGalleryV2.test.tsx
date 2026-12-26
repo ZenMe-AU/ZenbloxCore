@@ -386,9 +386,9 @@ describe("AvdGalleryV2", () => {
     await card.unmount();
   });
 
-  it("links its header action to the deploy workflow, then to the last deploy run", async () => {
+  it("links its header action to the deploy workflow, then to the last deploy run, or the current one while deploying", async () => {
     const target = appStore.getSnapshot().cards.repo_v2;
-    variablesHook.mockReturnValue({ values: {}, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: target?.initialised ? target.githubRepository : null });
+    variablesHook.mockReturnValue({ values: { TF_VAR_PAW_LOCATION: "australiaeast" }, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: target?.initialised ? target.githubRepository : null });
     const card = await renderCard(appStore);
     const link = () => card.container.querySelector<HTMLAnchorElement>('a[href*="/actions/"]')?.href;
     await act(async () => card.container.querySelector<HTMLButtonElement>("h3 button")!.click());
@@ -397,6 +397,14 @@ describe("AvdGalleryV2", () => {
     deploymentHook.mockReturnValue({ done: false, status: "idle", summary: "Not deployed", report: { stage: "gallery", status: "success", deployRunId: "42" }, deploying: false, error: null, terminal: {}, deploy: vi.fn() });
     await card.rerender();
     expect(link()).toBe("https://github.com/example/repo/actions/runs/42");
+
+    const running = { done: false, status: "loading", summary: "Deploying...", report: { stage: "gallery", status: "success", deployRunId: "42" }, deploying: true, error: null, terminal: {}, deploy: vi.fn() };
+    deploymentHook.mockReturnValue({ ...running, runningRunId: null }); // Not the last run while the new one has no id yet.
+    await card.rerender();
+    expect(link()).toBe("https://github.com/example/repo/actions/workflows/deployPrivAvd.yml");
+    deploymentHook.mockReturnValue({ ...running, runningRunId: "43" });
+    await card.rerender();
+    expect(link()).toBe("https://github.com/example/repo/actions/runs/43");
     await card.unmount();
   });
 
@@ -412,6 +420,11 @@ describe("AvdGalleryV2", () => {
     const text = card.container.textContent ?? "";
     expect(text.indexOf("TF_VAR_PAW_LOCATION")).toBeLessThan(text.indexOf("Deploy"));
     expect(text.indexOf("Deploy")).toBeLessThan(text.indexOf("Resources to be created"));
+
+    // A run started from GitHub is found on refresh.
+    deploymentHook.mockReturnValue({ done: false, status: "loading", summary: "Deploying...", report: null, deploying: true, runningRunId: "43", error: null, terminal: {}, deploy: vi.fn() });
+    await card.rerender();
+    expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({ currentStatus: "action" });
     await card.unmount();
   });
 

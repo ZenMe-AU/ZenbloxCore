@@ -21,7 +21,7 @@ const RECONNECT_MAX_MS = 10000;
 
 export interface UseRemoteTerminal extends State {
   terminal: Terminal | null;
-  start: (isCurrent?: () => boolean) => Promise<boolean>;
+  start: (isCurrent?: () => boolean, onDispatched?: (runId: string | null) => void) => Promise<boolean>;
   stop: () => void;
   clear: () => void; // Removes an ended session's transcript; a session still starting or running is kept.
   resize: (cols: number, rows: number) => void;
@@ -231,7 +231,7 @@ export function useRemoteTerminal(opts: {
     connectRef.current = connect;
   });
 
-  const start = useCallback(async (isCurrent: () => boolean = () => true): Promise<boolean> => {
+  const start = useCallback(async (isCurrent: () => boolean = () => true, onDispatched?: (runId: string | null) => void): Promise<boolean> => {
     const { account, repoName, workflowId, dir, planRunId, selectedEnv, githubSession } = optsRef.current;
     if (!account || !repoName || !selectedEnv) return false;
 
@@ -262,7 +262,7 @@ export function useRemoteTerminal(opts: {
         return false;
       }
       dispatch({ type: "registered" });
-      await triggerRemoteLogin(account, repoName, {
+      const runId = await triggerRemoteLogin(account, repoName, {
         workflowId,
         githubEnvName: selectedEnv.name,
         ref: selectedEnv.name,
@@ -270,6 +270,7 @@ export function useRemoteTerminal(opts: {
         dir,
         planRunId,
       }, githubSession);
+      onDispatched?.(runId);
     } catch (e) {
       console.error("Failed to start the remote login session:", e);
       if (credsRef.current !== creds || stoppedRef.current) return false;

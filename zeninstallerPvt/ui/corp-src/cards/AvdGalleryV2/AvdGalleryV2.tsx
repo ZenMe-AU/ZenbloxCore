@@ -29,16 +29,17 @@ function Intro() {
   );
 }
 
-// The card's GitHub Actions workflow: its last deploy run, else the workflow page before anything has run.
+// The card's GitHub Actions workflow: its current or last deploy run, else the workflow page before anything has run.
 function Action({ privateContext }: Pick<UseAvdGalleryV2, "privateContext">) {
   const target = privateContext.variables.target;
-  const runId = privateContext.deployment.report?.deployRunId;
+  const { deploying, runningRunId, report } = privateContext.deployment;
+  const runId = deploying ? runningRunId : report?.deployRunId;
   if (!target) return null;
   const repoFullName = `${target.account.login}/${target.repository.name}`;
   return (
     <ViewLink
       href={runId ? getWorkflowRunUrl(repoFullName, runId) : getWorkflowUrl(repoFullName, DEPLOY_WORKFLOW)}
-      label={runId ? "Open latest deploy workflow run" : "Open deploy workflow in GitHub"}
+      label={!runId ? "Open deploy workflow in GitHub" : deploying ? "Open current deploy workflow run" : "Open latest deploy workflow run"}
     />
   );
 }

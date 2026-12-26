@@ -49,8 +49,8 @@ export type Event = {
 export const stateGraph = {
   loading: { label: "Loading deployment status", baseCardLifecycle: "loading", transitions: ["blocked", "configure", "ready", "action", "complete", "error"] },
   blocked: { label: "Waiting for GitHub login 2, repository 2 and Private hosting environment 2", baseCardLifecycle: "blocked", transitions: ["loading", "configure", "ready", "action", "complete", "error"] },
-  // A setting the workflow reads isn't saved to GitHub yet: it is filled in and saved from Prerequisites first. Deploy can't start from here.
-  configure: { label: "Set the GitHub settings", baseCardLifecycle: "ready", transitions: ["loading", "blocked", "ready", "complete", "error"] },
+  // A setting the workflow reads isn't saved to GitHub yet: it is filled in and saved from Prerequisites first. Deploy can't start from here, but a run started elsewhere can be found.
+  configure: { label: "Set the GitHub settings", baseCardLifecycle: "ready", transitions: ["loading", "blocked", "ready", "action", "complete", "error"] },
   ready: { label: "Ready to deploy", baseCardLifecycle: "ready", transitions: ["loading", "blocked", "configure", "action", "complete", "error"] },
   action: { label: "Deploying image gallery", baseCardLifecycle: "action", transitions: ["loading", "blocked", "configure", "ready", "complete", "error"] },
   complete: { label: "Image gallery deployed", baseCardLifecycle: "complete", transitions: ["loading", "blocked", "configure", "ready", "action", "error"] },

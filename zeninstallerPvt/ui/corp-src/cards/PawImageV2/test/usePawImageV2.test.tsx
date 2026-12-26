@@ -424,9 +424,9 @@ describe("PawImageV2", () => {
     await card.unmount();
   });
 
-  it("links its ribbon action to the deploy workflow, then to the last deploy run", async () => {
+  it("links its ribbon action to the deploy workflow, then to the last deploy run, or the current one while deploying", async () => {
     setGallery(store, "complete");
-    mocks.variables.mockReturnValue({ ...variables, target });
+    mocks.variables.mockReturnValue({ ...variables, target, values: savedSettings });
     const card = await renderCard(store);
     const link = () => card.container.querySelector<HTMLAnchorElement>('a[href*="/actions/"]')?.href;
     await act(async () => card.container.querySelector<HTMLButtonElement>('h3 button[aria-expanded="false"]')?.click());
@@ -435,6 +435,10 @@ describe("PawImageV2", () => {
     mocks.deployment.mockReturnValue(deployment({ report: { stage: "image", status: "success", deployRunId: "42" } }));
     await card.rerender();
     expect(link()).toBe("https://github.com/example/repo/actions/runs/42");
+
+    mocks.deployment.mockReturnValue(deployment({ report: { stage: "image", status: "success", deployRunId: "42" }, deploying: true, runningRunId: "43" }));
+    await card.rerender();
+    expect(link()).toBe("https://github.com/example/repo/actions/runs/43");
     await card.unmount();
   });
 });

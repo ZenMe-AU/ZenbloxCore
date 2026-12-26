@@ -287,6 +287,7 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
       return route.fulfill({ json: report ? [{ created_at: "2099-01-01T00:00:00Z", payload: report }] : [] });
     }
     const workflow = /\/actions\/workflows\/([^/]+)\/dispatches$/.exec(path)?.[1];
+    if (request.method() === "GET" && path.endsWith("/actions/workflows/deployPrivAvd.yml/runs")) return route.fulfill({ json: { workflow_runs: [] } });
     if (request.method() === "POST" && (workflow === "buildFrontend.yml" || workflow === "deployPrivAvd.yml")) {
       expect(request.postDataJSON()).toMatchObject({
         ref: "PROD",

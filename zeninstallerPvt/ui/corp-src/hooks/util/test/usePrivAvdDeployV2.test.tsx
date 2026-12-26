@@ -6,14 +6,25 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePrivAvdDeployV2, usePrivAvdDone, type FetchDeployReports, type PrivAvdDeploy } from "../usePrivAvdDeployV2";
 import type { PrivAvdResource } from "../../../components/PrivAvdDeployCard";
 import type { Account, GhEnv, StageReport } from "../../../types";
 
-const mocks = vi.hoisted(() => ({ useRemoteTerminal: vi.fn(() => ({ start: async () => true })), armExists: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  useRemoteTerminal: vi.fn(() => ({
+    start: async (_isCurrent?: () => boolean, onDispatched?: (runId: string | null) => void) => {
+      onDispatched?.("43");
+      return true;
+    },
+  })),
+  armExists: vi.fn(),
+  fetchActiveRun: vi.fn(),
+}));
 vi.mock("../../../components/RemoteTerminal/useRemoteTerminal", () => ({ useRemoteTerminal: mocks.useRemoteTerminal }));
 vi.mock("../../../api/azureArm", async (importOriginal) => ({ ...(await importOriginal<object>()), armExists: mocks.armExists }));
+
+vi.mock("../../../api/github", async (importOriginal) => ({ ...(await importOriginal<object>()), fetchActiveRun: mocks.fetchActiveRun }));
 
 const account = { login: "zbluke", id: 7 } as Account;
 const testEnv: GhEnv = { id: 1, name: "TEST", url: "" };
@@ -43,6 +54,10 @@ const deployNow = (card: ReturnType<typeof setup>) => act(async () => {
 });
 // A poll's timer restarts once its read resolves, a moment after it fires, so the next one is a little over a minute away.
 const waitAMinute = () => act(async () => vi.advanceTimersByTimeAsync(61_000));
+
+beforeEach(() => {
+  mocks.fetchActiveRun.mockResolvedValue(null);
+});
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -127,17 +142,61 @@ describe("usePrivAvdDeployV2", () => {
     const card = setup(fetchDeployReports);
     await card.render(testEnv);
     await deployNow(card);
-    expect(card.current().deploying).toBe(true);
+    expect(card.current()).toMatchObject({ deploying: true, runningRunId: "43" });
 
     await waitAMinute();
     expect(card.current().deploying).toBe(true);
     fetchDeployReports.mockResolvedValue([deployed(Date.now() + 1)]);
     await waitAMinute();
-    expect(card.current()).toMatchObject({ deploying: false, done: true, error: null });
+    expect(card.current()).toMatchObject({ deploying: false, runningRunId: null, done: true, error: null });
 
     fetchDeployReports.mockClear();
     await waitAMinute();
     expect(fetchDeployReports).not.toHaveBeenCalled();
+    await card.unmount();
+  });
+
+  it("picks up a run started before the page loaded, until its report comes in", async () => {
+    vi.useFakeTimers();
+    mocks.fetchActiveRun.mockResolvedValue({ id: "51", createdAt: 1_000 });
+    const fetchDeployReports = latestOnly(deployed(500)); // The deploy before it.
+    vi.setSystemTime(2_000);
+    const card = setup(fetchDeployReports);
+    await card.render(testEnv);
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    expect(mocks.fetchActiveRun).toHaveBeenCalledWith("token", account, "zb-core-pvt-luke", "deployPrivAvd.yml", "Priv Run PrivAVD/deployPAW.ps1 @ TEST");
+    expect(card.current()).toMatchObject({ deploying: true, runningRunId: "51", summary: "Deploying..." });
+
+    fetchDeployReports.mockResolvedValue([deployed(3_000)]);
+    await waitAMinute();
+    expect(card.current()).toMatchObject({ deploying: false, runningRunId: null, done: true });
+    await card.unmount();
+  });
+
+  it("finds a run started elsewhere on refresh, and drops one that ended without a report", async () => {
+    const card = setup(latestOnly(null));
+    await card.render(testEnv);
+    await vi.waitFor(() => expect(card.current()).toMatchObject({ deploying: false, status: "idle" }));
+    const refresh = () => act(async () => {
+      await card.current().refresh();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    mocks.fetchActiveRun.mockResolvedValue({ id: "51", createdAt: Date.now() });
+    await refresh();
+    expect(card.current()).toMatchObject({ deploying: true, runningRunId: "51" });
+    mocks.fetchActiveRun.mockResolvedValue(null);
+    await refresh();
+    expect(card.current()).toMatchObject({ deploying: false, status: "idle" });
+    await card.unmount();
+  });
+
+  it("still shows the last deploy when running ones can't be read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.fetchActiveRun.mockRejectedValue(new Error("403"));
+    const card = setup(latestOnly(deployed(1)));
+    await card.render(testEnv);
+    await vi.waitFor(() => expect(card.current()).toMatchObject({ deploying: false, done: true, status: "complete", error: null }));
+    warn.mockRestore();
     await card.unmount();
   });
 

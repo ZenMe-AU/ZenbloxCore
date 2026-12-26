@@ -149,7 +149,7 @@ describe("PawDeployV2", () => {
     await card.unmount();
   });
 
-  it("links its ribbon action to the deploy workflow, then to the last deploy run", async () => {
+  it("links its ribbon action to the deploy workflow, then to the last deploy run, or the current one while deploying", async () => {
     setImage(store, "complete");
     mocks.variables.mockReturnValue({ ...variables, target });
     const card = await renderCard(store);
@@ -161,6 +161,10 @@ describe("PawDeployV2", () => {
     mocks.deployment.mockReturnValue(deployment({ report: { stage: "paw", status: "success", deployRunId: "42" } }));
     await card.rerender();
     expect(link()).toBe("https://github.com/example/repo/actions/runs/42");
+
+    mocks.deployment.mockReturnValue(deployment({ report: { stage: "paw", status: "success", deployRunId: "42" }, deploying: true, runningRunId: "43" }));
+    await card.rerender();
+    expect(link()).toBe("https://github.com/example/repo/actions/runs/43");
     await card.unmount();
   });
 });
