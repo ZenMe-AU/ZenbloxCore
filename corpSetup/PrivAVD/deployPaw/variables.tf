@@ -146,6 +146,7 @@ variable "APPROVED_SHARE_NAME" {
   default     = ""
 
   validation {
+    # Referring to APPROVED_STORAGE_ACCOUNT here needs Terraform 1.9 or later.
     condition     = var.APPROVED_SHARE_NAME == "" || (var.APPROVED_STORAGE_ACCOUNT != "" && can(regex("^[a-z0-9](?:[a-z0-9]|-[a-z0-9]){2,62}$", var.APPROVED_SHARE_NAME)))
     error_message = "APPROVED_SHARE_NAME must be empty, or a file share name (3-63 lowercase letters, digits and single hyphens) with APPROVED_STORAGE_ACCOUNT set."
   }
