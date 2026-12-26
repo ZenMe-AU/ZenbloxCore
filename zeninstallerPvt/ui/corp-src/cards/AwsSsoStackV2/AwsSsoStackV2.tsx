@@ -129,7 +129,7 @@ function CardContentMain({ privateContext }: UseAwsSsoStackV2) {
           />
           <Typography color="text.secondary">
             After this card, members of {AWS_SSO_ADMIN_GROUPS.join(", ")} can open {AWS_SSO_APP_NAME} from{" "}
-            <ExternalLink href="https://myapplications.microsoft.com/" label="Microsoft My Apps">
+            <ExternalLink href={`https://myapps.microsoft.com/?tenantid=${tenantId}`} label="Microsoft My Apps">
               My Apps.
             </ExternalLink>{" "}
           </Typography>
