@@ -87,10 +87,12 @@ describe("GA card API", () => {
     ["direct", { workflow_run_id: 43 }, "43"],
     ["backend", { success: true, id: 43 }, "43"],
     ["direct", null, null],
-  ] as const)("returns the run a %s remote login started", async (mode, body, runId) => {
+  ] as const)("returns the run a %s dispatch started", async (mode, body, runId) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body && JSON.stringify(body))));
     const session = { mode, token: new SensitiveToken("v2-token") };
     expect(await triggerRemoteLogin(account, "repo", { workflowId: "deploy.yml", githubEnvName: "PROD", ref: "main", sessionId: "session", dir: "GaExample" }, session)).toBe(runId);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body && JSON.stringify(body))));
+    expect(await triggerWorkflow(account, "repo", "plan.yml", "PROD", "main", "GaExample", session)).toBe(runId);
   });
 
   it("does not fall back to legacy credentials when the V2 session is missing", async () => {

@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { fetchActiveRun, type ActiveRun } from "../../api/github";
 import { fetchGaReport, getPlanEnv, triggerWorkflow } from "./api";
 import type { GithubSession } from "./api";
 import type { Account, Branch, GaResult, GhEnv, PlanSummary, GaReport, GaCardDefinition } from "./types";
@@ -21,10 +22,10 @@ interface PollContext {
 }
 
 type OperationKind = "plan" | "deploy";
-type StartDeployment = (isCurrent: () => boolean) => Promise<boolean>;
+export type StartDeployment = (isCurrent: () => boolean, onDispatched: (runId: string | null) => void) => Promise<boolean>;
 export type GaRun =
-  | { state: "active"; kind: OperationKind; countdown: number; retryCount: number }
-  | { state: "error"; kind: OperationKind; error: string };
+  | { state: "active"; kind: OperationKind; countdown: number; retryCount: number; runId?: string | null }
+  | { state: "error"; kind: OperationKind; error: string; runId?: string | null };
 export type GaOperation = GaRun | { state: "idle" };
 
 export interface UseDeploymentPlan {
@@ -47,6 +48,8 @@ export interface UseDeploymentPlan {
 }
 
 const POLL_DELAYS = [150, 180, 200, 300];
+// Must match run-name in plan.yml and deploy.yml.
+const RUN_NAME_PREFIXES = { plan: "Plan", deploy: "Priv Apply" } as const;
 
 type GaResults = Map<GaKey, { plan: GaResult | null; deploy: GaResult | null }>;
 
@@ -67,6 +70,26 @@ async function readGaResults(
     return [dir, { plan, deploy }] as const;
   }));
   return new Map(entries);
+}
+
+type ActiveCardRun = ActiveRun & { dir: GaKey; kind: OperationKind };
+
+// Each card's newest unfinished plan or deploy run.
+async function readActiveRuns(account: Account, repoName: string, envName: string, cardDefinitions: readonly GaCardDefinition[], githubSession: GithubSession): Promise<ActiveCardRun[]> {
+  const readRun = async ({ dir, workflowId, deployWorkflowId }: GaCardDefinition, kind: OperationKind) => {
+    const run = await fetchActiveRun(
+      githubSession.token.reveal(), account, repoName, kind === "plan" ? workflowId : deployWorkflowId, `${RUN_NAME_PREFIXES[kind]} ${dir} @ ${envName}`,
+    ).catch((error) => {
+      console.warn(`[${dir}] couldn't look for a running ${kind}:`, error);
+      return null;
+    });
+    return run && { ...run, dir, kind };
+  };
+  const runs = await Promise.all(cardDefinitions.map(async (definition) => {
+    const [plan, deploy] = await Promise.all([readRun(definition, "plan"), readRun(definition, "deploy")]);
+    return plan && deploy ? (deploy.createdAt > plan.createdAt ? deploy : plan) : plan ?? deploy;
+  }));
+  return runs.filter((run) => run !== null);
 }
 
 function mergeGaResults(cardDefinitions: readonly GaCardDefinition[], results: GaResults): GaReport[] {
@@ -138,6 +161,15 @@ export function useDeploymentPlan(opts: {
   const hasPlan = resultsQuery.isPending ? true : [...results.values()].some(({ plan, deploy }) => !!plan || !!deploy);
   const reportsLoading = canReadResults && resultsQuery.isPending;
 
+  // Finds a run started before a page reload or from GitHub.
+  const activeRunsQuery = useQuery({
+    queryKey: ["ga-card", "active-runs", ...gaResultsQueryKey.slice(2)],
+    enabled: canReadResults && !!opts.githubSession,
+    staleTime: 0,
+    queryFn: () => readActiveRuns(opts.account!, opts.repoName!, opts.selectedEnv!.name, opts.cardDefinitions, opts.githubSession!),
+  });
+  const activeRuns = activeRunsQuery.isFetching ? undefined : activeRunsQuery.data;
+
   const environmentId = reportedEnvironmentId(results);
   const deployedEnvironmentQuery = useQuery({
     queryKey: ["ga-card", "deployed-environment", opts.githubSessionKey, opts.account?.login, opts.repoName, environmentId],
@@ -205,8 +237,15 @@ export function useDeploymentPlan(opts: {
     setRuns((previous) => {
       const next = { ...previous };
       if (state.state === "idle") delete next[cardKey];
-      else next[cardKey] = state;
+      else next[cardKey] = { runId: previous[cardKey]?.runId, ...state };
       return next;
+    });
+  };
+  const setRunId = (cardKey: GaKey, generation: number, runId: string | null) => {
+    if (generations.current[cardKey] !== generation) return;
+    setRuns((previous) => {
+      const current = previous[cardKey];
+      return current ? { ...previous, [cardKey]: { ...current, runId } } : previous;
     });
   };
   const fail = (cardKey: GaKey, generation: number, kind: OperationKind, error: string) => {
@@ -226,7 +265,8 @@ export function useDeploymentPlan(opts: {
   const implRef = useRef<{
     readResultsForPoll: (ref: string, poll: PollContext) => void;
     startPollingImpl: (ref: string, attempt: number, triggerTime: number, cardKey: GaKey, kind: OperationKind, generation: number) => void;
-  }>({ readResultsForPoll: () => {}, startPollingImpl: () => {} });
+    resumeRuns: (ref: string, active: ActiveCardRun[]) => void;
+  }>({ readResultsForPoll: () => {}, startPollingImpl: () => {}, resumeRuns: () => {} });
 
   const startPollingImpl = (ref: string, attempt: number, triggerTime: number, cardKey: GaKey, kind: OperationKind, generation: number) => {
     if (generations.current[cardKey] !== generation) return;
@@ -280,9 +320,17 @@ export function useDeploymentPlan(opts: {
     });
   };
 
+  const resumeRuns = (ref: string, active: ActiveCardRun[]) => active.forEach(({ dir, kind, id, createdAt }) => {
+    const reported = results.get(dir)?.[kind]?.createdAt ?? 0;
+    if (reported > createdAt || (operationNames.current[dir] ?? "idle") !== "idle") return;
+    const generation = begin(dir, { state: "active", kind, countdown: 0, retryCount: 0, runId: id }, "found a running workflow");
+    startPollingImpl(ref, 0, createdAt, dir, kind, generation);
+  });
+
   useLayoutEffect(() => {
     implRef.current.readResultsForPoll = readResultsForPoll;
     implRef.current.startPollingImpl = startPollingImpl;
+    implRef.current.resumeRuns = resumeRuns;
   });
 
   useEffect(() => {
@@ -295,6 +343,10 @@ export function useDeploymentPlan(opts: {
       delete operationNames.current[dir];
     });
   }, [opts.selectedEnv?.id, opts.account?.id, opts.repoName, opts.githubSession]);
+
+  useEffect(() => {
+    if (activeRuns && matchedBranchName && !resultsQuery.isPending) implRef.current.resumeRuns(matchedBranchName, activeRuns);
+  }, [activeRuns, matchedBranchName, resultsQuery.isPending]);
 
   const runPlan = async (cardKey: GaKey, forced: boolean) => {
     const acc = accountRef.current;
@@ -315,7 +367,8 @@ export function useDeploymentPlan(opts: {
     });
     const triggerTime = Date.now();
     try {
-      await triggerWorkflow(acc, repo, definition.workflowId, env.name, env.name, definition.dir, opts.githubSession);
+      const runId = await triggerWorkflow(acc, repo, definition.workflowId, env.name, env.name, definition.dir, opts.githubSession);
+      setRunId(cardKey, generation, runId);
     } catch (e) {
       console.error("Failed to trigger workflow:", e);
       fail(cardKey, generation, "plan", "Failed to trigger workflow");
@@ -349,7 +402,7 @@ export function useDeploymentPlan(opts: {
     const triggerTime = Date.now();
     trace(cardKey, "starting deployment terminal and workflow", generation);
     try {
-      if (!await start(() => generations.current[cardKey] === generation)) {
+      if (!await start(() => generations.current[cardKey] === generation, (runId) => setRunId(cardKey, generation, runId))) {
         if (generations.current[cardKey] !== generation) {
           trace(cardKey, "ignored stale deploy startup result", generation);
           return;

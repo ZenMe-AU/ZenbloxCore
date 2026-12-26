@@ -219,6 +219,9 @@ export async function fetchPlan(id: string, account: Account, repo: string, sess
   return JSON.parse(await zip.file(fileName)!.async("string"));
 }
 
+const toRunId = (id: unknown): string | null => (id ? String(id) : null);
+
+// Returns the id of the run it started, or null when the response has none.
 export async function triggerWorkflow(
   account: Account,
   repo: string,
@@ -227,16 +230,17 @@ export async function triggerWorkflow(
   ref: string,
   dir?: string,
   session?: GithubSession | null,
-): Promise<void> {
+): Promise<string | null> {
   const token = getDirectToken(session);
   if (token) {
     const res = await fetchGithub(token, `/repos/${account.login}/${repo}/actions/workflows/${workflowId}/dispatches`, {
       method: "POST",
+      headers: { "X-GitHub-Api-Version": "2026-03-10" }, // From this version a dispatch returns its run id.
       body: JSON.stringify({ ref, inputs: { github_env_name: githubEnvName, dir } }),
     });
     if (res.status === 404) throw new Error(`Build workflow for ${workflowId} is not found.`);
     if (!res.ok) throw new Error(`Failed to trigger workflow: ${res.status}`);
-    return;
+    return toRunId((await res.json().catch(() => null))?.workflow_run_id);
   }
   const res = await fetchWithAuth(`${url}/triggerActions`, {
     method: "POST",
@@ -251,9 +255,8 @@ export async function triggerWorkflow(
     }),
   }, session);
   if (!res.ok) throw new Error(`Failed to trigger workflow: ${res.status}`);
+  return toRunId((await res.json().catch(() => null))?.id);
 }
-
-const toRunId = (id: unknown): string | null => (id ? String(id) : null);
 
 // Returns the id of the run it started, or null when the response has none.
 export async function triggerRemoteLogin(account: Account, repo: string, opts: RemoteLoginDispatch, session?: GithubSession | null): Promise<string | null> {
