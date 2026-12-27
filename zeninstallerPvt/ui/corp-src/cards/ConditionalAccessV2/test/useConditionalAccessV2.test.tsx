@@ -204,6 +204,11 @@ it("creates the four policies in report-only and is complete, before they are tu
 
     await act(async () => card().privateContext.run());
     expect(card().privateContext.provisioning.progress).toMatchObject({ total: 5, settled: 5, failed: 0 });
+    // The lockdown card turns these on.
+    await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({
+      allowedAdminDevices: 1,
+      conditionalAccessPolicies: (["blockLegacyAuthAllUsers", "blockLegacyAuth", "phishingResistantMfa", "blockOutsidePaw"] as const).map((key, index) => ({ key, id: `id-${index}`, name: POLICIES[key].name })),
+    }));
     const created: ConditionalAccessPolicyBody[] = mocks.createConditionalAccessPolicy.mock.calls.map((call) => call[1]);
     // The block outside the PAW comes last.
     expect(created.map((policy) => policy.displayName)).toEqual([POLICIES.blockLegacyAuthAllUsers.name, POLICIES.blockLegacyAuth.name, POLICIES.phishingResistantMfa.name, POLICIES.blockOutsidePaw.name]);

@@ -13,7 +13,7 @@ import { useProvisioning, type UseProvisioning } from "../../hooks/util/useProvi
 import { isConsentError } from "../../logic/consent";
 import { ORGANIZATION_SCOPES } from "../../config/azureConfig";
 import { AUTHENTICATION_METHOD_SCOPES, getEntraLicence, type EntraDevice, type EntraLicence, type EntraUser } from "./api";
-import { HOST_POOL_DEFAULT, cardAccess, pawDeviceName } from "./config";
+import { HOST_POOL_DEFAULT, POLICIES, cardAccess, pawDeviceName } from "./config";
 import { currentPawDevice, directoryProblem, errorText, needsWrite, policyDeviceIds, policyInput, policyStatuses, type PolicyStatus } from "./logic";
 import { listAccountsWithoutPasskey, policyModule, readDirectory } from "./steps";
 import {
@@ -173,15 +173,19 @@ export function useConditionalAccessV2(appStore: AppContext): UseConditionalAcce
     }
   };
 
+  const conditionalAccessPolicies = statuses?.flatMap(({ key, policy }) => (policy ? [{ key, id: policy.id, name: POLICIES[key].name }] : []));
+  const allowedAdminDevices = statuses ? letThrough.length : undefined;
   useEffect(() => {
     appStore.update(cardId, {
       title: baseCardContext.title,
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      conditionalAccessPolicies,
+      allowedAdminDevices,
       permissions: { status: "partial", azure: { tokenScopes: [...ORGANIZATION_SCOPES, ...AUTHENTICATION_METHOD_SCOPES], resourceAccess: cardAccess } },
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, conditionalAccessPolicies, allowedAdminDevices]);
 
   return {
     baseCardContext,

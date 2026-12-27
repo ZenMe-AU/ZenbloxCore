@@ -13,7 +13,10 @@ export const cardTitle = "Conditional Access policies";
 
 declare module "../../appContext" {
   interface SharedCardDataById {
-    [cardId]: Record<never, never>;
+    [cardId]: {
+      conditionalAccessPolicies?: readonly Readonly<{ key: string; id: string; name: string }>[]; // The created ones.
+      allowedAdminDevices?: number; // Devices the PAW block lets through.
+    };
   }
 }
 
