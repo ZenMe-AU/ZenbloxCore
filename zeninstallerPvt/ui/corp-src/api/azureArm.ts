@@ -184,7 +184,7 @@ export async function getArmResource(token: string, path: string): Promise<ArmRe
 }
 
 // Polls fetchState until it returns "Succeeded". Throws on "Failed"/"Canceled" or timeout.
-async function pollProvisioning(fetchState: () => Promise<string | undefined>, resourceLabel: string, timeoutMs = 120_000): Promise<void> {
+export async function pollProvisioning(fetchState: () => Promise<string | undefined>, resourceLabel: string, timeoutMs = 120_000): Promise<void> {
   const start = Date.now();
   for (;;) {
     const state = await fetchState();

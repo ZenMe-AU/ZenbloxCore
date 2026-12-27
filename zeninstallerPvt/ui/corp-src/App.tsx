@@ -33,6 +33,7 @@ import AvdGalleryV2 from "./cards/AvdGalleryV2/AvdGalleryV2";
 import PawImageV2 from "./cards/PawImageV2/PawImageV2";
 import PawDeployV2 from "./cards/PawDeployV2/PawDeployV2";
 import ConditionalAccessV2 from "./cards/ConditionalAccessV2/ConditionalAccessV2";
+import Lockdown from "./cards/Lockdown/Lockdown";
 import { cardId as progressGoal } from "./cards/ConditionalAccessV2/stateMachine";
 
 import { withAITracking } from "@microsoft/applicationinsights-react-js";
@@ -198,6 +199,7 @@ function AppDashboard() {
               <GaSubscriptionBudget appCtx={appCtxStore} />
               <GaCloudFront appCtx={appCtxStore} />
               <ConditionalAccessV2 appCtx={appCtxStore} />
+              <Lockdown appCtx={appCtxStore} />
 
               {/* ProtoCard: Pass protocard=true in URL to show it at the end of the card list. */}
               {INITIAL_URL_PARAMS.get("protocard") === "true" && <ProtoCard appCtx={appCtxStore} />}
