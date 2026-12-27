@@ -6,7 +6,7 @@
 import { InteractionRequiredAuthError } from "@azure/msal-browser";
 import type { AppContext } from "../../appContext";
 import { getToken } from "../../auth/msal";
-import type { AzureAccount } from "../../types";
+import type { AccountInfo } from "@azure/msal-browser";
 
 const GRAPH_RESOURCE = "https://graph.microsoft.com";
 const OIDC_SCOPES = new Set(["openid", "profile", "email", "offline_access"]);
@@ -40,7 +40,7 @@ function consentRequired(error: InteractionRequiredAuthError): boolean {
     || error.errorMessage.includes("AADSTS65001");
 }
 
-async function userConsent(account: AzureAccount, tenantId: string, scope: string): Promise<UserConsent> {
+async function userConsent(account: AccountInfo, tenantId: string, scope: string): Promise<UserConsent> {
   try {
     await getToken(account, [scope], tenantId);
     return "available";
@@ -50,7 +50,7 @@ async function userConsent(account: AzureAccount, tenantId: string, scope: strin
   }
 }
 
-export async function checkConsent(account: AzureAccount, tenantId: string, scopes: readonly ConsentScope[]): Promise<ConsentResult[]> {
+export async function checkConsent(account: AccountInfo, tenantId: string, scopes: readonly ConsentScope[]): Promise<ConsentResult[]> {
   return Promise.all(scopes.map(async (scope) => ({
     scope, user: await userConsent(account, tenantId, scope.scope),
   })));

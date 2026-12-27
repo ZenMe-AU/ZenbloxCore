@@ -4,8 +4,8 @@
  */
 
 import { expect, it } from "vitest";
+import type { AccountInfo } from "@azure/msal-browser";
 import { canTransition, getBaseCardContext, initialState, reducer, resolveStatus, stateGraph, stateMachine, toBaseCardLifecycle } from "../stateMachine";
-import type { AzureAccount } from "../../../types";
 
 const account = {
   username: "org@example.com",
@@ -13,7 +13,7 @@ const account = {
   environment: "login.microsoftonline.com",
   tenantId: "tenant-home",
   localAccountId: "local",
-} as AzureAccount;
+} as AccountInfo;
 
 const tenants = [{ tenantId: "tenant-1", displayName: "Tenant One" }];
 const grantConsent = { type: "consent-granted", tenantId: "tenant-1", clientId: "client-id" } as const;
@@ -61,7 +61,6 @@ it("maps every workflow state to BaseCard and rejects invalid events", () => {
   expect(stateMachine.graph).toBe(stateGraph);
   expect(Object.fromEntries(Object.keys(stateGraph).map((state) => [state, toBaseCardLifecycle(state as keyof typeof stateGraph)]))).toEqual({
     loading: "loading",
-    unconfigured: "error",
     "signed-out": "ready",
     "signing-in": "action",
     "selecting-tenant": "action",
@@ -76,7 +75,6 @@ it("maps every workflow state to BaseCard and rejects invalid events", () => {
   expect(() => reducer(reducer(initialState, { type: "session-empty" }), {
     type: "tenant-confirmed", tenantId: "tenant-1", account,
   })).toThrow("Cannot transition from signed-out to tenant-confirmed");
-  expect(reducer(initialState, { type: "unconfigured" }).lifecycle).toBe("unconfigured");
 });
 
 it("completes explicit continuation without claiming consent and resets it on tenant changes", () => {
