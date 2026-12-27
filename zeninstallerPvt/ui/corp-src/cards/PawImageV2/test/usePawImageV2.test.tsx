@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import PawImageV2 from "../PawImageV2";
-import { PRIVAVD_IMAGE_DESCRIPTION, packageStorageAccountName } from "../config";
+import { PRIVAVD_IMAGE_DESCRIPTION /* , packageStorageAccountName */ } from "../config";
 import { avdGalleryCardId, cardId } from "../stateMachine";
 import { usePawImageV2 } from "../usePawImageV2";
 
@@ -166,7 +166,7 @@ describe("PawImageV2", () => {
       target,
       values: {
         AZURE_SUBSCRIPTION_ID: "sub",
-        TF_VAR_GALLERY_RG: "paw_gallery",
+        TF_VAR_IMAGE_GALLERY_NAME: "paw_gallery",
         TF_VAR_IMAGE_NAME: "PrivilegedWorkstation",
         TF_VAR_PAW_LOCATION: "australiaeast",
         TF_VAR_IMAGE_VERSION: "1.0",
@@ -200,7 +200,7 @@ describe("PawImageV2", () => {
     mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub" } });
     const hook = await renderHook(store);
     expect(mocks.access).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "" }), expect.anything());
-    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_GALLERY_RG: "paw_gallery", TF_VAR_IMAGE_NAME: "PrivilegedWorkstation" } });
+    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_IMAGE_GALLERY_NAME: "paw_gallery", TF_VAR_IMAGE_NAME: "PrivilegedWorkstation" } });
     await hook.rerender();
     expect(mocks.access).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "sub" }), expect.anything());
     await hook.unmount();
@@ -274,7 +274,7 @@ describe("PawImageV2", () => {
     setGithubTarget(store);
     setAzureLogin(store);
     setGallery(store, "complete");
-    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_GALLERY_RG: "paw_gallery", TF_VAR_IMAGE_NAME: "PrivilegedWorkstation" } });
+    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_IMAGE_GALLERY_NAME: "paw_gallery", TF_VAR_IMAGE_NAME: "PrivilegedWorkstation" } });
     const card = await renderCard(store);
     await vi.waitFor(() => expect(card.container.textContent).toContain("PrivilegedWorkstation/1.0.<build timestamp>"));
 
@@ -424,9 +424,9 @@ describe("PawImageV2", () => {
     await card.unmount();
   });
 
-  it("links its ribbon action to the deploy workflow, then to the last deploy run", async () => {
+  it("links its ribbon action to the deploy workflow, then to the last deploy run, or the current one while deploying", async () => {
     setGallery(store, "complete");
-    mocks.variables.mockReturnValue({ ...variables, target });
+    mocks.variables.mockReturnValue({ ...variables, target, values: savedSettings });
     const card = await renderCard(store);
     const link = () => card.container.querySelector<HTMLAnchorElement>('a[href*="/actions/"]')?.href;
     await act(async () => card.container.querySelector<HTMLButtonElement>('h3 button[aria-expanded="false"]')?.click());
@@ -435,13 +435,18 @@ describe("PawImageV2", () => {
     mocks.deployment.mockReturnValue(deployment({ report: { stage: "image", status: "success", deployRunId: "42" } }));
     await card.rerender();
     expect(link()).toBe("https://github.com/example/repo/actions/runs/42");
+
+    mocks.deployment.mockReturnValue(deployment({ report: { stage: "image", status: "success", deployRunId: "42" }, deploying: true, runningRunId: "43" }));
+    await card.rerender();
+    expect(link()).toBe("https://github.com/example/repo/actions/runs/43");
     await card.unmount();
   });
 });
 
+// Winget-Repo was removed; nothing uses this account.
 // Must match upload-packages.ps1, or the card lists a storage account the build never made.
-describe("packageStorageAccountName", () => {
-  it("hashes the subscription and gallery group the way upload-packages.ps1 does", async () => {
-    expect(await packageStorageAccountName("00000000-0000-0000-0000-000000000001", "paw_gallery")).toBe("pawpkg6c7f7853a500a44d0c");
-  });
-});
+// describe("packageStorageAccountName", () => {
+//   it("hashes the subscription and gallery group the way upload-packages.ps1 does", async () => {
+//     expect(await packageStorageAccountName("00000000-0000-0000-0000-000000000001", "paw_gallery")).toBe("pawpkg6c7f7853a500a44d0c");
+//   });
+// });

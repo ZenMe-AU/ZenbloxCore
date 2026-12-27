@@ -78,7 +78,7 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
       WEBPUBSUB_TENANT_ID: mockTenantId,
       VITE_API_URL: "https://mock-api.example.com",
       VITE_APPINSIGHTS_CONNECTION_STRING: "InstrumentationKey=mock",
-      TF_VAR_GALLERY_RG: "paw_gallery",
+      TF_VAR_IMAGE_GALLERY_NAME: "paw_gallery",
       TF_VAR_IMAGE_NAME: "PrivilegedWorkstation",
       TF_VAR_IMAGE_PUBLISHER: "Zenblox",
       TF_VAR_IMAGE_OFFER: "PrivilegedWorkstation",
@@ -154,6 +154,7 @@ export async function prepareInstallerCards(page: Page, context: BrowserContext,
           : [],
       });
     }
+    if (method === "GET" && path.endsWith("/actions/workflows/deployPrivAvd.yml/runs")) return route.fulfill({ json: { workflow_runs: [] } });
     if (method === "POST" && path.endsWith("/actions/workflows/deployPrivAvd.yml/dispatches")) {
       const body = request.postDataJSON() as { ref: string; inputs: { dir: string; github_env_name: string; session_id: string } };
       dispatches.push(body);

@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import AvdGalleryV2 from "../AvdGalleryV2";
-import { avdGalleryAccess, PRIVAVD_GALLERY_RESOURCES } from "../config";
+import { /* avdGalleryAccess, */ PRIVAVD_GALLERY_RESOURCES } from "../config";
 import { savedVariableKeys } from "../../../hooks/util/usePrivAvdDeployV2";
 import { useAvdGalleryV2 } from "../useAvdGalleryV2";
 import { coreInfraCardId, initialCardContext, initialState, reducer, repoCardId } from "../stateMachine";
@@ -25,8 +25,9 @@ const { deploymentHook, variablesHook, accessHook, foundHook } = vi.hoisted(() =
   accessHook: vi.fn(),
 }));
 
-const { listLocations, listServiceLocations, getUsageLocation } = vi.hoisted(() => ({ listLocations: vi.fn(), listServiceLocations: vi.fn(), getUsageLocation: vi.fn() }));
-vi.mock("../../../api/azureArm", async (importOriginal) => ({ ...(await importOriginal<object>()), listLocations }));
+const { getArmResource, listLocations, listServiceLocations, getUsageLocation } = vi.hoisted(() => ({ getArmResource: vi.fn(), listLocations: vi.fn(), listServiceLocations: vi.fn(), getUsageLocation: vi.fn() }));
+vi.mock("../../../api/azureArm", async (importOriginal) => ({ ...(await importOriginal<object>()), getArmResource, listLocations }));
+vi.mock("../../../auth/msal", async (importOriginal) => ({ ...(await importOriginal<object>()), getToken: vi.fn(async () => "token") }));
 vi.mock("../api", async (importOriginal) => ({ ...(await importOriginal<object>()), getUsageLocation, listServiceLocations }));
 
 vi.mock("../../../hooks/util/useAzureCardAccessV2", () => ({
@@ -76,20 +77,22 @@ vi.mock("../../../hooks/useGithubVariablesV2", async (importOriginal) => ({
 describe("AvdGalleryV2", () => {
   let appStore: ReturnType<typeof createAppContext>;
 
-  it("requests storage-account lifecycle and key access for gallery provisioning", () => {
-    const access = avdGalleryAccess("paw_gallery", { resourceGroup: "state-rg", storageAccount: "state-sa" });
-    const galleryRole = access.armRoles.find(({ scope }) => typeof scope === "object" && scope.resourceGroup === "paw_gallery");
-
-    expect(access.resourceProviders).toContain("Microsoft.Storage");
-    expect(galleryRole?.actions).toEqual(expect.arrayContaining([
-      "Microsoft.Storage/storageAccounts/read",
-      "Microsoft.Storage/storageAccounts/write",
-      "Microsoft.Storage/storageAccounts/delete",
-      "Microsoft.Storage/storageAccounts/listKeys/action",
-    ]));
-  });
+  // Winget-Repo was removed; nothing uses this account.
+  // it("requests storage-account lifecycle and key access for gallery provisioning", () => {
+  //   const access = avdGalleryAccess("paw_gallery", { resourceGroup: "state-rg", storageAccount: "state-sa" });
+  //   const galleryRole = access.armRoles.find(({ scope }) => typeof scope === "object" && scope.resourceGroup === "paw_gallery");
+  //
+  //   expect(access.resourceProviders).toContain("Microsoft.Storage");
+  //   expect(galleryRole?.actions).toEqual(expect.arrayContaining([
+  //     "Microsoft.Storage/storageAccounts/read",
+  //     "Microsoft.Storage/storageAccounts/write",
+  //     "Microsoft.Storage/storageAccounts/delete",
+  //     "Microsoft.Storage/storageAccounts/listKeys/action",
+  //   ]));
+  // });
 
   beforeEach(() => {
+    getArmResource.mockResolvedValue(null);
     accessHook.mockReturnValue({ status: "ready" });
     foundHook.mockReturnValue({ data: [], refetch: vi.fn() });
     deploymentHook.mockReturnValue({
@@ -170,7 +173,7 @@ describe("AvdGalleryV2", () => {
       ]) } } },
     });
     variablesHook.mockReturnValue({
-      values: { TF_VAR_GALLERY_RG: "new-gallery" }, loading: false, refreshing: false, error: false,
+      values: { TF_VAR_IMAGE_GALLERY_NAME: "new-gallery" }, loading: false, refreshing: false, error: false,
       onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null,
     });
     await render();
@@ -383,9 +386,9 @@ describe("AvdGalleryV2", () => {
     await card.unmount();
   });
 
-  it("links its header action to the deploy workflow, then to the last deploy run", async () => {
+  it("links its header action to the deploy workflow, then to the last deploy run, or the current one while deploying", async () => {
     const target = appStore.getSnapshot().cards.repo_v2;
-    variablesHook.mockReturnValue({ values: {}, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: target?.initialised ? target.githubRepository : null });
+    variablesHook.mockReturnValue({ values: { TF_VAR_PAW_LOCATION: "australiaeast" }, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: target?.initialised ? target.githubRepository : null });
     const card = await renderCard(appStore);
     const link = () => card.container.querySelector<HTMLAnchorElement>('a[href*="/actions/"]')?.href;
     await act(async () => card.container.querySelector<HTMLButtonElement>("h3 button")!.click());
@@ -394,6 +397,14 @@ describe("AvdGalleryV2", () => {
     deploymentHook.mockReturnValue({ done: false, status: "idle", summary: "Not deployed", report: { stage: "gallery", status: "success", deployRunId: "42" }, deploying: false, error: null, terminal: {}, deploy: vi.fn() });
     await card.rerender();
     expect(link()).toBe("https://github.com/example/repo/actions/runs/42");
+
+    const running = { done: false, status: "loading", summary: "Deploying...", report: { stage: "gallery", status: "success", deployRunId: "42" }, deploying: true, error: null, terminal: {}, deploy: vi.fn() };
+    deploymentHook.mockReturnValue({ ...running, runningRunId: null }); // Not the last run while the new one has no id yet.
+    await card.rerender();
+    expect(link()).toBe("https://github.com/example/repo/actions/workflows/deployPrivAvd.yml");
+    deploymentHook.mockReturnValue({ ...running, runningRunId: "43" });
+    await card.rerender();
+    expect(link()).toBe("https://github.com/example/repo/actions/runs/43");
     await card.unmount();
   });
 
@@ -409,6 +420,11 @@ describe("AvdGalleryV2", () => {
     const text = card.container.textContent ?? "";
     expect(text.indexOf("TF_VAR_PAW_LOCATION")).toBeLessThan(text.indexOf("Deploy"));
     expect(text.indexOf("Deploy")).toBeLessThan(text.indexOf("Resources to be created"));
+
+    // A run started from GitHub is found on refresh.
+    deploymentHook.mockReturnValue({ done: false, status: "loading", summary: "Deploying...", report: null, deploying: true, runningRunId: "43", error: null, terminal: {}, deploy: vi.fn() });
+    await card.rerender();
+    expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({ currentStatus: "action" });
     await card.unmount();
   });
 
@@ -435,6 +451,36 @@ describe("AvdGalleryV2", () => {
     const offered = [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
     expect(offered).toEqual(["Australia East (australiaeast)", "Japan East (japaneast)"]);
     expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({ currentStatus: "configure" }); // Still the user's to save.
+    await card.unmount();
+  });
+
+  it("warns when the existing gallery group is in another region, without holding Deploy back", async () => {
+    listLocations.mockResolvedValue([{ name: "australiaeast", displayName: "Australia East" }, { name: "eastasia", displayName: "East Asia" }]);
+    listServiceLocations.mockResolvedValue([]);
+    getUsageLocation.mockResolvedValue(null);
+    getArmResource.mockResolvedValue({ location: "australiaeast" });
+    appStore.update("azure_login_v2", {
+      title: "Azure Login", currentBaseCardStatus: "complete", currentStatus: "complete", azureTenantId: "tenant",
+      azureAccount: { homeAccountId: "home", environment: "login.windows.net", tenantId: "tenant", localAccountId: "local", username: "user@example.com" },
+    });
+    const repo = appStore.getSnapshot().cards.repo_v2;
+    const setLocation = (location: string) => variablesHook.mockReturnValue({
+      values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_PAW_LOCATION: location },
+      loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: repo?.initialised ? repo.githubRepository : null,
+    });
+    setLocation("eastasia");
+    const card = await renderCard(appStore);
+    await vi.waitFor(() => expect(card.container.textContent).toContain("The existing resource group paw_gallery is in Australia East, but Location is East Asia."));
+    expect(getArmResource).toHaveBeenCalledWith("token", "/subscriptions/sub/resourceGroups/paw_gallery?api-version=2021-04-01");
+    expect(card.button("Deploy")!.disabled).toBe(false);
+    const notice = [...card.container.querySelectorAll('[role="status"]')].find((element) => element.textContent?.includes("The existing resource group"))!;
+    const prerequisites = card.container.querySelector('[role="region"][aria-label="Prerequisites"]')!;
+    expect(prerequisites.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(notice.compareDocumentPosition(card.button("Deploy")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    setLocation("Australia East");
+    await card.rerender();
+    expect(card.container.textContent).not.toContain("The existing resource group");
     await card.unmount();
   });
 
@@ -513,7 +559,7 @@ describe("AvdGalleryV2", () => {
 
   it("leaves the PAW location, shown in Prerequisites, out of Results saved to GitHub", () => {
     expect(savedVariableKeys(PRIVAVD_GALLERY_RESOURCES)).not.toContain("TF_VAR_PAW_LOCATION");
-    expect(savedVariableKeys(PRIVAVD_GALLERY_RESOURCES)).toContain("TF_VAR_GALLERY_RG");
+    expect(savedVariableKeys(PRIVAVD_GALLERY_RESOURCES)).toContain("TF_VAR_IMAGE_GALLERY_NAME");
   });
 
   it("waits for Private hosting environment 2 in AppContext", () => {

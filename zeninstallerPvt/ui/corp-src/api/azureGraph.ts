@@ -852,7 +852,7 @@ export type AwsSsoRoleClaims = { readOnly: string; admin: string; adminGroupIds:
 
 const userAttribute = (id: string) => ({ "@odata.type": "#microsoft.graph.sourcedAttribute", id, source: "user", isExtensionAttribute: false });
 const fixedValue = (value: string) => ({ "@odata.type": "#microsoft.graph.valueBasedAttribute", value });
-const samlClaim = (namespace: string, name: string, configurations: { attribute: object; condition?: object }[]) => ({
+const samlClaim = (namespace: string, name: string, configurations: { attribute: object; condition?: object; transformations?: object[] }[]) => ({
   "@odata.type": "#microsoft.graph.customClaim",
   name,
   namespace,
@@ -860,6 +860,18 @@ const samlClaim = (namespace: string, name: string, configurations: { attribute:
   samlAttributeNameFormat: null,
   configurations: configurations.map((c) => ({ condition: null, transformations: [], ...c })),
 });
+const regexReplace = (regex: string, replacement: string, attribute?: object) => ({
+  "@odata.type": "#microsoft.graph.regexReplaceTransformation",
+  ...(attribute && { input: { "@odata.type": "#microsoft.graph.transformationAttribute", attribute, treatAsMultiValue: false } }),
+  regex,
+  replacement,
+  additionalAttributes: [],
+});
+// AWS allows 2-64 letters, digits and _ + = , . @ - only; drop the rest and anything from #EXT# on.
+export const AWS_SESSION_NAME_TRANSFORMATIONS = [
+  regexReplace("[^A-Za-z0-9_+=,.@-]*(?'part'[A-Za-z0-9_+=,.@-]+)([^A-Za-z0-9_+=,.@-]*?#EXT#.*)?", "{part}", userAttribute("userprincipalname")),
+  regexReplace("^(?'name'.{1,64}).*$", "{name}"),
+];
 const XMLSOAP_CLAIMS = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims";
 const AWS_SAML_ATTRIBUTES = "https://aws.amazon.com/SAML/Attributes";
 
@@ -884,7 +896,7 @@ export async function setAwsSsoClaims(account: AzureAccount, spId: string, roles
         samlClaim(XMLSOAP_CLAIMS, "surname", [{ attribute: userAttribute("surname") }]),
         samlClaim(XMLSOAP_CLAIMS, "emailaddress", [{ attribute: userAttribute("mail") }]),
         samlClaim(XMLSOAP_CLAIMS, "name", [{ attribute: userAttribute("userprincipalname") }]),
-        samlClaim(AWS_SAML_ATTRIBUTES, "RoleSessionName", [{ attribute: userAttribute("mail") }]),
+        samlClaim(AWS_SAML_ATTRIBUTES, "RoleSessionName", [{ attribute: userAttribute("userprincipalname"), transformations: AWS_SESSION_NAME_TRANSFORMATIONS }]),
         samlClaim(AWS_SAML_ATTRIBUTES, "SessionDuration", [{ attribute: fixedValue("900") }]),
         samlClaim(AWS_SAML_ATTRIBUTES, "Role", [
           { attribute: fixedValue(roles.readOnly) },

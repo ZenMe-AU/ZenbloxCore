@@ -67,6 +67,7 @@ type PrivAvdDeployContentProps = Omit<PrivAvdDeployCardProps, "card"> & {
   getAzureToken: AzureTokenGetter; // Looks the resources up in Azure.
   prerequisites?: ReactNode; // What else must hold before Deploy, e.g. the card's Azure access check; shown with the settings.
   collapsePrerequisitesByDefault?: boolean;
+  deployNotice?: ReactNode; // Shown right above Deploy.
   refreshResourcesRef?: Ref<() => void>;
 };
 
@@ -161,6 +162,7 @@ export function PrivAvdDeployContent({
   getAzureToken,
   prerequisites,
   collapsePrerequisitesByDefault = false,
+  deployNotice,
   refreshResourcesRef,
 }: PrivAvdDeployContentProps) {
   const { report } = privAvd;
@@ -302,6 +304,8 @@ export function PrivAvdDeployContent({
           </Box>
         </CollapsiblePanel>
       )}
+
+      {deployNotice}
 
       <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
         <Button
