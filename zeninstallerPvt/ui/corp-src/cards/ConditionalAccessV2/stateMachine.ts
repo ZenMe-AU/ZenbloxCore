@@ -61,11 +61,11 @@ export const stateGraph = {
     baseCardLifecycle: "action",
     transitions: ["ready", "complete", "error"],
   },
-  // A new pick or drift reopens it.
+  // A new pick or drift reopens it; action sends only the sign-in logs.
   complete: {
     label: "Complete",
     baseCardLifecycle: "complete",
-    transitions: ["ready", "error"],
+    transitions: ["ready", "action", "error"],
   },
   // A task, read or access check failed.
   error: {

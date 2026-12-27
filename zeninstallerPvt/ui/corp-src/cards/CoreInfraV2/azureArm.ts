@@ -658,6 +658,29 @@ export async function ensureSubscriptionDiagnostics(
   return "created";
 }
 
+// ── Entra audit logs ───────────────────────────────────────────────────────────
+
+// Entra's own settings, one list per tenant.
+const ENTRA_DIAGNOSTICS = "/providers/microsoft.aadiam/diagnosticSettings";
+
+export async function sendsAuditLogs(account: AzureAccount, workspaceId: string, overrideTenantId?: string): Promise<boolean> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const data: { value?: { properties?: { workspaceId?: string | null; logs?: { category?: string; enabled?: boolean }[] } }[] } =
+    await gFetch(token, ARM, `${ENTRA_DIAGNOSTICS}?api-version=2017-04-01`, { cache: "no-store" });
+  return (data?.value ?? []).some(({ properties }) =>
+    properties?.workspaceId?.toLowerCase() === workspaceId.toLowerCase() && !!properties.logs?.some((log) => log.category === "AuditLogs" && log.enabled));
+}
+
+export async function ensureAuditLogs(account: AzureAccount, settingName: string, workspaceId: string, overrideTenantId?: string): Promise<EnsureResult> {
+  if (await sendsAuditLogs(account, workspaceId, overrideTenantId)) return "exists";
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  await gFetch(token, ARM, `${ENTRA_DIAGNOSTICS}/${settingName}?api-version=2017-04-01`, {
+    method: "PUT",
+    body: JSON.stringify({ properties: { workspaceId, logs: [{ category: "AuditLogs", enabled: true }] } }),
+  });
+  return "created";
+}
+
 export async function ensureBlobDiagnostics(
   account: AzureAccount,
   subscriptionId: string,

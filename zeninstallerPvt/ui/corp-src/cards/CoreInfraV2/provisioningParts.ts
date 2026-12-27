@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   appInsightsScope,
   ensureAppInsights,
+  ensureAuditLogs,
   ensureBlobDiagnostics,
   ensureBlobServiceProperties,
   ensureDeleteLock,
@@ -31,6 +32,7 @@ import {
   getAppInsightsConnectionString,
   getStaticWebsiteUrl,
   resourceGroupScope,
+  sendsAuditLogs,
   servicePlanId,
   storageAccountNameAvailable,
   storageAccountScope,
@@ -49,6 +51,7 @@ import {
   getExistingSP,
 } from "../../api/azureGraph";
 import { PRIVATE_INSTALLER_DELEGATED } from "./azureConfig";
+import { AUDIT_LOGS_SETTING } from "./config";
 import {
   DIAGNOSTIC_SETTING_NAME,
   getFederatedCredential,
@@ -313,6 +316,21 @@ export function terraformStatePart(input: TerraformStateInput): ProvisionTaskDef
       dependsOn: ["law"],
       run: async ({ output }) => exists(await ensureSubscriptionDiagnostics(need(), subscriptionId, DIAGNOSTIC_SETTING_NAME, output<string>("law"), tenantId), "Already configured"),
       verify: (context) => verify.diagnostics(context, `/subscriptions/${subscriptionId}/providers/Microsoft.Insights/diagnosticSettings/${DIAGNOSTIC_SETTING_NAME}`, context.output<string>("law"), ["Administrative", "Security"]),
+    },
+    {
+      key: "auditlogs",
+      label: "Send Entra audit logs to the workspace",
+      dependsOn: ["law"],
+      run: async ({ output }) => {
+        try {
+          return exists(await ensureAuditLogs(need(), AUDIT_LOGS_SETTING, output<string>("law"), tenantId), "Already sent", "AuditLogs");
+        } catch (error) {
+          // Nothing else here depends on the logs.
+          if (errorStatus(error) === 403) return { status: "skipped", detail: "No access. Needs Security Administrator in Entra." };
+          throw error;
+        }
+      },
+      verify: (context) => sendsAuditLogs(need(), context.output<string>("law"), tenantId),
     },
     storageAccount(input, need, { key: "storage", resourceKey: "stateStorage", name: storageAccountName, resourceGroupName }),
     {

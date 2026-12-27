@@ -3,13 +3,14 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-// The Graph calls this card makes.
+// The Graph and Azure calls this card makes.
 
-import { azFetch as gFetch, GRAPH } from "../../api/azureFetch";
+import { getArmResource } from "../../api/azureArm";
+import { ARM, azFetch as gFetch, GRAPH } from "../../api/azureFetch";
 import { getToken } from "../../auth/msal";
 import type { AzureAccount } from "../../types";
-import { CONDITIONAL_ACCESS_SCOPES, DEVICE_READ_SCOPES } from "./config";
-import { GROUPS_SCOPES, ORGANIZATION_SCOPES } from "../../config/azureConfig";
+import { CONDITIONAL_ACCESS_SCOPES, DEVICE_READ_SCOPES, SIGN_IN_LOG_CATEGORIES, SIGN_IN_LOGS_SETTING } from "./config";
+import { ARM_SCOPES, GROUPS_SCOPES, ORGANIZATION_SCOPES } from "../../config/azureConfig";
 
 export { AzureHttpError } from "../../api/azureFetch";
 
@@ -136,4 +137,39 @@ export async function getDirectoryNames(account: AzureAccount, ids: readonly str
     await gFetch(token, GRAPH, "/directoryObjects/getByIds", { method: "POST", body: JSON.stringify({ ids: objectIds, types: ["user", "group"] }) });
   return Object.fromEntries((data?.value ?? []).map((found) =>
     [found.id, found.userPrincipalName ? accountLabel({ displayName: found.displayName ?? "", userPrincipalName: found.userPrincipalName }) : found.displayName ?? found.id]));
+}
+
+export async function getWorkspaceId(account: AzureAccount, subscriptionId: string, resourceGroup: string, name: string, overrideTenantId?: string): Promise<string | null> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const workspace = await getArmResource(token, `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.OperationalInsights/workspaces/${name}?api-version=2022-10-01`);
+  return workspace?.id ?? null;
+}
+
+// Entra's own settings, one list per tenant.
+const ENTRA_DIAGNOSTICS = "/providers/microsoft.aadiam/diagnosticSettings";
+
+type EntraDiagnosticSetting = { name?: string; properties?: { workspaceId?: string | null; logs?: { category?: string; enabled?: boolean }[] } };
+
+async function listEntraDiagnostics(token: string): Promise<EntraDiagnosticSetting[]> {
+  const data: { value?: EntraDiagnosticSetting[] } = await gFetch(token, ARM, `${ENTRA_DIAGNOSTICS}?api-version=2017-04-01`);
+  return data?.value ?? [];
+}
+
+// Any workspace counts, whoever set it up.
+const unsentCategories = (settings: EntraDiagnosticSetting[]) => SIGN_IN_LOG_CATEGORIES.filter((category) =>
+  !settings.some(({ properties }) => !!properties?.workspaceId && !!properties.logs?.some((log) => log.category === category && log.enabled)));
+
+export async function sendsSignInLogs(account: AzureAccount, overrideTenantId?: string): Promise<boolean> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  return unsentCategories(await listEntraDiagnostics(token)).length === 0;
+}
+
+export async function sendSignInLogs(account: AzureAccount, workspaceId: string, overrideTenantId?: string): Promise<void> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  // A category another setting already sends would be stored, and charged, twice.
+  const categories = unsentCategories((await listEntraDiagnostics(token)).filter((setting) => setting.name !== SIGN_IN_LOGS_SETTING));
+  await gFetch(token, ARM, `${ENTRA_DIAGNOSTICS}/${SIGN_IN_LOGS_SETTING}?api-version=2017-04-01`, {
+    method: "PUT",
+    body: JSON.stringify({ properties: { workspaceId, logs: categories.map((category) => ({ category, enabled: true })) } }),
+  });
 }

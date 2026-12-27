@@ -5,7 +5,8 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountInfo } from "@azure/msal-browser";
-import { allowFunctionAppOrigins, ensureAppInsights, findDnsZone } from "../azureArm";
+import { allowFunctionAppOrigins, ensureAppInsights, ensureAuditLogs, findDnsZone } from "../azureArm";
+import { terraformStatePart } from "../provisioningParts";
 import { azFetch } from "../../../api/azureFetch";
 
 vi.mock("../../../auth/msal", () => ({ getToken: async () => "token" }));
@@ -71,5 +72,37 @@ describe("allowFunctionAppOrigins", () => {
 
     await expect(allowFunctionAppOrigins(account, "sub", "rg", "app", ["https://old"])).resolves.toBe(false);
     expect(writes()).toEqual([]);
+  });
+});
+
+describe("Entra audit logs", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  const setting = (workspaceId: string, enabled = true) => ({ properties: { workspaceId, logs: [{ category: "AuditLogs", enabled }] } });
+
+  it("writes its own setting unless one already sends them to this workspace", async () => {
+    vi.mocked(azFetch).mockResolvedValueOnce({ value: [setting("/WORKSPACE")] });
+    await expect(ensureAuditLogs(account, "audit", "/workspace")).resolves.toBe("exists");
+    expect(azFetch).toHaveBeenCalledTimes(1);
+
+    vi.mocked(azFetch).mockResolvedValueOnce({ value: [setting("/other"), setting("/workspace", false)] });
+    await expect(ensureAuditLogs(account, "audit", "/workspace")).resolves.toBe("created");
+    expect(azFetch).toHaveBeenLastCalledWith("token", "https://management.azure.com", "/providers/microsoft.aadiam/diagnosticSettings/audit?api-version=2017-04-01", {
+      method: "PUT",
+      body: JSON.stringify({ properties: { workspaceId: "/workspace", logs: [{ category: "AuditLogs", enabled: true }] } }),
+    });
+  });
+
+  it("skips the step without the Entra role, and fails on anything else", async () => {
+    const task = terraformStatePart({
+      azureAccount: account, subscriptionId: "sub", tenantId: "tenant", location: "region", corpName: "acme", spClientId: "sp",
+      resourceGroupName: "rg", lawName: "law", storageAccountName: "storage",
+    }).find(({ key }) => key === "auditlogs")!;
+    const run = () => task.run({ output: <T>() => "/workspace" as T });
+
+    vi.mocked(azFetch).mockRejectedValueOnce(new Error("403 /providers: denied"));
+    await expect(run()).resolves.toMatchObject({ status: "skipped", detail: expect.stringContaining("Security Administrator") });
+    vi.mocked(azFetch).mockRejectedValueOnce(new Error("500 /providers: down"));
+    await expect(run()).rejects.toThrow("500");
   });
 });

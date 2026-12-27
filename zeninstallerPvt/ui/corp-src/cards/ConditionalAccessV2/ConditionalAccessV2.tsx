@@ -17,7 +17,7 @@ import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetry
 import { DeploymentDetails, ProvisioningProgress } from "../../components/ResourceProvisioning";
 import ViewLink from "../../components/ViewLink";
 import WarningNotice from "../../components/WarningNotice";
-import { BREAK_GLASS_GROUP, CARD_DESCRIPTION, CONDITIONAL_ACCESS_LICENCE_DOCS_URL, ENTRA_CONDITIONAL_ACCESS_INSIGHTS_URL, ENTRA_CONDITIONAL_ACCESS_URL, ENTRA_LICENCES_URL, getConditionalAccessPolicyUrl, POLICIES, POLICY_KEYS, type PolicyKey, PRIVILEGED_GROUP } from "./config";
+import { BREAK_GLASS_GROUP, CARD_DESCRIPTION, CONDITIONAL_ACCESS_LICENCE_DOCS_URL, ENTRA_CONDITIONAL_ACCESS_INSIGHTS_URL, ENTRA_CONDITIONAL_ACCESS_URL, ENTRA_LICENCES_URL, getConditionalAccessPolicyUrl, POLICIES, POLICY_KEYS, type PolicyKey, PRIVILEGED_GROUP, SIGN_IN_LOGS_ACCESS } from "./config";
 import type { EntraUser } from "./api";
 import { accountLabel, needsWrite, type PolicyStatus } from "./logic";
 import { useConditionalAccessV2, type UseConditionalAccessV2 } from "./useConditionalAccessV2";
@@ -27,6 +27,7 @@ const INTRO_POINTS = [
   "Check the report-only results in the Entra sign-in logs, then turn each policy on in the Entra admin center.",
   "After the PAW is rebuilt, pick its new device in the block policy and update it.",
   `Members of the ${BREAK_GLASS_GROUP} group are excluded from the policies that tie sign-in to the PAW, as the emergency accounts.`,
+  "Also sends Entra's sign-in logs, including background and app sign-ins, to the Log Analytics workspace, where the Insights and reporting page reads them. Azure charges for storing them.",
   "Needs a role that can manage Conditional Access policies, such as Conditional Access Administrator.",
 ];
 
@@ -243,6 +244,28 @@ function PrerequisitesPanel({ privateContext }: UseConditionalAccessV2) {
   );
 }
 
+const SIGN_IN_LOGS_LABEL = { sent: "Sent to Log Analytics", "not-sent": "Not all sent to Log Analytics", "no-workspace": "No Log Analytics workspace" } as const;
+
+function SignInLogsRow({ signInLogs, checking }: Pick<UseConditionalAccessV2["privateContext"], "signInLogs" | "checking">) {
+  return (
+    <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, backgroundColor: "background.paper", px: 1.5, py: 1, display: "flex", flexDirection: "column", gap: 0.5 }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, flexWrap: "wrap" }}>
+        <Typography color="text.primary" sx={{ fontWeight: 700 }}>Sign-in logs</Typography>
+        <Typography color={signInLogs === "sent" ? "success.main" : "text.muted"}>
+          {signInLogs ? SIGN_IN_LOGS_LABEL[signInLogs] : checking ? "Checking..." : "Status unknown"}
+        </Typography>
+      </Box>
+      <Typography color="text.secondary">
+        {"The "}
+        <ExternalLink href={ENTRA_CONDITIONAL_ACCESS_INSIGHTS_URL} label="Open Conditional Access Insights and reporting in Entra">Insights and reporting page</ExternalLink>
+        {" shows the impact of the policies from these logs. Only sign-ins after they are sent appear there."}
+      </Typography>
+      {signInLogs === "not-sent" && <Typography color="text.secondary">{SIGN_IN_LOGS_ACCESS}</Typography>}
+      {signInLogs === "no-workspace" && <Typography color="text.secondary">Create the workspace on the Private Zeninstaller Environment card first.</Typography>}
+    </Box>
+  );
+}
+
 function CardContentMain({ baseCardContext, privateContext }: UseConditionalAccessV2) {
   const { statuses, checking, recheck, provisioning, running, canRun, run, error, access } = privateContext;
   const written = !!statuses && !statuses.some(needsWrite);
@@ -270,13 +293,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseConditionalAcce
         {POLICY_KEYS.map((key) => (
           <PolicyRow key={key} policyKey={key} status={statuses?.find((status) => status.key === key) ?? null} {...privateContext} />
         ))}
-        {statuses?.some((status) => status.policy) && (
-          <Typography color="text.secondary">
-            To view more information about the impact of your Conditional Access policies, visit{" "}
-            <ExternalLink href={ENTRA_CONDITIONAL_ACCESS_INSIGHTS_URL} label="Open Conditional Access Insights and reporting in Entra">Conditional Access Insights and reporting page</ExternalLink>
-            .
-          </Typography>
-        )}
+        <SignInLogsRow signInLogs={privateContext.signInLogs} checking={checking} />
       </Box>
 
       {/* An access notice already explains a denied read. */}
@@ -290,7 +307,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseConditionalAcce
             disabled={!canRun}
             startIcon={running ? <CircularProgress size={16} color="inherit" aria-hidden="true" /> : undefined}
           >
-            {statuses?.some((status) => !status.policy) === false ? "Update policies" : "Create policies in report-only"}
+            {written && privateContext.signInLogs === "not-sent" ? "Send sign-in logs" : statuses?.some((status) => !status.policy) === false ? "Update policies" : "Create policies in report-only"}
           </Button>
           {provisioning.started && !running && (
             <Button size="small" onClick={provisioning.reset} sx={{ color: "text.muted", "&:hover": { color: "primary.main" } }}>

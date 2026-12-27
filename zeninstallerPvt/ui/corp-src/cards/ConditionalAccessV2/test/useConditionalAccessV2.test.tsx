@@ -29,6 +29,9 @@ const { mocks, githubVariables } = vi.hoisted(() => ({
     createConditionalAccessPolicy: vi.fn(),
     updateConditionalAccessPolicy: vi.fn(),
     getEntraLicence: vi.fn(),
+    getWorkspaceId: vi.fn(),
+    sendsSignInLogs: vi.fn(),
+    sendSignInLogs: vi.fn(),
     ensureEntraActions: vi.fn(),
     ensureCardResourceAccess: vi.fn(),
     hasScopeConsent: vi.fn(),
@@ -118,6 +121,9 @@ beforeEach(() => {
   mocks.ensureEntraActions.mockResolvedValue(undefined);
   mocks.hasScopeConsent.mockResolvedValue(true);
   mocks.getEntraLicence.mockResolvedValue("p1");
+  mocks.getWorkspaceId.mockResolvedValue("workspace-1");
+  mocks.sendsSignInLogs.mockResolvedValue(false);
+  mocks.sendSignInLogs.mockImplementation(async () => { mocks.sendsSignInLogs.mockResolvedValue(true); });
   mocks.getGroupByName.mockImplementation(async (_account, name: string) => ({ id: name === "PrivilegedAccounts" ? "group-1" : "group-break-glass", displayName: name, description: "" }));
   mocks.listDevices.mockResolvedValue([
     { id: "object-old", deviceId: OLD_DEVICE, displayName: "corp-paw-1", registrationDateTime: "2026-11-01T00:00:00Z", accountEnabled: true },
@@ -414,6 +420,58 @@ it("leaves accounts the MFA policy excludes out of the passkey hint, until the p
   expect(await hinted()).toEqual(["adm-2"]);
   policies = portalPolicies(NEW_DEVICE, "enabled").map((policy) => ({ ...policy, conditions: { ...policy.conditions, users: { ...policy.conditions.users, excludeUsers: [], excludeGroups: [] } } }));
   expect(await hinted()).toEqual(["adm-2", "break-glass-1"]);
+});
+
+it("sends the sign-in logs to the core workspace, also once the policies are complete", async () => {
+  githubVariables.values = { TF_VAR_HOST_POOL_NAME: "corp-paw", NAME: "acme" };
+  policies = portalPolicies(NEW_DEVICE, "enabled");
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext).toMatchObject({ signInLogs: "not-sent", canRun: true }));
+    expect(card().baseCardContext.lifecycle).toBe("complete");
+    await act(async () => card().privateContext.run());
+    expect(mocks.getWorkspaceId).toHaveBeenCalledWith(expect.anything(), "sub-1", "zbcore-acme-rg", "zbcore-acme-law", "tenant-1");
+    expect(mocks.sendSignInLogs).toHaveBeenCalledExactlyOnceWith(expect.anything(), "workspace-1", "tenant-1");
+    expect(mocks.updateConditionalAccessPolicy).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(card().privateContext).toMatchObject({ signInLogs: "sent", canRun: false }));
+    expect(card().baseCardContext.lifecycle).toBe("complete");
+  } finally {
+    await unmount();
+  }
+});
+
+it("still completes the policies when the account can't send the sign-in logs, and says what it needs", async () => {
+  githubVariables.values = { TF_VAR_HOST_POOL_NAME: "corp-paw", NAME: "acme" };
+  mocks.sendSignInLogs.mockRejectedValue(new AzureHttpError(403, "403 Forbidden"));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
+    await act(async () => card().privateContext.run());
+    await vi.waitFor(() => expect(card().baseCardContext.lifecycle).toBe("complete"));
+    expect(policies).toHaveLength(4);
+    expect(Object.values(card().privateContext.provisioning.state).find((task) => task.detail?.includes("Security Administrator"))?.status).toBe("skipped");
+    expect(card().privateContext.signInLogs).toBe("not-sent");
+  } finally {
+    await unmount();
+  }
+});
+
+it("has no sign-in logs to send without a workspace", async () => {
+  githubVariables.values = { TF_VAR_HOST_POOL_NAME: "corp-paw", NAME: "acme" };
+  mocks.getWorkspaceId.mockResolvedValue(null);
+  policies = portalPolicies(NEW_DEVICE, "enabled");
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext).toMatchObject({ signInLogs: "no-workspace", canRun: false }));
+  } finally {
+    await unmount();
+  }
 });
 
 it("asks for consent to read the user's Entra roles together with the card's own, rather than reporting a missing role", async () => {
