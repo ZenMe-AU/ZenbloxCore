@@ -44,7 +44,7 @@ type PrivateContext = {
   devicesFromPolicy: boolean; // The default comes from the existing policy.
   pawDevice: EntraDevice | null; // The newest device under the PAW's name.
   pickDevices: (deviceIds: string[]) => void; // With none, the card can't run.
-  withoutPasskey: EntraUser[] | null; // Accounts without a passkey; null if unread.
+  withoutPasskey: EntraUser[] | null; // Accounts the MFA policy would block; null if unread.
   entraLicence: EntraLicence | null; // Null when it wasn't read.
   checking: boolean; // Entra is being read again.
   recheck: () => void;
@@ -108,6 +108,8 @@ export function useConditionalAccessV2(appStore: AppContext): UseConditionalAcce
     retry: false,
     queryFn: () => listAccountsWithoutPasskey(azureAccount!, groupId!, tid),
   });
+  const mfaExcluded = statuses?.find((status) => status.key === "phishingResistantMfa")?.excluded;
+  const mfaExcludedIds = new Set([...(mfaExcluded?.users ?? []), ...(mfaExcluded?.groups ?? []).flatMap((id) => (directory?.groupMembers[id] ?? []).map((user) => user.id))]);
   const licenceQuery = useQuery({
     queryKey: [...entraKey, "licence"],
     enabled: !!azureAccount && !!tenantId,
@@ -203,7 +205,7 @@ export function useConditionalAccessV2(appStore: AppContext): UseConditionalAcce
       devicesFromPolicy: !picked && !!directory && !!policyDeviceIds(directory),
       pawDevice,
       pickDevices,
-      withoutPasskey: passkeyQuery.data ?? null,
+      withoutPasskey: passkeyQuery.data?.filter((user) => !mfaExcludedIds.has(user.id)) ?? null,
       entraLicence: licenceQuery.data ?? null,
       checking: directoryQuery.isFetching,
       recheck,

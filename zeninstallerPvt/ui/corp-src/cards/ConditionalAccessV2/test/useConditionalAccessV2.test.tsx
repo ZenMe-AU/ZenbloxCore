@@ -396,6 +396,26 @@ it("lists the privileged accounts without a passkey as a hint that blocks nothin
   }
 });
 
+it("leaves accounts the MFA policy excludes out of the passkey hint, until the policy in Entra stops excluding them", async () => {
+  const breakGlass = { id: "break-glass-1", displayName: "Max Ng", userPrincipalName: "max@corp.com" };
+  const admin = { id: "adm-2", displayName: "adm Bo", userPrincipalName: "adm_bo@corp.com" };
+  mocks.listGroupUsers.mockImplementation(async (_account, groupId: string) => (groupId === "group-break-glass" ? [breakGlass] : groupId === "group-1" ? [admin, breakGlass] : []));
+  const hinted = async () => {
+    const store = createAppContext();
+    completePrerequisites(store);
+    const { card, unmount } = await render(store);
+    try {
+      await vi.waitFor(() => expect(card().privateContext.withoutPasskey).not.toBeNull());
+      return card().privateContext.withoutPasskey?.map((user) => user.id);
+    } finally {
+      await unmount();
+    }
+  };
+  expect(await hinted()).toEqual(["adm-2"]);
+  policies = portalPolicies(NEW_DEVICE, "enabled").map((policy) => ({ ...policy, conditions: { ...policy.conditions, users: { ...policy.conditions.users, excludeUsers: [], excludeGroups: [] } } }));
+  expect(await hinted()).toEqual(["adm-2", "break-glass-1"]);
+});
+
 it("asks for consent to read the user's Entra roles together with the card's own, rather than reporting a missing role", async () => {
   mocks.hasScopeConsent.mockResolvedValue(false);
   mocks.ensureCardResourceAccess.mockResolvedValue({
