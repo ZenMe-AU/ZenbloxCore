@@ -28,6 +28,7 @@ const filterOptions = createFilterOptions<SelectionOption>({ stringify: (option)
 
 type VariableInputProps = {
   varKey: string;
+  label: string;
   value: string;
   isDirty: boolean;
   isError: boolean;
@@ -36,10 +37,10 @@ type VariableInputProps = {
   onRevert: (key: string) => void;
 };
 
-function RevertButton({ varKey, onRevert }: Pick<VariableInputProps, "varKey" | "onRevert">) {
+function RevertButton({ varKey, label, onRevert }: Pick<VariableInputProps, "varKey" | "label" | "onRevert">) {
   return (
     <Tooltip title="Revert to saved value">
-      <IconButton aria-label={`Revert ${getVariableDisplayName(varKey)} to saved value`} size="small" onClick={() => onRevert(varKey)} sx={{ color: (theme) => theme.palette.text.muted, p: 0.25, minWidth: 24, minHeight: 24, "&:hover": { color: (theme) => theme.palette.warning.main } }}>
+      <IconButton aria-label={`Revert ${label} to saved value`} size="small" onClick={() => onRevert(varKey)} sx={{ color: (theme) => theme.palette.text.muted, p: 0.25, minWidth: 24, minHeight: 24, "&:hover": { color: (theme) => theme.palette.warning.main } }}>
         <UndoIcon sx={{ typography: "caption" }} />
       </IconButton>
     </Tooltip>
@@ -47,7 +48,7 @@ function RevertButton({ varKey, onRevert }: Pick<VariableInputProps, "varKey" | 
 }
 
 // Picks the value from a list; typing filters it.
-function VariableDropdown({ varKey, value, isDirty, isError, describedBy, onChange, onRevert, listed }: VariableInputProps & { listed: readonly SelectionOption[] }) {
+function VariableDropdown({ varKey, label, value, isDirty, isError, describedBy, onChange, onRevert, listed }: VariableInputProps & { listed: readonly SelectionOption[] }) {
   // A value the list doesn't have (saved before, or typed while it couldn't load) stays in the list.
   const options = useMemo(
     () => (!value || listed.some((option) => option.value === value) ? listed : [{ value, label: value }, ...listed]),
@@ -84,7 +85,7 @@ function VariableDropdown({ varKey, value, isDirty, isError, describedBy, onChan
             ...params.InputProps,
             endAdornment: (
               <>
-                {isDirty && <RevertButton varKey={varKey} onRevert={onRevert} />}
+                {isDirty && <RevertButton varKey={varKey} label={label} onRevert={onRevert} />}
                 {params.InputProps.endAdornment}
               </>
             ),
@@ -97,7 +98,7 @@ function VariableDropdown({ varKey, value, isDirty, isError, describedBy, onChan
 }
 
 // Free text, for values with no list or while the list couldn't load.
-function VariableTextInput({ varKey, value, isDirty, isError, describedBy, onChange, onRevert }: VariableInputProps) {
+function VariableTextInput({ varKey, label, value, isDirty, isError, describedBy, onChange, onRevert }: VariableInputProps) {
   return (
     <TextField
       id={`variable-${varKey}`}
@@ -115,11 +116,11 @@ function VariableTextInput({ varKey, value, isDirty, isError, describedBy, onCha
           value || isDirty ? (
             <InputAdornment position="end" sx={{ gap: 0 }}>
               {value && (
-                <IconButton aria-label={`Clear ${getVariableDisplayName(varKey)}`} size="small" onClick={() => onChange(varKey, "")} sx={{ color: (theme) => theme.palette.text.muted, p: 0.25, minWidth: 24, minHeight: 24, "&:hover": { color: (theme) => theme.palette.text.secondary } }}>
+                <IconButton aria-label={`Clear ${label}`} size="small" onClick={() => onChange(varKey, "")} sx={{ color: (theme) => theme.palette.text.muted, p: 0.25, minWidth: 24, minHeight: 24, "&:hover": { color: (theme) => theme.palette.text.secondary } }}>
                   <ClearIcon sx={{ typography: "caption" }} />
                 </IconButton>
               )}
-              {isDirty && <RevertButton varKey={varKey} onRevert={onRevert} />}
+              {isDirty && <RevertButton varKey={varKey} label={label} onRevert={onRevert} />}
             </InputAdornment>
           ) : undefined,
       }}
@@ -131,6 +132,7 @@ function VariableTextInput({ varKey, value, isDirty, isError, describedBy, onCha
 
 function VariableRow({
   varKey,
+  label,
   savedValue,
   localValue,
   isDirty,
@@ -146,6 +148,7 @@ function VariableRow({
   onRevert,
 }: {
   varKey: string;
+  label: string;
   savedValue: string | undefined;
   localValue: string;
   isDirty: boolean;
@@ -167,7 +170,7 @@ function VariableRow({
   const isDeployedDiff = deployedValues !== undefined && (savedValue ?? "") !== (deployedValues[varKey] ?? "");
   // A pending edit will replace a non-empty value already saved on GitHub
   const willOverwrite = !!overwriteWarning && isDirty && !!savedValue;
-  const input: VariableInputProps = { varKey, value: localValue, isDirty, isError, describedBy: description ? descriptionId : undefined, onChange, onRevert };
+  const input: VariableInputProps = { varKey, label, value: localValue, isDirty, isError, describedBy: description ? descriptionId : undefined, onChange, onRevert };
 
   return (
     <Box
@@ -195,10 +198,10 @@ function VariableRow({
             htmlFor={`variable-${varKey}`}
             sx={{ color: (theme) => isDirty ? theme.palette.warning.dark : theme.palette.text.primary, whiteSpace: "nowrap", mb: 0 }}
           >
-            {getVariableDisplayName(varKey)}
+            {label}
           </FieldLabel>
           {description && (
-            <InfoTip label={`${getVariableDisplayName(varKey)} information`} description={description}>
+            <InfoTip label={`${label} information`} description={description}>
               <InfoOutlinedIcon aria-hidden="true" sx={{ typography: "caption", color: "text.secondary" }} />
             </InfoTip>
           )}
@@ -209,16 +212,16 @@ function VariableRow({
         ) : (
           <VariableTextInput {...input} />
         )}
-        {choices?.loading && <CircularProgress aria-label={`Loading ${getVariableDisplayName(varKey)} options`} size={12} />}
+        {choices?.loading && <CircularProgress aria-label={`Loading ${label} options`} size={12} />}
 
         {isDeployedDiff && !isDirty && !isError && (
-          <InfoTip label={`${getVariableDisplayName(varKey)} differs from the last plan`} description={`Plan configured: ${deployedValues![varKey] || "(empty)"}`} sensitive>
+          <InfoTip label={`${label} differs from the last plan`} description={`Plan configured: ${deployedValues![varKey] || "(empty)"}`} sensitive>
             <WarningAmberIcon aria-hidden="true" sx={{ typography: "caption", color: "warning.main" }} />
           </InfoTip>
         )}
 
         {willOverwrite && !isError && (
-          <InfoTip label={`${getVariableDisplayName(varKey)} overwrites a saved value`} description={`Replaces saved value: ${savedValue}`} sensitive>
+          <InfoTip label={`${label} overwrites a saved value`} description={`Replaces saved value: ${savedValue}`} sensitive>
             <Box
               sx={{
                 display: "inline-flex",
@@ -314,6 +317,7 @@ type Props = {
   descriptions?: Partial<Record<string, string>>; // Optional per-key hint shown as a tooltip on the ⓘ icon
   deployedValues?: Record<string, string>; // Values from the last deployed corp.env snapshot — used to highlight changed rows
   overwriteWarning?: boolean; // When true, dirty rows that replace a non-empty saved value show an "overwrites" warning
+  keyLabels?: Partial<Record<string, string>>; // Names the card gives its variables; others use the shared display name
   keyErrors?: Partial<Record<string, string>>; // Per-key external validation error (e.g. app reg not found in tenant)
   keyHints?: Partial<Record<string, ReactNode>>; // Note under one variable's row, e.g. where its value comes from
   keyOptions?: Partial<Record<string, VariableOptions>>; // Rows picked from a list rather than typed
@@ -332,6 +336,7 @@ export default function VariablesCard({
   descriptions,
   deployedValues,
   overwriteWarning,
+  keyLabels,
   keyErrors,
   keyHints,
   keyOptions,
@@ -344,6 +349,7 @@ export default function VariablesCard({
         <VariableRow
           key={key}
           varKey={key}
+          label={keyLabels?.[key] ?? getVariableDisplayName(key)}
           savedValue={savedValues[key]}
           localValue={localValues[key] ?? ""}
           isDirty={(localValues[key] ?? "") !== (savedValues[key] ?? "")}

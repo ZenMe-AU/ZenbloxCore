@@ -89,8 +89,8 @@ export const hiddenVariableKeys = (resources: readonly PrivAvdResource[]): strin
   resources.filter((resource) => resource.hidden && !resource.display).map((resource) => resource.key);
 export const settingResources = (resources: readonly PrivAvdResource[]): PrivAvdResource[] => resources.filter(isSetting);
 // Of the settings, the ones GitHub doesn't hold yet: the card waits in configure until they are saved.
-export const unsavedSettingKeys = (resources: readonly PrivAvdResource[], values: Record<string, string>): string[] =>
-  settingResources(resources).filter((resource) => !values[resource.key]).map((resource) => resource.key);
+export const unsavedSettingLabels = (resources: readonly PrivAvdResource[], values: Record<string, string>): string[] =>
+  settingResources(resources).filter((resource) => !values[resource.key]).map((resource) => resource.label);
 
 export interface UseAvdGalleryV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
@@ -283,7 +283,7 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   const stillDeployed = lastDeployFellShort && allFound && !!lastSuccessQuery.data;
   const checkingDeployed = lastDeployFellShort && (foundQuery.isLoading || (allFound && lastSuccessQuery.isLoading));
   const done = report?.deployStatus === "success" || stillDeployed;
-  const missingSettings = unsavedSettingKeys(PRIVAVD_GALLERY_RESOURCES, values);
+  const missingSettings = unsavedSettingLabels(PRIVAVD_GALLERY_RESOURCES, values);
   const suggestedLocation = suggestAzureLocation(countryQuery.data, locationsQuery.data);
   const galleryGroup = values.TF_VAR_IMAGE_GALLERY_NAME || GALLERY_GROUP_DEFAULT;
   const groupLocationQuery = useQuery({

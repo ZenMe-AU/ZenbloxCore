@@ -69,8 +69,8 @@ export const createdResources = (resources: readonly PrivAvdResource[]): PrivAvd
 // The settings filled in from the Prerequisites table, before Deploy.
 export const settingResources = (resources: readonly PrivAvdResource[]): PrivAvdResource[] => resources.filter((resource) => resource.setting);
 // Of the settings, the ones GitHub doesn't hold yet: the card waits in configure until they are saved.
-export const unsavedSettingKeys = (resources: readonly PrivAvdResource[], values: Record<string, string>): string[] =>
-  settingResources(resources).filter((resource) => !values[resource.key]).map((resource) => resource.key);
+export const unsavedSettingLabels = (resources: readonly PrivAvdResource[], values: Record<string, string>): string[] =>
+  settingResources(resources).filter((resource) => !values[resource.key]).map((resource) => resource.label);
 
 export interface UsePawImageV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
@@ -297,7 +297,7 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
   const stillDeployed = lastDeployFellShort && allFound && !!lastSuccessQuery.data;
   const checkingDeployed = lastDeployFellShort && (foundQuery.isLoading || (allFound && lastSuccessQuery.isLoading));
   const done = report?.deployStatus === "success" || stillDeployed;
-  const missingSettings = unsavedSettingKeys(PRIVAVD_IMAGE_RESOURCES, values);
+  const missingSettings = unsavedSettingLabels(PRIVAVD_IMAGE_RESOURCES, values);
   const lifecycle = deriveLifecycle(unmet, reportLoading || checkingDeployed || variables.loading || access.status === "checking"
     || galleryLocationCheckStatus === "checking",
     deploying, variables.error, deployError

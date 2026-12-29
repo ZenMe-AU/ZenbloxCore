@@ -261,7 +261,7 @@ describe("PawImageV2", () => {
     setGallery(store, "complete");
     mocks.variables.mockReturnValue({ ...variables, values: { TF_VAR_IMAGE_VERSION: "1.0" } });
     const hook = await renderHook(store);
-    expect(hook.card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "Set TF_VAR_BUILD_VM_SIZE" });
+    expect(hook.card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "Set Build VM size" });
     expect(store.getSnapshot().cards.paw_image_v2).toMatchObject({ currentStatus: "configure" });
     expect(hook.card().privateContext.deployAllowed).toBe(false);
 
@@ -403,7 +403,7 @@ describe("PawImageV2", () => {
     const input = () => card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_BUILD_VM_SIZE")!;
     await vi.waitFor(() => expect(input().value).toBe("Standard_B4ms"));
 
-    await act(async () => card.container.querySelector<HTMLButtonElement>('button[aria-label="Clear TF_VAR_BUILD_VM_SIZE"]')!.click());
+    await act(async () => card.container.querySelector<HTMLButtonElement>('button[aria-label="Clear Build VM size"]')!.click());
     await act(async () => card.button("Save")!.click());
     expect(api.deleteVariable).toHaveBeenCalledWith(target.account, "repo", "TF_VAR_BUILD_VM_SIZE", "prod");
 

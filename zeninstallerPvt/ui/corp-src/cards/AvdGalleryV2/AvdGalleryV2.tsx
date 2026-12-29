@@ -24,7 +24,7 @@ import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import { getAzureResourceUrl } from "../../logic/consoleUrls";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
 import { PRIVAVD_GALLERY_RESOURCES, type PrivAvdResource } from "./config";
-import { createdResources, DEPLOY_WORKFLOW, hiddenVariableKeys, privAvdArmPath, privAvdValue, savedVariableKeys, settingResources, unsavedSettingKeys, useAvdGalleryV2, type UseAvdGalleryV2 } from "./useAvdGalleryV2";
+import { createdResources, DEPLOY_WORKFLOW, hiddenVariableKeys, privAvdArmPath, privAvdValue, savedVariableKeys, settingResources, unsavedSettingLabels, useAvdGalleryV2, type UseAvdGalleryV2 } from "./useAvdGalleryV2";
 
 function Intro() {
   return (
@@ -151,7 +151,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
   // The values the workflow creates them with.
   const settings = settingResources(resources);
   // Open while a setting isn't in GitHub yet, and Deploy waits for it; the user's own toggle wins.
-  const settingsUnsaved = !variables.loading && unsavedSettingKeys(resources, variables.values).length > 0;
+  const settingsUnsaved = !variables.loading && unsavedSettingLabels(resources, variables.values).length > 0;
   const prerequisitesOpen = prerequisitesToggled ?? settingsUnsaved;
   // Fill defaults only on first load
   const variablesScope = variables.target
@@ -177,6 +177,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
               <CloudVariableDetailV2
                 key={variablesScope}
                 keys={settings.map((resource) => resource.key)}
+                keyLabels={Object.fromEntries(settings.map((resource) => [resource.key, resource.label]))}
                 variables={variables}
                 populate={populateDefaults}
                 title="Prerequisites"
