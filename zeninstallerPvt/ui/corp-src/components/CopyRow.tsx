@@ -59,7 +59,7 @@ export function CopyButton({ label, value, text = "Copy", iconOnly = false }: { 
   );
 }
 
-// A labelled value with a copy button. `masked` hides the value but still copies the real one.
+// Masking changes only the displayed value; the copy button still copies the original.
 export default function CopyRow({ label, value, masked = false }: { label: string; value: string; masked?: boolean }) {
   const displayValue = masked ? "*".repeat(Math.max(value.length, 12)) : value;
   return (
