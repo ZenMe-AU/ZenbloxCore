@@ -3,9 +3,23 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { PrivAvdResource } from "./PrivAvdDeployCard";
 import { readWrite } from "../../config/azureConfig";
 import type { ArmRole, CardResourceAccessRequest } from "../../types";
+
+// Where the workflow puts a resource in Azure: its group, and its ARM type (e.g. "Microsoft.Compute/galleries") and name unless it is the group itself.
+type PrivAvdArmTarget = { resourceGroup: string; type?: string; name?: string; apiVersion: string };
+
+export type PrivAvdResource = {
+  readonly key: string;
+  readonly label: string;
+  readonly defaultValue: string;
+  readonly group?: boolean; // The resource group; heads the table.
+  readonly hidden?: boolean; // Not shown; always saved as defaultValue.
+  // Derived from other variables; not saved.
+  readonly display?: (value: (key: string) => string) => string;
+  // Azure lookup target, linked once it exists.
+  readonly arm?: (value: (key: string) => string) => PrivAvdArmTarget;
+};
 
 export const PRIVAVD_PAW_DIR = "deployPaw";
 export const HOST_POOL_DEFAULT = "paw-hostpool";

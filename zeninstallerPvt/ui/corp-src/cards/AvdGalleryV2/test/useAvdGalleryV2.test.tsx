@@ -8,39 +8,44 @@ import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import AvdGalleryV2 from "../AvdGalleryV2";
 import { /* avdGalleryAccess, */ PRIVAVD_GALLERY_RESOURCES } from "../config";
-import { savedVariableKeys } from "../usePrivAvdDeployV2";
-import { useAvdGalleryV2 } from "../useAvdGalleryV2";
+import { savedVariableKeys, useAvdGalleryV2 } from "../useAvdGalleryV2";
 import { coreInfraCardId, initialCardContext, initialState, reducer, repoCardId } from "../stateMachine";
 import { checkPrerequisites } from "../../../components/baseCard/useBaseCard";
 
-const { deploymentHook, variablesHook, accessHook, foundHook } = vi.hoisted(() => ({
-  deploymentHook: vi.fn(),
-  foundHook: vi.fn(),
+const { fetchDeployReports, fetchActiveRun, armExists, terminal, terminalInput, variablesHook, accessHook } = vi.hoisted(() => ({
+  fetchDeployReports: vi.fn(),
+  fetchActiveRun: vi.fn(),
+  armExists: vi.fn(),
+  terminal: { start: vi.fn(), clear: vi.fn() },
+  terminalInput: vi.fn(),
   variablesHook: vi.fn(),
   accessHook: vi.fn(),
 }));
 
 const { getArmResource, listLocations, listServiceLocations, getUsageLocation } = vi.hoisted(() => ({ getArmResource: vi.fn(), listLocations: vi.fn(), listServiceLocations: vi.fn(), getUsageLocation: vi.fn() }));
-vi.mock("../../../api/azureArm", async (importOriginal) => ({ ...(await importOriginal<object>()), getArmResource, listLocations }));
+vi.mock("../../../api/azureArm", async (importOriginal) => ({ ...(await importOriginal<object>()), getArmResource, listLocations, armExists }));
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...(await importOriginal<object>()), getToken: vi.fn(async () => "token") }));
-vi.mock("../api", async (importOriginal) => ({ ...(await importOriginal<object>()), getUsageLocation, listServiceLocations }));
+vi.mock("../api", async (importOriginal) => ({ ...(await importOriginal<object>()), fetchDeployReports, fetchActiveRun, getUsageLocation, listServiceLocations }));
 
 vi.mock("../../../hooks/util/useAzureCardAccessV2", () => ({
   useCardResourceAccessV2: accessHook,
 }));
 
-vi.mock("../usePrivAvdDeployV2", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../usePrivAvdDeployV2")>()),
-  usePrivAvdDeployV2: deploymentHook,
-  usePrivAvdFound: foundHook,
-}));
+// The deploy itself runs for real, over fake GitHub, Azure and terminal calls.
+vi.mock("../../../components/RemoteTerminal/useRemoteTerminal", () => ({ useRemoteTerminal: (input: unknown) => { terminalInput(input); return terminal; } }));
 
 vi.mock("../../../components/RemoteTerminal/RemoteTerminal", () => ({ default: () => null }));
+
+// TanStack Query hands results to React on a timer.
+const settle = () => act(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 10));
+});
+const deployed = { stage: { stage: "initImageGallery", deployStatus: "success", deployRunId: "42" }, createdAt: 1 };
 
 // The card looks the subscription's regions up with TanStack Query.
 const withQueryClient = (node: ReactNode, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) => (
@@ -52,19 +57,38 @@ async function renderCard(appStore: ReturnType<typeof createAppContext>) {
   document.body.appendChild(container);
   const root = createRoot(container);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const render = () => act(async () => root.render(withQueryClient(<ThemeProvider theme={theme}><AvdGalleryV2 appCtx={appStore} /></ThemeProvider>, client)));
+  const render = async () => {
+    await act(async () => root.render(withQueryClient(<ThemeProvider theme={theme}><AvdGalleryV2 appCtx={appStore} /></ThemeProvider>, client)));
+    await settle();
+  };
   await render();
   const button = (text: string) => [...container.querySelectorAll("button")].find((element) => element.textContent?.includes(text));
   return {
     container,
     button,
     rerender: render,
+    refresh: async () => {
+      // The button shows only while the card is open.
+      await act(async () => container.querySelector<HTMLButtonElement>('h3 button[aria-expanded="false"]')?.click());
+      await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')!.click());
+      await settle();
+    },
     unmount: async () => {
       await act(async () => root.unmount());
       container.remove();
     },
   };
 }
+
+const setAzureLogin = (appStore: ReturnType<typeof createAppContext>) => {
+  listLocations.mockResolvedValue([{ name: "australiaeast", displayName: "Australia East" }]);
+  listServiceLocations.mockResolvedValue(["australiaeast"]);
+  getUsageLocation.mockResolvedValue(null);
+  appStore.update("azure_login_v2", {
+    title: "Azure Login", currentBaseCardStatus: "complete", currentStatus: "complete", azureTenantId: "tenant",
+    azureAccount: { homeAccountId: "home", environment: "login.windows.net", tenantId: "tenant", localAccountId: "local", username: "user@example.com" },
+  });
+};
 
 const setCoreInfra = (appStore: ReturnType<typeof createAppContext>, status: "ready" | "complete") =>
   appStore.update(coreInfraCardId, { title: "Private hosting environment 2", currentBaseCardStatus: status, currentStatus: status });
@@ -94,17 +118,11 @@ describe("AvdGalleryV2", () => {
   beforeEach(() => {
     getArmResource.mockResolvedValue(null);
     accessHook.mockReturnValue({ status: "ready" });
-    foundHook.mockReturnValue({ data: [], refetch: vi.fn() });
-    deploymentHook.mockReturnValue({
-      done: false,
-      status: "idle",
-      summary: "Not deployed",
-      report: null,
-      deploying: false,
-      error: null,
-      terminal: {},
-      deploy: vi.fn(),
-    });
+    fetchDeployReports.mockReset().mockResolvedValue([]);
+    fetchActiveRun.mockReset().mockResolvedValue(null);
+    armExists.mockReset().mockResolvedValue(false);
+    terminal.start.mockReset().mockResolvedValue(true);
+    terminal.clear.mockReset();
     variablesHook.mockReturnValue({
       values: { TF_VAR_PAW_LOCATION: "australiaeast" }, // Saved, so the card is past configure.
       loading: false,
@@ -151,6 +169,7 @@ describe("AvdGalleryV2", () => {
 
     const root = createRoot(document.createElement("div"));
     await act(async () => root.render(withQueryClient(<Harness />)));
+    await settle();
     expect(Object.keys(card ?? {})).toEqual(["baseCardContext", "privateContext"]);
     expect(card?.baseCardContext).toMatchObject({ cardId: "avd_gallery_v2", lifecycle: "ready" });
     expect(card?.baseCardContext.done).toBe(false);
@@ -186,16 +205,7 @@ describe("AvdGalleryV2", () => {
   });
 
   it("shows action lifecycle while a re-deploy is running", async () => {
-    deploymentHook.mockReturnValue({
-      done: false,
-      status: "loading",
-      summary: "Deploying...",
-      report: null,
-      deploying: true,
-      error: null,
-      terminal: {},
-      deploy: vi.fn(),
-    });
+    fetchActiveRun.mockResolvedValue({ id: "43", createdAt: Date.now() });
     let card: ReturnType<typeof useAvdGalleryV2> | undefined;
     function Harness() {
       card = useAvdGalleryV2(appStore);
@@ -204,6 +214,7 @@ describe("AvdGalleryV2", () => {
 
     const root = createRoot(document.createElement("div"));
     await act(async () => root.render(withQueryClient(<Harness />)));
+    await settle();
     expect(card?.baseCardContext).toMatchObject({
       lifecycle: "action",
       summary: "Deploying...",
@@ -230,6 +241,7 @@ describe("AvdGalleryV2", () => {
 
     const root = createRoot(document.createElement("div"));
     await act(async () => root.render(withQueryClient(<Harness />)));
+    await settle();
     expect(card?.baseCardContext).toMatchObject({
       lifecycle: "loading",
       summary: "Loading deployment status...",
@@ -256,6 +268,7 @@ describe("AvdGalleryV2", () => {
 
     const root = createRoot(document.createElement("div"));
     await act(async () => root.render(withQueryClient(<Harness />)));
+    await settle();
     expect(card?.baseCardContext).toMatchObject({
       lifecycle: "error",
       summary: "Couldn't load GitHub variables",
@@ -280,6 +293,7 @@ describe("AvdGalleryV2", () => {
 
     const root = createRoot(document.createElement("div"));
     await act(async () => root.render(withQueryClient(<Harness />)));
+    await settle();
     expect(card?.baseCardContext.lifecycle).toBe("blocked");
     expect(card?.baseCardContext.unmetCardPrerequisites).toContain(repoCardId);
     await act(async () => root.unmount());
@@ -298,7 +312,8 @@ describe("AvdGalleryV2", () => {
 
     const root = createRoot(document.createElement("div"));
     await act(async () => root.render(withQueryClient(<Harness />)));
-    expect(deploymentHook).toHaveBeenLastCalledWith(expect.objectContaining({ account: null, repoName: "", selectedEnv: null }));
+    await settle();
+    expect(fetchDeployReports).not.toHaveBeenCalled();
     expect(variablesHook).toHaveBeenLastCalledWith(expect.objectContaining({ target: null }));
 
     await act(async () => appStore.update(coreInfraCardId, {
@@ -306,7 +321,7 @@ describe("AvdGalleryV2", () => {
       currentBaseCardStatus: "complete",
       currentStatus: "complete",
     }));
-    expect(deploymentHook).toHaveBeenLastCalledWith(expect.objectContaining({ repoName: "repo", selectedEnv: expect.objectContaining({ name: "prod" }) }));
+    expect(fetchDeployReports).toHaveBeenCalledWith("token", expect.objectContaining({ login: "example" }), "repo", "prod", 1, 1);
     expect(variablesHook).toHaveBeenLastCalledWith(expect.objectContaining({ target: expect.objectContaining({ repository: expect.objectContaining({ name: "repo" }) }) }));
     await act(async () => root.unmount());
   });
@@ -323,15 +338,18 @@ describe("AvdGalleryV2", () => {
 
     const root = createRoot(document.createElement("div"));
     await act(async () => root.render(withQueryClient(<Harness />)));
+    await settle();
     expect(accessHook).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "" }), expect.anything());
 
     variablesHook.mockReturnValue({ values, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
     await act(async () => root.render(withQueryClient(<Harness />)));
+    await settle();
     expect(accessHook).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "" }), expect.anything());
 
     const readyValues = { ...values, TF_STATE_RESOURCE_GROUP: "state-rg", TF_STATE_STORAGE_ACCOUNT: "statestore" };
     variablesHook.mockReturnValue({ values: readyValues, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
     await act(async () => root.render(withQueryClient(<Harness />)));
+    await settle();
     expect(accessHook).toHaveBeenLastCalledWith({ azureAccount, subscriptionId: "sub", tenantId: "picked-tenant" }, expect.objectContaining({
       armRoles: [
         expect.objectContaining({ scope: { resourceGroup: "state-rg", resource: "Microsoft.Storage/storageAccounts/statestore", mustExist: true } }),
@@ -351,6 +369,7 @@ describe("AvdGalleryV2", () => {
 
     const root = createRoot(document.createElement("div"));
     await act(async () => root.render(withQueryClient(<Harness />)));
+    await settle();
     expect(card?.baseCardContext.lifecycle).toBe("loading");
     await act(async () => root.unmount());
   });
@@ -375,6 +394,7 @@ describe("AvdGalleryV2", () => {
     expect(card.container.textContent).not.toContain("Resources");
 
     await act(async () => setCoreInfra(appStore, "complete"));
+    await settle();
     expect(card.container.textContent).toContain("Create the Azure Gallery using Terraform on GitHub Actions.");
     expect(card.container.textContent).toContain("Resources");
     expect(card.container.textContent).toContain("Missing Microsoft.Compute/galleries/write");
@@ -388,22 +408,21 @@ describe("AvdGalleryV2", () => {
 
   it("links its header action to the deploy workflow, then to the last deploy run, or the current one while deploying", async () => {
     const target = appStore.getSnapshot().cards.repo_v2;
-    variablesHook.mockReturnValue({ values: { TF_VAR_PAW_LOCATION: "australiaeast" }, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: target?.initialised ? target.githubRepository : null });
+    variablesHook.mockReturnValue({ values: { TF_VAR_PAW_LOCATION: "australiaeast" }, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: { createVariable: vi.fn(async () => {}), updateVariable: vi.fn(async () => {}) }, target: target?.initialised ? target.githubRepository : null });
     const card = await renderCard(appStore);
     const link = () => card.container.querySelector<HTMLAnchorElement>('a[href*="/actions/"]')?.href;
     await act(async () => card.container.querySelector<HTMLButtonElement>("h3 button")!.click());
     expect(link()).toBe("https://github.com/example/repo/actions/workflows/deployPrivAvd.yml");
 
-    deploymentHook.mockReturnValue({ done: false, status: "idle", summary: "Not deployed", report: { stage: "gallery", status: "success", deployRunId: "42" }, deploying: false, error: null, terminal: {}, deploy: vi.fn() });
-    await card.rerender();
+    fetchDeployReports.mockResolvedValue([deployed]);
+    await card.refresh();
     expect(link()).toBe("https://github.com/example/repo/actions/runs/42");
 
-    const running = { done: false, status: "loading", summary: "Deploying...", report: { stage: "gallery", status: "success", deployRunId: "42" }, deploying: true, error: null, terminal: {}, deploy: vi.fn() };
-    deploymentHook.mockReturnValue({ ...running, runningRunId: null }); // Not the last run while the new one has no id yet.
-    await card.rerender();
+    // Not the last run while the new one has no id yet.
+    await act(async () => card.button("Re-deploy")!.click());
     expect(link()).toBe("https://github.com/example/repo/actions/workflows/deployPrivAvd.yml");
-    deploymentHook.mockReturnValue({ ...running, runningRunId: "43" });
-    await card.rerender();
+    const onDispatched = terminal.start.mock.lastCall![1] as (runId: string) => void;
+    await act(async () => onDispatched("43"));
     expect(link()).toBe("https://github.com/example/repo/actions/runs/43");
     await card.unmount();
   });
@@ -422,8 +441,8 @@ describe("AvdGalleryV2", () => {
     expect(text.indexOf("Deploy")).toBeLessThan(text.indexOf("Resources to be created"));
 
     // A run started from GitHub is found on refresh.
-    deploymentHook.mockReturnValue({ done: false, status: "loading", summary: "Deploying...", report: null, deploying: true, runningRunId: "43", error: null, terminal: {}, deploy: vi.fn() });
-    await card.rerender();
+    fetchActiveRun.mockResolvedValue({ id: "43", createdAt: Date.now() });
+    await card.refresh();
     expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({ currentStatus: "action" });
     await card.unmount();
   });
@@ -486,33 +505,30 @@ describe("AvdGalleryV2", () => {
 
   it("refreshes variables, resources, and deployment from a single ribbon button", async () => {
     const refreshVariables = vi.fn();
-    const refreshResources = vi.fn();
-    const refreshDeployment = vi.fn();
-    const clearTerminal = vi.fn();
+    setAzureLogin(appStore);
     const repo = appStore.getSnapshot().cards.repo_v2;
     variablesHook.mockReturnValue({
-      values: { TF_VAR_PAW_LOCATION: "australiaeast" },
+      values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_PAW_LOCATION: "australiaeast" },
       loading: false,
       refreshing: false,
       error: false,
       onRefresh: refreshVariables,
       target: repo?.initialised ? repo.githubRepository : null,
     });
-    foundHook.mockReturnValue({ data: [], refetch: refreshResources });
-    deploymentHook.mockReturnValue({ done: false, refresh: refreshDeployment, terminal: { clear: clearTerminal } });
-
     const card = await renderCard(appStore);
     await act(async () => card.container.querySelector<HTMLButtonElement>('h3 button[aria-expanded="false"]')?.click());
     await act(async () => card.container.querySelector<HTMLButtonElement>('button[aria-label="View results"]')!.click());
     const refreshButtons = card.container.querySelectorAll<HTMLButtonElement>('button[aria-label="Refresh"]');
     expect(refreshButtons).toHaveLength(1);
-    const refresh = refreshButtons[0];
-    expect(refresh.closest('[role="region"]')).toBeNull();
-    await act(async () => refresh.click());
+    expect(refreshButtons[0].closest('[role="region"]')).toBeNull();
+    const lookups = armExists.mock.calls.length;
+    expect(lookups).toBeGreaterThan(0);
+    expect(fetchDeployReports).toHaveBeenCalledTimes(1);
+    await card.refresh();
     expect(refreshVariables).toHaveBeenCalledTimes(1);
-    expect(refreshResources).toHaveBeenCalledTimes(1);
-    expect(refreshDeployment).toHaveBeenCalledTimes(1);
-    expect(clearTerminal).toHaveBeenCalledTimes(1);
+    expect(armExists).toHaveBeenCalledTimes(lookups * 2);
+    expect(fetchDeployReports).toHaveBeenCalledTimes(2);
+    expect(terminal.clear).toHaveBeenCalledTimes(1);
     await card.unmount();
   });
 
@@ -530,11 +546,11 @@ describe("AvdGalleryV2", () => {
   });
 
   it("looks the gallery's resources up in Azure and links the ones it finds", async () => {
+    setAzureLogin(appStore);
     variablesHook.mockReturnValue({ values: { AZURE_SUBSCRIPTION_ID: "sub" }, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null });
     const card = await renderCard(appStore);
     const links = () => [...card.container.querySelectorAll<HTMLAnchorElement>('a[href*="portal.azure.com"]')].map((anchor) => anchor.href);
-    const paths: string[] = foundHook.mock.lastCall![0];
-    expect(paths).toEqual([
+    expect(armExists.mock.calls.map(([, path]) => path)).toEqual([
       "/subscriptions/sub/resourceGroups/paw_gallery?api-version=2021-04-01",
       "/subscriptions/sub/resourceGroups/paw_gallery/providers/Microsoft.Compute/galleries/paw_gallery?api-version=2023-07-03",
       "/subscriptions/sub/resourceGroups/paw_gallery/providers/Microsoft.Compute/galleries/paw_gallery/images/PrivilegedWorkstation?api-version=2023-07-03",
@@ -542,17 +558,17 @@ describe("AvdGalleryV2", () => {
     expect(links()).toEqual([]);
 
     // No deploy report is needed: whatever Azure has is linked and marked as existing.
-    foundHook.mockReturnValue({ data: paths, refetch: vi.fn() });
-    await card.rerender();
+    armExists.mockResolvedValue(true);
+    await card.refresh();
     // Still what Deploy creates until the card's deploy is done.
     expect(card.container.querySelector('section[aria-label="Resources to be created"]')?.textContent).toContain("Exists");
     expect(links()).toEqual([
-      "https://portal.azure.com/#resource/subscriptions/sub/resourceGroups/paw_gallery/overview",
-      "https://portal.azure.com/#resource/subscriptions/sub/resourceGroups/paw_gallery/providers/Microsoft.Compute/galleries/paw_gallery/overview",
-      "https://portal.azure.com/#resource/subscriptions/sub/resourceGroups/paw_gallery/providers/Microsoft.Compute/galleries/paw_gallery/images/PrivilegedWorkstation/overview",
+      "https://portal.azure.com/#@tenant/resource/subscriptions/sub/resourceGroups/paw_gallery/overview",
+      "https://portal.azure.com/#@tenant/resource/subscriptions/sub/resourceGroups/paw_gallery/providers/Microsoft.Compute/galleries/paw_gallery/overview",
+      "https://portal.azure.com/#@tenant/resource/subscriptions/sub/resourceGroups/paw_gallery/providers/Microsoft.Compute/galleries/paw_gallery/images/PrivilegedWorkstation/overview",
     ]);
-    deploymentHook.mockReturnValue({ done: true, status: "idle", summary: "Deployed", report: null, deploying: false, error: null, terminal: {}, deploy: vi.fn() });
-    await card.rerender();
+    fetchDeployReports.mockResolvedValue([deployed]);
+    await card.refresh();
     expect(card.container.querySelector('section[aria-label="Resources"]')?.textContent).toContain("Exists");
     await card.unmount();
   });
@@ -587,5 +603,243 @@ describe("AvdGalleryV2", () => {
     });
     expect(ready.lifecycle).toBe("ready");
     expect(ready.baseCardContext.prerequisiteIds).toEqual(["github_login_v2", "repo_v2", "core_infra_v2"]);
+  });
+
+  describe("deploy", () => {
+    const failed = { stage: { stage: "initImageGallery", deployStatus: "failed", deployRunId: "42" }, createdAt: 2 };
+    const deployedAt = (createdAt: number) => ({ ...deployed, createdAt });
+    const account = expect.objectContaining({ login: "example" });
+    // The latest report alone, then the earlier ones the card looks back through.
+    const reportHistory = (latest: object, earlier: object[]) =>
+      fetchDeployReports.mockImplementation(async (_token, _account, _repo, _env, perPage) => (perPage === 1 ? [latest] : earlier));
+
+    async function renderDeploy() {
+      let card: ReturnType<typeof useAvdGalleryV2> | undefined;
+      function Harness() {
+        card = useAvdGalleryV2(appStore);
+        return null;
+      }
+      const root = createRoot(document.createElement("div"));
+      const client = new QueryClient();
+      await act(async () => root.render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>));
+      return {
+        deployment: () => card!.privateContext.deployment,
+        base: () => card!.baseCardContext,
+        deploy: () => act(async () => void card!.privateContext.deployment.deploy()),
+        refresh: async () => {
+          await act(async () => card!.privateContext.deployment.refresh());
+          await settle();
+        },
+        unmount: () => act(async () => root.unmount()),
+      };
+    }
+    // A poll's timer restarts once its read resolves, so the next one is a little over a minute away.
+    const waitAMinute = () => act(async () => vi.advanceTimersByTimeAsync(61_000));
+
+    beforeEach(() => {
+      setAzureLogin(appStore);
+      variablesHook.mockReturnValue({ ...variablesHook(), values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_PAW_LOCATION: "australiaeast" } });
+      terminal.start.mockImplementation(async (_isCurrent, onDispatched) => {
+        onDispatched("43");
+        return true;
+      });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("reads the last deploy with GitHub Login 2's client and dispatches with its session and the Azure sign-in", async () => {
+      const card = await renderDeploy();
+      await settle();
+      expect(fetchDeployReports).toHaveBeenCalledWith("token", account, "repo", "prod", 1, 1);
+      expect(terminalInput).toHaveBeenLastCalledWith(expect.objectContaining({
+        workflowId: "deployPrivAvd.yml", dir: "initImageGallery", githubSession: expect.objectContaining({ mode: "direct" }), getAzureToken: expect.any(Function),
+      }));
+      await card.unmount();
+    });
+
+    it("reads nothing until GitHub Login 2 signs in", async () => {
+      appStore.update("github_login_v2", { title: "GitHub Login 2", currentBaseCardStatus: "ready", currentStatus: "signed-out", githubAccount: undefined, githubToken: undefined });
+      const card = await renderDeploy();
+      await settle();
+      expect(fetchDeployReports).not.toHaveBeenCalled();
+      expect(fetchActiveRun).not.toHaveBeenCalled();
+      await card.unmount();
+    });
+
+    it("reads the deploy result again on refresh, e.g. after a run started in GitHub Actions", async () => {
+      const card = await renderDeploy();
+      await settle();
+      expect(card.base()).toMatchObject({ lifecycle: "ready", done: false });
+      fetchDeployReports.mockResolvedValue([deployed]);
+      await card.refresh();
+      expect(fetchDeployReports).toHaveBeenCalledTimes(2);
+      expect(card.base()).toMatchObject({ lifecycle: "complete", done: true });
+      await card.unmount();
+    });
+
+    it("links a failed deploy to its first failed step in GitHub Actions", async () => {
+      reportHistory(failed, []);
+      const jobs = {
+        jobs: [{
+          html_url: "https://github.com/example/repo/actions/runs/42/job/9",
+          steps: [{ number: 1, conclusion: "success" }, { number: 8, conclusion: "failure" }, { number: 9, conclusion: "skipped" }],
+        }],
+      };
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify(jobs)));
+      const card = await renderDeploy();
+      await vi.waitFor(() => expect(card.deployment().failedStepUrl).toBe("https://github.com/example/repo/actions/runs/42/job/9#step:8:1"));
+      expect(fetchMock).toHaveBeenCalledWith("https://api.github.com/repos/example/repo/actions/runs/42/jobs", expect.anything());
+      fetchMock.mockRestore();
+      await card.unmount();
+    });
+
+    it("after a failure, looks back page by page for the latest success", async () => {
+      armExists.mockResolvedValue(true);
+      fetchDeployReports.mockImplementation(async (_token, _account, _repo, _env, perPage, page) =>
+        (perPage === 1 ? [failed] : page === 1 ? Array(100).fill(failed) : [failed, deployed]));
+      const card = await renderDeploy();
+      await vi.waitFor(() => expect(card.base().done).toBe(true));
+      expect(fetchDeployReports).toHaveBeenLastCalledWith("token", account, "repo", "prod", 100, 2);
+      await card.unmount();
+    });
+
+    it("doesn't look back after a success", async () => {
+      fetchDeployReports.mockResolvedValue([deployed]);
+      const card = await renderDeploy();
+      await vi.waitFor(() => expect(card.base().done).toBe(true));
+      expect(fetchDeployReports).toHaveBeenCalledOnce();
+      await card.unmount();
+    });
+
+    it("polls every minute until a report newer than the deploy comes in", async () => {
+      vi.useFakeTimers();
+      const card = await renderDeploy();
+      await act(async () => vi.advanceTimersByTimeAsync(10));
+      await card.deploy();
+      expect(card.deployment()).toMatchObject({ deploying: true, runningRunId: "43" });
+
+      await waitAMinute();
+      expect(card.deployment().deploying).toBe(true);
+      fetchDeployReports.mockResolvedValue([deployedAt(Date.now() + 1)]);
+      await waitAMinute();
+      expect(card.deployment()).toMatchObject({ deploying: false, runningRunId: null, done: true, error: null });
+
+      fetchDeployReports.mockClear();
+      await waitAMinute();
+      expect(fetchDeployReports).not.toHaveBeenCalled();
+      await card.unmount();
+    });
+
+    it("picks up a run started before the page loaded, until its report comes in", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(2_000);
+      fetchActiveRun.mockResolvedValue({ id: "51", createdAt: 1_000 });
+      fetchDeployReports.mockResolvedValue([deployedAt(500)]); // The deploy before it.
+      const card = await renderDeploy();
+      await act(async () => vi.advanceTimersByTimeAsync(10));
+      expect(fetchActiveRun).toHaveBeenCalledWith("token", account, "repo", "deployPrivAvd.yml", "Priv Run PrivAVD/init.ps1 @ prod");
+      expect(card.deployment()).toMatchObject({ deploying: true, runningRunId: "51" });
+      expect(card.base().lifecycle).toBe("action");
+
+      fetchDeployReports.mockResolvedValue([deployedAt(3_000)]);
+      await waitAMinute();
+      expect(card.deployment()).toMatchObject({ deploying: false, runningRunId: null, done: true });
+      await card.unmount();
+    });
+
+    it("finds a run started elsewhere on refresh, and drops one that ended without a report", async () => {
+      const card = await renderDeploy();
+      await settle();
+      fetchActiveRun.mockResolvedValue({ id: "51", createdAt: Date.now() });
+      await card.refresh();
+      expect(card.deployment()).toMatchObject({ deploying: true, runningRunId: "51" });
+      fetchActiveRun.mockResolvedValue(null);
+      await card.refresh();
+      expect(card.deployment().deploying).toBe(false);
+      expect(card.base().lifecycle).toBe("ready");
+      await card.unmount();
+    });
+
+    it("still shows the last deploy when running ones can't be read", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      fetchActiveRun.mockRejectedValue(new Error("403"));
+      fetchDeployReports.mockResolvedValue([deployed]);
+      const card = await renderDeploy();
+      await vi.waitFor(() => expect(card.base().lifecycle).toBe("complete"));
+      expect(card.deployment()).toMatchObject({ deploying: false, done: true, error: null });
+      warn.mockRestore();
+      await card.unmount();
+    });
+
+    it("stops waiting on a deploy once another environment is picked, and after unmounting", async () => {
+      vi.useFakeTimers();
+      const card = await renderDeploy();
+      await act(async () => vi.advanceTimersByTimeAsync(10));
+      await card.deploy();
+      expect(card.deployment().deploying).toBe(true);
+
+      const repository = appStore.getSnapshot().cards.repo_v2!.githubRepository!;
+      await act(async () => appStore.update("repo_v2", {
+        title: "Repository & environment 2", currentBaseCardStatus: "complete", currentStatus: "complete",
+        githubRepository: { ...repository, environment: { ...repository.environment, id: 4, name: "test" } },
+      }));
+      await act(async () => vi.advanceTimersByTimeAsync(10));
+      expect(fetchDeployReports).toHaveBeenLastCalledWith("token", account, "repo", "test", 1, 1);
+      expect(card.deployment().deploying).toBe(false);
+      fetchDeployReports.mockClear();
+      await waitAMinute();
+      expect(fetchDeployReports).not.toHaveBeenCalled();
+
+      await card.deploy();
+      await card.unmount();
+      await waitAMinute();
+      expect(fetchDeployReports).not.toHaveBeenCalled();
+    });
+
+    it("counts a failed deploy after an earlier success as done while everything it creates is in Azure", async () => {
+      armExists.mockResolvedValue(true);
+      reportHistory(failed, [failed, deployed]);
+      const card = await renderDeploy();
+      await vi.waitFor(() => expect(card.base()).toMatchObject({ lifecycle: "complete", done: true, summary: "Deployed · last deploy failed" }));
+      expect(card.deployment().report).toEqual(failed.stage);
+      expect(armExists).toHaveBeenCalledWith("token", "/subscriptions/sub/resourceGroups/paw_gallery?api-version=2021-04-01");
+      await card.unmount();
+    });
+
+    it("says the last deploy was cancelled when it was", async () => {
+      armExists.mockResolvedValue(true);
+      reportHistory({ ...failed, stage: { ...failed.stage, deployStatus: "cancelled" } }, [deployed]);
+      const card = await renderDeploy();
+      await vi.waitFor(() => expect(card.base()).toMatchObject({ done: true, summary: "Deployed · last deploy cancelled" }));
+      await card.unmount();
+    });
+
+    it("keeps the failure while something it creates is missing from Azure", async () => {
+      reportHistory(failed, [deployed]);
+      const card = await renderDeploy();
+      await vi.waitFor(() => expect(armExists).toHaveBeenCalled());
+      await vi.waitFor(() => expect(card.base()).toMatchObject({ lifecycle: "ready", done: false, summary: "Last deploy failed" }));
+      await card.unmount();
+    });
+
+    it("checks Azure even without an earlier success, then keeps the failure", async () => {
+      armExists.mockResolvedValue(true);
+      reportHistory(failed, []);
+      const card = await renderDeploy();
+      await vi.waitFor(() => expect(armExists).toHaveBeenCalled());
+      await vi.waitFor(() => expect(card.base()).toMatchObject({ lifecycle: "ready", done: false, summary: "Last deploy failed" }));
+      await card.unmount();
+    });
+
+    it("waits while still looking for an earlier success", async () => {
+      armExists.mockResolvedValue(true);
+      fetchDeployReports.mockImplementation((_token, _account, _repo, _env, perPage) => (perPage === 1 ? Promise.resolve([failed]) : new Promise(() => {})));
+      const card = await renderDeploy();
+      await vi.waitFor(() => expect(armExists).toHaveBeenCalled());
+      await settle();
+      expect(card.base()).toMatchObject({ lifecycle: "loading", done: false });
+      await card.unmount();
+    });
   });
 });

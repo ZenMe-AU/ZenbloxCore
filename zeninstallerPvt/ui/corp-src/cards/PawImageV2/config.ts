@@ -3,10 +3,30 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { PrivAvdResource } from "./PrivAvdDeployCard";
+import type { ReactNode } from "react";
+import type { SelectionOption } from "../../components/ResourceRows/ResourceRows";
 import { readWrite } from "../../config/azureConfig";
 // import { sha256, toHex } from "../../logic/crypto";
 import type { CardResourceAccessRequest } from "../../types";
+
+// Where the workflow puts a resource in Azure: its group, and its ARM type (e.g. "Microsoft.Compute/galleries") and name unless it is the group itself.
+type PrivAvdArmTarget = { resourceGroup: string; type?: string; name?: string; apiVersion: string };
+
+export type PrivAvdResource = {
+  readonly key: string;
+  readonly label: string;
+  readonly defaultValue: string;
+  readonly hint?: ReactNode;
+  readonly options?: readonly SelectionOption[]; // Dropdown choices; empty falls back to typing.
+  readonly optionsLoading?: boolean;
+  readonly optionsError?: string | null; // Why the list couldn't load.
+  readonly setting?: boolean; // Workflow input saved in Prerequisites, not created.
+  readonly group?: boolean; // The resource group; heads the table.
+  // Derived from other variables; not saved.
+  readonly display?: (value: (key: string) => string) => string;
+  // Azure lookup target, linked once it exists.
+  readonly arm?: (value: (key: string) => string) => PrivAvdArmTarget;
+};
 
 export const PRIVAVD_IMAGE_DIR = "buildImage";
 export const PRIVAVD_IMAGE_TITLE = "PAW Golden Image" as const;
@@ -28,7 +48,6 @@ export const PRIVAVD_IMAGE_RESOURCES = [
     label: "Image version",
     setting: true,
     defaultValue: "1.0",
-    editable: true,
     hint: "Major.minor, e.g. 1.0",
   },
   {
@@ -36,7 +55,6 @@ export const PRIVAVD_IMAGE_RESOURCES = [
     label: "Build VM size",
     setting: true,
     defaultValue: "Standard_D4as_v6",
-    editable: true,
     options: [], // PawImageV2 fills in the region's sizes.
   },
 ] as const satisfies readonly PrivAvdResource[];
