@@ -37,6 +37,10 @@ function GithubProfileButton({ privateContext }: { privateContext: UseGithubLogi
   return <GithubLoginAction login={privateContext.account?.login} />;
 }
 
+function GitHubPATButton() {
+  return <ViewLink href="https://github.com/settings/tokens" label="GitHub PAT (Classic)" />;
+}
+
 export function CardContentMain({ privateContext }: UseGithubLoginV2) {
   const {
     loggingIn: authLoading,
@@ -274,7 +278,11 @@ const CardEntrypoint = ({ appCtx }: CardEntrypointProps): ReactElement => {
       baseCardContext={baseCardContext}
       appContext={privateContext.appContext} privateContext={privateContext}
       blockedIntro={<Intro />}
-      ribbonButtonsPanel={<GithubProfileButton privateContext={privateContext} />}
+      ribbonButtonsPanel={
+        <>
+          <GithubProfileButton privateContext={privateContext} /> <GitHubPATButton />
+        </>
+      }
     >
       <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />
     </BaseCard>
