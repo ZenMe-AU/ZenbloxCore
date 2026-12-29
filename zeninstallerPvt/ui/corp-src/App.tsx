@@ -183,10 +183,10 @@ function AppDashboard() {
               <AzureSubscriptionCardV2 appCtx={appCtxStore} />
               <AzureAppRegistrationCardV2 appCtx={appCtxStore} />
               <CoreInfraV2 appCtx={appCtxStore} />
+              <PrivateZeninstallerV2 appCtx={appCtxStore} />
               <DnsVerifyV2 appCtx={appCtxStore} />
               <CreateAdminUsersV2 appCtx={appCtxStore} />
               <AccessPassV2 appCtx={appCtxStore} />
-              <PrivateZeninstallerV2 appCtx={appCtxStore} />
 
               <AvdGalleryV2 appCtx={appCtxStore} />
               <PawImageV2 appCtx={appCtxStore} />
