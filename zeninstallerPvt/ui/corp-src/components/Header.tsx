@@ -37,21 +37,16 @@ export default function Header() {
       }}
     >
       <Box
+        component="img"
+        src={`${import.meta.env.BASE_URL}Zenblox-logo.png`}
+        alt=""
         aria-hidden="true"
         sx={{
           width: 28,
           height: 28,
-          borderRadius: "7px",
-          background: (theme) => `linear-gradient(135deg, ${theme.palette.primary.main}, ${theme.palette.primary.dark})`,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontWeight: 800,
-          color: "primary.contrastText",
+          flexShrink: 0,
         }}
-      >
-        ZB
-      </Box>
+      />
       <Typography component="h1" variant="h1">
         {document.title}
       </Typography>

@@ -1,8 +1,9 @@
 # This script needs Packer to be installed.
 # winget install -e --id Hashicorp.Packer
 
+& (Join-Path $PSScriptRoot (Join-Path '..' 'Rename-EnvNames.ps1')) -Check   # stops on pre-2026-12 setting names
 # Load KEY=VALUE pairs from the shared PrivAVD .env into script variables.
-Get-Content (Join-Path $PSScriptRoot "..\.env") | ForEach-Object {
+Get-Content (Join-Path $PSScriptRoot (Join-Path '..' '.env')) | ForEach-Object {
     if ($_ -match '^\s*([^#=][^=]*)=(.*)$') {
         Set-Variable -Name $Matches[1].Trim() -Value $Matches[2].Trim()
     }
@@ -17,20 +18,14 @@ $packerTemplate = Join-Path $PSScriptRoot "paw-image.pkr.hcl"
 # Gallery image versions must be unique, so the patch component is the current Unix time (fits Azure's uint32 version limit until year 2106).
 $imageVersion = "$TF_VAR_IMAGE_VERSION.$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())"
 
-# Self-heal the offline package blob: ensure-packages.ps1 probes the SAS URL
-# and rebuilds the package archive/blob/SAS from
-# corpSetup/WingetRepo/dependencies if the blob is missing, unreachable, or
-# its SAS expired. The PAW Image Gallery Terraform deployment must provision
-# the storage account first.
-& (Join-Path $PSScriptRoot 'ensure-packages.ps1')
-
-# ensure-packages.ps1 may have (re)written .env - re-read the URL it wrote.
-$TF_VAR_PACKAGE_URL = $null
-Get-Content (Join-Path $PSScriptRoot "..\.env") | ForEach-Object {
-    if ($_ -match '^\s*TF_VAR_PACKAGE_URL\s*=\s*(.+)$') { $TF_VAR_PACKAGE_URL = $Matches[1].Trim() }
+# Developer tools (VS Code, Git, Node.js, pnpm, Terraform) are ON by default:
+# TF_VAR_INSTALL_DEV_TOOLS=false in .env leaves them out of the image.
+$installDevTools = -not ("$TF_VAR_INSTALL_DEV_TOOLS".Trim().ToLowerInvariant() -eq 'false')
+if ($installDevTools) {
+    Write-Host 'Developer tools: included (VS Code, Git, Node.js, pnpm, Terraform - see img-install-devtools.ps1).'
 }
-if ([string]::IsNullOrWhiteSpace($TF_VAR_PACKAGE_URL)) {
-    throw "TF_VAR_PACKAGE_URL is still missing after ensure-packages.ps1 ran - see its output above."
+else {
+    Write-Host 'Developer tools: switched off (TF_VAR_INSTALL_DEV_TOOLS=false).'
 }
 
 # Pass the same values Terraform used to create the gallery/RG so Packer
@@ -40,10 +35,10 @@ $packerVars = @(
     "-var", "SUBSCRIPTION_ID=$TF_VAR_SUBSCRIPTION_ID",
     "-var", "PAW_LOCATION=$targetLocation",
     "-var", "BUILD_VM_SIZE=$TF_VAR_BUILD_VM_SIZE",
-    "-var", "GALLERY_RG=$TF_VAR_GALLERY_RG",
+    "-var", "IMAGE_GALLERY_NAME=$TF_VAR_IMAGE_GALLERY_NAME",
     "-var", "IMAGE_NAME=$TF_VAR_IMAGE_NAME",
     "-var", "IMAGE_VERSION=$imageVersion",
-    "-var", "PACKAGE_URL=$TF_VAR_PACKAGE_URL"
+    "-var", "INSTALL_DEV_TOOLS=$($installDevTools.ToString().ToLowerInvariant())"
 )
 
 Push-Location $PSScriptRoot

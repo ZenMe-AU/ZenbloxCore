@@ -6,20 +6,20 @@
 import { parse } from "dotenv";
 import JSZip from "jszip";
 import type { Account, StageReport } from "../../types";
-import { ARM_SCOPES } from "../../config/azureConfig";
+// import { ARM_SCOPES } from "../../config/azureConfig";
 import { GITHUB_TOKEN_KEYS } from "../../config/githubConfig";
-import { REMOTE_TERMINAL_TTL_SECONDS } from "../../config/remoteTerminal";
+// import { REMOTE_TERMINAL_TTL_SECONDS } from "../../config/remoteTerminal";
 import { requireMsToken } from "../../auth/msal";
 import { readBlobWithProgress } from "../../logic/download";
 import { getStoredToken } from "../../logic/tokenStore";
 import { toStageReport } from "../../logic/stage";
-import type { SessionCredentials } from "../../logic/remoteTerminal";
+// import type { SessionCredentials } from "../../logic/remoteTerminal";
 import type { SensitiveToken } from "../../appContext";
 
 const GH = "https://api.github.com";
 const url = import.meta.env.VITE_API_URL;
-const terminalUrl = import.meta.env.VITE_TERMINAL_API_URL || url;
-const MS_AUTHED = { msScopes: ARM_SCOPES };
+// const terminalUrl = import.meta.env.VITE_TERMINAL_API_URL || url;
+// const MS_AUTHED = { msScopes: ARM_SCOPES };
 const AUTH_RECORD_KEY = "zeninstaller_github_auth";
 
 type GithubAuthRecord = { mode: "direct"; token: string } | { mode: "backend" };
@@ -139,7 +139,7 @@ export async function updateVariable(account: Account, repo: string, name: strin
   if (!res.ok) throw new Error(`Failed to update variable "${name}": ${res.status}`);
 }
 
-export async function fetchStageReport(
+export async function fetchGaReport(
   account: Account,
   repo: string,
   envName: string,
@@ -253,11 +253,15 @@ export async function triggerWorkflow(
   if (!res.ok) throw new Error(`Failed to trigger workflow: ${res.status}`);
 }
 
-export async function triggerRemoteLogin(account: Account, repo: string, opts: RemoteLoginDispatch, session?: GithubSession | null): Promise<void> {
+const toRunId = (id: unknown): string | null => (id ? String(id) : null);
+
+// Returns the id of the run it started, or null when the response has none.
+export async function triggerRemoteLogin(account: Account, repo: string, opts: RemoteLoginDispatch, session?: GithubSession | null): Promise<string | null> {
   const token = getDirectToken(session);
   if (token) {
     const res = await fetchGithub(token, `/repos/${account.login}/${repo}/actions/workflows/${opts.workflowId}/dispatches`, {
       method: "POST",
+      headers: { "X-GitHub-Api-Version": "2026-03-10" }, // From this version a dispatch returns its run id.
       body: JSON.stringify({
         ref: opts.ref,
         inputs: {
@@ -269,7 +273,7 @@ export async function triggerRemoteLogin(account: Account, repo: string, opts: R
       }),
     });
     if (!res.ok) throw new Error(`Failed to start the remote login workflow: ${res.status}`);
-    return;
+    return toRunId((await res.json().catch(() => null))?.workflow_run_id);
   }
   const res = await fetchWithAuth(`${url}/triggerActions`, {
     method: "POST",
@@ -286,32 +290,34 @@ export async function triggerRemoteLogin(account: Account, repo: string, opts: R
     }),
   }, session);
   if (!res.ok) throw new Error(`Failed to start the remote login workflow: ${res.status}`);
+  return toRunId((await res.json().catch(() => null))?.id);
 }
 
-export async function registerSession({ sessionId, accessToken }: SessionCredentials): Promise<void> {
-  const res = await fetchWithAuth(`${terminalUrl}/terminal/register`, {
-    ...MS_AUTHED,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sessionId, accessToken, ttlSeconds: REMOTE_TERMINAL_TTL_SECONDS }),
-  });
-  if (!res.ok) throw new Error(`Failed to register the terminal session: ${res.status}`);
-}
-
-export async function negotiateSession({ sessionId, accessToken }: SessionCredentials): Promise<string> {
-  const params = new URLSearchParams({ session: sessionId, token: accessToken });
-  const res = await fetchWithAuth(`${terminalUrl}/terminal/negotiate?${params}`, { ...MS_AUTHED, method: "POST" });
-  if (!res.ok) throw new Error(`Failed to negotiate the terminal session: ${res.status}`);
-  const data = await res.json();
-  const clientUrl = typeof data.url === "string" ? data.url : data.url?.url;
-  if (typeof clientUrl !== "string") throw new Error("Unexpected negotiate response");
-  return clientUrl;
-}
-
-export async function deleteSession(sessionId: string): Promise<void> {
-  try {
-    await fetchWithAuth(`${terminalUrl}/terminal/session/${sessionId}`, { ...MS_AUTHED, method: "DELETE" });
-  } catch {
-    // The session row expires automatically if cleanup fails.
-  }
-}
+// Deprecated: Moved to ../RemoteTerminal/api.ts; kept for reference.
+// export async function registerSession({ sessionId, accessToken }: SessionCredentials): Promise<void> {
+//   const res = await fetchWithAuth(`${terminalUrl}/terminal/register`, {
+//     ...MS_AUTHED,
+//     method: "POST",
+//     headers: { "Content-Type": "application/json" },
+//     body: JSON.stringify({ sessionId, accessToken, ttlSeconds: REMOTE_TERMINAL_TTL_SECONDS }),
+//   });
+//   if (!res.ok) throw new Error(`Failed to register the terminal session: ${res.status}`);
+// }
+//
+// export async function negotiateSession({ sessionId, accessToken }: SessionCredentials): Promise<string> {
+//   const params = new URLSearchParams({ session: sessionId, token: accessToken });
+//   const res = await fetchWithAuth(`${terminalUrl}/terminal/negotiate?${params}`, { ...MS_AUTHED, method: "POST" });
+//   if (!res.ok) throw new Error(`Failed to negotiate the terminal session: ${res.status}`);
+//   const data = await res.json();
+//   const clientUrl = typeof data.url === "string" ? data.url : data.url?.url;
+//   if (typeof clientUrl !== "string") throw new Error("Unexpected negotiate response");
+//   return clientUrl;
+// }
+//
+// export async function deleteSession(sessionId: string): Promise<void> {
+//   try {
+//     await fetchWithAuth(`${terminalUrl}/terminal/session/${sessionId}`, { ...MS_AUTHED, method: "DELETE" });
+//   } catch {
+//     // The session row expires automatically if cleanup fails.
+//   }
+// }

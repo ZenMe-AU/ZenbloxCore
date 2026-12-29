@@ -4,6 +4,9 @@
  */
 
 import type { ActionType, CardResourceAccessRequest } from "./types";
+
+export const AZURE_VARIABLE_KEYS = ["AZURE_CLIENT_ID", "AZURE_PLAN_CLIENT_ID", "AZURE_SUBSCRIPTION_ID", "AZURE_TENANT_ID"] as const;
+export const readWrite = (...resources: string[]) => resources.flatMap((resource) => [`${resource}/read`, `${resource}/write`]);
 // import { PRIVATE_RESOURCE_GROUP } from "../../logic/naming"; // Deprecated: the terminal backend now only needs a sign-in to its tenant; kept for reference.
 
 // // The remote terminal's storage account (session table) and Web PubSub, from the Remote terminal card.
@@ -31,7 +34,7 @@ import type { ActionType, CardResourceAccessRequest } from "./types";
 // Terraform state, from the Core infra card.
 export type TfStateNames = { resourceGroup: string; storageAccount: string };
 
-// What the plan app (AZURE_PLAN_CLIENT_ID) needs to plan any stage, checked by its service principal's object id: read everything, and read the Terraform state blobs.
+// What the plan app (AZURE_PLAN_CLIENT_ID) needs for a plan: read everything and read the Terraform state blobs.
 export const planAppAccess = (objectId: string, tfState: TfStateNames): CardResourceAccessRequest => ({
   resourceProviders: [],
   appConsent: [],

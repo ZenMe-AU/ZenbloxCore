@@ -16,6 +16,7 @@ import Header from "./components/Header";
 import Footer from "./components/Footer";
 import CardIntro from "./components/CardIntro";
 import ExternalLink from "./components/ExternalLink";
+import WarningNotice from "./components/WarningNotice";
 import GithubLoginV2 from "./cards/GithubLoginV2/GithubLoginV2";
 import RepoV2 from "./cards/RepoV2/RepoV2";
 import AzureLoginV2 from "./cards/AzureLoginV2/AzureLoginV2";
@@ -126,6 +127,14 @@ function AppDashboard() {
               Complete the cards below from top to bottom, but you can skip any card and complete it later. The cards are orange when they are ready to be completed, gray when they wait for another card, and green when completed.
             </CardIntro>
           </Box>
+
+          {!appContext.monitoring && (
+            <Box sx={{ mt: 3 }}>
+              <WarningNotice message="Unable to proceed: Environment Variables are not configured correctly.">
+                <Typography color="text.secondary">Check that these environment variables are correctly configured: VITE_APPINSIGHTS_CONNECTION_STRING</Typography>
+              </WarningNotice>
+            </Box>
+          )}
 
           <Box sx={groupSx}>
             <Box component="section" aria-label="Deployment setup progress" sx={{ ...groupSx, mt: 3 }}>

@@ -5,11 +5,12 @@
 
 import type { Dispatch } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ApiProvider } from "../../api/github";
+import type { ApiProvider } from "./github";
 import type { SharedCard } from "../../appContext";
-import { shouldReportBuildFailure, type BuildFailureReport } from "../../logic/buildStatus";
+import { shouldReportBuildFailure, type BuildFailureReport } from "./buildStatus";
 import { POLL_DELAYS_MS } from "./config";
 import { cardId, repoCardId, type PartError, type PartEvent } from "./stateMachine";
+import { reportError } from "./errors";
 
 export type GithubTarget = NonNullable<SharedCard<typeof repoCardId>["githubRepository"]>;
 
@@ -17,8 +18,6 @@ export type GithubTarget = NonNullable<SharedCard<typeof repoCardId>["githubRepo
 export type Build = { version: string; sha: string; runId: string; artifactId: number | null; builtAt: number };
 
 type BuildReports<Built extends Build> = { build: Built | null; buildReportedAt: number; failure: BuildFailureReport | null };
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : "");
 
 // A part's latest build and its Build command. A failure report newer than the last build stands for the part's latest attempt.
 export function useLatestBuild<Built extends Build>({ api, repository, dir, workflow, partName, dispatch }: {
@@ -44,15 +43,18 @@ export function useLatestBuild<Built extends Build>({ api, repository, dir, work
       failure: failure ? { runId: (failure.stage as unknown as { runId: string }).runId, reportedAt: failure.createdAt } : null,
     };
   };
-  const query = useQuery({ queryKey, enabled: !!api && !!repository, staleTime: Infinity, retry: false, queryFn: read });
+  const query = useQuery({ queryKey, enabled: !!api && !!repository, staleTime: Infinity, retry: false, queryFn: async () => {
+    const correlationId = crypto.randomUUID().replaceAll("-", "");
+    try { return await read(); } catch (error) { reportError(`read ${partName} build`, error, correlationId, true); throw error; }
+  } });
   const reports = query.data;
   const failed = reports?.failure && shouldReportBuildFailure(reports.failure, null, reports.build, reports.buildReportedAt) ? reports.failure : null;
 
   // Starts the workflow, then waits for a new build or a new failure; the report it finds becomes the latest.
-  const build = async () => {
+  const build = async (correlationId: string) => {
     if (!api || !repository) return;
     const { account, repository: repo, environment } = repository;
-    dispatch({ type: "build-started" });
+    dispatch({ type: "build-started", correlationId });
     const before = reports;
     try {
       await api.triggerWorkflow(account, repo.name, workflow, environment.name, environment.name);
@@ -62,18 +64,19 @@ export function useLatestBuild<Built extends Build>({ api, repository, dir, work
         const newFailure = !!latest.failure && shouldReportBuildFailure(latest.failure, before?.failure ?? null, latest.build, latest.buildReportedAt);
         if (newFailure || (latest.build && latest.build.builtAt > (before?.build?.builtAt ?? 0))) {
           queryClient.setQueryData(queryKey, latest);
-          dispatch({ type: "build-finished" });
+          dispatch({ type: "build-finished", correlationId });
           return;
         }
       }
-      dispatch({ type: "build-finished", error: { message: "The build is taking longer than expected — check GitHub Actions.", summary: "Build status unavailable" } });
+      dispatch({ type: "build-finished", correlationId, error: { message: "The build is taking longer than expected — check GitHub Actions.", summary: "Build status unavailable" } });
     } catch (error) {
-      dispatch({ type: "build-finished", error: { message: messageOf(error) || "Failed to start the build", summary: "Build error" } });
+      reportError(`build ${partName}`, error, correlationId);
+      dispatch({ type: "build-finished", correlationId, error: { message: "Could not start or check the build. Check the browser console for details.", summary: "Build error" } });
     }
   };
 
   const error: PartError | null = failed ? { message: `The ${partName} build failed. Check the workflow run in GitHub.`, summary: "Build error" }
-    : query.isError ? { message: messageOf(query.error) || "Could not read the latest build", summary: "Build status unavailable" }
+    : query.isError ? { message: "Could not read the latest build. Check the browser console for details.", summary: "Build status unavailable" }
     : null;
   return { latest: reports?.build ?? null, loading: query.isLoading, failedRunId: failed?.runId ?? null, error, build };
 }

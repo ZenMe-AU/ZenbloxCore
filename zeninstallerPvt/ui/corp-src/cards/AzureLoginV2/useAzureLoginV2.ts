@@ -12,9 +12,11 @@ import { listTenants } from "../../api/azureGraph";
 import { ARM_SCOPES, AZURE_CLIENT_ID, LOGIN_SCOPES } from "../../config/azureConfig";
 import type { AppContext, SharedCard } from "../../appContext";
 import { useCardAppContext } from "../../components/useBaseCard";
-import type { AzureAccount, AzureTenant } from "../../types";
+import type { AccountInfo } from "@azure/msal-browser";
 import { findIgnoreCase } from "../../logic/search";
-import { checkConsent, collectConsentScopes, type ConsentResult, type ConsentScope } from "./consent";
+import { checkConsent, collectConsentScopes } from "./consent";
+import type { ConsentState, UseAzureLoginV2 } from "./types";
+export type { UseAzureLoginV2 } from "./types";
 import {
   cardId,
   getBaseCardContext,
@@ -22,8 +24,6 @@ import {
   initialState,
   reducer,
   resolveStatus,
-  type IssueKind,
-  type Lifecycle,
   type State,
 } from "./stateMachine";
 
@@ -38,7 +38,7 @@ type ConsentRedirectContext = { homeAccountId: string; environment: string; tena
 
 function isRejectedConsent(error: unknown): boolean {
   if (typeof error !== "object" || error === null || !("errorCode" in error) || typeof error.errorCode !== "string") return false;
-  return ["access_denied", "consent_required", "admin_consent_required", "user_cancelled"].includes(error.errorCode.toLowerCase())
+  return ["access_denied", "consent_required", "admin_consent_required", "user_cancelled", "aadsts50020", "aadsts700171"].includes(error.errorCode.toLowerCase())
     || ("subError" in error && typeof error.subError === "string" && error.subError.toLowerCase() === "consent_required");
 }
 
@@ -79,10 +79,6 @@ function handleRedirectOnce(msal: RedirectClient): Promise<AuthenticationResult 
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type ConsentState =
-  | { lifecycle: "consent-granted"; permissionsUrl: string }
-  | { lifecycle: Exclude<Lifecycle, "consent-granted"> };
-
 function getConsentState(state: State): ConsentState {
   if (state.lifecycle !== "consent-granted") return { lifecycle: state.lifecycle };
   const { selectedTenantId, consentClientId } = state.privateContext;
@@ -92,56 +88,38 @@ function getConsentState(state: State): ConsentState {
   };
 }
 
-export interface UseAzureLoginV2 {
-  baseCardContext: ReturnType<typeof getBaseCardContext>;
-  privateContext: {
-    baseCardContext: UseAzureLoginV2["baseCardContext"];
-    appContext: ReturnType<AppContext["getSnapshot"]>;
-    signedInUsername: string | null;
-    loginError: string | null;
-    tenants: AzureTenant[];
-    tenantsLoaded: boolean;
-    tenantsRefreshing: boolean;
-    tenantsError: string | null;
-    tenantPinned: boolean;
-    manualTenantId: string;
-    tenantIdError: string | null;
-    expiredUsername: string | null; // Whose sign-in ran out, reported by any Azure call; null while it works.
-    renewing: boolean;
-    renewError: string | null;
-    signInAgain: () => Promise<void>;
-    login: () => Promise<void>;
-    logout: () => Promise<void>;
-    refresh: () => void;
-    setManualTenantId: (id: string) => void;
-    selectTenant: (tenantId: string, fromUser?: boolean) => void;
-    consent: ConsentState;
-    consentScopes: readonly ConsentScope[];
-    consentResults: readonly ConsentResult[];
-    consentChecking: boolean;
-    consentError: string | null;
-    consentBusy: boolean;
-    consentSkipped: boolean;
-    consentFailed: boolean;
-    issue: IssueKind | null;
-    requestConsent: () => Promise<void>;
-    continueWithoutConsent: () => void;
-    recheckConsent: () => void;
-  };
-}
-
 // Maps a raw MSAL/AADSTS failure to user-facing text — never surface the raw trace/correlation-id blob.
 function friendlyTenantError(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
+  if (message.includes("AADSTS50020")) {
+    return "This account isn't a member of the selected tenant. Use an account that has access or invite this account and grant it tenant and subscription access.";
+  }
+  if (message.includes("AADSTS700171")) {
+    return "Sign-in consent was declined. Choose Sign in again to retry.";
+  }
   if (message.includes("AADSTS90072")) {
     return "This account isn't a member of that tenant. Check the tenant or sign in with an account that can access it.";
   }
   return "Couldn't reach that tenant — check the tenant ID or your access, then try again.";
 }
 
+function friendlyRedirectError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message.includes("AADSTS50020")) {
+    return friendlyTenantError(error);
+  }
+  if (message.includes("AADSTS700171")) {
+    return "Sign-in consent was declined. Choose Sign in again to retry.";
+  }
+  if (message.includes("AADSTS90072")) {
+    return friendlyTenantError(error);
+  }
+  return "The consent request couldn't be completed. Review your access or activate an eligible role in PIM, then try again.";
+}
+
 /*
- * Azure sign-in and tenant choice, built from AzureLogin's useAzureAccount + useAzureLoginCard but with no
- * state shared with them: downstream cards read the account and confirmed tenant from AppContext instead.
+ * Azure sign-in and tenant choice are card-local: downstream cards read the account and confirmed tenant
+ * from AppContext instead.
  * It leaves out the parts that belong to the original card's neighbours: the saved-tenant auto-apply from
  * the GitHub variables, the URL restore, the app-registration result's MSA tenant, and setActiveAzureIdentity.
  */
@@ -156,7 +134,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   const latestState = useRef(state);
   useLayoutEffect(() => { latestState.current = state; }, [state]);
   const [consentRequestError, setConsentRequestError] = useState<string | null>(null);
-  const expiredSession = useSyncExternalStore(sessionExpiry.subscribe, sessionExpiry.getSnapshot);
+  const expiredSession = useSyncExternalStore(sessionExpiry.subscribe, sessionExpiry.getSnapshot, sessionExpiry.getSnapshot);
 
   const tenantsQuery = useQuery({
     queryKey: [cardId, "tenants", account?.homeAccountId, account?.tenantId],
@@ -166,13 +144,19 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       const acc = account!;
       const correlationId = crypto.randomUUID().replaceAll("-", "");
       try {
-        return { tenants: await listTenants(acc, undefined, correlationId), warning: null };
-      } catch {
+        const discovered = await listTenants(acc, undefined, correlationId);
+        return {
+          tenants: discovered,
+          warning: null,
+        };
+      } catch (error) {
         console.error("Azure Login: tenant listing failed", { correlationId });
         const ids = Array.from(acc.tenantProfiles?.keys() ?? []).filter((id) => id !== MSA_TENANT);
         return {
           tenants: ids.map((id) => ({ tenantId: id, displayName: id })),
-          warning: "Couldn't load the full tenant list. Cached tenants are shown; you can also enter a tenant ID.",
+          warning: ids.length > 0
+            ? "Couldn't load the full tenant list. Cached tenants are shown; you can also enter a tenant ID."
+            : null,
         };
       }
     },
@@ -207,6 +191,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
         const skipContext = readConsentContext(CONSENT_SKIP_KEY);
         let redirectFailed = false;
         let redirectError = false;
+        let redirectFailure: unknown = null;
         let result: AuthenticationResult | null;
         try {
           result = await handleRedirectOnce(msal);
@@ -214,6 +199,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
           if (!consentRedirect || msal.getAllAccounts().length === 0) throw error;
           console.error("Azure Login: consent redirect failed");
           redirectError = true;
+          redirectFailure = error;
           redirectFailed = isRejectedConsent(error);
           result = null;
         } finally {
@@ -226,7 +212,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
 
         const savedTenant = cleanTenantId(sessionStorage.getItem(SESSION_KEY));
 
-        const tryConfirmArm = async (acc: AzureAccount, tenant: string | undefined) => {
+        const tryConfirmArm = async (acc: AccountInfo, tenant: string | undefined) => {
           if (!tenant) return null;
           try {
             await getToken(acc, ARM_SCOPES, tenant);
@@ -248,10 +234,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
         const restoredSkip = !!skipContext && skipContext.homeAccountId === acc.homeAccountId
           && skipContext.environment === acc.environment && (!savedTenant || savedTenant === skipContext.tenantId);
         if (skipContext && !restoredSkip) sessionStorage.removeItem(CONSENT_SKIP_KEY);
-        // An MSA account pre-fills its first real tenant, without treating it as user confirmation.
-        const msaTenant = acc.tenantId === MSA_TENANT
-          ? Array.from(acc.tenantProfiles?.keys() ?? []).find((id) => id !== MSA_TENANT)
-          : undefined;
+        const msaTenant = Array.from(acc.tenantProfiles?.keys() ?? []).find((id) => id !== MSA_TENANT);
         const matchesIdentity = !!redirectContext
           && redirectContext.homeAccountId === acc.homeAccountId
           && redirectContext.environment === acc.environment
@@ -261,7 +244,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
         const prefill = savedTenant ?? (restoredSkip ? skipContext.tenantId : undefined) ?? msaTenant;
         const selectedTenant = restoredSkip ? skipContext.tenantId : await tryConfirmArm(acc, savedTenant);
         if (redirectError && !stale()) setConsentRequestError(redirectFailed
-          ? "The consent request couldn't be completed. Review your access or activate an eligible role in PIM, then try again."
+          ? friendlyRedirectError(redirectFailure)
           : "The consent request couldn't be completed. Check your connection and sign-in, then try again.");
         if (!stale()) dispatch({
           type: "session-restored",
@@ -282,7 +265,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
     };
   }, [appStore]);
 
-  const login = useCallback(async () => {
+  const login = useCallback(async (correlationId?: string) => {
     dispatch({ type: "login-requested" });
     try {
       const msal = await getMsal();
@@ -297,7 +280,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
         prompt: "select_account",
       });
     } catch {
-      console.error("Azure Login: sign-in failed");
+      console.error("Azure Login: sign-in failed", { correlationId });
       dispatch({ type: "login-failed", error: "Couldn't start Azure sign-in. Try again." });
     }
   }, []);

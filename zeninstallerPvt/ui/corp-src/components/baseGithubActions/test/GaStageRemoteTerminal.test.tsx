@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   register: vi.fn(),
   remove: vi.fn().mockResolvedValue(undefined),
   dispatch: vi.fn(),
+  negotiate: vi.fn(),
 }));
 vi.mock("../api", () => ({
   triggerRemoteLogin: mocks.dispatch,
@@ -22,7 +23,7 @@ vi.mock("../api", () => ({
 vi.mock("../../RemoteTerminal/api", () => ({
   registerSession: mocks.register,
   deleteSession: mocks.remove,
-  negotiateSession: vi.fn(),
+  negotiateSession: mocks.negotiate,
 }));
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
@@ -157,4 +158,58 @@ it("clears an ended session's terminal, and leaves one that hasn't ended", async
   expect(terminal.status).toBe("idle");
   expect(terminal.terminal).toBeNull();
   await act(async () => root.unmount());
+});
+
+it("deletes the registered session when the dispatch fails", async () => {
+  mocks.remove.mockClear();
+  mocks.register.mockResolvedValue(undefined);
+  mocks.dispatch.mockRejectedValueOnce(new Error("dispatch failed"));
+  let terminal!: ReturnType<typeof useRemoteTerminal>;
+  function Harness() {
+    terminal = useRemoteTerminal({
+      account: { login: "owner", id: 1 } as Account,
+      repoName: "repo", workflowId: "deploy.yml", dir: "SubscriptionBudget", planRunId: "plan-1",
+      selectedEnv: { id: 1, name: "PROD" } as GhEnv,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<ThemeProvider theme={theme}><Harness /></ThemeProvider>));
+  await act(async () => { expect(await terminal.start()).toBe(false); });
+  expect(mocks.remove).toHaveBeenCalledExactlyOnceWith(terminal.sessionId, undefined);
+  expect(terminal.status).toBe("error");
+  expect(terminal.error).toBe("dispatch failed");
+  expect(terminal.terminal?.options.disableStdin).toBe(true);
+  await act(async () => root.unmount());
+});
+
+it("deletes the session once negotiating has failed too many times", async () => {
+  vi.useFakeTimers();
+  mocks.remove.mockClear();
+  mocks.register.mockResolvedValue(undefined);
+  mocks.dispatch.mockResolvedValueOnce(undefined);
+  mocks.negotiate.mockRejectedValue(new Error("403"));
+  let terminal!: ReturnType<typeof useRemoteTerminal>;
+  function Harness() {
+    terminal = useRemoteTerminal({
+      account: { login: "owner", id: 1 } as Account,
+      repoName: "repo", workflowId: "deploy.yml", dir: "SubscriptionBudget", planRunId: "plan-1",
+      selectedEnv: { id: 1, name: "PROD" } as GhEnv,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<ThemeProvider theme={theme}><Harness /></ThemeProvider>));
+    await act(async () => { await terminal.start(); });
+    expect(terminal.status).toBe("reconnecting");
+    expect(mocks.remove).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(mocks.negotiate).toHaveBeenCalledTimes(11);
+    expect(mocks.remove).toHaveBeenCalledExactlyOnceWith(terminal.sessionId, undefined);
+    expect(terminal.status).toBe("error");
+    await act(async () => root.unmount());
+  } finally {
+    vi.useRealTimers();
+  }
 });

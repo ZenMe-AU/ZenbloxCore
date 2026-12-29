@@ -11,6 +11,7 @@ import type {
   Lifecycle,
 } from "../../components/basecardlifecycle";
 import type { AppContextCardId } from "../../appContext";
+import { serializeContext } from "../../components/baseCard/serializeContext";
 
 export const cardId = "proto_card" as const;
 export const cardTitle = "ProtoCard Prototype Card" as const;
@@ -21,14 +22,11 @@ declare module "../../appContext" {
   }
 }
 
-export type State = BaseCardState<Lifecycle> & {
-  baseCardContext: Omit<BaseCardContext<Lifecycle>, "lifecycle"> & {
-    unmetCardPrerequisites: AppContextCardId[];
-  };
-  privateContext: PrivateContext;
+export type State = BaseCardContext<Lifecycle> & {
+  /** Last action error; cleared on new action. Set by "ui-error" event in reducer. */
+  error: string | null;
 };
 
-type PrivateContext = Record<never, never>;
 const defaultSummary = "Ready to proceed";
 
 function summaryFor(lifecycle: Lifecycle, unmetCardPrerequisites: readonly AppContextCardId[]): string {
@@ -40,31 +38,28 @@ function summaryFor(lifecycle: Lifecycle, unmetCardPrerequisites: readonly AppCo
 }
 
 export type Event =
-  | { type: "card-prerequisite"; index: 0 | 1; cardId: AppContextCardId | "" }
+  | { type: "card-prerequisite"; index: 0 | 1; cardId: AppContextCardId | ""; correlationId: string }
   | { type: "sync-card-prerequisites"; unmet: AppContextCardId[] }
   | { type: "check-prerequisites" }
-  | { type: "transition"; lifecycle: Lifecycle };
+  | { type: "transition"; lifecycle: Lifecycle; correlationId: string }
+  | { type: "ui-error"; error: string };
 
 export const initialState: State = {
+  cardId,
+  title: cardTitle,
   lifecycle: "loading",
-  baseCardContext: {
-    cardId,
-    title: cardTitle,
-    prerequisiteIds: ["", ""],
-    unmetCardPrerequisites: [],
-  },
-  privateContext: {},
+  prerequisiteIds: ["", ""],
+  unmetCardPrerequisites: [],
+  error: null,
 };
 
 export function getBaseCardContext(state: State) {
-  const lifecycle = state.lifecycle;
-  const unmetCardPrerequisites = state.baseCardContext.unmetCardPrerequisites;
   return {
-    ...state.baseCardContext,
-    lifecycle,
-    stateMachine: { graph: stateGraph, currentState: lifecycle },
-    summary: summaryFor(lifecycle, unmetCardPrerequisites),
-    done: unmetCardPrerequisites.length === 0 && lifecycle === "complete",
+    ...state,
+    stateMachine: { graph: stateGraph, currentState: state.lifecycle },
+    summary: summaryFor(state.lifecycle, state.unmetCardPrerequisites),
+    done: state.unmetCardPrerequisites.length === 0 && state.lifecycle === "complete",
+    getHookContextJson: () => getHookContextJson(state),
   } as const;
 }
 
@@ -83,12 +78,13 @@ export function canLifecycleTransition(from: Lifecycle, to: Lifecycle): boolean 
   return stateGraph[from].transitions.includes(to);
 }
 
-export function canTransition(currentState: Pick<State, "lifecycle" | "baseCardContext">, nextState: Lifecycle): boolean {
-  if (!canLifecycleTransition(currentState.lifecycle, nextState)) return false;
-  if (currentState.lifecycle === "blocked" && nextState === "forceUnlocked") return true;
-  if (currentState.lifecycle === "forceUnlocked" && nextState === "blocked") return true;
+export function canTransition(currentState: State, nextState: Lifecycle): boolean {
+  const lifecycle = currentState.lifecycle;
+  if (!canLifecycleTransition(lifecycle, nextState)) return false;
+  if (lifecycle === "blocked" && nextState === "forceUnlocked") return true;
+  if (lifecycle === "forceUnlocked" && nextState === "blocked") return true;
   return nextState !== "ready" && nextState !== "blocked"
-    && currentState.baseCardContext.unmetCardPrerequisites.length === 0;
+    && currentState.unmetCardPrerequisites.length === 0;
 }
 
 export function reducer(state: State, event: Event): State {
@@ -96,33 +92,38 @@ export function reducer(state: State, event: Event): State {
     case "card-prerequisite": {
       return {
         ...state,
-        baseCardContext: {
-          ...state.baseCardContext,
-          prerequisiteIds: state.baseCardContext.prerequisiteIds.map((cardId, index) => index === event.index ? event.cardId : cardId),
-        },
+        prerequisiteIds: state.prerequisiteIds.map((cardId, index) => index === event.index ? event.cardId : cardId),
         lifecycle: "loading",
+        error: null,
       };
     }
     case "sync-card-prerequisites":
       return {
         ...state,
-        baseCardContext: { ...state.baseCardContext, unmetCardPrerequisites: event.unmet },
+        unmetCardPrerequisites: event.unmet,
         lifecycle: "loading",
       };
     case "check-prerequisites": {
       if (state.lifecycle !== "loading") return state;
-      const lifecycle = state.baseCardContext.unmetCardPrerequisites.length === 0 ? "ready" : "blocked";
+      const lifecycle = state.unmetCardPrerequisites.length === 0 ? "ready" : "blocked";
       if (!canLifecycleTransition(state.lifecycle, lifecycle)) return state;
       return {
         ...state,
         lifecycle,
+        error: null,
       };
     }
-    case "transition":
+    case "transition": {
       if (!canTransition(state, event.lifecycle)) {
-        throw new Error(`Cannot transition from ${state.lifecycle} to ${event.lifecycle} with the current prerequisites`);
+        const errorMsg = `Cannot transition from ${state.lifecycle} to ${event.lifecycle} with the current prerequisites`;
+        console.error("[ProtoCard]", errorMsg, { correlationId: event.correlationId, currentLifecycle: state.lifecycle });
+        throw new Error(errorMsg);
       }
-      return { ...state, lifecycle: event.lifecycle };
+      return { ...state, lifecycle: event.lifecycle, error: null };
+    }
+    case "ui-error":
+      console.error("[ProtoCard]", event.error);
+      return { ...state, error: event.error };
   }
 }
 
@@ -137,3 +138,7 @@ export const stateMachine: BaseCardStateMachine<Lifecycle, State, Event> = {
   reducer,
   toBaseCardLifecycle,
 };
+
+export function getHookContextJson(state: State) {
+  return serializeContext(state);
+}

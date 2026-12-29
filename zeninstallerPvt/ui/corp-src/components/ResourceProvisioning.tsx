@@ -52,6 +52,7 @@ type ResourceRowData = {
   href?: string | null; // The resource's own page, once it exists.
   taskIds: readonly string[]; // The tasks that create it; their state is the row's status.
   exists?: boolean; // Known to exist from an earlier run or a live check.
+  configurationMismatch?: boolean;
   plainStatus?: boolean; // Status reads Created / Already exists, never the task's detail (e.g. a zone's name servers).
   checking?: string; // A live check of whether it exists is under way, e.g. "Checking whether this domain is already set up".
   edit?: ResourceNameEdit;
@@ -279,7 +280,8 @@ export function ResourceGroupList({ groups, provisioning, title, editing, onEdit
                       const retryIds = row.taskIds.filter((id) => state[id]?.status === "action_required" || state[id]?.status === "failed");
                       const error = tasks.find((task) => task?.status === "action_required" || task?.status === "failed")?.error;
                       const checking = !started && row.checking;
-                      const statusText = checking || (row.taskIds.length ? rowStatusText(status, started, !!row.exists, tasks, !!row.plainStatus) : row.exists ? "Exists" : "Not created");
+                      const mismatch = row.configurationMismatch && !checking && (!started || (created && !running));
+                      const statusText = checking || (mismatch ? "Mismatch" : row.taskIds.length ? rowStatusText(status, started, !!row.exists, tasks, !!row.plainStatus) : row.exists ? "Exists" : "Not created");
                       return (
                         <TableRow key={row.key} id={`resource-row-${row.key}`} sx={needsName ? { backgroundColor: "action.hover" } : undefined}>
                           <TableCell sx={{ color: "text.muted", verticalAlign: "top" }}>{row.type}</TableCell>
@@ -309,7 +311,7 @@ export function ResourceGroupList({ groups, provisioning, title, editing, onEdit
                           </TableCell>
                           <TableCell sx={{ verticalAlign: "top" }}>
                             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
-                              <StatusIcon status={checking ? "running" : status === "pending" && row.exists && !started ? "skipped" : status} label={statusText} />
+                              <StatusIcon status={checking ? "running" : mismatch ? "action_required" : status === "pending" && row.exists && !started ? "skipped" : status} label={statusText} />
                               <Typography component="span">{statusText}</Typography>
                               {retryIds.length > 0 && (!needsName || fixed[row.key]) && (
                                 <Button

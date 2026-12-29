@@ -40,8 +40,10 @@ resource "azurerm_network_security_group" "session_hosts" {
   #     full TCP port range is required because the AVD gateway uses
   #     dynamic ports - restricting to 443 breaks sessions)
   #   - Entra ID authentication (service tag, any port)
-  #   - AzureCloud (KMS activation on 1688, agent downloads, WU scan
-  #     endpoints such as fe3.delivery.mp.microsoft.com)
+  #   - the AVD service, Azure Monitor, AVD agent updates (East US 2
+  #     storage), Windows activation (KMS) and certificate checks - the
+  #     named rules below; NOT all of Azure any more (no GitHub, no other
+  #     Azure-hosted sites)
   #   - Azure DNS (service tag, port 53)
   #   - Azure Front Door Frontend (portal.azure.com, entra.microsoft.com,
   #     update.code.visualstudio.com - port 443)
@@ -79,16 +81,90 @@ resource "azurerm_network_security_group" "session_hosts" {
     destination_address_prefix = "AzureActiveDirectory"
   }
 
+  # The broad AzureCloud rule (all of Azure, GitHub included) is gone since
+  # 2026-12. Only the named services Azure Virtual Desktop needs remain
+  # (learn.microsoft.com/azure/virtual-desktop/required-fqdn-endpoint):
   security_rule {
-    name                       = "AllowAzureCloud"
-    priority                   = 120
+    name                       = "AllowAvdService"
+    priority                   = 115
     direction                  = "Outbound"
     access                     = "Allow"
     protocol                   = "*"
     source_port_range          = "*"
     destination_port_range     = "*"
     source_address_prefix      = var.SESSION_HOST_SUBNET_ADDRESS_PREFIX
-    destination_address_prefix = "AzureCloud"
+    destination_address_prefix = "WindowsVirtualDesktop"
+  }
+
+  security_rule {
+    name                       = "AllowAzureMonitor"
+    priority                   = 120
+    direction                  = "Outbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "443"
+    source_address_prefix      = var.SESSION_HOST_SUBNET_ADDRESS_PREFIX
+    destination_address_prefix = "AzureMonitor"
+  }
+
+  # Agent and side-by-side stack updates (mrsglobalsteus2prod.blob.core.windows.net).
+  # Despite its name the account sits in Central US storage (20.209.184.0/23,
+  # checked 2026-12-02 on erv15: with Storage.EastUS2 the host's
+  # UrlsAccessibleCheck failed). If Microsoft moves it, the session host shows
+  # NeedsAssistance / UrlsAccessibleCheck - look up the new region's tag.
+  # Still a storage tag (any account in that region), so it stays on the
+  # restrictions list as the remaining broad exit.
+  security_rule {
+    name                       = "AllowAvdAgentUpdates"
+    priority                   = 121
+    direction                  = "Outbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "443"
+    source_address_prefix      = var.SESSION_HOST_SUBNET_ADDRESS_PREFIX
+    destination_address_prefix = "Storage.CentralUS"
+  }
+
+  # Windows activation: azkms.core.windows.net (fixed Azure KMS addresses).
+  security_rule {
+    name                         = "AllowWindowsActivation"
+    priority                     = 122
+    direction                    = "Outbound"
+    access                       = "Allow"
+    protocol                     = "Tcp"
+    source_port_range            = "*"
+    destination_port_range       = "1688"
+    source_address_prefix        = var.SESSION_HOST_SUBNET_ADDRESS_PREFIX
+    destination_address_prefixes = ["20.118.99.224/32", "40.83.235.53/32"]
+  }
+
+  # Certificate revocation checks on port 80 (oneocsp.microsoft.com).
+  security_rule {
+    name                       = "AllowCertificateChecks"
+    priority                   = 123
+    direction                  = "Outbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "80"
+    source_address_prefix      = var.SESSION_HOST_SUBNET_ADDRESS_PREFIX
+    destination_address_prefix = "AzureFrontDoor.FirstParty"
+  }
+
+  # Azure management API (portal backend, az CLI, Terraform):
+  # management.azure.com. The PAW's job is administering Azure.
+  security_rule {
+    name                       = "AllowAzureResourceManager"
+    priority                   = 124
+    direction                  = "Outbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "443"
+    source_address_prefix      = var.SESSION_HOST_SUBNET_ADDRESS_PREFIX
+    destination_address_prefix = "AzureResourceManager"
   }
 
   security_rule {

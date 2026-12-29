@@ -1,6 +1,6 @@
 # deploy-remote-terminal
 
-Terraform for the infrastructure behind the stage card's remote terminal: the Web PubSub relay the
+Terraform for the infrastructure behind the GA card's remote terminal: the Web PubSub relay the
 browser and the GitHub runner meet on, the storage account holding session state, and the Function
 App serving `register` / `negotiate` / `session` / `health`.
 
@@ -116,7 +116,7 @@ Two deliberate departures:
   authorises `/negotiate`, not a platform login.
 
 There is also no static website. `deploy-infra.sh` in `azure-remote-login` enables one to host a
-standalone xterm page; the stage card replaced it, so the storage account here serves only the
+standalone xterm page; the GA card replaced it, so the storage account here serves only the
 session table and the Function App's deployment container.
 
 ## When the backend moves into ZenInstaller

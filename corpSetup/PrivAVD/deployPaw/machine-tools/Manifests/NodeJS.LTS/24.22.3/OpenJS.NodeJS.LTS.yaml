@@ -1,0 +1,30 @@
+# PAW winget manifest (template), MACHINE-WIDE. Source: ZenbloxCore
+# deployPaw/machine-tools/Manifests. For PAW images with the developer tools
+# built in (INSTALL_DEV_TOOLS=true): same installer and switches as
+# buildImage/img-install-devtools.ps1, so winget sees the image's copy as this
+# package and a newer approved version upgrades it in place for every user.
+# Upload it to the Artifact Keeper repository paw-approved at the same path
+# (Manifests/<App>/<Version>/...) together with its installer under
+# Installers/<App>/<Version>/. The publish job fills in InstallerUrl and
+# InstallerSha256. Installing needs admin rights (machine scope): users with
+# the image's version already get "already installed" from the PAW shortcut.
+PackageIdentifier: OpenJS.NodeJS.LTS
+PackageVersion: 24.22.3
+PackageLocale: en-US
+Publisher: OpenJS Foundation
+PackageName: Node.js (LTS)
+License: MIT
+ShortDescription: Node.js LTS with npm, MSI (machine-wide).
+InstallerType: wix
+Scope: machine
+UpgradeBehavior: install
+Commands:
+- node
+- npm
+Installers:
+- Architecture: x64
+  InstallerUrl: Installers/NodeJS/24.22.3/node-v24.22.3-x64.msi
+  AppsAndFeaturesEntries:
+  - DisplayName: Node.js
+ManifestType: singleton
+ManifestVersion: 1.6.0

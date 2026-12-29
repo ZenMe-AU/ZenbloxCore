@@ -32,7 +32,7 @@ export default function SecurityGroupRow({ group: g, missingGroups, roleTarget, 
   const details: [string, string][] = [
     ["Description", g.description],
     ["Member of", g.memberOf.join(", ") || "—"],
-    ["Roles", g.roles.map((role) => groupRoleLabel(g, role, roleTarget, usePim)).join(", ") || "—"],
+    ["Roles", g.roles.map((role) => groupRoleLabel(role, roleTarget, usePim)).join(", ") || "—"],
     ["Role-assignable", g.roleAssignable && roleTarget === "group" ? "Yes" : "No"],
   ];
   return (

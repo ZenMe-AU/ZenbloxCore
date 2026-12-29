@@ -35,7 +35,7 @@ export default function WarningNotice({ message, children, tone = "warning" }: P
     >
       <Box sx={{ display: "flex", gap: 1 }}>
         <Icon aria-hidden="true" sx={{ ...warningMessageIconSx, color: `${tone}.main` }} />
-        <Typography color={`${tone}.dark`}>{message}</Typography>
+        <Typography color="text.primary">{message}</Typography>
       </Box>
       {children}
     </Box>

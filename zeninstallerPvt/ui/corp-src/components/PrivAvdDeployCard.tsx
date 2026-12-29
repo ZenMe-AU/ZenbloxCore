@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useImperativeHandle, useState, type ReactNode, type Ref } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
@@ -67,6 +67,8 @@ type PrivAvdDeployContentProps = Omit<PrivAvdDeployCardProps, "card"> & {
   getAzureToken: AzureTokenGetter; // Looks the resources up in Azure.
   prerequisites?: ReactNode; // What else must hold before Deploy, e.g. the card's Azure access check; shown with the settings.
   collapsePrerequisitesByDefault?: boolean;
+  deployNotice?: ReactNode; // Shown right above Deploy.
+  refreshResourcesRef?: Ref<() => void>;
 };
 
 // Keyed by the step ids in deployPrivAvd.yml.
@@ -160,6 +162,8 @@ export function PrivAvdDeployContent({
   getAzureToken,
   prerequisites,
   collapsePrerequisitesByDefault = false,
+  deployNotice,
+  refreshResourcesRef,
 }: PrivAvdDeployContentProps) {
   const { report } = privAvd;
   const { refreshResult, markClicked } = useRefreshIndicator(variables.refreshing, variables.error);
@@ -187,6 +191,9 @@ export function PrivAvdDeployContent({
   const armPath = (resource: PrivAvdResource): string | null => privAvdArmPath(resource, value, subscriptionId);
   const paths = variables.loading ? [] : resources.map(armPath).filter((path): path is string => !!path);
   const found = usePrivAvdFound(paths, getAzureToken, report?.deployedAt);
+  useImperativeHandle(refreshResourcesRef, () => () => {
+    void found.refetch();
+  }, [found.refetch]);
   const exists = (resource: PrivAvdResource) => {
     const path = armPath(resource);
     return !!path && !!found.data?.includes(path);
@@ -278,6 +285,7 @@ export function PrivAvdDeployContent({
                 variables={variables}
                 populate={populateDefaults}
                 title="Prerequisites"
+                showRefresh={!refreshResourcesRef}
                 keyOptions={Object.fromEntries(
                   settings.filter((resource) => resource.options).map((resource) => [resource.key, { options: resource.options!, loading: resource.optionsLoading }]),
                 )}
@@ -297,6 +305,8 @@ export function PrivAvdDeployContent({
         </CollapsiblePanel>
       )}
 
+      {deployNotice}
+
       <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
         <Button
           variant="contained"
@@ -306,8 +316,7 @@ export function PrivAvdDeployContent({
         >
           {privAvd.deploying ? "Deploying..." : privAvd.done ? "Re-deploy" : "Deploy"}
         </Button>
-        {/* Variables are not refetched on window focus; the user reloads them from GitHub here. Kept at the row's right end. */}
-        <Box sx={{ ml: "auto" }}>
+        {!refreshResourcesRef && <Box sx={{ ml: "auto" }}>
           <RefreshButton
             busy={variables.refreshing}
             result={refreshResult}
@@ -320,7 +329,7 @@ export function PrivAvdDeployContent({
               privAvd.terminal.clear(); // An ended session's terminal goes; a running one stays.
             }}
           />
-        </Box>
+        </Box>}
       </Box>
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.75 }}>
         <Box sx={{ typography: "body1", height: "1lh", display: "flex", alignItems: "center", flexShrink: 0 }}>

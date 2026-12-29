@@ -111,7 +111,7 @@ describe("each card grants on its own", () => {
   });
 });
 
-// The stage card shows its permission notice whenever `ready` is false.
+// The GA card shows its permission notice whenever `ready` is false.
 async function mountOne(permissions: readonly string[], azureAccount: AzureAccount | null = { username: "u" } as AzureAccount) {
   let latest: Perms | null = null;
   root = createRoot(document.createElement("div"));
@@ -139,6 +139,24 @@ describe("the permission notice", () => {
     graph.listAppRoleAssignments.mockResolvedValue(["perm-a"]);
     const perms = await mountOne(PERMS);
     expect(perms().ready).toBe(true);
+  });
+
+  it("does not reuse a previous app's permission result while checking a new app", async () => {
+    graph.listAppRoleAssignments.mockResolvedValue(["perm-a"]);
+    const account = { homeAccountId: "home", tenantId: "tenant" } as AzureAccount;
+    let latest: Perms | undefined;
+    function Harness({ clientId }: { clientId: string }) {
+      latest = useAzurePermissions({ azureAccount: account, spClientId: clientId, permissions: PERMS });
+      return null;
+    }
+    root = createRoot(document.createElement("div"));
+    await act(async () => root!.render(<Harness clientId="first" />));
+    expect(latest!.ready).toBe(true);
+
+    graph.getExistingSP.mockImplementation(() => new Promise(() => {}));
+    await act(async () => root!.render(<Harness clientId="second" />));
+    expect(latest!.ready).toBe(false);
+    expect(latest!.missing).toBeNull();
   });
 
   it("goes away after the user grants them", async () => {

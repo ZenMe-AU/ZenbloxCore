@@ -5,9 +5,28 @@
 
 import { ARM, azFetch, AzureHttpError, GRAPH } from "../../api/azureFetch";
 import { getToken } from "../../auth/msal";
-import { ARM_SCOPES } from "../../config/azureConfig";
+import { APP_SCOPES, ARM_SCOPES } from "./azureConfig";
+import { getPrivateInstallerAppName } from "../../logic/naming";
 import type { AzureAccount } from "../../types";
 import { USER_READ_SCOPES, type LocationService } from "./config";
+
+export async function updateInstallerRedirects(account: AzureAccount, appObjectId: string, redirects: string[], tenantId?: string, correlationId?: string): Promise<string[]> {
+  const token = await getToken(account, APP_SCOPES, tenantId);
+  const path = `/applications/${appObjectId}`;
+  const app: { spa?: { redirectUris?: unknown } } = await azFetch(token, GRAPH, `${path}?$select=spa`, { cache: "no-store" }, correlationId);
+  const registered = app?.spa?.redirectUris;
+  if (!Array.isArray(registered) || !registered.every((uri): uri is string => typeof uri === "string")) {
+    throw new Error("Couldn't read the sign-in app's existing redirect URLs");
+  }
+  const added = redirects.filter((uri) => !registered.includes(uri));
+  if (added.length) {
+    await azFetch(token, GRAPH, path, {
+      method: "PATCH",
+      body: JSON.stringify({ spa: { redirectUris: [...registered, ...added] } }),
+    }, correlationId);
+  }
+  return added;
+}
 
 // Null when there is no such group.
 export async function getResourceGroupLocation(account: AzureAccount, subscriptionId: string, name: string, tenantId?: string): Promise<string | null> {
@@ -26,6 +45,22 @@ export async function getUsageLocation(account: AzureAccount, tenantId?: string)
   const token = await getToken(account, USER_READ_SCOPES, tenantId);
   const user: { usageLocation?: string | null } = await azFetch(token, GRAPH, "/me?$select=usageLocation");
   return user.usageLocation || null;
+}
+
+// Check the saved client ID itself, rather than assuming a saved ID identifies the expected app.
+export async function verifyInstallerRedirects(account: AzureAccount, tenantId: string, clientId: string, siteBaseUrl: string): Promise<boolean> {
+  const token = await getToken(account, APP_SCOPES, tenantId);
+  const filter = encodeURIComponent(`appId eq '${clientId.replaceAll("'", "''")}'`);
+  const data: { value?: { displayName?: string; spa?: { redirectUris?: string[] } }[] } =
+    await azFetch(token, GRAPH, `/applications?$filter=${filter}&$select=displayName,spa`);
+  if (!Array.isArray(data?.value)) throw new Error("Invalid app registration response");
+  const app = data.value[0];
+  if (!app || app.displayName !== getPrivateInstallerAppName()) return false;
+  const redirectUris = app.spa?.redirectUris;
+  if (!Array.isArray(redirectUris)) return false;
+  const site = new URL(siteBaseUrl);
+  const required = [site.href, new URL("/core/", site.origin).href];
+  return required.every((uri) => redirectUris.includes(uri));
 }
 
 // Region names offering the service.

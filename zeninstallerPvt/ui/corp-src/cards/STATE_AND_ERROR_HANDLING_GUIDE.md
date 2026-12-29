@@ -50,7 +50,7 @@ The arrows describe responsibilities, not a required file layout or React schedu
 
 `baseCardContext` is the public presentation projection; `privateContext` contains the card's runtime model and references the current BaseCard context and AppContext snapshot. BaseCard owns shared presentation, including its force-unlock display override. Force unlock does not satisfy prerequisites, grant access, or complete the workflow.
 
-The specialised BaseGithubActions design owns workflow behaviour for its stage cards. Its shared machine is the relevant owner for those cards; stage definitions do not each need a separate machine.
+The specialised BaseGithubActions design owns workflow behaviour for its GA cards. Its shared machine is the relevant owner for those cards; card definitions do not each need a separate machine.
 
 ## Facts and freshness
 
@@ -108,15 +108,42 @@ Issue rules are separate from lifecycle rules and independently use first-match 
 
 An issue is structured, card-local data. It should identify its kind, severity, affected source or sources, and owning scope; add information only when it serves decisions or presentation. Resolver output contains no JSX or raw exception. Map issue kinds to user-friendly content and links in the UI, with exhaustive handling of the card's supported kinds.
 
+Follow the **Error handling** rule in the [card design rules](./card_design_rules.md) for constructing messages and recovery guidance in the owning UI component or its local presentation formatter. Inferring links, layout, actions or behaviour from formatted upstream text requires explicit design instructions.
+
 Define priority **within the scope that owns the issue**. For example, Access Pass V2 presents at most one prerequisite issue, in this order: consent, role, other check failure, disabled policy, then missing membership. It can group affected sources for a selected kind. This does not imply one issue for the entire card: an operation-step failure remains visible in its action content, and a result persistence failure belongs in Results.
 
 If a scope shows only the highest-priority issue, keep all current facts available for the next resolution. When the selected issue clears, the next matching issue becomes visible. Do not discard errors or hide a condition that the user needs to understand an action's failure or recovery.
 
-Card-level prerequisites determine whether the card is blocked; action-level prerequisites can disable a particular action without hiding usable card content. A displayed issue is not itself proof that an action is safe: operation guards must use the relevant current prerequisites and permissions.
+Card-level prerequisites determine whether the card is blocked; other action prerequisites can disable a particular action without hiding usable card content. Operation guards enforce required inputs, valid targets, legal transitions and conflicting-operation constraints independently of presentation. Authentication and authorization prechecks are advisory, not an additional client-side security gate; users may explicitly proceed despite their warnings as described below.
 
 Open the section that owns an error: Prerequisites for prerequisite failures, Results for result failures, and action content for operation-step failures. Retrying workflows remain in progress while automatic retries remain; a terminal failure or exhausted retries can move the workflow to its error state according to the card's rules.
 
 Guidance should explain what the user can do, including Entra or PIM where appropriate, without claiming that a role is eligible or activation is guaranteed. Consent requests require the access confirmation specified in the card standards, except where the [Azure Login V2 consent request standard](./AzureLoginV2/README.md) applies; a recheck must remain silent.
+
+## Read/write access and choosing to proceed
+
+Follow the [RBAC, authentication and authorization rules](./card_design_rules.md#rbac-authentication-and-authorization). Declare read/verification and write/change requirements separately, using the narrowest permissions and scopes needed for the actual operations. Requirements for deployed identities are verification facts, separate from the caller's authority to read or update.
+
+Read current state on card load and show the results so the user can decide whether to update. This read is not an optimistic-concurrency guard: updates apply explicit changes using last-write-wins semantics. Preserve each resource's read outcome independently; a failed read leaves that resource unknown, not absent, while successful reads remain available.
+
+Keep prechecks, actual operations and resource facts distinct:
+
+| Evidence | Issue | Resource or operation outcome |
+|---|---|---|
+| An authentication or authorization precheck finds a gap or cannot establish access. | Advisory warning for the affected read or update purpose. | Does not establish whether the actual operation will succeed. |
+| An actual read fails, including a card-load read denied by the service. | Error through the normal error-reporting path, owned by the affected read section. | Affected resource state is unknown; do not infer absence or verified completion. |
+| An actual update is denied or otherwise fails. | Error owned by the affected operation step. | That update failed; retain completed work and offer recovery or retry. |
+| An update succeeds but its subsequent verification fails. | Verification issue, separate from the update outcome. | Report update success and unconfirmed verification distinctly; apply the card's approved manual-verification completion policy. |
+
+Carry operation purpose, typed failure kind, affected sources/scopes and required permissions where known into the issue resolver. Retain safe diagnostic status/code information; a denial alone does not prove which permission is missing. Restrictive permission candidates can be refined from actual failures after investigation, never by automatically broadening access.
+
+Resolve lifecycle and issues independently. Read errors and write-access warnings may coexist in their owning scopes; one global issue must not hide either. Missing write access must not invalidate independently verified completion. Document the card's first-match lifecycle priorities, including active work, actual failures, verified state and successful updates awaiting manual verification.
+
+Users must be able to explicitly Run, Re-run or retry despite access warnings, inconclusive prechecks or failed initial reads, provided required inputs and operation-conflict guards are satisfied. Ensure the transition graph and hook/reducer guards allow these attempts, including from an error lifecycle; do not merely enable the button. Choosing to proceed does not clear issues, fabricate successful reads, grant permissions or bypass backend authorization. Backend systems enforce access and actual outcomes determine subsequent errors and results.
+
+User choosing Run/Re-run actions may acquire tokens silently, but must not automatically open an interactive sign-in, consent or elevation flow. Those interactions remain explicit user actions subject to the applicable consent-authority rules.
+
+Test mixed successful and failed resource reads, simultaneous read errors and write warnings, explicit attempts despite either condition, actual operation failures and preserved successful updates. Verify both issue priorities and legal transitions, and confirm the UI distinguishes update success from verification.
 
 ## UX error handling and section boundaries
 
@@ -128,11 +155,11 @@ Every card should be designed around these key sections, in the order specified 
 4. **Results panel:** Persistent outputs and their save, refresh or verification controls.
 5. **Card info:** BaseCard's diagnostic state, dependency and context views.
 
-These are error-ownership and isolation scopes, not a requirement to show an empty panel: the card standards allow prerequisite and results panels to be omitted when a card does not need them. BaseCard owns card info, and BaseGithubActions owns the section layout for its stage cards.
+These are error-ownership and isolation scopes, not a requirement to show an empty panel: the card standards allow prerequisite and results panels to be omitted when a card does not need them. BaseCard owns card info, and BaseGithubActions owns the section layout for its GA cards.
 
 Establish a React error boundary around each rendered key section, including the blocked intro and shared card info. A render failure in one section must show a local fallback without taking down the other sections or the rest of the application. Also provide a card-level boundary outside the entrypoint and card hook for failures that occur before section boundaries can render; a section boundary cannot catch errors in its own boundary or in its ancestors. Shared presentation owners are responsible for their own boundaries; this requirement does not by itself approve new shared code.
 
-Each fallback must identify the affected section, explain in user-friendly language that it could not be displayed, and offer a safe recovery action when one is available. It must not expose raw exceptions or imply that an operation succeeded. Keep unaffected sections usable only when their actions are still safe; enforce prerequisites and permissions in the action guards, not just in the UI.
+Each fallback must identify the affected section, explain in user-friendly language that it could not be displayed, and offer a safe recovery action when one is available. It must not expose raw exceptions or imply that an operation succeeded. Keep unaffected sections usable when required inputs, valid targets, legal transitions and conflicting-operation constraints are satisfied; enforce those guards independently of the UI. Access prechecks remain advisory under the read/write rules above; a render failure must not bypass backend authorization or silently start an operation.
 
 Log a sanitised diagnostic with the card and section context, following the console and correlation guidance below. Resetting a boundary may retry rendering, but must not silently restart an operation, discard a running workflow, or imply that an interrupted remote operation was rolled back.
 

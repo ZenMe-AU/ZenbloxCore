@@ -15,6 +15,7 @@ import {
   getGroupByName,
   hasAwsSsoRoleClaim,
   setAwsSsoClaims,
+  type AwsSsoApp,
 } from "../../api/azureGraph";
 import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
@@ -23,6 +24,7 @@ import { useCardAppContext, type BaseCardContext } from "../../components/useBas
 import { AWS_SSO_APP_NAME, isAwsAccountId } from "../../config/awsConfig";
 import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useStepRunner } from "../../hooks/util/useStepRunner";
+import { getAwsSsoEnterpriseApplicationUrl } from "../../logic/consoleUrls";
 import type { AzureAccount, SetupStep } from "../../types";
 import {
   azureLoginCardId,
@@ -53,6 +55,7 @@ type PrivateContext = {
   grant: () => Promise<void>;
   recheck: () => Promise<void>;
   awsAccountId: string;
+  enterpriseApplicationUrl: string | null;
 };
 
 export interface UseAwsSsoV2 {
@@ -95,9 +98,9 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
     enabled: !!scopeKey && !!account && !!tenantId && !!adminClaim && !!readOnlyClaim,
     staleTime: Infinity,
     retry: false,
-    queryFn: async (): Promise<{ precheck: Precheck; done: boolean; missingGroups: string[] }> => {
+    queryFn: async (): Promise<{ precheck: Precheck; done: boolean; missingGroups: string[]; app: AwsSsoApp | null }> => {
       if (!(await hasScopeConsent(account!, [...AWS_SSO_SCOPES], tenantId!))) {
-        return { precheck: "needs-consent", done: false, missingGroups: [] };
+        return { precheck: "needs-consent", done: false, missingGroups: [], app: null };
       }
       const groups = await Promise.all([...AWS_SSO_ADMIN_GROUPS].map((name) => getGroupByName(account!, name, tenantId!)));
       const missingGroups = [...AWS_SSO_ADMIN_GROUPS].filter((_, index) => !groups[index]);
@@ -105,15 +108,16 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
       const done = !!app && missingGroups.length === 0
         && !!(await getAwsSsoSigningCertificate(account!, app.spId, tenantId!))
         && await hasAwsSsoRoleClaim(account!, app.spId, { readOnly: readOnlyClaim!, admin: adminClaim!, adminGroupIds: groups.map((group) => group!.id) }, tenantId!);
-      return { precheck: missingGroups.length === 0 ? "ready" : "needs-group", done, missingGroups };
+      return { precheck: missingGroups.length === 0 ? "ready" : "needs-group", done, missingGroups, app };
     },
   });
 
   const { steps, running, setRunning, setSteps, updateStep, resetSteps } = useStepRunner();
-  const [result, setResult] = useState<{ scopeKey: string | null; done: boolean; error: string | null }>({
+  const [result, setResult] = useState<{ scopeKey: string | null; done: boolean; error: string | null; app: AwsSsoApp | null }>({
     scopeKey: null,
     done: false,
     error: null,
+    app: null,
   });
   const currentScopeResult = result.scopeKey === scopeKey;
   const visibleSteps = currentScopeResult ? steps : [];
@@ -135,10 +139,14 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
     "needs-consent": "Grant Microsoft Graph permissions",
     "needs-group": `Create the ${(precheckQuery.data?.missingGroups ?? AWS_SSO_ADMIN_GROUPS).join(", ")} group`,
     running: "Configuring AWS sign-in...",
-    complete: `${AWS_SSO_ADMIN_GROUPS.join(", ")} can open ${AWS_SSO_APP_NAME}`,
+    complete: `${AWS_SSO_APP_NAME} Enterprise Application configured for SAML sign-in`,
     error: error ?? "AWS sign-in setup failed",
   } satisfies Record<Lifecycle, string>;
   const baseCardContext = getBaseCardContext(state, baseSummary[lifecycle]);
+  const enterpriseApp = precheckQuery.data?.app ?? (currentScopeResult ? result.app : null);
+  const enterpriseApplicationUrl = done && enterpriseApp
+    ? getAwsSsoEnterpriseApplicationUrl(enterpriseApp.spId, enterpriseApp.appId)
+    : null;
 
   if (state.lifecycle !== lifecycle || state.baseCardContext.unmetCardPrerequisites.length !== unmet.length
     || state.baseCardContext.unmetCardPrerequisites.some((id, index) => id !== unmet[index])) {
@@ -158,7 +166,7 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
   const run = useCallback(async () => {
     if (!account || !tenantId || !adminClaim || !readOnlyClaim || precheck !== "ready") return;
     setRunning(true);
-    setResult({ scopeKey, done: false, error: null });
+    setResult({ scopeKey, done: false, error: null, app: null });
     setSteps([
       { id: "app", label: `Create the ${AWS_SSO_APP_NAME} enterprise app`, status: "pending" },
       { id: "saml", label: "Turn on SAML sign-in", status: "pending" },
@@ -200,11 +208,11 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
       await setAwsSsoClaims(account, app.spId, { readOnly: readOnlyClaim, admin: adminClaim, adminGroupIds: groupIds }, tenantId);
       updateStep("claims", "done", `${AWS_SSO_ADMIN_GROUPS.join(", ")} get the admin role, anyone else assigned gets read-only`);
 
-      setResult({ scopeKey, done: true, error: null });
+      setResult({ scopeKey, done: true, error: null, app });
     } catch (cause) {
       const message = errorText(cause);
       updateStep(current, "error", message);
-      setResult({ scopeKey, done: false, error: message });
+      setResult({ scopeKey, done: false, error: message, app: null });
     } finally {
       setRunning(false);
     }
@@ -212,7 +220,7 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
 
   const reset = useCallback(() => {
     resetSteps();
-    setResult({ scopeKey, done: false, error: null });
+    setResult({ scopeKey, done: false, error: null, app: null });
   }, [resetSteps, scopeKey]);
 
   useEffect(() => {
@@ -242,6 +250,7 @@ export function useAwsSsoV2(appStore: AppContext): UseAwsSsoV2 {
       grant,
       recheck,
       awsAccountId,
+      enterpriseApplicationUrl,
     },
   };
 }

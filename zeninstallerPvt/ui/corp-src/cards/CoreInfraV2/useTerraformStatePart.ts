@@ -11,7 +11,7 @@ import {
   getCoreStorageAccountName,
 } from "../../logic/naming";
 import { createResultStorage } from "../../logic/resultStorage";
-import type { ProvisionModule } from "../../logic/provisioning";
+import type { ProvisionModule } from "./provisioning";
 import { STORAGE_NAME, terraformStatePart, useResourceName, type ResourceName } from "./provisioningParts";
 import type { ResettableHook, AzureSpTarget, CardHook } from "../../types";
 

@@ -19,11 +19,13 @@ $ErrorActionPreference = "Stop"
 
 $scriptDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
 $terraformDirectory = $scriptDirectory
-$envFile = Join-Path $scriptDirectory "..\.env"
+$envFile = Join-Path $scriptDirectory (Join-Path '..' '.env')
 
 if (-not (Test-Path -LiteralPath $envFile)) {
     throw "Environment file was not found: $envFile"
 }
+
+& (Join-Path $PSScriptRoot (Join-Path '..' 'Rename-EnvNames.ps1')) -Check   # stops on pre-2026-12 setting names
 
 if (-not (Get-Command terraform -ErrorAction SilentlyContinue)) {
     throw "terraform was not found on PATH. Install Terraform before running this script."
@@ -36,7 +38,7 @@ if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
 
 function Import-DotEnv {
     param(
-        [string]$Path = (Join-Path $PSScriptRoot "..\.env")
+        [string]$Path = (Join-Path $PSScriptRoot (Join-Path '..' '.env'))
     )
     Get-Content -LiteralPath $Path | ForEach-Object {
         $line = $_.Trim()
@@ -80,7 +82,7 @@ $subscriptionId = Get-RequiredEnvironmentVariable -Name "TF_VAR_SUBSCRIPTION_ID"
 $targetLocation = Get-RequiredEnvironmentVariable -Name "TF_VAR_PAW_LOCATION"
 $hostPoolName = Get-RequiredEnvironmentVariable -Name "TF_VAR_HOST_POOL_NAME"
 $targetResourceGroup = "$hostPoolName-rg"
-$galleryResourceGroup = Get-RequiredEnvironmentVariable -Name "TF_VAR_GALLERY_RG"
+$galleryResourceGroup = Get-RequiredEnvironmentVariable -Name "TF_VAR_IMAGE_GALLERY_NAME"
 $galleryName = $galleryResourceGroup
 $imageName = Get-RequiredEnvironmentVariable -Name "TF_VAR_IMAGE_NAME"
 
@@ -240,6 +242,33 @@ try {
         terraform apply -input=false $planFile
         if ($LASTEXITCODE -ne 0) {
             throw "terraform apply failed with exit code $LASTEXITCODE."
+        }
+
+        # --- Credentials tail: write the local-admin password to a local
+        # file, never stdout (deploy logs get pasted into chats and CI
+        # pipelines). Terraform keeps the value in this workspace's state;
+        # the file is the human-readable copy. Print only the path.
+        try {
+            $rawState = terraform state pull | Out-String
+            $state = $rawState | ConvertFrom-Json
+            $pwAttrs = ($state.resources | Where-Object { $_.type -eq 'random_password' -and $_.name -like 'local_administrator*' }).instances[0].attributes
+            $vmAttrs = ($state.resources | Where-Object { $_.type -eq 'azurerm_windows_virtual_machine' }).instances[0].attributes
+            # GetFolderPath works on Windows and Linux ($env:USERPROFILE is Windows-only).
+            $credsDir = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'hermes_scratch'
+            New-Item -ItemType Directory -Force -Path $credsDir | Out-Null
+            $credsPath = Join-Path $credsDir "$hostPoolName-admin-creds.txt"
+            @(
+                "PAW session host local administrator (workspace $targetResourceGroup):",
+                "username: $($vmAttrs.admin_username)",
+                "password: $($pwAttrs.result)"
+            ) | Set-Content -Path $credsPath -Encoding ASCII
+            Write-Host ""
+            Write-Host "DEPLOY COMPLETE" -ForegroundColor Green
+            Write-Host "  Local admin credentials: $credsPath"
+            Write-Host "  username: $($vmAttrs.admin_username) (password is in the file, not printed here)"
+        } catch {
+            Write-Host "WARNING: deploy applied, but the credentials tail failed - $($_.Exception.Message)"
+            Write-Host "The password is in the workspace terraform state (terraform state pull)."
         }
     }
 }

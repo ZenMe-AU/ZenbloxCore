@@ -77,7 +77,7 @@ export default function GaPlanDetail({
   accessNotice,
   accessError,
   planAvailable = true,
-  stagesStale,
+  deployDisabled,
   behind,
   planSha,
   latestSha,
@@ -91,7 +91,7 @@ export default function GaPlanDetail({
   accessNotice?: ReactNode;
   accessError?: boolean;
   planAvailable?: boolean;
-  stagesStale?: boolean;
+  deployDisabled?: boolean;
   behind?: boolean;
   planSha?: string;
   latestSha?: string;
@@ -161,7 +161,7 @@ export default function GaPlanDetail({
                     <Typography color="error.main">Insufficient permissions to deploy</Typography>
                   </Box>
                 )}
-                <DeployButton onDeploy={onDeploy} disabled={stagesStale} />
+                <DeployButton onDeploy={onDeploy} disabled={deployDisabled} />
               </Box>
             )}
           </Box>

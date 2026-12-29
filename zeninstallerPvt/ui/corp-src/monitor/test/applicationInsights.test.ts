@@ -15,10 +15,13 @@ vi.mock("@microsoft/applicationinsights-web", () => ({
     loadAppInsights = mocks.load;
   },
 }));
+vi.unmock("../applicationInsights");
 vi.mock("@microsoft/applicationinsights-react-js", () => ({ ReactPlugin: class {} }));
 vi.mock("@microsoft/applicationinsights-clickanalytics-js", () => ({
   ClickAnalyticsPlugin: class { identifier = "click"; },
 }));
+
+const VALID = "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://example.in.applicationinsights.azure.com/";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -31,7 +34,7 @@ it("does not print telemetry envelopes by default but still enriches them", asyn
   vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const { initMonitor } = await import("../applicationInsights");
-  expect(initMonitor({ page: "corp", connectionString: "test" })).toBe(true);
+  expect(initMonitor({ page: "corp", connectionString: VALID })).toBe(true);
   const envelope = { tags: {}, baseData: { properties: {} } };
   mocks.initialize.mock.calls[0][0](envelope);
   expect(envelope.tags).toMatchObject({ "ai.cloud.role": "ZenInstallerFrontend", "ai.cloud.roleInstance": "corp" });
@@ -45,8 +48,20 @@ it("can explicitly enable telemetry envelope logging", async () => {
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "info").mockImplementation(() => {});
   const { initMonitor } = await import("../applicationInsights");
-  expect(initMonitor({ page: "corp", connectionString: "test", debug: true })).toBe(true);
+  expect(initMonitor({ page: "corp", connectionString: VALID, debug: true })).toBe(true);
   const envelope = { tags: {}, baseData: { properties: {} } };
   mocks.initialize.mock.calls[0][0](envelope);
   expect(log).toHaveBeenCalledWith("[monitor]", envelope);
+});
+
+it.each([
+  "test",
+  "InstrumentationKey=mock",
+  "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=not-a-url",
+])("disables telemetry for the malformed connection string %s", async (connectionString) => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { initMonitor, getAppInsights } = await import("../applicationInsights");
+  expect(initMonitor({ page: "corp", connectionString })).toBe(false);
+  expect(getAppInsights()).toBeNull();
+  expect(mocks.load).not.toHaveBeenCalled();
 });

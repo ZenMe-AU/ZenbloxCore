@@ -39,5 +39,6 @@ deployPAW.ps1
 - The upload script uses the storage account key, so Terraform state can
   contain sensitive account attributes; keep access to the remote state backend
   restricted.
+- 2026-12: the package storage account is no longer created; only the removed Winget-Repo used it.
 - Packer owns image versions; Terraform does not publish image content.
 - Gallery infrastructure has separate state from the PAW deployment.

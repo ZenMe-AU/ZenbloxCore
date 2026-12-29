@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 
 $scriptDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
-$envFile = Join-Path $scriptDirectory "..\.env"
+$envFile = Join-Path $scriptDirectory (Join-Path '..' '.env')
 
 if (-not (Test-Path -LiteralPath $envFile)) {
     throw "Environment file was not found: $envFile"
@@ -62,7 +62,7 @@ if ([string]::IsNullOrWhiteSpace($subscriptionId)) {
     throw "Required PAW setting 'TF_VAR_SUBSCRIPTION_ID' is missing from $envFile."
 }
 
-$galleryResourceGroup = Get-Setting "GALLERY_RG" "paw-gallery"
+$galleryResourceGroup = Get-Setting "IMAGE_GALLERY_NAME" "paw-gallery"
 $imageName = Get-Setting "IMAGE_NAME" "PrivilegedWorkstation"
 $latestImageVersion = az sig image-version list `
     --subscription $subscriptionId `

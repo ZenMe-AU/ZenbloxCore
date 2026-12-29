@@ -15,13 +15,14 @@ provider "azurerm" {
   subscription_id = var.SUBSCRIPTION_ID
 }
 
-locals {
-  package_storage_account_hash = sha256(join("/", [var.SUBSCRIPTION_ID, var.GALLERY_RG]))
-  package_storage_account_name = "pawpkg${substr(local.package_storage_account_hash, 0, 18)}"
-}
+# Winget-Repo was removed; nothing uses this account.
+# locals {
+#   package_storage_account_hash = sha256(join("/", [var.SUBSCRIPTION_ID, var.IMAGE_GALLERY_NAME]))
+#   package_storage_account_name = "pawpkg${substr(local.package_storage_account_hash, 0, 18)}"
+# }
 
 resource "azurerm_resource_group" "paw_image" {
-  name     = var.GALLERY_RG
+  name     = var.IMAGE_GALLERY_NAME
   location = var.PAW_LOCATION
 
   tags = {
@@ -29,22 +30,23 @@ resource "azurerm_resource_group" "paw_image" {
   }
 }
 
-resource "azurerm_storage_account" "packages" {
-  name                     = local.package_storage_account_name
-  resource_group_name      = azurerm_resource_group.paw_image.name
-  location                 = azurerm_resource_group.paw_image.location
-  account_tier             = "Standard"
-  account_replication_type = "LRS"
-  account_kind             = "StorageV2"
-
-  # upload-packages.ps1 uses the account key for blob data-plane operations.
-  shared_access_key_enabled = true
-}
+# Winget-Repo was removed; nothing uses this account.
+# resource "azurerm_storage_account" "packages" {
+#   name                     = local.package_storage_account_name
+#   resource_group_name      = azurerm_resource_group.paw_image.name
+#   location                 = azurerm_resource_group.paw_image.location
+#   account_tier             = "Standard"
+#   account_replication_type = "LRS"
+#   account_kind             = "StorageV2"
+#
+#   # upload-packages.ps1 uses the account key for blob data-plane operations.
+#   shared_access_key_enabled = true
+# }
 
 # Packer's shared_image_gallery_destination only adds an image version - the
 # gallery and image definition must already exist before a build runs.
 resource "azurerm_shared_image_gallery" "paw" {
-  name                = var.GALLERY_RG
+  name                = var.IMAGE_GALLERY_NAME
   resource_group_name = azurerm_resource_group.paw_image.name
   location            = azurerm_resource_group.paw_image.location
   description         = "Golden images for Privileged Access Workstations"

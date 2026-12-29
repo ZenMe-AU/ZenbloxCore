@@ -11,7 +11,7 @@ export const ADMIN_USERS_SCOPES = [...GROUPS_SCOPES, ...USER_SCOPES, ...ROLE_MAN
 
 // Azure permissions to assign Owner to the admin groups on the subscription and the tenant root management group.
 const ROLE_ASSIGNMENTS = readWrite("Microsoft.Authorization/roleAssignments");
-// With PIM the root Owner role is made eligible instead of assigned.
+// With PIM the root Owner role is made eligible instead of assigned; Reader is still assigned.
 const ROLE_ELIGIBILITY = ["Microsoft.Authorization/roleEligibilitySchedules/read", "Microsoft.Authorization/roleEligibilityScheduleRequests/write"];
 
 const RESOURCE_PROVIDERS: readonly string[] = [];
@@ -23,7 +23,7 @@ const armRoles = (usePim: boolean): readonly ArmRole[] => [
   },
   {
     scope: "tenant",
-    actions: usePim ? ROLE_ELIGIBILITY : ROLE_ASSIGNMENTS,
+    actions: usePim ? [...ROLE_ASSIGNMENTS, ...ROLE_ELIGIBILITY] : ROLE_ASSIGNMENTS,
   },
 ];
 const ENTRA_ROLES: readonly string[] = [];
@@ -35,7 +35,8 @@ export const createAdminUsersAccess = (usePim: boolean): CardResourceAccessReque
   entraRoles: ENTRA_ROLES,
 });
 
-export type GroupRole = { directoryRole: "Global Administrator" } | { azureRole: "Owner"; scope: "root" | "subscription" };
+// pim: made eligible instead of assigned when PIM is on. Without it a role stays active, so cards can still read after an activation ends.
+export type GroupRole = ({ directoryRole: "Global Administrator" | "Global Reader" } | { azureRole: "Owner" | "Reader"; scope: "root" | "subscription" }) & { pim?: true };
 
 export type AdminGroup = {
   name: string;
@@ -58,13 +59,19 @@ const GROUPS = [
     description: "All enabled privileged accounts",
     memberOf: [],
     roleAssignable: true,
-    roles: [{ directoryRole: "Global Administrator" }, { azureRole: "Owner", scope: "root" }],
+    roles: [
+      { directoryRole: "Global Administrator", pim: true },
+      { azureRole: "Owner", scope: "root", pim: true },
+      { directoryRole: "Global Reader" },
+      { azureRole: "Reader", scope: "root" },
+    ],
   },
   {
     name: "ResourceGroupDeployer",
     description:
       "This group should be assigned as owner of the subscription and should be added as member of all administration groups that are required to deploy resources in the environment",
     memberOf: [],
+    // TODO: Confirm whether this Owner should also be eligible through PIM (pim: true).
     roles: [{ azureRole: "Owner", scope: "subscription" }],
   },
   { name: BREAK_GLASS_GROUP, description: "Emergency access (break glass) accounts", memberOf: [], roles: [] },
@@ -81,7 +88,7 @@ export function roleLabel(role: GroupRole): string {
   return `${role.azureRole} on the ${role.scope === "root" ? "tenant root management group" : "subscription"}`;
 }
 
-// Who holds PrivilegedAccounts' Global Administrator: each adm_ account, or the group itself (role-assignable, so P1).
+// Who holds the groups' directory roles: each member account, or the group itself (role-assignable, so P1).
 export type RoleTarget = "users" | "group";
 export type LicenceState = EntraLicence | "unknown" | null; // Null while checking; "unknown" when it couldn't be read.
 
@@ -102,10 +109,9 @@ export function licenceAllows(needs: EntraLicence, licence: LicenceState): boole
   return licence !== null && licence !== "unknown" && LICENCE_RANK[licence] >= LICENCE_RANK[needs];
 }
 
-// The target and PIM only change PrivilegedAccounts' roles.
-export function groupRoleLabel(group: AdminGroup, role: GroupRole, target: RoleTarget, pim: boolean): string {
+// The target only changes directory roles; PIM changes the roles marked pim.
+export function groupRoleLabel(role: GroupRole, target: RoleTarget, pim: boolean): string {
   const label = roleLabel(role);
-  if (group.name !== PRIVILEGED_GROUP) return label;
-  const notes = [target === "users" && "directoryRole" in role && "on each member account", pim && "eligible through PIM"].filter(Boolean);
+  const notes = [target === "users" && "directoryRole" in role && "on each member account", pim && (role.pim ? "eligible through PIM" : "always active")].filter(Boolean);
   return notes.length ? `${label} (${notes.join(", ")})` : label;
 }

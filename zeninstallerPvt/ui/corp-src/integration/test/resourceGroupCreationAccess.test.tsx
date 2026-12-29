@@ -174,7 +174,7 @@ describe("deployment access failure classification", () => {
   it("preserves reported card failures and clears them on retry or target change", async () => {
     let access!: CardResourceAccess;
     function Harness({ subscriptionId = "sub-1" }) {
-      access = useCardResourceAccess({ azureAccount: account, subscriptionId }, zeninstallerPvtAccess("site", "app"));
+      access = useCardResourceAccess({ azureAccount: account, subscriptionId }, zeninstallerPvtAccess("site", "app", "zp-test-rg"));
       return null;
     }
     root = createRoot(document.createElement("div"));

@@ -38,18 +38,18 @@ function TemplateBadge({ status }: { status: TemplateStatus }) {
         const color = cfg.color === "text.secondary" ? theme.vars.palette.text.secondary : theme.vars.palette[cfg.color].main;
         const backgroundColor = cfg.color === "text.secondary" ? theme.vars.palette.background.default : `color-mix(in srgb, ${color} 8%, transparent)`;
         return {
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 0.75,
-        px: 1.5,
-        py: 0.5,
-        borderRadius: "6px",
-        backgroundColor,
-        border: "1px solid",
-        borderColor: `color-mix(in srgb, ${color} 27%, transparent)`,
-        color,
-        fontWeight: 600,
-        whiteSpace: "nowrap",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 0.75,
+          px: 1.5,
+          py: 0.5,
+          borderRadius: "6px",
+          backgroundColor,
+          border: "1px solid",
+          borderColor: `color-mix(in srgb, ${color} 27%, transparent)`,
+          color,
+          fontWeight: 600,
+          whiteSpace: "nowrap",
         };
       }}
     >
@@ -95,8 +95,7 @@ type Props = {
 export function Intro() {
   return (
     <Typography variant="body1" color="text.secondary">
-      GitHub stores your configuration and settings. New repositories must be cloned from the supported template. GitHub Actions creates Terraform plans for
-      review; deployment is applied through the remote terminal. Select a GitHub account and repository to continue.
+      ZenInstaller uses GitHub to store the all environment code and private settings. Select your GitHub account and enter a name like "ZenInstaller" or any of your choosing.
     </Typography>
   );
 }

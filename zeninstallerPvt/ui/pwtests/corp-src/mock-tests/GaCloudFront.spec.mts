@@ -52,7 +52,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
     });
     await expect(card.getByRole("button", { name: /Running\.\.\. 3m/ })).toBeVisible();
     await page.clock.fastForward(150_001);
-    await expect(page.locator("#card-title-stage_GA_CloudFront .visually-hidden")).toHaveText("Complete");
+    await expect(page.locator("#card-title-GA_CloudFront .visually-hidden")).toHaveText("Complete");
     await expect(card.getByText("Last Deploy", { exact: true })).toBeVisible();
     expect(unexpected).toEqual([]);
     await expectSnapshot(page, card, testInfo, "end", viewport, { mask: [card.locator(".xterm").locator("../..")] });
@@ -159,10 +159,10 @@ async function prepare(page: Page, context: BrowserContext, awsReady: boolean) {
     await expect(page.locator(`#card-title-${id} .visually-hidden`)).toHaveText("Complete", { timeout: 60_000 });
   }
   if (awsReady) await expect(page.locator("#card-title-aws_sso_stack_v2 .visually-hidden")).toHaveText("Complete", { timeout: 60_000 });
-  const card = page.locator("#card-stage_GA_CloudFront");
+  const card = page.locator("#card-GA_CloudFront");
   await expandCard(card);
   if (awsReady) {
-    await expect(card.locator('button[aria-controls="stage_GA_CloudFront-action-prerequisites"]')).toBeVisible();
+    await expect(card.locator('button[aria-controls="GA_CloudFront-action-prerequisites"]')).toBeVisible();
   }
   return { card, dispatches, deployDispatches, unexpected };
 }

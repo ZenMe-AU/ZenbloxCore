@@ -115,11 +115,36 @@ resource "msgraph_resource_action" "claims_policy" {
             condition = null
             attribute = {
               "@odata.type"        = "#microsoft.graph.sourcedAttribute"
-              id                   = "mail"
+              id                   = "userprincipalname"
               source               = "user"
               isExtensionAttribute = false
             }
-            transformations = []
+            # AWS allows 2-64 letters, digits and _ + = , . @ - only.
+            # Same rules as AWS_SESSION_NAME_TRANSFORMATIONS in zeninstallerPvt/ui/corp-src/api/azureGraph.ts.
+            transformations = [
+              {
+                "@odata.type" = "#microsoft.graph.regexReplaceTransformation"
+                input = {
+                  "@odata.type" = "#microsoft.graph.transformationAttribute"
+                  attribute = {
+                    "@odata.type"        = "#microsoft.graph.sourcedAttribute"
+                    id                   = "userprincipalname"
+                    source               = "user"
+                    isExtensionAttribute = false
+                  }
+                  treatAsMultiValue = false
+                }
+                regex                = "[^A-Za-z0-9_+=,.@-]*(?'part'[A-Za-z0-9_+=,.@-]+)([^A-Za-z0-9_+=,.@-]*?#EXT#.*)?"
+                replacement          = "{part}"
+                additionalAttributes = []
+              },
+              {
+                "@odata.type"        = "#microsoft.graph.regexReplaceTransformation"
+                regex                = "^(?'name'.{1,64}).*$"
+                replacement          = "{name}"
+                additionalAttributes = []
+              }
+            ]
           }
         ]
       },

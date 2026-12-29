@@ -5,8 +5,8 @@
 
 import { InteractionRequiredAuthError } from "@azure/msal-browser";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { AccountInfo } from "@azure/msal-browser";
 import { createAppContext } from "../../../appContext";
-import type { AzureAccount } from "../../../types";
 import { checkConsent, collectConsentScopes } from "../consent";
 
 const mocks = vi.hoisted(() => ({ getToken: vi.fn(), azFetch: vi.fn() }));
@@ -16,7 +16,7 @@ vi.mock("../../../api/azureFetch", async (importOriginal) => ({
   azFetch: mocks.azFetch,
 }));
 
-const account = { homeAccountId: "home", tenantId: "tenant", environment: "login.microsoftonline.com", localAccountId: "local", username: "test@example.com" } as AzureAccount;
+const account = { homeAccountId: "home", tenantId: "tenant", environment: "login.microsoftonline.com", localAccountId: "local", username: "test@example.com" } as AccountInfo;
 
 beforeEach(() => {
   vi.resetAllMocks();

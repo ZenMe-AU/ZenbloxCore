@@ -18,10 +18,11 @@ import {
 } from "../util/mockTestHelperV2.mts";
 
 const clientId = "00000000-0000-0000-0000-000000000002";
+const pipelineClientId = "mock-pipeline-client";
 const repo = "mock-private";
 const storage = "zeninstallerpvtwebmocksu";
 const app = "zeninstaller-private-app-mocksu";
-const group = "zeninstaller-private-rg";
+const group = "zp-pwtests-rg";
 const coreGroup = "zbcore-pwtests-rg";
 const role = "/providers/Microsoft.Authorization/roleDefinitions/mock-contributor";
 const build = { version: "2.0.0", sha: "abcdef0123456789", runId: "101", artifactId: 2001, builtAt: 1800000000 };
@@ -51,10 +52,10 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
       VITE_API_URL: `https://${app}.azurewebsites.net`,
       VITE_APPINSIGHTS_CONNECTION_STRING: "InstrumentationKey=mock",
       WEBPUBSUB_ENDPOINT: "zeninstaller-private-wpubsub-mocksu.webpubsub.azure.com",
-      WEBPUBSUB_CLIENT_ID: clientId,
+      WEBPUBSUB_CLIENT_ID: pipelineClientId,
       WEBPUBSUB_TENANT_ID: mockTenantId,
       VITE_GITHUB_CLIENT_ID: options.missingClient ? "" : "mock-oauth-client",
-      TF_VAR_GALLERY_RG: "paw_gallery",
+      TF_VAR_IMAGE_GALLERY_NAME: "paw_gallery",
       TF_VAR_IMAGE_NAME: "PrivilegedWorkstation",
       TF_VAR_IMAGE_VERSION: "1.0",
       TF_VAR_BUILD_VM_SIZE: "Standard_D4s_v5",
@@ -112,6 +113,8 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (request.method() === "GET") {
+      if (path === "/v1.0/applications" && new URL(request.url()).searchParams.get("$filter") === `appId eq '${pipelineClientId}'`)
+        return route.fulfill({ json: { value: [{ displayName: "zp-pwtests-pipeline" }] } });
       if (path === "/v1.0/domains/pwtests.example.com") return route.fulfill({ json: { id: "pwtests.example.com", isVerified: true } });
       if (path === "/v1.0/me") return route.fulfill({ json: { id: "mock-user", userType: "Member", userPrincipalName: "mock@example.test" } });
       if (path === "/v1.0/policies/authenticationMethodsPolicy/authenticationMethodConfigurations/TemporaryAccessPass")
@@ -284,6 +287,7 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
       return route.fulfill({ json: report ? [{ created_at: "2099-01-01T00:00:00Z", payload: report }] : [] });
     }
     const workflow = /\/actions\/workflows\/([^/]+)\/dispatches$/.exec(path)?.[1];
+    if (request.method() === "GET" && path.endsWith("/actions/workflows/deployPrivAvd.yml/runs")) return route.fulfill({ json: { workflow_runs: [] } });
     if (request.method() === "POST" && (workflow === "buildFrontend.yml" || workflow === "deployPrivAvd.yml")) {
       expect(request.postDataJSON()).toMatchObject({
         ref: "PROD",

@@ -23,7 +23,7 @@ export default defineConfig({
           ],
           exclude: ["**/*.browser.test.{ts,tsx,js,jsx}"],
           environment: "jsdom",
-          setupFiles: ["./vitest.setup.js"],
+          setupFiles: ["./vitest.setup.js", "./vitest.monitor.setup.ts"],
           globals: true,
         },
       }),
@@ -35,6 +35,7 @@ export default defineConfig({
         test: {
           name: "web",
           include: ["*-src/test/**/*.browser.test.{ts,tsx,js,jsx}", "*-src/cards/*/test/**/*.browser.test.{ts,tsx,js,jsx}"],
+          setupFiles: ["./vitest.monitor.setup.ts"],
           browser: {
             enabled: true,
             ui: false,

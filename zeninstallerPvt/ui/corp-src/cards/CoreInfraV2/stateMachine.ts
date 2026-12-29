@@ -15,7 +15,7 @@ function assertNever(x: never): never {
 }
 
 export const cardId = "core_infra_v2" as const;
-export const cardTitle = "Private Zeninstaller environment" as const;
+export const cardTitle = "Private Zeninstaller Environment" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -23,6 +23,8 @@ declare module "../../appContext" {
       corpName: string | null;
       dnsName: string | null;
       location: string | null;
+      siteBaseUrl?: string;
+      siteStorageAccount?: string;
     };
   }
 }
@@ -91,7 +93,7 @@ export const stateGraph = {
   running: {
     label: "Creating resources",
     baseCardLifecycle: "action",
-    transitions: ["complete", "error"], // A run that finishes is complete: what it created isn't checked again.
+    transitions: ["complete", "error"], // Successful updates complete even when their read-only checks need manual verification.
   },
   // GitHub already holds a setup's results: Azure is asked for its resources, and once they are all there, for the roles
   // it granted. All there is complete; anything missing is ready to re-run. A run never comes here.
@@ -188,14 +190,18 @@ export type StatusInput = {
   registeringProviders: boolean;
   variablesLoading: boolean;
   rolesError: boolean; // The check of those roles couldn't run.
+  verificationError?: boolean;
+  verificationPending?: boolean;
   missingSettings: readonly string[];
   nameProblem: string | null; // A name Azure would reject.
   nameChecking: boolean; // A confirmed name is being checked against Azure.
   locationChecking: boolean; // The suggested region is still loading.
   setupMissing: boolean; // A saved setup lost some of its resources, roles or the identities they are granted to.
-  runFinished: boolean; // Every task of a run started here completed.
+  runFinished: boolean; // Every update completed, whether verified or awaiting manual verification.
+  resultsSaved?: boolean; // Required output variables are saved, independent of Azure verification.
+  manualVerification?: boolean; // Successful updates whose read-only checks still need confirmation.
   verifying: boolean; // GitHub holds a setup's results, not ones a run here just made, and Azure is being asked for them.
-  done: boolean; // Every resource is confirmed and the roles it grants are there.
+  done: boolean; // A successful current run, or a saved setup whose resources and grants are confirmed.
 };
 
 export type Status = {
@@ -220,6 +226,7 @@ export function deriveStatus(state: State, input: StatusInput): Status {
     : !input.configured ? "Unavailable" : null;
   // A check couldn't run, as opposed to finding something missing.
   const checkError = input.accessStatus === "error" ? "Insufficient permissions to continue"
+    : input.verificationError ? "Couldn't verify the private hosting configuration"
     : input.rolesError ? "Couldn't check the roles the setup granted" : null;
   // Why the setup isn't settled yet, and whether that is a check in progress. Without the settings there are no names.
   const unsettled: [string, boolean] | null = input.missingSettings.length > 0 ? ["Set the GitHub settings first", false]
@@ -229,18 +236,18 @@ export function deriveStatus(state: State, input: StatusInput): Status {
     : input.locationChecking ? ["Checking the Azure region", true]
     : input.nameProblem ? ["Fix the resource name first", false] : null;
   // Saving them by hand afterwards is what done reads, so it completes the card.
-  const saveError = input.runFinished && state.autoSaveFailed && !input.done ? "Couldn't save the results to GitHub — save them below" : null;
+  const saveError = input.runFinished && state.autoSaveFailed && !(input.resultsSaved ?? input.done) ? "Couldn't save the results to GitHub — save them below" : null;
   // Coming back from blocked, the first checks come before anything else; then the steps in the main line's order.
   const lifecycle: Lifecycle = !input.prerequisitesMet ? "blocked"
     : !state.firstCheckDone ? "checking"
     : input.runningTask !== null ? "running"
     : runError ? "error"
+    : input.runFinished && input.missingSettings.length === 0 ? saveError ? "error" : "complete"
     : checkError ? "error"
     // A removed setting undoes complete; missing access still comes first, as on the main line.
     : input.missingSettings.length > 0 ? input.accessStatus === "warning" ? "permissions" : "configure"
     : input.done ? "complete"
     : saveError ? "error"
-    : input.runFinished ? "complete"
     : input.verifying ? "verifying"
     : input.accessStatus === "warning" ? "permissions"
     : unsettled ? "configure"
@@ -259,7 +266,7 @@ export function deriveStatus(state: State, input: StatusInput): Status {
     ready: input.setupMissing ? "Some of the setup is missing — re-run" : "Ready to create",
     running: input.runningTask || "Creating resources",
     verifying: "Checking the saved setup",
-    complete: "Complete",
+    complete: input.manualVerification ? "Complete — verify manually" : "Complete",
     error: runError ?? checkError ?? saveError ?? "Error",
   } satisfies Record<Lifecycle, string>)[lifecycle];
   // A saved setup that is whole or lost something is run again; anything else is created.

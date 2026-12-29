@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
 import { expect, it } from "vitest";
@@ -61,6 +61,32 @@ it("owns title expansion and the state-diagram context menu without App controls
     expect(showDiagram?.textContent).toContain("Show card info");
     await act(async () => showDiagram?.click());
     expect(container.textContent).toContain("Card ID: proto_card");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("keeps the card-owned unlock and undo visible while the card loads", async () => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  function Harness() {
+    const [forceUnlocked, setForceUnlocked] = useState(false);
+    const baseCardContext = {
+      ...getBaseCardContext(initialProtoState), lifecycle: forceUnlocked ? "loading" as const : "blocked" as const,
+      forceUnlocked, setForceUnlocked,
+    };
+    return createElement(BaseCard, { baseCardContext, expanded: true, children: "Card content" });
+  }
+  try {
+    await act(async () => root.render(createElement(ThemeProvider, { theme }, createElement(Harness))));
+    const unlock = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("force unlock"))!;
+    await act(async () => unlock.click());
+    expect(container.textContent).toContain("Loading...");
+    const undo = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Click to undo"))!;
+    await act(async () => undo.click());
+    expect(container.textContent).toContain("force unlock this card");
   } finally {
     await act(async () => root.unmount());
     container.remove();

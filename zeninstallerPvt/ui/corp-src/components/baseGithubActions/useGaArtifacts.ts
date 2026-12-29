@@ -6,13 +6,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchLogArtifact, fetchPlan } from "./api";
 import type { GithubSession } from "./api";
-import type { Account, PlanItem, PlanSummary, Stage } from "./types";
+import type { Account, PlanItem, PlanSummary, GaReport } from "./types";
 import { computePlanSummary } from "../../logic/stage";
 
-type StageArtifactsOptions = {
+type GaArtifactsOptions = {
   account: Account | null;
   repoName: string;
-  stage: Stage;
+  report: GaReport;
   readingDuringStatusUpdate: boolean;
   githubSession?: GithubSession | null;
   githubSessionKey?: string | null;
@@ -21,37 +21,37 @@ type StageArtifactsOptions = {
 export function useGaArtifacts({
   account,
   repoName,
-  stage,
+  report,
   readingDuringStatusUpdate,
   githubSession,
   githubSessionKey,
-}: StageArtifactsOptions) {
+}: GaArtifactsOptions) {
   const readPlanQuery = useQuery({
-    queryKey: ["ga-stage", "plan-artifact", githubSessionKey, account?.login, repoName, stage.planJsonId],
-    enabled: !!account && !!repoName && stage.status === "success" && !!stage.planJsonId && !readingDuringStatusUpdate,
+    queryKey: ["ga-card", "plan-artifact", githubSessionKey, account?.login, repoName, report.planJsonId],
+    enabled: !!account && !!repoName && report.status === "success" && !!report.planJsonId && !readingDuringStatusUpdate,
     staleTime: Infinity,
     retry: false,
     queryFn: async (): Promise<{ items: PlanItem[]; summary: PlanSummary }> => {
-      const data = await fetchPlan(stage.planJsonId!, account!, repoName, githubSession);
+      const data = await fetchPlan(report.planJsonId!, account!, repoName, githubSession);
       const items: PlanItem[] = data.resource_changes || [];
       return { items, summary: computePlanSummary(items) };
     },
   });
 
   const readPlanLogQuery = useQuery({
-    queryKey: ["ga-stage", "plan-log", githubSessionKey, account?.login, repoName, stage.planLogId],
-    enabled: !!account && !!repoName && stage.status === "failed" && !!stage.planLogId,
+    queryKey: ["ga-card", "plan-log", githubSessionKey, account?.login, repoName, report.planLogId],
+    enabled: !!account && !!repoName && report.status === "failed" && !!report.planLogId,
     staleTime: Infinity,
     retry: false,
-    queryFn: () => fetchLogArtifact(account!, repoName, stage.planLogId!, githubSession),
+    queryFn: () => fetchLogArtifact(account!, repoName, report.planLogId!, githubSession),
   });
 
   const readDeployLogQuery = useQuery({
-    queryKey: ["ga-stage", "deploy-log", githubSessionKey, account?.login, repoName, stage.deployLogId],
-    enabled: !!account && !!repoName && stage.deployStatus === "failed" && !!stage.deployLogId,
+    queryKey: ["ga-card", "deploy-log", githubSessionKey, account?.login, repoName, report.deployLogId],
+    enabled: !!account && !!repoName && report.deployStatus === "failed" && !!report.deployLogId,
     staleTime: Infinity,
     retry: false,
-    queryFn: () => fetchLogArtifact(account!, repoName, stage.deployLogId!, githubSession),
+    queryFn: () => fetchLogArtifact(account!, repoName, report.deployLogId!, githubSession),
   });
 
   return {

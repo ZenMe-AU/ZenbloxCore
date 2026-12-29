@@ -70,7 +70,10 @@ function accessKey(homeAccountId: string | undefined, accountTenantId: string | 
 }
 
 // pre-flight warning panel for Azure resource permissions; card-specific checks (data plane, Graph) are called by the card when it chooses.
-export function useCardResourceAccessV2(target: AzureTarget, request: CardResourceAccessRequest) {
+export function useCardResourceAccessV2(target: AzureTarget, request: CardResourceAccessRequest, options?: {
+  formatCheckError: (error: unknown) => string;
+  onCheckError: (error: unknown, correlationId: string) => void;
+}) {
   const { azureAccount, subscriptionId, tenantId } = target;
   const homeAccountId = azureAccount?.homeAccountId;
   const accountTenantId = azureAccount?.tenantId;
@@ -104,11 +107,19 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
     enabled,
     staleTime: Infinity,
     retry: false,
-    queryFn: () => findGaps(azureAccount!, subscriptionId, tenantId),
+    queryFn: async () => {
+      const correlationId = options ? crypto.randomUUID().replaceAll("-", "") : undefined;
+      try {
+        return await findGaps(azureAccount!, subscriptionId, tenantId);
+      } catch (error) {
+        if (correlationId) options?.onCheckError(error, correlationId);
+        throw error;
+      }
+    },
   });
   const access: SubscriptionAccess = {
     status: !enabled ? "idle" : query.isFetching || query.isPending ? "checking" : query.isError ? "error" : "ready",
-    error: query.isError ? formatCheckError(query.error) : null,
+    error: query.isError ? (options?.formatCheckError ?? formatCheckError)(query.error) : null,
     failureKind: query.isError ? getAzureAccessFailureKind(query.error) : null,
     retry: () => { if (enabled) void query.refetch(); },
   };
@@ -135,14 +146,15 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
   const check = useCallback(async () => {
     if (!azureAccount || !subscriptionId) throw new Error("Select an Azure account and subscription before checking resource access.");
     const found = await findGaps(azureAccount, subscriptionId, tenantId).catch((error: unknown) => {
-      reportFailure(error, formatCheckError);
-      throw new Error(formatCheckError(error), { cause: error });
+      const message = (options?.formatCheckError ?? formatCheckError)(error);
+      reportFailure(error, () => message);
+      throw new Error(message, { cause: error });
     });
     await publish(found);
     setFailure(null);
     const message = gapsMessage(found);
     if (message) throw new Error(message);
-  }, [azureAccount, subscriptionId, tenantId, findGaps, publish, reportFailure]);
+  }, [azureAccount, subscriptionId, tenantId, findGaps, publish, reportFailure, options]);
   const currentFailure = failure?.account === azureAccount && failure?.subscriptionId === subscriptionId &&
     failure?.tenantId === tenantId && failure?.findGaps === findGaps ? failure.message : null;
   const rerun = () => {
@@ -181,7 +193,7 @@ export function useCardResourceAccessV2(target: AzureTarget, request: CardResour
   return {
     ...access,
     // A gap is a warning: the card stays blocked until it's fixed, but nothing failed. A check that couldn't run is an error.
-    ...(currentFailure ? { status: "error" as const, error: currentFailure } : warning ? { status: "warning" as const, error: warning } : {}),
+    ...(currentFailure && failure ? { status: "error" as const, error: currentFailure, failureKind: failure.failureKind } : warning ? { status: "warning" as const, error: warning } : {}),
     retry: rerun,
     check,
     reportFailure,

@@ -27,7 +27,7 @@ import {
 import { ensureRbacRoleAtScope, ensureRbacRoleEligibility } from "../../api/azureArm";
 import { generateRandomPassword } from "../../logic/password";
 import type { AzureAccount, SetupStep } from "../../types";
-import { ADMIN_GROUPS, BREAK_GLASS_GROUP, PRIVILEGED_ACCOUNT_GROUPS, PRIVILEGED_GROUP, USER_ACCOUNT_GROUPS, roleLabel, type AdminGroupName, type RoleTarget } from "./config";
+import { ADMIN_GROUPS, BREAK_GLASS_GROUP, PRIVILEGED_ACCOUNT_GROUPS, PRIVILEGED_GROUP, USER_ACCOUNT_GROUPS, roleLabel, type RoleTarget } from "./config";
 import { byManager, resolveAdmin, type AdminRow, type CreatedAdmin, type FoundAccount } from "./logic";
 
 // What the run works on; the card hook runs only once all of it is there.
@@ -64,14 +64,13 @@ function accountsOf({ admins, defaultDomain }: AdminUsersInput): Array<{ a: Admi
   });
 }
 
-// Assigned to users, the accounts hold PrivilegedAccounts' directory roles; with PIM its roles are eligible.
+// Assigned to users, member accounts hold the directory roles themselves; with PIM the roles marked pim are eligible.
 function roleStepsOf({ roleTarget, usePim }: AdminUsersInput) {
   const toUsers = roleTarget === "users";
   return ADMIN_GROUPS.flatMap((g) =>
     g.roles.flatMap((role, i) => {
-      const privileged = g.name === PRIVILEGED_GROUP;
-      if (privileged && toUsers && "directoryRole" in role) return [];
-      const eligible = privileged && usePim;
+      if (toUsers && "directoryRole" in role) return [];
+      const eligible = usePim && !!role.pim;
       return [{ id: `role:${g.name}:${i}`, group: g, role, eligible, label: eligible ? `Make ${g.name} eligible for ${roleLabel(role)}` : `Assign ${roleLabel(role)} to ${g.name}` }];
     })
   );
@@ -222,9 +221,9 @@ async function allowFido2({ azureAccount, tenantId: tid, updateStep, fail }: Adm
 async function createAccounts(run: AdminUsersRun, ids: Map<string, string>): Promise<CreatedAdmin[]> {
   const { azureAccount, tenantId: tid, signedInUser, usePim, updateStep, fail } = run;
   const accounts = accountsOf(run);
-  // Assigned to users, the accounts hold PrivilegedAccounts' directory roles themselves.
-  const userRoles = run.roleTarget === "users"
-    ? ADMIN_GROUPS.find((g) => g.name === PRIVILEGED_GROUP)!.roles.flatMap((r) => ("directoryRole" in r ? [r.directoryRole] : [])) : [];
+  // Assigned to users, each account holds the directory roles of the groups it joins.
+  const directoryRolesOf = (groups: readonly string[]) => run.roleTarget !== "users" ? []
+    : ADMIN_GROUPS.filter((g) => groups.includes(g.name)).flatMap((g) => g.roles.flatMap((r) => ("directoryRole" in r ? [{ name: r.directoryRole, eligible: usePim && !!r.pim }] : [])));
   // Step id → account; accounts go in manager order, so a manager from this list is created first.
   const users = new Map<string, { id: string; existed: boolean; displayName: string }>();
   const done = new Map<string, AdminAccount>(); // Step id → its account, once account, manager, groups and roles are all set.
@@ -291,14 +290,16 @@ async function createAccounts(run: AdminUsersRun, ids: Map<string, string>): Pro
       for (const name of groups) {
         if (!(await isGroupMember(azureAccount, ids.get(name)!, user.id, tid))) await addGroupMember(azureAccount, ids.get(name)!, user.id, tid);
       }
-      const roles = groups.includes(PRIVILEGED_GROUP as string) ? userRoles : [];
-      const ensureRole = usePim ? ensureDirectoryRoleEligibility : ensureDirectoryRoleAssignment;
-      for (const role of roles) await ensureRole(azureAccount, user.id, DIRECTORY_ROLE_IDS[role], tid);
+      const roles = directoryRolesOf(groups);
+      for (const role of roles) {
+        const ensureRole = role.eligible ? ensureDirectoryRoleEligibility : ensureDirectoryRoleAssignment;
+        await ensureRole(azureAccount, user.id, DIRECTORY_ROLE_IDS[role.name], tid);
+      }
       const membership = [
         kept ? "manager kept" : `manager ${manager.displayName}`,
         groups.length ? `member of ${groups.join(", ")}` : "in no groups",
         ...(managerMembership ? [managerMembership] : []),
-        ...roles.map((r) => (usePim ? `eligible for ${r}` : r)),
+        ...roles.map((role) => (role.eligible ? `eligible for ${role.name}` : role.name)),
         ...(backfill ? [`employee ID ${a.employeeId.trim()} added`] : []),
       ].join(", ");
       updateStep(stepId, "done", existed ? `Already existed, ${membership}` : `Created, ${membership}`);

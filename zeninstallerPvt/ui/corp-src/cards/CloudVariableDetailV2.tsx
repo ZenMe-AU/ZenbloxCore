@@ -24,6 +24,8 @@ type Props = {
   variables: UseGithubVariablesV2;
   populate?: Record<string, string>;
   title?: string;
+  children?: ReactNode; // Guidance shown between the heading and variable fields.
+  showRefresh?: boolean;
   showNotConfigured?: boolean;
   disabled?: boolean;
   /** Refresh clean fields from saved values but keep local edits; remount when the account/repo/environment scope changes. */
@@ -48,6 +50,8 @@ export default function CloudVariableDetailV2({
   variables,
   populate,
   title = "Variables",
+  children,
+  showRefresh = true,
   showNotConfigured = true,
   disabled,
   preserveDirtyOnSync,
@@ -140,15 +144,16 @@ export default function CloudVariableDetailV2({
           )}
         </Box>
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-          <RefreshButton
+          {showRefresh && <RefreshButton
             busy={variables.refreshing}
             result={refreshResult}
             disabled={!account || !repo || !envName || variables.refreshing}
             onClick={handleRefresh}
-          />
+          />}
         </Box>
       </Box>
 
+      {children && <Box sx={{ mb: 1.5 }}>{children}</Box>}
       <VariablesCard
         requiredKeys={visibleKeys}
         savedValues={variables.values}

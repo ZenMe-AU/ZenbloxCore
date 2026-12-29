@@ -18,7 +18,7 @@ function assertNever(x: never): never {
 }
 
 export const cardId = "private_zeninstaller_v2" as const;
-export const cardTitle = "Private Zeninstaller GA" as const;
+export const cardTitle = "Private ZenInstaller Deployment" as const;
 
 declare module "../../appContext" {
   interface SharedCardDataById {
@@ -41,8 +41,7 @@ export const initialCardContext = {
 // One card over two parts, the backend and the frontend; each builds and deploys on its own, and both can run at once.
 export type Lifecycle = "blocked" | "checking" | "configure" | "ready" | "building" | "deploying" | "complete" | "error";
 
-// The path one part takes. The card shows whichever part leads, so with both running it can jump between any of these after checking;
-// those moves aren't drawn, and only leaving blocked is guarded. The parts' own commands are guarded by partGraph.
+// The card shows whichever part leads; only leaving blocked is guarded here.
 export const stateGraph = {
   blocked: {
     label: "Blocked",
@@ -70,18 +69,18 @@ export const stateGraph = {
   building: {
     label: "Building",
     baseCardLifecycle: "action",
-    transitions: ["ready", "error"],
+    transitions: ["deploying", "ready", "error"],
   },
   deploying: {
     label: "Deploying",
     baseCardLifecycle: "action",
-    transitions: ["complete", "error"],
+    transitions: ["building", "complete", "error"],
   },
-  // Both parts run their latest build. A new build makes it ready again.
+  // Both parts run their latest build, which can still be deployed again.
   complete: {
     label: "Deployed",
     baseCardLifecycle: "complete",
-    transitions: ["building", "ready", "configure"],
+    transitions: ["building", "deploying", "ready", "configure"],
   },
   // A part's build or deploy failed, or a read or the Azure access check couldn't run. Building or deploying again retries it.
   error: {
@@ -100,59 +99,52 @@ export function toBaseCardLifecycle(state: Lifecycle): BaseCardLifecycle {
 // A failure as the part shows it: the detail in its body, the few words in its header.
 export type PartError = { message: string; summary: string };
 
-// What the card is running on one part. A part starts in configure and leaves it once its build settings are set;
-// the backend has none, so it passes straight through. Its builds and what is live are what GitHub and Azure say, never stored or guarded here.
-export type PartLifecycle = "configure" | "idle" | "building" | "deploying";
-
-// What only the card decides for one part.
+// Build configuration and commands are independent of what GitHub and Azure report.
 export type PartState = {
-  lifecycle: PartLifecycle;
+  configured: boolean;
+  building: boolean;
+  deploying: boolean;
   buildError: PartError | null; // The build couldn't start, or its report didn't come in time.
   steps: SetupStep[];
   deployError: string | null;
 };
 
 export type PartEvent =
-  | { type: "build-started" }
-  | { type: "build-finished"; error?: PartError }
-  | { type: "deploy-started"; steps: SetupStep[] }
-  | { type: "step-updated"; stepId: string; status: SetupStep["status"]; detail?: string; progress?: number }
-  | { type: "deploy-finished"; error?: string } // A failed deploy marks the step it was on.
+  | { type: "build-started"; correlationId: string }
+  | { type: "build-finished"; correlationId: string; error?: PartError }
+  | { type: "deploy-started"; correlationId: string; steps: SetupStep[] }
+  | { type: "step-updated"; correlationId: string; stepId: string; status: SetupStep["status"]; detail?: string; progress?: number }
+  | { type: "deploy-finished"; correlationId: string; error?: string } // A failed deploy marks the step it was on.
   | { type: "configuration-missing" }
   | { type: "configuration-set" };
 
-export const initialPartState: PartState = { lifecycle: "configure", buildError: null, steps: [], deployError: null };
-
-// A part runs one command at a time: build or deploy starts only when idle, and a command's progress and end come only while it runs.
-// A missing setting holds the part in configure; one that goes missing mid-run takes effect once the run ends.
-export const partGraph = {
-  "configuration-missing": { from: "idle", to: "configure" },
-  "configuration-set": { from: "configure", to: "idle" },
-  "build-started": { from: "idle", to: "building" },
-  "build-finished": { from: "building", to: "idle" },
-  "deploy-started": { from: "idle", to: "deploying" },
-  "step-updated": { from: "deploying", to: "deploying" },
-  "deploy-finished": { from: "deploying", to: "idle" },
-} as const satisfies Record<PartEvent["type"], { from: PartLifecycle; to: PartLifecycle }>;
+export const initialPartState: PartState = { configured: false, building: false, deploying: false, buildError: null, steps: [], deployError: null };
 
 // The Build and Deploy buttons ask this too, so a disabled button isn't the only guard.
 export function canPartTransition(state: PartState, event: PartEvent["type"]): boolean {
-  return state.lifecycle === partGraph[event].from;
+  switch (event) {
+    case "configuration-missing": return state.configured;
+    case "configuration-set": return !state.configured;
+    case "build-started": return state.configured && !state.building;
+    case "build-finished": return state.building;
+    case "deploy-started": return !state.deploying;
+    case "step-updated":
+    case "deploy-finished": return state.deploying;
+    default: return assertNever(event);
+  }
 }
 
 export function partReducer(state: PartState, event: PartEvent): PartState {
-  if (!canPartTransition(state, event.type)) throw new Error(`${cardId}: a part cannot take ${event.type} while ${state.lifecycle}`);
-  const lifecycle = partGraph[event.type].to;
+  if (!canPartTransition(state, event.type)) throw new Error(`${cardId}: a part cannot take ${event.type} in its current state`);
   switch (event.type) {
-    case "configuration-missing":
-    case "configuration-set":
-      return { ...state, lifecycle };
+    case "configuration-missing": return { ...state, configured: false };
+    case "configuration-set": return { ...state, configured: true };
     case "build-started":
-      return { ...state, lifecycle, buildError: null, deployError: null };
+      return { ...state, building: true, buildError: null };
     case "build-finished":
-      return { ...state, lifecycle, buildError: event.error ?? null };
+      return { ...state, building: false, buildError: event.error ?? null };
     case "deploy-started":
-      return { ...state, lifecycle, steps: event.steps, deployError: null, buildError: null };
+      return { ...state, deploying: true, steps: event.steps, deployError: null };
     case "step-updated":
       return {
         ...state,
@@ -162,9 +154,9 @@ export function partReducer(state: PartState, event: PartEvent): PartState {
       const { error } = event;
       return {
         ...state,
-        lifecycle,
+        deploying: false,
         deployError: error ?? null,
-        steps: error ? state.steps.map((step) => (step.status === "running" ? { ...step, status: "error", detail: error } : step)) : state.steps,
+        steps: error ? state.steps.map((step) => (step.status === "running" ? { ...step, status: "error" } : step)) : state.steps,
       };
     }
     default:

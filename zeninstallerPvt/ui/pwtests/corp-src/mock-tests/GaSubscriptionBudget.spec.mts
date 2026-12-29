@@ -18,7 +18,7 @@ test("Happy path", async ({ page, context }, testInfo) => {
 
 test("Shows a missing contact in prerequisites", async ({ page, context }, testInfo) => {
   const { card, unexpected } = await prepare(page, context, "");
-  const prerequisites = card.locator('button[aria-controls="stage_GA_SubscriptionBudget-action-prerequisites"]');
+  const prerequisites = card.locator('button[aria-controls="GA_SubscriptionBudget-action-prerequisites"]');
   await expect(prerequisites).toHaveAttribute("aria-expanded", "true");
   await expect(card.getByRole("textbox", { name: "CONTACT_EMAILS:" })).toHaveValue("");
   await expect(card.getByRole("region", { name: "Plan", exact: true })).toBeVisible();
@@ -34,7 +34,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
   await expectSnapshot(page, card, testInfo, "start", viewport);
 
   await test.step("Update the budget contact", async () => {
-    await card.locator('button[aria-controls="stage_GA_SubscriptionBudget-action-prerequisites"]').click();
+    await card.locator('button[aria-controls="GA_SubscriptionBudget-action-prerequisites"]').click();
     const contact = card.getByRole("textbox", { name: "CONTACT_EMAILS:" });
     await expect(contact).toHaveValue("old@example.com");
     await contact.fill("new@example.com");
@@ -123,8 +123,8 @@ async function prepare(page: Page, context: BrowserContext, contact: string) {
   for (const id of ["repo_v2", "azure_subscription_v2", "azure_app_registration_v2", "core_infra_v2"]) {
     await expect(page.locator(`#card-title-${id} .visually-hidden`)).toHaveText("Complete", { timeout: 60_000 });
   }
-  const card = page.locator("#card-stage_GA_SubscriptionBudget");
+  const card = page.locator("#card-GA_SubscriptionBudget");
   await expandCard(card);
-  await expect(card.locator('button[aria-controls="stage_GA_SubscriptionBudget-action-prerequisites"]')).toBeVisible();
+  await expect(card.locator('button[aria-controls="GA_SubscriptionBudget-action-prerequisites"]')).toBeVisible();
   return { card, github, unexpected, dispatches };
 }

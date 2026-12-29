@@ -27,11 +27,12 @@ export default function LicenceOption({ value, control, option, licence, selecte
       control={control}
       sx={{ ...box, m: 0, pr: 1.5, py: 0.75, alignItems: "flex-start", borderColor: selected ? "primary.main" : "divider", backgroundColor: allowed ? "background.paper" : "action.hover" }}
       label={
-        <Box sx={{ pt: 0.75 }}>
-          <Typography color={allowed ? "text.primary" : "text.disabled"} sx={{ fontWeight: 700 }}>
+        <Box component="span" sx={{ display: "block", pt: 0.75 }}>
+          <Typography component="span" color={allowed ? "text.primary" : "text.disabled"} sx={{ display: "block", fontWeight: 700 }}>
             {option.label}
             {option.needs !== "none" && (
               <Chip
+                component="span"
                 size="small"
                 variant="outlined"
                 color={allowed ? "primary" : "default"}
@@ -40,7 +41,7 @@ export default function LicenceOption({ value, control, option, licence, selecte
               />
             )}
           </Typography>
-          <Typography color={allowed ? "text.secondary" : "text.disabled"}>{option.description}</Typography>
+          <Typography component="span" sx={{ display: "block" }} color={allowed ? "text.secondary" : "text.disabled"}>{option.description}</Typography>
         </Box>
       }
     />

@@ -9,6 +9,7 @@ import _ from "lodash";
 
 export const logPageView = (name: string, properties?: Record<string, unknown>) => {
   const appInsights = getAppInsights();
+  if (!appInsights) return;
   //const operationId = appInsights.context.telemetryTrace.traceID;
   const operationId = appInsights.getTraceCtx().getTraceId();
   const correlationId = operationId;
@@ -31,6 +32,7 @@ export const logEvent = (eventName: string, properties?: Record<string, unknown>
   const parentId = "UnknownParent";
   const pageName = document.title || window.location.pathname;
   const appInsights = getAppInsights();
+  if (!appInsights) return;
   const userId = appInsights.context.user.id || "anonymous";
   const operationId = appInsights.getTraceCtx().getTraceId();
   const sessionId = appInsights.context?.sessionManager?.automaticSession?.id;
@@ -55,17 +57,18 @@ export const logEvent = (eventName: string, properties?: Record<string, unknown>
 
 export const setUserContext = (userId: string) => {
   const appInsights = getAppInsights();
-  appInsights.setAuthenticatedUserContext(userId);
+  appInsights?.setAuthenticatedUserContext(userId);
 };
 
 export const clearUserContext = () => {
   const appInsights = getAppInsights();
-  appInsights.clearAuthenticatedUserContext();
+  appInsights?.clearAuthenticatedUserContext();
 };
 
 export function setOperationId(operationId?: string): string {
   const appInsights = getAppInsights();
   const traceId = operationId || createRandomUuid().replace(/-/g, "");
+  if (!appInsights) return traceId;
   appInsights.getTraceCtx().traceId = traceId;
   appInsights.addTelemetryInitializer((envelope) => {
     envelope.tags = envelope.tags || {};
@@ -77,5 +80,5 @@ export function setOperationId(operationId?: string): string {
 
 export function getOperationId(): string | undefined {
   const appInsights = getAppInsights();
-  return appInsights.getTraceCtx().getTraceId();
+  return appInsights?.getTraceCtx()?.getTraceId();
 }

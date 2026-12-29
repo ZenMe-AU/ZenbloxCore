@@ -48,7 +48,7 @@ export const stateGraph = {
     baseCardLifecycle: "loading",
     transitions: ["blocked", "ready", "unsaved", "complete", "error"],
   },
-  // Nothing saved yet, or what's saved no longer works here: not in this tenant, missing its role, or drifted.
+  // Nothing saved yet, or what's saved no longer works here: not in this tenant, missing its role or GitHub link, or drifted.
   ready: {
     label: "Create app registration",
     baseCardLifecycle: "ready",
@@ -124,7 +124,7 @@ export function deriveLifecycle({
   checking: boolean;
   failed: boolean;
   unsaved: boolean; // A run made the app, but GitHub doesn't hold its client id.
-  verified: boolean; // GitHub holds the client id, and the app has its role on the subscription.
+  verified: boolean; // GitHub holds the client id, and the app has its role on the subscription and its GitHub link.
 }): Lifecycle {
   if (!prerequisitesMet) return "blocked";
   if (running) return "running";

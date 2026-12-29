@@ -10,13 +10,14 @@ import type {
   BaseCardStateMachine,
 } from "../../components/basecardlifecycle";
 import { tenantDisplayName } from "./tenant";
-import type { AzureAccount, AzureTenant } from "../../types";
+import type { AccountInfo } from "@azure/msal-browser";
+import type { AzureLoginTenant } from "./types";
 
 function assertNever(x: never): never {
   throw new Error(`Unexpected event: ${JSON.stringify(x)}`);
 }
 
-type AzureLoginIdentity = Pick<AzureAccount, "homeAccountId" | "environment" | "tenantId" | "localAccountId" | "username">;
+type AzureLoginIdentity = Pick<AccountInfo, "homeAccountId" | "environment" | "tenantId" | "localAccountId" | "username">;
 
 export const cardId = "azure_login_v2" as const;
 export const cardTitle = "Azure Login" as const;
@@ -96,7 +97,7 @@ export const stateGraph = {
 } as const satisfies BaseCardStateGraph<Lifecycle>;
 
 type PrivateContext = {
-  account: AzureAccount | null;
+  account: AccountInfo | null;
   manualTenantId: string;
   selectedTenantId: string | null;
   tenantConfirmationVersion: number;
@@ -110,7 +111,7 @@ type TransitionPrivateContext = PrivateContext & { consentClientId: string | nul
 export type State = {
   baseCardContext: Omit<BaseCardContext<Lifecycle>, "lifecycle" | "summary" | "stateMachine">;
 } & (
-  | { lifecycle: "consent-granted"; privateContext: PrivateContext & { account: AzureAccount; selectedTenantId: string; consentClientId: string } }
+  | { lifecycle: "consent-granted"; privateContext: PrivateContext & { account: AccountInfo; selectedTenantId: string; consentClientId: string } }
   | { lifecycle: Exclude<Lifecycle, "consent-granted">; privateContext: PrivateContext & { consentClientId: null } }
 );
 
@@ -154,12 +155,12 @@ export function resolveStatus(facts: ResolutionFacts): { lifecycle: Lifecycle; i
 export type Event =
   | { type: "session-empty" }
   | { type: "session-failed"; error?: string }
-  | { type: "session-restored"; account: AzureAccount; prefilledTenantId: string; selectedTenantId: string | null; consentFailed?: boolean; consentSkipped?: boolean }
+  | { type: "session-restored"; account: AccountInfo; prefilledTenantId: string; selectedTenantId: string | null; consentFailed?: boolean; consentSkipped?: boolean }
   | { type: "login-requested" }
   | { type: "login-failed"; error: string }
   | { type: "manual-tenant-changed"; tenantId: string }
   | { type: "tenant-confirmation-started"; tenantId: string }
-  | { type: "tenant-confirmed"; tenantId: string; account: AzureAccount }
+  | { type: "tenant-confirmed"; tenantId: string; account: AccountInfo }
   | { type: "tenant-confirmation-failed"; error: string; consentFailed?: boolean }
   | { type: "consent-granted"; clientId: string; tenantId: string }
   | { type: "consent-skipped" }
@@ -307,7 +308,7 @@ export function reducer(state: State, event: Event): State {
   }
 }
 
-export function getBaseCardContext(state: State, tenants: AzureTenant[] = []) {
+export function getBaseCardContext(state: State, tenants: AzureLoginTenant[] = []) {
   const summary = ({
     loading: "Checking session...",
     "signed-out": "Sign in to Azure",

@@ -42,6 +42,10 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
   const frontend = card.locator("#card-private_zeninstaller_v2_frontend");
   await expect(frontend.getByRole("button", { name: "Build", exact: true })).toBeEnabled({ timeout: 120_000 });
   await expect(frontend.getByRole("button", { name: "Deploy", exact: true })).toBeDisabled();
+  const siteBaseUrl = "https://zeninstallerpvtwebmocksu.z1.web.core.windows.net/core/";
+  const siteUrl = `${siteBaseUrl}${new URL(page.url()).search}`;
+  await expect(frontend.getByText(siteBaseUrl, { exact: true })).toBeVisible();
+  await expect(frontend.getByRole("link", { name: "Zeninstaller Private site" })).toHaveAttribute("href", siteUrl);
   const viewport = getViewportName(testInfo);
   await expectSnapshot(page, card, testInfo, "start", viewport);
   await test.step("Build the private frontend", async () => {
@@ -56,6 +60,7 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
   await test.step("Deploy and verify the site", async () => {
     await frontend.getByRole("button", { name: "Deploy", exact: true }).click();
     await expect(frontend.getByText("The site is serving the latest build.", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(frontend.getByRole("link", { name: "Zeninstaller Private site" })).toHaveAttribute("href", siteUrl);
     expect(setup.uploads).toEqual(["<html>Mock private installer</html>"]);
     expect(setup.unexpected).toEqual([]);
     await expectSnapshot(page, card, testInfo, "end", viewport);

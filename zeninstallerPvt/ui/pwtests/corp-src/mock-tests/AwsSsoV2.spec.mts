@@ -49,11 +49,11 @@ async function runHappyPath(page: Page, context: BrowserContext, testInfo: TestI
     await card.getByRole("button", { name: "Set up AWS sign-in" }).click();
     await expect(page.locator("#card-title-aws_sso_v2 .visually-hidden")).toHaveText("Complete", { timeout: 60_000 });
     await expect(card.getByText("Send the AWS roles in the SAML sign-in", { exact: true })).toBeVisible();
-    expect(writes.filter((write) => write.path.endsWith("/appRoleAssignedTo"))).toHaveLength(2);
+    expect(writes.filter((write) => write.path.endsWith("/appRoleAssignedTo"))).toHaveLength(1);
     const policy = writes.find((write) => write.path.endsWith("/claimsPolicy"));
     expect(JSON.stringify(policy?.body)).toContain("123456789012");
     expect(JSON.stringify(policy?.body)).toContain("oid:group-privileged");
-    expect(JSON.stringify(policy?.body)).toContain("oid:group-approved");
+    expect(JSON.stringify(policy?.body)).not.toContain("oid:group-approved");
     expect(unexpected).toEqual([]);
     await expectSnapshot(page, card, testInfo, "end", viewport);
   });

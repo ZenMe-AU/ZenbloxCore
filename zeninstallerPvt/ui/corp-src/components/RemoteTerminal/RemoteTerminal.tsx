@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { FitAddon } from "@xterm/addon-fit";
@@ -12,7 +12,7 @@ import { useColorScheme } from "@mui/material/styles";
 import "@xterm/xterm/css/xterm.css";
 import type { UseRemoteTerminal } from "./useRemoteTerminal";
 import type { Cloud, TerminalStatus } from "../../logic/remoteTerminal";
-import { stageLabel, TERMINAL_COLORS } from "../../config/remoteTerminal";
+import { stageLabel, TERMINAL_COLORS, TERMINAL_THEME } from "../../config/remoteTerminal";
 import type { TerminalColors } from "../../config/remoteTerminal";
 
 const STATUS_COLOR: Record<TerminalStatus, keyof TerminalColors> = {
@@ -190,8 +190,14 @@ function DeviceCodePanel({ cloud, url, code, colors }: { cloud: Cloud; url: stri
 export default function RemoteTerminal({ session }: { session: UseRemoteTerminal }) {
   const { terminal, resize } = session;
   const { mode } = useColorScheme();
-  const colors = TERMINAL_COLORS[mode === "dark" ? "dark" : "light"];
+  const terminalMode = mode === "dark" ? "dark" : "light";
+  const colors = TERMINAL_COLORS[terminalMode];
   const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    // eslint-disable-next-line react-hooks/immutability -- xterm is themed by assigning its options
+    if (terminal) terminal.options.theme = TERMINAL_THEME[terminalMode];
+  }, [terminal, terminalMode]);
 
   useEffect(() => {
     const el = containerRef.current;

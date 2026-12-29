@@ -6,7 +6,7 @@
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { armExists, armResourceId, resourceGroupScope } from "../../api/azureArm";
-import { fetchFailedStepUrl } from "../../api/github";
+import { fetchActiveRun, fetchFailedStepUrl } from "../../api/github";
 import { ARM_SCOPES } from "../../config/azureConfig";
 import type { AzureTokenGetter } from "../../auth/msal";
 import type { GithubSession } from "../../components/baseGithubActions/api";
@@ -26,6 +26,9 @@ type PrivAvdGithub = { githubSession: GithubSession | null; fetchDeployReports: 
 type PrivAvdAzure = { getAzureToken: AzureTokenGetter };
 
 export const DEPLOY_WORKFLOW = "deployPrivAvd.yml";
+// Must match run-name in deployPrivAvd.yml.
+const DEPLOY_SCRIPTS: Record<string, string> = { initImageGallery: "init.ps1", buildImage: "build.ps1", deployPaw: "deployPAW.ps1" };
+const deployRunName = (dir: string, envName: string) => `Priv Run PrivAVD/${DEPLOY_SCRIPTS[dir]} @ ${envName}`;
 const POLL_MS = 60_000;
 const MAX_WAIT_MS = 3 * 60 * 60_000; // The golden-image build alone runs for over an hour
 
@@ -36,6 +39,7 @@ export interface PrivAvdDeploy extends Pick<CardHook, "done" | "status" | "summa
   lastSuccess: Stage | null | undefined; // Looked up only after a failure; undefined while looking.
   failedStepUrl: string | null; // Where a failed deploy stopped in GitHub Actions, once looked up.
   deploying: boolean;
+  runningRunId: string | null; // The run being waited on; null until GitHub returns its id.
   error: string | null;
   terminal: UseRemoteTerminal;
   deploy: () => Promise<void>;
@@ -68,8 +72,24 @@ export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, github
   const queryKey = ["privavd_deploy", "report", account?.id, repoName, envName, dir] as const;
   const targetKey = JSON.stringify(queryKey);
 
-  const [started, setStarted] = useState<{ targetKey: string; at: number } | null>(null);
+  const [started, setStarted] = useState<{ targetKey: string; at: number; runId: string | null } | null>(null);
   const startedHere = started?.targetKey === targetKey ? started : null;
+
+  // Finds a run started before a page reload or from GitHub.
+  const activeRunQuery = useQuery({
+    queryKey: ["privavd_deploy", "active-run", account?.id, repoName, envName, dir],
+    enabled: readable,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => fetchActiveRun(githubSession!.token.reveal(), account!, repoName, DEPLOY_WORKFLOW, deployRunName(dir, envName!)).catch((error: unknown) => {
+      console.warn(`[${dir}] couldn't look for a running deploy:`, error);
+      throw error;
+    }),
+  });
+  const activeRun = activeRunQuery.data;
+  const waitingOn = activeRun && (!startedHere || activeRun.createdAt > startedHere.at)
+    ? { at: activeRun.createdAt, runId: activeRun.id }
+    : startedHere;
 
   const query = useQuery({
     queryKey,
@@ -77,12 +97,12 @@ export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, github
     staleTime: Infinity,
     retry: false,
     queryFn: async () => (await fetchDeployReports(githubSession!.token.reveal(), account!, repoName, envName!, 1, 1))[0] ?? null,
-    refetchInterval: (current) => (startedHere && awaitingReport(startedHere.at, current.state) ? POLL_MS : false),
+    refetchInterval: (current) => (waitingOn && awaitingReport(waitingOn.at, current.state) ? POLL_MS : false),
   });
   const report = query.data ?? null;
-  const loading = query.isLoading;
-  const deploying = !!startedHere && awaitingReport(startedHere.at, query);
-  const timedOut = !!startedHere && !deploying && !query.error && !(report && report.createdAt > startedHere.at);
+  const loading = query.isLoading || activeRunQuery.isLoading;
+  const deploying = !!waitingOn && awaitingReport(waitingOn.at, query);
+  const timedOut = !!waitingOn && !deploying && !query.error && !(report && report.createdAt > waitingOn.at);
   const error = deploying ? null
     : query.error ? (query.error instanceof Error ? query.error.message : "Could not read the deploy result")
     : timedOut ? "The deploy is taking longer than expected — check GitHub Actions."
@@ -90,15 +110,17 @@ export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, github
 
   const deploy = useCallback(async () => {
     if (!readable) return;
-    const run = { targetKey, at: Date.now() };
-    setStarted(run);
-    if (!(await startTerminal())) setStarted((current) => (current === run ? null : current));
+    const at = Date.now();
+    setStarted({ targetKey, at, runId: null });
+    const onDispatched = (runId: string | null) => setStarted((current) => (current?.at === at ? { ...current, runId } : current));
+    if (!(await startTerminal(undefined, onDispatched))) setStarted((current) => (current?.at === at ? null : current));
   }, [readable, targetKey, startTerminal]);
 
   const refetchReport = query.refetch;
+  const refetchActiveRun = activeRunQuery.refetch;
   const refresh = useCallback(async () => {
-    if (readable) await refetchReport();
-  }, [readable, refetchReport]);
+    if (readable) await Promise.all([refetchReport(), refetchActiveRun()]);
+  }, [readable, refetchReport, refetchActiveRun]);
 
   const deployStatus = report?.stage.deployStatus;
   const failedRunId = deployStatus === "failed" ? report?.stage.deployRunId : undefined;
@@ -139,6 +161,7 @@ export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, github
     lastSuccess: lastSuccess.isLoading ? undefined : (lastSuccess.data?.stage ?? null),
     failedStepUrl: failedStep.data ?? null,
     deploying,
+    runningRunId: deploying ? waitingOn.runId : null,
     error,
     terminal,
     deploy,

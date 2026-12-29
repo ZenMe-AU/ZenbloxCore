@@ -20,6 +20,7 @@ import { tenantDisplayName } from "./tenant";
 
 // The same links as AzureLogin's config, kept here so this card does not depend on that folder.
 const CREATE_ACCOUNT_URL = `${import.meta.env.VITE_DOCS_URL ?? ""}/Creating_AZURE_account`;
+const CREATE_TENANT_URL = "https://azure.microsoft.com/en-us/pricing/purchase-options/azure-account?icid=portal";
 const TENANT_ID_URL = "https://portal.azure.com/#view/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/~/Overview";
 
 class CardBoundary extends Component<{ label: string; children: ReactNode }, { failed: boolean }> {
@@ -51,7 +52,7 @@ function Intro() {
   );
 }
 
-export function CardContentMain({ baseCardContext, privateContext }: UseAzureLoginV2) {
+function CardContentMain({ baseCardContext, privateContext }: UseAzureLoginV2) {
   const [manualFallback, setManualFallback] = useState("");
   const {
     signedInUsername,
@@ -105,7 +106,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
           <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
             <Button
               variant="contained"
-              onClick={login}
+              onClick={() => void login(crypto.randomUUID().replaceAll("-", ""))}
               disabled={redirecting}
               startIcon={redirecting ? <CircularProgress size={14} sx={{ color: "text.disabled" }} /> : undefined}
               sx={{ alignSelf: "flex-start" }}
@@ -149,14 +150,19 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
             <Box>
               <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap", mb: 0.75 }}>
                 <FieldLabel id="azure-tenant-v2-label" htmlFor="azure-tenant-v2-select" sx={{ mb: 0 }}>
-                  Select your Azure tenant below or enter your Tenant ID.
+                  Select or enter your Azure Tenant ID.
                 </FieldLabel>
+                <br />
                 {!tenantPinned && (
-                  <ExternalLink href={TENANT_ID_URL} label="Find your Tenant ID in Microsoft Entra ID">
-                    <>
+                  <>
+                    <ExternalLink href={TENANT_ID_URL} label="Find your Tenant ID in Microsoft Entra ID">
                       You can find your Tenant ID in Microsoft Entra <OpenInNewIcon fontSize="inherit" />
-                    </>
-                  </ExternalLink>
+                    </ExternalLink>
+                    {" or "}
+                    <ExternalLink href={CREATE_TENANT_URL} label="Create an Azure account and organization tenant">
+                      Create a new organization tenant <OpenInNewIcon fontSize="inherit" />
+                    </ExternalLink>
+                  </>
                 )}
               </Box>
 
@@ -284,7 +290,7 @@ export function CardContentMain({ baseCardContext, privateContext }: UseAzureLog
   );
 }
 
-function AzureLoginActionButton({ baseCardContext }: { baseCardContext: UseAzureLoginV2['baseCardContext'] }) {
+function AzureLoginActionButton() {
   return <ViewLink href={getEntraOverviewUrl()} label="Entra ID" />;
 }
 
@@ -297,7 +303,7 @@ function CardEntrypoint({ appCtx }: CardEntrypointProps) {
       baseCardContext={{ ...baseCardContext, getHookContextJson: () => getHookContextJson(cardHook) }}
       appContext={privateContext.appContext} privateContext={privateContext}
       blockedIntro={<CardBoundary label="introduction"><Intro /></CardBoundary>}
-      ribbonButtonsPanel={<AzureLoginActionButton baseCardContext={baseCardContext} />}
+      ribbonButtonsPanel={<AzureLoginActionButton />}
     >
       <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />
     </BaseCard>

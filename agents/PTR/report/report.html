@@ -444,6 +444,9 @@
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AccessPassV2.spec.mts" data-git-hash="ba5d226a053a1e380f77960ac8b44193198f6d1e">
 <h3>Integration tests</h3>
 <ul>
+<li data-severity="info">Integration test does not verify that github_login_v2 prerequisite is met before attempting to expand RepoV2 card</li>
+<li data-severity="info">Integration test missing explicit assertion that RepoV2 card lifecycle is not &#39;blocked&#39; and that the card content (not blockedIntro) is visible in happy path</li>
+<li data-severity="info">Missing edge-case test for locked state when github_login_v2 is incomplete to verify blockedIntro is shown</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AccessPassV2.spec.mts" data-git-hash="dae8dca40b83f16d3928d42b7b5ccc8e821d4779">

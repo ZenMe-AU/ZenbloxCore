@@ -752,14 +752,14 @@ export async function updateUser(account: AzureAccount, userId: string, patch: {
 
 const GRAPH_BETA = "https://graph.microsoft.com/beta";
 
-export type AwsSsoApp = { appObjectId: string; spId: string };
+export type AwsSsoApp = { appObjectId: string; appId: string; spId: string };
 
 export async function findAwsSsoApp(account: AzureAccount, displayName: string, overrideTenantId?: string): Promise<AwsSsoApp | null> {
   const app = await getExistingApp(account, displayName, overrideTenantId);
   if (!app) return null;
   const sp = await getExistingSP(account, app.appId, overrideTenantId);
   if (!sp) throw new Error(`The ${displayName} app registration has no enterprise app; delete it in Entra and run again`);
-  return { appObjectId: app.id, spId: sp.id };
+  return { appObjectId: app.id, appId: app.appId, spId: sp.id };
 }
 
 // From the "AWS Single-Account Access" gallery template, which brings the msiam_access role.
@@ -767,10 +767,14 @@ export async function createAwsSsoApp(account: AzureAccount, displayName: string
   const token = await getToken(account, APP_SCOPES, overrideTenantId);
   const templates = await gFetch(token, GRAPH, "/applicationTemplates?$filter=displayName eq 'AWS Single-Account Access'&$select=id");
   const templateId = templates.value?.[0]?.id;
-  if (!templateId) throw new Error("The AWS Single-Account Access gallery app was not found");
-  const data = await gFetch(token, GRAPH, `/applicationTemplates/${templateId}/instantiate`, { method: "POST", body: JSON.stringify({ displayName }) });
-  return { appObjectId: data.application.id ?? data.application.objectId, spId: data.servicePrincipal.id ?? data.servicePrincipal.objectId };
-}
+    if (!templateId) throw new Error("The AWS Single-Account Access gallery app was not found");
+    const data = await gFetch(token, GRAPH, `/applicationTemplates/${templateId}/instantiate`, { method: "POST", body: JSON.stringify({ displayName }) });
+    return {
+      appObjectId: data.application.id ?? data.application.objectId,
+      appId: data.application.appId ?? data.application.clientId,
+      spId: data.servicePrincipal.id ?? data.servicePrincipal.objectId,
+    };
+  }
 
 // A new app takes a few seconds to replicate, so retry on 404.
 async function afterReplication<T>(call: () => Promise<T>): Promise<T> {
@@ -848,7 +852,7 @@ export type AwsSsoRoleClaims = { readOnly: string; admin: string; adminGroupIds:
 
 const userAttribute = (id: string) => ({ "@odata.type": "#microsoft.graph.sourcedAttribute", id, source: "user", isExtensionAttribute: false });
 const fixedValue = (value: string) => ({ "@odata.type": "#microsoft.graph.valueBasedAttribute", value });
-const samlClaim = (namespace: string, name: string, configurations: { attribute: object; condition?: object }[]) => ({
+const samlClaim = (namespace: string, name: string, configurations: { attribute: object; condition?: object; transformations?: object[] }[]) => ({
   "@odata.type": "#microsoft.graph.customClaim",
   name,
   namespace,
@@ -856,6 +860,18 @@ const samlClaim = (namespace: string, name: string, configurations: { attribute:
   samlAttributeNameFormat: null,
   configurations: configurations.map((c) => ({ condition: null, transformations: [], ...c })),
 });
+const regexReplace = (regex: string, replacement: string, attribute?: object) => ({
+  "@odata.type": "#microsoft.graph.regexReplaceTransformation",
+  ...(attribute && { input: { "@odata.type": "#microsoft.graph.transformationAttribute", attribute, treatAsMultiValue: false } }),
+  regex,
+  replacement,
+  additionalAttributes: [],
+});
+// AWS allows 2-64 letters, digits and _ + = , . @ - only; drop the rest and anything from #EXT# on.
+export const AWS_SESSION_NAME_TRANSFORMATIONS = [
+  regexReplace("[^A-Za-z0-9_+=,.@-]*(?'part'[A-Za-z0-9_+=,.@-]+)([^A-Za-z0-9_+=,.@-]*?#EXT#.*)?", "{part}", userAttribute("userprincipalname")),
+  regexReplace("^(?'name'.{1,64}).*$", "{name}"),
+];
 const XMLSOAP_CLAIMS = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims";
 const AWS_SAML_ATTRIBUTES = "https://aws.amazon.com/SAML/Attributes";
 
@@ -880,7 +896,7 @@ export async function setAwsSsoClaims(account: AzureAccount, spId: string, roles
         samlClaim(XMLSOAP_CLAIMS, "surname", [{ attribute: userAttribute("surname") }]),
         samlClaim(XMLSOAP_CLAIMS, "emailaddress", [{ attribute: userAttribute("mail") }]),
         samlClaim(XMLSOAP_CLAIMS, "name", [{ attribute: userAttribute("userprincipalname") }]),
-        samlClaim(AWS_SAML_ATTRIBUTES, "RoleSessionName", [{ attribute: userAttribute("mail") }]),
+        samlClaim(AWS_SAML_ATTRIBUTES, "RoleSessionName", [{ attribute: userAttribute("userprincipalname"), transformations: AWS_SESSION_NAME_TRANSFORMATIONS }]),
         samlClaim(AWS_SAML_ATTRIBUTES, "SessionDuration", [{ attribute: fixedValue("900") }]),
         samlClaim(AWS_SAML_ATTRIBUTES, "Role", [
           { attribute: fixedValue(roles.readOnly) },

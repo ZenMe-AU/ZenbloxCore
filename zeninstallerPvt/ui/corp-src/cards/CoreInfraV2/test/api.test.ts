@@ -5,7 +5,7 @@
 
 import { afterEach, expect, it, vi } from "vitest";
 import type { AccountInfo } from "@azure/msal-browser";
-import { getResourceGroupLocation, listServiceLocations } from "../api";
+import { getResourceGroupLocation, listServiceLocations, verifyInstallerRedirects, updateInstallerRedirects } from "../api";
 
 vi.mock("../../../auth/msal", () => ({ getToken: async () => "token" }));
 
@@ -27,6 +27,40 @@ const answer = (body: unknown) => {
   return fetch;
 };
 const account = { tenantId: "t" } as AccountInfo;
+
+it("adds missing installer redirects in one update and preserves existing URLs", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ spa: { redirectUris: ["https://old.example/"] } }), { status: 200 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(updateInstallerRedirects(account, "app", ["https://old.example/", "https://private.example/core/"])).resolves.toEqual(["https://private.example/core/"]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls[1][1]).toMatchObject({
+    method: "PATCH",
+    body: JSON.stringify({ spa: { redirectUris: ["https://old.example/", "https://private.example/core/"] } }),
+  });
+});
+
+it("checks the saved sign-in app for each required redirect while allowing extras", async () => {
+  const app = (redirectUris: string[]) => ({ value: [{ displayName: "Zeninstaller Private", spa: { redirectUris } }] });
+  answer(app(["https://private.example/core/", "https://other.example/"]));
+  await expect(verifyInstallerRedirects(account, "t", "client", "https://private.example/core/")).resolves.toBe(true);
+  answer(app(["https://private.example/"]));
+  await expect(verifyInstallerRedirects(account, "t", "client", "https://private.example/core/")).resolves.toBe(false);
+  answer(app(["https://private.example/core/"]));
+  await expect(verifyInstallerRedirects(account, "t", "client", "https://private.example/other/")).resolves.toBe(false);
+  answer(app(["https://private.example/core/", "https://private.example/other/"]));
+  await expect(verifyInstallerRedirects(account, "t", "client", "https://private.example/other/")).resolves.toBe(true);
+  answer({ value: [{ displayName: "Other", spa: { redirectUris: ["https://private.example/core/"] } }] });
+  await expect(verifyInstallerRedirects(account, "t", "client", "https://private.example/core/")).resolves.toBe(false);
+});
+
+it("surfaces app registration read failures rather than accepting an unknown configuration", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("denied", { status: 403 })));
+  await expect(verifyInstallerRedirects(account, "t", "client", "https://private.example/core/")).rejects.toThrow("403");
+  answer({});
+  await expect(verifyInstallerRedirects(account, "t", "client", "https://private.example/core/")).rejects.toThrow("Invalid app registration response");
+});
 
 it("reads a resource type's regions by name, whatever its case", async () => {
   answer({ resourceTypes: [{ resourceType: "signalR", locations: ["UK South"] }, { resourceType: "webpubsub", locations: ["Australia East", "East US 2"] }] });

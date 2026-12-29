@@ -3,6 +3,10 @@
  * @license SPDX-License-Identifier: MIT
  */
 
+
+/**
+ *  WARNING WARNING THIS IS NON COMPLIANT CODE, NO CODE IS SUPPOSED TO BE IN THIS FILE. EDIT WITH CAUTION AND REMOVE CODE FROM HERE ASAP.
+ */
 // ── App registration client ID (ZenInstaller SPA) ─────────────────────────────
 
 export const AZURE_CLIENT_ID = import.meta.env.VITE_AZURE_CLIENT_ID as string | undefined;
@@ -79,6 +83,7 @@ export const PRIVATE_INSTALLER_DELEGATED: Record<string, readonly string[]> = {
 // Template ids, which is what PIM's roleDefinitionId takes for built-in roles.
 export const DIRECTORY_ROLE_IDS = {
   "Global Administrator": "62e90394-69f5-4237-9190-012177145e10",
+  "Global Reader": "f2ef992c-3afb-46b9-b7cf-a126ee74c451",
 } as const;
 
 // ── RBAC built-in role IDs ─────────────────────────────────────────────────────

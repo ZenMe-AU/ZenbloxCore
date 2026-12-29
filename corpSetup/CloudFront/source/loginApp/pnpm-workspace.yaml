@@ -1,4 +1,6 @@
 overrides:
   browserslist@<=4.28.6: ^4.28.7
+  # Keep the login application's transitive shell package on a patched release.
+  cross-spawn@>=7.0.0 <7.1.0: ^7.1.0
 allowBuilds:
   esbuild: true

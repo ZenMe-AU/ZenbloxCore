@@ -278,22 +278,31 @@ function Install-NodeJsAndNpm {
     Write-Output "Node.js and npm are installed and meet the required version."
 }
 
+# Null when Terraform is missing or its version can't be read.
+function Get-TerraformVersion {
+    if (-not (Get-Command terraform -ErrorAction SilentlyContinue)) { return $null }
+    if ("$(terraform version 2>$null)" -match 'Terraform v(\d+\.\d+\.\d+)') { return [version]$Matches[1] }
+    return $null
+}
+
 # Ensure Terraform is installed
 function Install-Terraform {
-    $terraformInstalled = Get-Command terraform -ErrorAction SilentlyContinue
-    if (-not $terraformInstalled) {
+    # corpSetup/PrivAVD/deployPaw/variables.tf needs 1.9 or later.
+    $requiredTerraformVersion = [version]"1.9.0"
+    $terraformVersion = Get-TerraformVersion
+    if ($null -eq $terraformVersion -or $terraformVersion -lt $requiredTerraformVersion) {
         if ($script:IsWindows) {
-            Write-Output "Terraform not found. Installing Terraform using winget..."
+            Write-Output "Installing or upgrading Terraform using winget..."
             winget install Hashicorp.Terraform -e --silent
         } elseif ($script:IsMacOS) {
-            Write-Output "Terraform not found. Installing Terraform using Homebrew..."
+            Write-Output "Installing or upgrading Terraform using Homebrew..."
             Invoke-Brew tap hashicorp/tap
             Invoke-Brew install hashicorp/tap/terraform
         } elseif ($script:IsUbuntu) {
-            Write-Output "Terraform not found. Installing Terraform using apt on Ubuntu..."
+            Write-Output "Installing or upgrading Terraform using apt on Ubuntu..."
             $sudo = Get-SudoPrefix
             bash -lc "$sudo apt-get update -y && $sudo apt-get install -y gnupg software-properties-common curl"
-            bash -lc "curl -fsSL https://apt.releases.hashicorp.com/gpg | $sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg"
+            bash -lc "curl -fsSL https://apt.releases.hashicorp.com/gpg | $sudo gpg --yes --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg"
             bash -lc "echo 'deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main' | $sudo tee /etc/apt/sources.list.d/hashicorp.list"
             bash -lc "$sudo apt-get update -y && $sudo apt-get install -y terraform"
         } else {
@@ -301,13 +310,13 @@ function Install-Terraform {
             return 1
         }
         # Re-check installation
-        $terraformInstalled = Get-Command terraform -ErrorAction SilentlyContinue
-        if (-not $terraformInstalled) {
-            Write-Error "Terraform installation failed. Please install it manually. Visit https://www.terraform.io/downloads.html for instructions."
+        $terraformVersion = Get-TerraformVersion
+        if ($null -eq $terraformVersion -or $terraformVersion -lt $requiredTerraformVersion) {
+            Write-Error "Terraform installation failed or version is still less than $requiredTerraformVersion. Please install it manually. Visit https://www.terraform.io/downloads.html for instructions."
             return 1
         }
     } else {
-        Write-Output "Terraform is already installed."
+        Write-Output "Terraform version $terraformVersion meets the minimum required version $requiredTerraformVersion."
     }
 }
 
