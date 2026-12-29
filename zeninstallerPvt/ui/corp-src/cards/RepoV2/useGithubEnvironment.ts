@@ -51,7 +51,7 @@ export function useGithubEnvironment(opts: UseGithubEnvironmentParams): UseGithu
     ? envPick.env && envList.some((env) => env.id === envPick.env!.id) ? envPick.env : envPick.env === null ? null : null
     : opts.initialEnvName
       ? findIgnoreCase(envList, (env) => env.name, opts.initialEnvName) ?? null
-      : null;
+      : findIgnoreCase(envList, (env) => env.name, "TEST") ?? null;
 
   const match = selectedEnv ? matchBranch(selectedEnv.name, opts.branches) : null;
   const branchMatchWarning = match?.status === "case"

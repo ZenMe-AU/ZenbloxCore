@@ -4,7 +4,7 @@
  */
 
 import type { CardResourceAccessRequest } from "../../types";
-import { APP_SCOPES, DOMAIN_SCOPES, readWrite } from "../../config/azureConfig";
+import { APP_SCOPES, DOMAIN_SCOPES, readWrite } from "./azureConfig";
 import { TERMINAL_DEPLOY_CONTAINER, TERMINAL_HUB, TERMINAL_SESSION_TABLE, TFSTATE_CONTAINER } from "../../logic/naming";
 
 const GROUP_READ = "Microsoft.Resources/subscriptions/resourceGroups/read" as const;
@@ -22,6 +22,7 @@ type CoreNames = { resourceGroup: string; workspace: string; storageAccount: str
 // The private group holds the site storage and the backend.
 type PrivateNames = { resourceGroup: string; workspace: string; siteStorage: string; apiStorage: string; appInsights: string; webPubSub: string; functionApp: string; servicePlan: string };
 
+export const AUDIT_LOGS_SETTING = "zeninstaller-audit-logs";
 export const USER_READ_SCOPES = ["https://graph.microsoft.com/User.Read"]; // Reading the signed-in user's own profile.
 export const LOCATION_KEY = "AZURE_LOCATION";
 // Flex Consumption regions are listed by SKU.

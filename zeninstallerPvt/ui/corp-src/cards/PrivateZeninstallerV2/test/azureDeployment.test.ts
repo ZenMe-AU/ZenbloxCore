@@ -88,11 +88,7 @@ it("uploads site files with their content types and preserves deployment metadat
   const fetchMock = vi.fn()
     .mockResolvedValueOnce(new Response(null, { status: 201 }))
     .mockResolvedValueOnce(new Response(null, { status: 201 }))
-    .mockResolvedValueOnce(new Response(null, { status: 200 }))
-    .mockResolvedValueOnce(new Response(null, { status: 200, headers: {
-      "x-ms-meta-version": "v1", "x-ms-meta-sha": "abc", "x-ms-meta-builtat": "123",
-    } }))
-    .mockResolvedValueOnce(new Response(null, { status: 404 }));
+    .mockResolvedValueOnce(new Response(null, { status: 200 }));
   vi.stubGlobal("fetch", fetchMock);
   const progress = vi.fn();
   await uploadStaticSite(account, "storage", [
@@ -105,6 +101,22 @@ it("uploads site files with their content types and preserves deployment metadat
   expect(progress.mock.calls).toEqual([[1, 2], [2, 2]]);
   await recordDeployedSite(account, "storage", { version: "v1", sha: "abc", builtAt: 123 }, "tenant");
   expect(fetchMock.mock.calls[2][1].headers).toMatchObject({ "x-ms-meta-version": "v1", "x-ms-meta-sha": "abc", "x-ms-meta-builtat": "123" });
-  await expect(readDeployedSite(account, "storage", "tenant")).resolves.toEqual({ version: "v1", sha: "abc", builtAt: 123 });
-  await expect(readDeployedSite(account, "storage", "tenant")).resolves.toBeNull();
+});
+
+it("reads the deployed site through ARM only, as a closed site refuses the blob endpoint", async () => {
+  const id = "/subscriptions/sub/resourceGroups/web-rg/providers/Microsoft.Storage/storageAccounts/storage";
+  let container = () => json({ properties: { metadata: { version: "v1", sha: "abc", builtat: "123" } } });
+  const fetchMock = vi.fn(async (url: string) => url.includes("/resources?") ? json({ value: [{ name: "storage", id }] }) : container());
+  vi.stubGlobal("fetch", fetchMock);
+  const read = () => readDeployedSite(account, "sub", "storage", "tenant");
+  await expect(read()).resolves.toEqual({ version: "v1", sha: "abc", builtAt: 123 });
+  expect(fetchMock.mock.calls[1][0]).toContain(`${id}/blobServices/default/containers/$web?`);
+  expect(fetchMock.mock.calls.every(([url]) => url.startsWith("https://management.azure.com/"))).toBe(true);
+
+  container = () => json({ properties: {} }); // Nothing deployed yet.
+  await expect(read()).resolves.toBeNull();
+  container = () => new Response("missing", { status: 404 });
+  await expect(read()).resolves.toBeNull();
+  container = () => new Response("denied", { status: 403 });
+  await expect(read()).rejects.toThrow("403");
 });

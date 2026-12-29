@@ -168,7 +168,7 @@ it("uses the hosting company code for deployment targets when no custom names ar
     await vi.waitFor(() => expect(mocks.fetchDeployedBackend).toHaveBeenCalledWith(
       expect.anything(), "sub", "zp-corp-rg", "zp-corp-app", "tenant",
     ));
-    expect(mocks.readDeployedSite).toHaveBeenCalledWith(expect.anything(), "zpcorppvtweb", "tenant");
+    expect(mocks.readDeployedSite).toHaveBeenCalledWith(expect.anything(), "sub", "zpcorppvtweb", "tenant");
   } finally {
     await unmount();
   }

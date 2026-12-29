@@ -6,21 +6,22 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getExistingSP, hasRbacRole } from "../../api/azureGraph";
 import type { AzureSpTarget } from "../../types";
+import { hasFederatedCredential } from "./api";
 
-export type RbacCheckStatus = "unknown" | "sp-not-found" | "missing-role" | "ready";
+export type RbacCheckStatus = "unknown" | "sp-not-found" | "missing-role" | "missing-credential" | "ready";
 export type RbacCheckResult = { status: RbacCheckStatus; missingRoles: string[]; checking?: boolean; error?: string | null };
 
 const IDLE: RbacCheckResult = { status: "unknown", missingRoles: [] };
 
-export type UseRbacCheckParams = AzureSpTarget;
+export type UseRbacCheckParams = AzureSpTarget & { federatedSubject: string };
 
-function rbacKey({ azureAccount, spClientId, subscriptionId, tenantId }: UseRbacCheckParams) {
-  return ["azure_app_registration_v2", "rbac", azureAccount?.homeAccountId, azureAccount?.tenantId, tenantId, subscriptionId, spClientId] as const;
+function rbacKey({ azureAccount, spClientId, subscriptionId, tenantId, federatedSubject }: UseRbacCheckParams) {
+  return ["azure_app_registration_v2", "rbac", azureAccount?.homeAccountId, azureAccount?.tenantId, tenantId, subscriptionId, spClientId, federatedSubject] as const;
 }
 
 export function useRbacCheck(target: UseRbacCheckParams) {
-  const { azureAccount, spClientId, subscriptionId, tenantId } = target;
-  const enabled = !!azureAccount && !!spClientId && !!subscriptionId;
+  const { azureAccount, spClientId, subscriptionId, tenantId, federatedSubject } = target;
+  const enabled = !!azureAccount && !!spClientId && !!subscriptionId && !!federatedSubject;
   const client = useQueryClient();
   const query = useQuery({
     queryKey: rbacKey(target),
@@ -33,7 +34,11 @@ export function useRbacCheck(target: UseRbacCheckParams) {
       if (!sp) return { status: "sp-not-found", missingRoles: [] };
 
       const reader = await hasRbacRole(azureAccount!, subscriptionId, sp.id, "Reader", tenantId);
-      return reader ? { status: "ready", missingRoles: [] } : { status: "missing-role", missingRoles: ["Reader"] };
+      signal.throwIfAborted();
+      if (!reader) return { status: "missing-role", missingRoles: ["Reader"] };
+
+      const linked = await hasFederatedCredential(azureAccount!, spClientId, federatedSubject, tenantId, signal);
+      return { status: linked ? "ready" : "missing-credential", missingRoles: [] };
     },
   });
 

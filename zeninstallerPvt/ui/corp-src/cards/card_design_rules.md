@@ -20,7 +20,7 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 - `baseCardContext` is the public BaseCard state consumed by the entrypoint and card UI.
 - `useXXX` hook returns the card-local runtime model (services, callbacks, workflow/UI state, current AppContext snapshot); this hook return type is the private context of the hook, sometimes called `privateContext` as a variable name. It is not the cross-card publication contract.
 - Shared rules, especially prerequisite evaluation, have one implementation.
-- **Error handling:** Cards must log technical error message details to the browser console with enough card and operation context to diagnose the failure; exclude credentials, secrets and other sensitive data. Never display raw exception messages in the UI. Map errors through dedicated formatter functions in the card or an approved shared error-handling module to provide user-friendly, contextual messages appropriate for each error type.
+- **Error handling:** Cards must log technical error message details to the browser console with enough card and operation context to diagnose the failure; exclude credentials, secrets and other sensitive data. Downstream components should provide descriptive error messages, but never display those exception messages in the UI. Instead, construct user-friendly, contextual messages and recovery guidance appropriate for each error type in the owning UI component or its local presentation formatter. In addition to a clear error description, Hooks, API helpers and state machines must provide typed error information and structured parameters, not only preformatted prose for the UI to decode. Do not (without explicit design instructions) infer links, layout, actions or behaviour by splitting, regex-matching or inspecting formatted text from upstream components.
 - **Correlation ID:** Create a correlation ID in the event handler of each user action that starts work, and pass it explicitly through state machine events, hook actions, API helpers, token requests and HTTP calls. Include it in every log and telemetry event. Introduce it in every card refactor. See [Correlation ID per User Action](../../../../Documentation/Decisions/correlation-id.md).- **Permission guidance:** Describe the access required and guide users to obtain or activate it through Entra or PIM when appropriate, without telling them to ask an administrator to perform the action. Do not imply that a role is eligible or activation is guaranteed.
 - **Touch and compact layout:** Design cards for finger touch: make buttons and other interactive targets large enough to tap reliably, with sufficient horizontal and vertical separation from other interactive controls. Limit unnecessary whitespace around non-interactive content so information fits on small screens without sacrificing readability.
 
@@ -151,7 +151,7 @@ There are two fundamentally different types of prerequisites that drive differen
 - **Examples:** Missing Azure RBAC roles, missing consent scopes, unregistered resource providers, missing service principal access.
 - **Result:** Card remains `ready` or other non-blocked state → entire card UI is visible and interactive.
 - **Implementation:** Action-level prerequisites are checked via `useCardResourceAccessV2()` or card-specific access checks (e.g., `useRbacCheck()`); they report status as "ready", "warning", or "error".
-- **Read and change access:** Separate the permissions and token scopes needed to read and verify the environment from those needed to create, update or deploy it. A card may be complete when its required state is verified, even if the user lacks change access. Missing or failed change-access checks must prevent the relevant action, not invalidate verified completion. If an essential read fails or is denied, show the issue and do not claim the state is verified or complete. Permissions required by the deployed environment itself remain part of verification.
+- **Read and change access:** Separate the permissions and token scopes needed to read and verify the environment from those needed to create, update or deploy it. Access warnings must allow an explicit user attempt as described in [RBAC, authentication and authorization](#rbac-authentication-and-authorization). Permissions required by the deployed environment itself remain part of verification.
 
 **When to use each:**
 - Use **card-level prerequisites** when the user cannot meaningfully interact with the card at all without the prerequisite (e.g., no account = no subscriptions to pick).
@@ -159,8 +159,26 @@ There are two fundamentally different types of prerequisites that drive differen
 
 **UI vs. Internal Terminology:**
 - **In code and architecture:** Use precise terminology: "card-level prerequisites" vs. "action-level prerequisites" to be explicit about scope and behavior.
-- **In the UI:** Always label panels and messages as "Prerequisites" or "Required permissions" without exposing the internal distinction. The user does not need to know whether a gap blocks the card or just an action—they only need to know what to fix before proceeding. Cards naturally expose the difference through their UX: card-level prerequisites hide the UI; action-level prerequisites show warnings and disable buttons.
+- **In the UI:** Always label panels and messages as "Prerequisites" or "Required permissions" without exposing the internal distinction. The user does not need to know whether a gap blocks the card or just an action—they only need to know what to fix before proceeding. Cards naturally expose the difference through their UX: card-level prerequisites hide the UI; action-level access checks show warnings while allowing explicit user attempts under the RBAC rules below. Other action prerequisites may still disable buttons.
 - **Example:** A Prerequisites panel showing both card selections and access checks is correct; the user sees one unified list of what's needed. Do not create separate "Card Prerequisites" and "Action Requirements" labels in the UI.
+
+## RBAC, authentication and authorization
+
+1. **Distinguish authentication from authorization.** Authentication (AuthN) establishes who is signed in; authorization (AuthZ) determines what that identity may do. Distinguish sign-in/token failures, missing consent, missing permissions and checks that could not establish access.
+
+2. **Check before access is needed.** Pre-emptively check authentication and authorization prerequisites and present gaps or inconclusive checks as actionable warnings. Allow users to explicitly run or re-run despite those warnings; the operation's actual result may clarify the requirement. A user choosing to proceed does not establish access or grant permissions.
+
+3. **Failures during operations are errors.** If authentication or authorization fails when access is actually needed, report an error in the owning operation. Preserve completed work, identify the affected step and provide recovery and retry actions. Earlier warnings must not prevent an explicit retry.
+
+4. **Use least privilege.** Declare the narrowest permissions and scopes needed for each operation, separating read/verification from write/change requirements. Where requirements are uncertain, start with a restrictive candidate and validate against the actual operation. Investigate denials; never automatically broaden access. Follow the [Privileged Access Management](../../../../Documentation/EnterpriseArchitecture/privileged-access-management.md) principles.
+
+5. **Read on card load to inform updates.** Read the current state when the card loads and show the results so users can decide whether to perform an update. Updates apply explicit changes using last-write-wins semantics; they do not depend on the card-load read as a concurrency guard. A failed read must be shown as unknown, not absent, and users must be able to proceed explicitly despite that uncertainty. A user choosing to proceed must not cause the card to fabricate a read result or bypass service-enforced authorization.
+
+6. **Keep completion independent of change access.** Missing write access must not invalidate independently verified completion. Even if the user chooses to proceed despite the check, the output must be clear whether Update succeeded and whether the result was read and verified. Follow explicitly approved card policies regarding successful updates that are still awaiting manual verification.
+
+7. **Provide structured recovery guidance.** Carry typed failure kinds, operation purpose, affected scopes and required permissions to the owning UI. Guide users through sign-in, Entra or PIM without assuming eligibility or consent authority. Rechecks remain silent; interactive sign-in, consent and elevation require explicit user actions and applicable authority checks.
+
+8. **Trusted backend security** The solution relies on the backend systems security models and do not implement an additional security gate. Therefore users are allowed to ignore warnings and continue with actions if they wish. Outcomes are simply and clearly reported to enable users to choose corrective actions where needed.
 
 ## State Machine Pattern
 
@@ -227,7 +245,7 @@ cards/<CardName>/
   use<CardName>.ts
 ```
 
-Use `.tsx` for the hook file only if it contains JSX; otherwise use `.ts`. For example, <CardName> is organized as `cards/<CardName>/<CardName>.tsx` and `cards/<CardName>/Use<CardName>.ts`, and its hook result type is `Use<CardName>`. Do not use a different shortened or legacy name for the folder or paired files.
+Use `.tsx` for the hook file only if it contains JSX; otherwise use `.ts`. For example, <CardName> is organized as `cards/<CardName>/<CardName>.tsx` and `cards/<CardName>/use<CardName>.ts`, and its hook result type is `Use<CardName>`. Do not use a different shortened or legacy name for the folder or paired files.
 
 ## Coding Style
 

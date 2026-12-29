@@ -26,11 +26,12 @@ import type { GithubSession } from "./api";
 import WarningNotice from "../WarningNotice";
 // import { getApiStorageAccountName, getWebPubSubName } from "../../logic/naming"; // Deprecated: the terminal backend now only needs a sign-in to its tenant; kept for reference.
 import { useRemoteTerminal } from "../RemoteTerminal/useRemoteTerminal";
+import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
 import { useGaArtifacts } from "./useGaArtifacts";
 import { isPlanBehind } from "../../logic/stage";
 import { getVariableDisplayName } from "../../logic/variables";
 import ViewLink from "../ViewLink";
-import { getWorkflowRunUrl } from "../../logic/github";
+import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
 import BaseCard from "../baseCard";
 import FieldLabel from "../FieldLabel";
 import InfoTip from "../InfoTip";
@@ -43,6 +44,7 @@ import CollapsiblePanel from "../CollapsiblePanel/CollapsiblePanel";
 import FailureLog from "./FailureLog";
 import type { AppContext } from "../../appContext";
 import { useBaseGithubActionsMachine, type UseBaseGithubActions } from "./useBaseGithubActionsMachine";
+import type { GaOperation } from "./useDeploymentPlan";
 
 export type { CardEntrypointProps } from "../baseCard";
 
@@ -284,9 +286,23 @@ function RunStatusUpdateButton({
   );
 }
 
-function Action({ repoFullName, runId }: { repoFullName: string | null; runId?: string }) {
-  if (!repoFullName || !runId) return null;
-  return <ViewLink href={getWorkflowRunUrl(repoFullName, runId)} label="Open plan run in GitHub" />;
+// The current or last run, else the workflow page before anything has run.
+function WorkflowLink({ kind, repoFullName, workflowId, operation, lastRunId }: {
+  kind: "plan" | "deploy";
+  repoFullName: string;
+  workflowId: string;
+  operation: GaOperation;
+  lastRunId?: string;
+}) {
+  const tracked = operation.state !== "idle" && operation.kind === kind ? operation : null;
+  const running = tracked?.state === "active";
+  const runId = running ? tracked.runId : tracked?.runId ?? lastRunId;
+  return (
+    <ViewLink
+      href={runId ? getWorkflowRunUrl(repoFullName, runId) : getWorkflowUrl(repoFullName, workflowId)}
+      label={!runId ? `Open ${kind} workflow in GitHub` : `Open ${running ? "current" : "latest"} ${kind} workflow run`}
+    />
+  );
 }
 
 
@@ -311,6 +327,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
     statusUpdateRunning,
     statusUpdateCountdown,
     statusUpdateDisabled,
+    operation,
     runError,
     branchError,
     retryBranches,
@@ -347,6 +364,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   }
   const prerequisitesOpen = prerequisitesPanel?.open ?? false;
 
+  const { getAzureToken } = useAzureTokenV2(appContext, "azure_login_v2", !baseCardContext.unmetCardPrerequisites?.length);
   const remoteTerminal = useRemoteTerminal({
     account,
     repoName,
@@ -355,12 +373,13 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
     planRunId: report.runId,
     selectedEnv,
     githubSession,
+    getAzureToken,
   });
   // Deploying is both halves: the terminal dispatches the run and carries the sign-in, then
   // trackDeploy starts polling for the report it will eventually record.
   const onDeploy =
     trackDeploy &&
-    (() => trackDeploy(async (isCurrent) => {
+    (() => trackDeploy(async (isCurrent, onDispatched) => {
       if (managementAccess) {
         if (managementAccess.status !== "ready") return false;
         try {
@@ -371,7 +390,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
         }
       }
       if (!isCurrent()) return false;
-      return remoteTerminal.start(isCurrent);
+      return remoteTerminal.start(isCurrent, onDispatched);
     }));
 
   // Keep actions gated by card-level prerequisites even when force-unlocked.
@@ -626,9 +645,10 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
     <BaseCard
       baseCardContext={baseCardContext}
       appContext={appContext} privateContext={privateContext}
-      action={baseCardContext.lifecycle !== "blocked"
-        ? <Action repoFullName={repoFullName} runId={report.runId} />
-        : undefined}
+      ribbonButtonsPanel={repoFullName && <>
+        <WorkflowLink kind="plan" repoFullName={repoFullName} workflowId={cardDef.workflowId} operation={operation} lastRunId={report.runId} />
+        <WorkflowLink kind="deploy" repoFullName={repoFullName} workflowId={cardDef.deployWorkflowId} operation={operation} lastRunId={report.deployRunId} />
+      </>}
       blockedIntro={renderOperationIntro()}
     >
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>

@@ -27,7 +27,7 @@ export function useWebPart({ azureAccount, subscriptionId, tenantId, api, reposi
     retry: false,
     queryFn: async () => {
       const correlationId = crypto.randomUUID().replaceAll("-", "");
-      try { return await readDeployedSite(azureAccount!, storageAccountName, tenantId); }
+      try { return await readDeployedSite(azureAccount!, subscriptionId, storageAccountName, tenantId); }
       catch (error) { reportError("read frontend deployment", error, correlationId, true); throw error; }
     },
   });

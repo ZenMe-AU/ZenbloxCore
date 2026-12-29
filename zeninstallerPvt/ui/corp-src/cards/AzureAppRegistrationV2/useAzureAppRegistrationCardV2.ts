@@ -23,7 +23,7 @@ import { APP_SCOPES } from "../../config/azureConfig";
 import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { formatCardResourceAccessError, useCardResourceAccessV2, useRetryWhenAccessPasses, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { isConsentError } from "../../logic/consent";
-import { getFederatedCredential, getImmutableRepoSegment } from "../../logic/naming";
+import { getFederatedCredential, getFederatedSubject, getImmutableRepoSegment } from "../../logic/naming";
 import type { SetupStep } from "../../types";
 import { azureAppRegistrationAccess } from "./config";
 import { useRbacCheck, type RbacCheckStatus } from "./useRbacCheck";
@@ -309,8 +309,11 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
   const managementAccess = useCardResourceAccessV2({ azureAccount: account, subscriptionId, tenantId }, azureAppRegistrationAccess());
   const { check: checkResourceAccess, reportFailure: reportAccessFailure } = managementAccess;
 
-  // Live check: is the app in this tenant, and does its service principal hold Reader on the subscription?
-  const liveRbac = useRbacCheck({ azureAccount: account, spClientId, subscriptionId, tenantId });
+  const federatedSubject = githubRepository && githubRepoId !== null
+    ? getFederatedSubject(githubRepository.account.login, githubRepository.account.id, githubRepository.repository.name, githubRepoId, environmentName)
+    : "";
+  // Live check: is the app in this tenant, does its service principal hold Reader on the subscription, and is it linked to this repo and environment?
+  const liveRbac = useRbacCheck({ azureAccount: account, spClientId, subscriptionId, tenantId, federatedSubject });
   const { status: rbacStatus, missingRoles: rbacMissingRoles, error: rbacError } = liveRbac;
   if (rbacError) console.error(`[${cardId}] RBAC check error:`, rbacError);
 
@@ -372,7 +375,7 @@ export function useAzureAppRegistrationV2(appStore: AppContext): UseAzureAppRegi
     : discoveryQuery.isPending && !!scopeKey && !!lookupName ? "Checking app registration"
     : variables.loading ? "Loading GitHub variables" : null;
   const differsFromGithub = !!ran && (savedClientId !== ran.clientId || savedPlanClientId !== ran.clientId);
-  // The saved app and its role decide completion; a missing write permission only blocks a re-run.
+  // The saved app, its role and its GitHub link decide completion; a missing write permission only blocks a re-run.
   const verified = !!savedClientId && savedPlanClientId === savedClientId && rbacStatus === "ready";
   const discoveryError = discoveryQuery.error instanceof Error ? discoveryQuery.error.message : null;
   if (discoveryError) console.error(`[${cardId}] Discovery error:`, discoveryError);

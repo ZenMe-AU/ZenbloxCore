@@ -13,9 +13,9 @@ import { useProvisioning, type UseProvisioning } from "../../hooks/util/useProvi
 import { isConsentError } from "../../logic/consent";
 import { ORGANIZATION_SCOPES } from "../../config/azureConfig";
 import { AUTHENTICATION_METHOD_SCOPES, getEntraLicence, type EntraDevice, type EntraLicence, type EntraUser } from "./api";
-import { HOST_POOL_DEFAULT, cardAccess, pawDeviceName } from "./config";
+import { HOST_POOL_DEFAULT, POLICIES, cardAccess, pawDeviceName } from "./config";
 import { currentPawDevice, directoryProblem, errorText, needsWrite, policyDeviceIds, policyInput, policyStatuses, type PolicyStatus } from "./logic";
-import { listAccountsWithoutPasskey, policyModule, readDirectory } from "./steps";
+import { listAccountsWithoutPasskey, policyModule, readDirectory, readSignInLogs, signInLogsModule, type SignInLogs } from "./steps";
 import {
   azureLoginCardId,
   canLifecycleTransition,
@@ -44,8 +44,9 @@ type PrivateContext = {
   devicesFromPolicy: boolean; // The default comes from the existing policy.
   pawDevice: EntraDevice | null; // The newest device under the PAW's name.
   pickDevices: (deviceIds: string[]) => void; // With none, the card can't run.
-  withoutPasskey: EntraUser[] | null; // Accounts without a passkey; null if unread.
+  withoutPasskey: EntraUser[] | null; // Accounts the MFA policy would block; null if unread.
   entraLicence: EntraLicence | null; // Null when it wasn't read.
+  signInLogs: SignInLogs | null; // Null when it wasn't read.
   checking: boolean; // Entra is being read again.
   recheck: () => void;
   access: CardResourceAccessV2;
@@ -108,6 +109,8 @@ export function useConditionalAccessV2(appStore: AppContext): UseConditionalAcce
     retry: false,
     queryFn: () => listAccountsWithoutPasskey(azureAccount!, groupId!, tid),
   });
+  const mfaExcluded = statuses?.find((status) => status.key === "phishingResistantMfa")?.excluded;
+  const mfaExcludedIds = new Set([...(mfaExcluded?.users ?? []), ...(mfaExcluded?.groups ?? []).flatMap((id) => (directory?.groupMembers[id] ?? []).map((user) => user.id))]);
   const licenceQuery = useQuery({
     queryKey: [...entraKey, "licence"],
     enabled: !!azureAccount && !!tenantId,
@@ -115,11 +118,23 @@ export function useConditionalAccessV2(appStore: AppContext): UseConditionalAcce
     retry: false,
     queryFn: () => getEntraLicence(azureAccount!, tid),
   });
+  const corpName = variables.values.NAME ?? "";
+  const signInLogsQuery = useQuery({
+    queryKey: [...entraKey, "sign-in-logs", subscriptionId, corpName],
+    enabled: !!azureAccount && !!subscriptionId && !variables.loading,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => readSignInLogs({ azureAccount: azureAccount!, tenantId: tid, subscriptionId, corpName }),
+  });
+  const signInLogs = signInLogsQuery.data ?? null;
   const recheck = () => void queryClient.invalidateQueries({ queryKey: entraKey });
 
   const access = useCardResourceAccessV2({ azureAccount, subscriptionId, tenantId: tid }, cardAccess);
   // The next read decides ready or complete.
-  const provisioning = useProvisioning(azureAccount ? [policyModule({ azureAccount, tenantId: tid, hostPool, pickedDeviceIds, onComplete: recheck })] : []);
+  const provisioning = useProvisioning(azureAccount ? [
+    policyModule({ azureAccount, tenantId: tid, hostPool, pickedDeviceIds, onComplete: recheck }),
+    ...(corpName ? [signInLogsModule({ azureAccount, tenantId: tid, subscriptionId, corpName })] : []),
+  ] : []);
   const { started: runStarted, reset: resetRun } = provisioning;
   const taskWith = (...wanted: string[]) => [...provisioning.plan.tasks.values()].find((task) => wanted.includes(provisioning.state[task.id]?.status))?.label ?? null;
 
@@ -162,7 +177,7 @@ export function useConditionalAccessV2(appStore: AppContext): UseConditionalAcce
     }
   }, [lifecycle]);
 
-  const canRun = canLifecycleTransition(lifecycle, "action") && access.status === "ready" && !!statuses?.some(needsWrite) && picked?.length !== 0;
+  const canRun = canLifecycleTransition(lifecycle, "action") && access.status === "ready" && !!statuses && (statuses.some(needsWrite) || signInLogs === "not-sent") && picked?.length !== 0;
   const run = async () => {
     if (!canRun) return;
     try {
@@ -173,15 +188,19 @@ export function useConditionalAccessV2(appStore: AppContext): UseConditionalAcce
     }
   };
 
+  const conditionalAccessPolicies = statuses?.flatMap(({ key, policy }) => (policy ? [{ key, id: policy.id, name: POLICIES[key].name }] : []));
+  const allowedAdminDevices = statuses ? letThrough.length : undefined;
   useEffect(() => {
     appStore.update(cardId, {
       title: baseCardContext.title,
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: lifecycle,
+      conditionalAccessPolicies,
+      allowedAdminDevices,
       permissions: { status: "partial", azure: { tokenScopes: [...ORGANIZATION_SCOPES, ...AUTHENTICATION_METHOD_SCOPES], resourceAccess: cardAccess } },
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, conditionalAccessPolicies, allowedAdminDevices]);
 
   return {
     baseCardContext,
@@ -199,8 +218,9 @@ export function useConditionalAccessV2(appStore: AppContext): UseConditionalAcce
       devicesFromPolicy: !picked && !!directory && !!policyDeviceIds(directory),
       pawDevice,
       pickDevices,
-      withoutPasskey: passkeyQuery.data ?? null,
+      withoutPasskey: passkeyQuery.data?.filter((user) => !mfaExcludedIds.has(user.id)) ?? null,
       entraLicence: licenceQuery.data ?? null,
+      signInLogs,
       checking: directoryQuery.isFetching,
       recheck,
       access,

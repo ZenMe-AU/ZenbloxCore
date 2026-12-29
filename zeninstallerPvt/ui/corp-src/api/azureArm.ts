@@ -742,7 +742,8 @@ export async function findDnsZone(
   const token = await getToken(account, ARM_SCOPES, overrideTenantId);
   const list = await armGet(token, `/subscriptions/${subscriptionId}/providers/Microsoft.Network/dnszones?api-version=2018-05-01`);
   type Zone = { id: string; name: string; properties?: { nameServers?: string[] } };
-  const zone = ((list as { value?: Zone[] } | null)?.value ?? []).find((z) => z.name === dnsName);
+  // Azure lists zone names in lowercase.
+  const zone = ((list as { value?: Zone[] } | null)?.value ?? []).find((z) => z.name.toLowerCase() === dnsName.toLowerCase());
   if (!zone) return null;
   const txt = await armGet(token, `${zone.id}/TXT/@?api-version=2018-05-01`);
   const records: { value: string[] }[] = txt?.properties?.TXTRecords ?? [];

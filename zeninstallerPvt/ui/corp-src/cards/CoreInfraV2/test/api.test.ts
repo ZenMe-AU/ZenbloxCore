@@ -5,7 +5,7 @@
 
 import { afterEach, expect, it, vi } from "vitest";
 import type { AccountInfo } from "@azure/msal-browser";
-import { getResourceGroupLocation, listServiceLocations, verifyInstallerRedirects } from "../api";
+import { getResourceGroupLocation, listServiceLocations, verifyInstallerRedirects, updateInstallerRedirects } from "../api";
 
 vi.mock("../../../auth/msal", () => ({ getToken: async () => "token" }));
 
@@ -27,6 +27,19 @@ const answer = (body: unknown) => {
   return fetch;
 };
 const account = { tenantId: "t" } as AccountInfo;
+
+it("adds missing installer redirects in one update and preserves existing URLs", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ spa: { redirectUris: ["https://old.example/"] } }), { status: 200 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(updateInstallerRedirects(account, "app", ["https://old.example/", "https://private.example/core/"])).resolves.toEqual(["https://private.example/core/"]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls[1][1]).toMatchObject({
+    method: "PATCH",
+    body: JSON.stringify({ spa: { redirectUris: ["https://old.example/", "https://private.example/core/"] } }),
+  });
+});
 
 it("checks the saved sign-in app for each required redirect while allowing extras", async () => {
   const app = (redirectUris: string[]) => ({ value: [{ displayName: "Zeninstaller Private", spa: { redirectUris } }] });

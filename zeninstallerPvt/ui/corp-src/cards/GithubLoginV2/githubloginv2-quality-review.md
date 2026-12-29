@@ -1,21 +1,34 @@
 # GithubLoginV2 Quality Review
 
-Static review against the [card design rules](../card_design_rules.md) and [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md). Card tests were run on 2026-12-18 (`pnpm exec vitest run corp-src/cards`); this card's tests pass.
+Static review against the [root UI design decisions](../../../README.md), [card design rules](../card_design_rules.md), and [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md).
 
 ## Confirmed gaps
 
-1. **Named export for tests**: [GithubLoginV2.tsx:40](./GithubLoginV2.tsx#L40) exports `CardContentMain`, and [test/useGithubLoginV2.test.tsx:12](./test/useGithubLoginV2.test.tsx#L12) imports it. The implementation module should expose only the default export; test through `CardEntrypoint`.
-2. **Hook contract**: `UseGithubLoginV2` is `ReturnType<typeof useGithubLoginV2>` ([useGithubLoginV2.ts:405](./useGithubLoginV2.ts#L405)), not a documented type in `types.ts`.
-3. **Entrypoint style**: `CardEntrypoint` is an arrow function constant ([GithubLoginV2.tsx:269](./GithubLoginV2.tsx#L269)); the rules use `function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement`.
-4. **Unsanitised logs**: the token exchange failure logs the raw error object ([useGithubLoginV2.ts:219](./useGithubLoginV2.ts#L219)). Log a sanitised category with the operation; the exchange handles a token.
-5. **Correlation ID**: none for sign-in ([useGithubLoginV2.ts:290](./useGithubLoginV2.ts#L290)), PAT sign-in, refresh or sign-out.
-6. **Error isolation**: no section or card-level error boundaries around `Intro` ([GithubLoginV2.tsx:21](./GithubLoginV2.tsx#L21)), `CardContentMain` ([GithubLoginV2.tsx:40](./GithubLoginV2.tsx#L40)) or the hook ([GithubLoginV2.tsx:269](./GithubLoginV2.tsx#L269)).
-7. **Styling**: `fontWeight: 600` in `sx` for the signed-in login ([GithubLoginV2.tsx:235](./GithubLoginV2.tsx#L235)), and `lineHeight` in `Intro` ([GithubLoginV2.tsx:25](./GithubLoginV2.tsx#L25)). Use theme variants.
-8. **Tests**: [test/useGithubLoginV2.test.tsx](./test/useGithubLoginV2.test.tsx) and [test/useGithubLoginStateMachine.test.ts](./test/useGithubLoginStateMachine.test.ts) pass, but no test asserts `Object.keys(card)` equals `["baseCardContext", "privateContext"]`. Add the shape test and a render-failure test per section.
-9. **Shared code**: `logic/oauth` ([useGithubLoginV2.ts:9](./useGithubLoginV2.ts#L9)), `logic/browserStore` ([useGithubLoginV2.ts:10](./useGithubLoginV2.ts#L10)), `logic/tokenStore` ([useGithubLoginV2.ts:11](./useGithubLoginV2.ts#L11)), `useRefreshIndicator` ([GithubLoginV2.tsx:15](./GithubLoginV2.tsx#L15)) and `RefreshButton` ([GithubLoginV2.tsx:14](./GithubLoginV2.tsx#L14)).
+1. **Named implementation exports**: `CardContentMain` remains a named export in [GithubLoginV2.tsx](./GithubLoginV2.tsx), and the test harness imports it directly. The card implementation module should expose only `CardEntrypoint` as the default export.
+2. **Unused implementation symbol**: [GithubLoginV2.tsx](./GithubLoginV2.tsx) imports the `AppContext` type but does not use that type import. This does not remove AppContext registration: [useGithubLoginV2.ts](./useGithubLoginV2.ts) receives `AppContext` at runtime and registers/publishes through `useCardAppContext(appStore, initialCardContext)`. [GithubLoginV2.tsx](./GithubLoginV2.tsx) also defines `GithubSignupButton` but never renders it.
+3. **Entrypoint style**: `CardEntrypoint` is an arrow function constant. The card standard requires a typed function declaration with `CardEntrypointProps`.
+4. **Hook contract**: [useGithubLoginV2.ts](./useGithubLoginV2.ts) exposes `UseGithubLoginV2` only through `ReturnType<typeof useGithubLoginV2>`, and has no card-local `types.ts` contract with the required JSDoc for private-context properties and callbacks.
+5. **Top-level private-context contract**: the hook returns the required top-level `baseCardContext` and `privateContext` keys, but `privateContext` is structurally assembled without a canonical documented type. Tests do not assert the exact top-level shape or that `privateContext.baseCardContext` and `privateContext.appContext` reference the matching public contexts.
+6. **Unsanitised and inconsistent diagnostics**: [useGithubLoginV2.ts](./useGithubLoginV2.ts) logs the raw token-exchange error object, and the PAT, missing backend configuration, and login-failure paths log generic unstructured messages. Diagnostics must use safe card/operation context, a valid correlation ID, and an error category or code rather than credentials or raw exceptions.
+7. **Correlation ID**: no correlation ID is created or propagated for direct-PAT sign-in, OAuth sign-in, refresh, logout, or system-initialised session restoration. Callback and asynchronous API work also lacks trace context. This conflicts with the accepted [correlation-ID decision](../../../../../Documentation/Decisions/correlation-id.md).
+8. **Error isolation**: there are no local section boundaries around the intro, action content, or card entrypoint/hook failure scope. A render failure could take down more of the card than its owning section.
+9. **Typed failure classification**: sign-in and verification failures currently become lifecycle state and generic console messages, but do not preserve structured card-local failure kind, operation purpose, safe status/code, or recovery information in the hook contract.
+10. **Styling**: [GithubLoginV2.tsx](./GithubLoginV2.tsx) uses `lineHeight` and `fontWeight` in `sx`; lint requires theme typography variants or a Typography variant instead. Existing card text should remain theme-driven.
+11. **Test coverage gaps**: the suite covers lifecycle, PAT and backend sign-in, OAuth callback, session expiry, stored-session verification, and logout isolation. It does not assert exact hook return shape, private/public context references, named-export removal, section render recovery, or sanitised diagnostics.
+12. **Shared implementation dependencies**: the card imports OAuth, browser/token storage, refresh indicator, and refresh-button implementations. Shared code remains subject to explicit sharing approval and an owning design/test contract.
 
 ## Confirmed alignment
 
-- The token is published as `SensitiveToken` (`githubToken`, [useGithubLoginV2.ts:389](./useGithubLoginV2.ts#L389)), so card info redacts it.
-- PAT validation and sign-in errors shown to the user are written by the card ([GithubLoginV2.tsx:81](./GithubLoginV2.tsx#L81)), not raw exceptions.
-- `cardId` and `cardTitle` in [stateMachine.ts:18-19](./stateMachine.ts#L18-L19); `permissions` published as `partial` with the OAuth scopes ([useGithubLoginV2.ts:387](./useGithubLoginV2.ts#L387)).
+- [stateMachine.ts](./stateMachine.ts) defines card-local ID/title constants, lifecycle states, transitions and a guard/reducer.
+- The card publishes `githubAccount`, `githubToken`, and `githubMode` through the typed [AppContext registry](../../appContext.ts); consumers use those fields rather than the private hook context.
+- `githubToken` is held in `SensitiveToken`, and tests confirm it is absent from shared JSON and raw token text.
+- PAT validation and UI-facing PAT/sign-in errors are card-owned and do not expose raw exceptions.
+- OAuth sign-in uses PKCE, and tests verify verifier and redirect parameters plus independent card-session storage.
+- Direct and backend sessions are isolated by card ID and the card-specific session-expiry event.
+- The app-level card registry and downstream GitHub consumers are covered by tests in the same repository.
+
+## Verification
+
+- `pnpm exec vitest run corp-src/cards/GithubLoginV2/test` passes: 2 test files, 9 tests.
+- `pnpm exec eslint corp-src/cards/GithubLoginV2` reports 2 errors and 19 warnings. The errors are the unused `AppContext` type import and unused `GithubSignupButton`; the remaining findings include the two theme typography violations and spelling warnings.
+- No focused browser test was run as part of this review.

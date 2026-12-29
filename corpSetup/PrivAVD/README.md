@@ -9,7 +9,7 @@ identity, networking, image, persistence, or recovery design.
 ## Prerequisites
 
 - Sign in with Azure CLI using `az login`.
-- Install Terraform and Packer.
+- Install PowerShell 7, Terraform 1.9 or later, and Packer.
 - Copy `.env.example` to `.env` and review every value, including the
   `TF_STATE_*` remote state settings.
 - Ensure the signed-in identity can manage the subscription and required Entra groups.

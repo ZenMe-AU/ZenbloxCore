@@ -26,6 +26,9 @@ export const AVD_APP_IDS = [
 // Entra's built-in "Phishing-resistant MFA" authentication strength.
 export const PHISHING_RESISTANT_STRENGTH_ID = "00000000-0000-0000-0000-000000000004";
 
+// Security defaults also cover these, and no policy here does yet.
+// TODO: require MFA for admins on every service, not only the PAW connection.
+// TODO: block device code flow, once the remote terminal (.github/actions/remote-login) no longer signs in to Azure with a device code.
 // Creation order; the PAW block comes last.
 export const POLICY_KEYS = ["blockLegacyAuthAllUsers", "blockLegacyAuth", "phishingResistantMfa", "blockOutsidePaw"] as const;
 export type PolicyKey = typeof POLICY_KEYS[number];
@@ -49,6 +52,11 @@ export const POLICIES: Record<PolicyKey, { name: string; description: string }> 
     description: `${PRIVILEGED_GROUP} members can sign in to anything other than the PAW connection only from the PAW itself.`,
   },
 };
+
+// TODO: if Entra accepts these logs without P1, move them to the Private Zeninstaller Environment card, next to its audit logs.
+export const SIGN_IN_LOGS_SETTING = "zeninstaller-sign-in-logs";
+export const SIGN_IN_LOG_CATEGORIES = ["SignInLogs", "NonInteractiveUserSignInLogs", "ServicePrincipalSignInLogs"] as const;
+export const SIGN_IN_LOGS_ACCESS = "Needs Security Administrator in Entra and Log Analytics Contributor on the workspace.";
 
 // Graph needs both to write a policy.
 export const CONDITIONAL_ACCESS_SCOPES = ["https://graph.microsoft.com/Policy.Read.All", "https://graph.microsoft.com/Policy.ReadWrite.ConditionalAccess"];

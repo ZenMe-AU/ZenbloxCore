@@ -16,7 +16,7 @@ import type { GithubSession } from "./api";
 import type { PrerequisiteAssessment } from "./assessPrerequisites";
 import { createGaCardModel } from "./createGaCardModel";
 import { useBaseGithubActionsAccess, type BaseGithubActionsAccessContext } from "./useBaseGithubActionsAccess";
-import { useDeploymentPlan, type GaOperation } from "./useDeploymentPlan";
+import { useDeploymentPlan, type GaOperation, type StartDeployment } from "./useDeploymentPlan";
 import { createInitialState, getBaseCardContext, reducer } from "./stateMachine";
 
 export interface UseBaseGithubActions {
@@ -36,7 +36,7 @@ export interface UseBaseGithubActions {
     repoName: string;
     selectedEnv: GhEnv | null;
     onVariableConfirmed: (key: string, value: string) => void;
-    trackDeploy?: (start: (isCurrent: () => boolean) => Promise<boolean>) => Promise<void>;
+    trackDeploy?: (start: StartDeployment) => Promise<void>;
     onPlanSummary: (summary: PlanSummary) => void;
     onRunStatusUpdate: () => Promise<void>;
     statusUpdateRunning: boolean;
@@ -146,7 +146,7 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, cardDef: GaCardD
   }, [appCtx, cardDef, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle, variables.values]);
 
   const trackDeploy = !deployDisabled && effectiveStatus === "success" && report.runId && selectedEnv
-    ? async (start: (isCurrent: () => boolean) => Promise<boolean>) => { await plan.deployCard(cardDef.dir, start); }
+    ? async (start: StartDeployment) => { await plan.deployCard(cardDef.dir, start); }
     : undefined;
 
   return {

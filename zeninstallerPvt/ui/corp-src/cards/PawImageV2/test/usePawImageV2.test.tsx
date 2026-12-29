@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import PawImageV2 from "../PawImageV2";
-import { PRIVAVD_IMAGE_DESCRIPTION, packageStorageAccountName } from "../config";
+import { PRIVAVD_IMAGE_DESCRIPTION /* , packageStorageAccountName */ } from "../config";
 import { avdGalleryCardId, cardId } from "../stateMachine";
 import { usePawImageV2 } from "../usePawImageV2";
 
@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   vmSizes: vi.fn(),
   latestVersion: vi.fn(),
   armResource: vi.fn(),
+  refetchResources: vi.fn(),
 }));
 vi.mock("../../../api/azureArm", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../api/azureArm")>()),
@@ -40,7 +41,7 @@ vi.mock("../../../hooks/util/usePrivAvdDeployV2", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../hooks/util/usePrivAvdDeployV2")>()),
   usePrivAvdDeployV2: mocks.deployment,
   // Nothing is found in Azure; the gallery test covers the lookup.
-  usePrivAvdFound: () => ({ data: [], refetch: () => {} }),
+  usePrivAvdFound: () => ({ data: [], refetch: mocks.refetchResources }),
 }));
 vi.mock("../../../hooks/useGithubVariablesV2", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../hooks/useGithubVariablesV2")>()),
@@ -165,7 +166,7 @@ describe("PawImageV2", () => {
       target,
       values: {
         AZURE_SUBSCRIPTION_ID: "sub",
-        TF_VAR_GALLERY_RG: "paw_gallery",
+        TF_VAR_IMAGE_GALLERY_NAME: "paw_gallery",
         TF_VAR_IMAGE_NAME: "PrivilegedWorkstation",
         TF_VAR_PAW_LOCATION: "australiaeast",
         TF_VAR_IMAGE_VERSION: "1.0",
@@ -199,7 +200,7 @@ describe("PawImageV2", () => {
     mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub" } });
     const hook = await renderHook(store);
     expect(mocks.access).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "" }), expect.anything());
-    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_GALLERY_RG: "paw_gallery", TF_VAR_IMAGE_NAME: "PrivilegedWorkstation" } });
+    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_IMAGE_GALLERY_NAME: "paw_gallery", TF_VAR_IMAGE_NAME: "PrivilegedWorkstation" } });
     await hook.rerender();
     expect(mocks.access).toHaveBeenLastCalledWith(expect.objectContaining({ subscriptionId: "sub" }), expect.anything());
     await hook.unmount();
@@ -273,7 +274,7 @@ describe("PawImageV2", () => {
     setGithubTarget(store);
     setAzureLogin(store);
     setGallery(store, "complete");
-    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_GALLERY_RG: "paw_gallery", TF_VAR_IMAGE_NAME: "PrivilegedWorkstation" } });
+    mocks.variables.mockReturnValue({ ...variables, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_IMAGE_GALLERY_NAME: "paw_gallery", TF_VAR_IMAGE_NAME: "PrivilegedWorkstation" } });
     const card = await renderCard(store);
     await vi.waitFor(() => expect(card.container.textContent).toContain("PrivilegedWorkstation/1.0.<build timestamp>"));
 
@@ -400,42 +401,52 @@ describe("PawImageV2", () => {
     await card.unmount();
   });
 
-  it("clears an ended terminal and reads the deploy result again on Refresh, along with reloading the variables", async () => {
+  it("refreshes variables, Azure resources, and deployment from a single ribbon button", async () => {
     setGithubTarget(store);
     setGallery(store, "complete");
     const clear = vi.fn();
     const refresh = vi.fn(async () => {});
     const onRefresh = vi.fn();
+    mocks.refetchResources.mockClear();
     mocks.deployment.mockReturnValue(deployment({ terminal: { clear }, refresh }));
     mocks.variables.mockReturnValue({ ...variables, onRefresh, target, values: savedSettings });
     const card = await renderCard(store);
-    // The Deploy row's Refresh, after the Prerequisites table's own.
-    const refreshButton = [...card.container.querySelectorAll("button")].filter((element) => element.textContent === "Refresh").at(-1)!;
+    await act(async () => card.container.querySelector<HTMLButtonElement>('h3 button[aria-expanded="false"]')?.click());
+    const refreshButtons = card.container.querySelectorAll<HTMLButtonElement>('button[aria-label="Refresh"]');
+    expect(refreshButtons).toHaveLength(1);
+    const refreshButton = refreshButtons[0];
+    expect(refreshButton.closest('[role="region"]')).toBeNull();
     await act(async () => refreshButton.click());
-    expect(onRefresh).toHaveBeenCalled();
-    expect(clear).toHaveBeenCalled();
-    expect(refresh).toHaveBeenCalled();
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refetchResources).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
     await card.unmount();
   });
 
-  it("links its header action to the deploy workflow, then to the last deploy run", async () => {
+  it("links its ribbon action to the deploy workflow, then to the last deploy run, or the current one while deploying", async () => {
     setGallery(store, "complete");
-    mocks.variables.mockReturnValue({ ...variables, target });
+    mocks.variables.mockReturnValue({ ...variables, target, values: savedSettings });
     const card = await renderCard(store);
     const link = () => card.container.querySelector<HTMLAnchorElement>('a[href*="/actions/"]')?.href;
-    await act(async () => card.container.querySelector<HTMLButtonElement>("h3 button")!.click());
+    await act(async () => card.container.querySelector<HTMLButtonElement>('h3 button[aria-expanded="false"]')?.click());
     expect(link()).toBe("https://github.com/example/repo/actions/workflows/deployPrivAvd.yml");
 
     mocks.deployment.mockReturnValue(deployment({ report: { stage: "image", status: "success", deployRunId: "42" } }));
     await card.rerender();
     expect(link()).toBe("https://github.com/example/repo/actions/runs/42");
+
+    mocks.deployment.mockReturnValue(deployment({ report: { stage: "image", status: "success", deployRunId: "42" }, deploying: true, runningRunId: "43" }));
+    await card.rerender();
+    expect(link()).toBe("https://github.com/example/repo/actions/runs/43");
     await card.unmount();
   });
 });
 
+// Winget-Repo was removed; nothing uses this account.
 // Must match upload-packages.ps1, or the card lists a storage account the build never made.
-describe("packageStorageAccountName", () => {
-  it("hashes the subscription and gallery group the way upload-packages.ps1 does", async () => {
-    expect(await packageStorageAccountName("00000000-0000-0000-0000-000000000001", "paw_gallery")).toBe("pawpkg6c7f7853a500a44d0c");
-  });
-});
+// describe("packageStorageAccountName", () => {
+//   it("hashes the subscription and gallery group the way upload-packages.ps1 does", async () => {
+//     expect(await packageStorageAccountName("00000000-0000-0000-0000-000000000001", "paw_gallery")).toBe("pawpkg6c7f7853a500a44d0c");
+//   });
+// });

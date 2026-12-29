@@ -6,9 +6,10 @@
 // The reads and the run. No React.
 
 import type { ProvisionModule, ProvisionTaskDef } from "../../logic/provisioning";
+import { getCoreLogAnalyticsName, getCoreResourceGroupName } from "../../logic/naming";
 import type { AzureAccount } from "../../types";
-import { createConditionalAccessPolicy, getDirectoryNames, getGroupByName, listConditionalAccessPolicies, listDevices, listGroupUsers, listUserAuthenticationMethods, updateConditionalAccessPolicy, type EntraUser } from "./api";
-import { BREAK_GLASS_GROUP, POLICIES, POLICY_KEYS, PRIVILEGED_GROUP, pawDeviceName } from "./config";
+import { AzureHttpError, createConditionalAccessPolicy, getDirectoryNames, getGroupByName, getWorkspaceId, listConditionalAccessPolicies, listDevices, listGroupUsers, listUserAuthenticationMethods, sendSignInLogs, sendsSignInLogs, updateConditionalAccessPolicy, type EntraUser } from "./api";
+import { BREAK_GLASS_GROUP, POLICIES, POLICY_KEYS, PRIVILEGED_GROUP, SIGN_IN_LOGS_ACCESS, pawDeviceName } from "./config";
 import { accountLabel, desiredPolicy, directoryProblem, findPolicy, hasPhishingResistantMethod, policyInput, policyPatch, policyStatuses, type Directory, type PolicyInput, type PolicyStatus } from "./logic";
 
 export async function readDirectory(azureAccount: AzureAccount, tenantId: string | undefined, hostPool: string): Promise<Directory> {
@@ -93,4 +94,38 @@ export const policyModule = ({ azureAccount, tenantId, hostPool, pickedDeviceIds
       },
     })),
   ],
+});
+
+export type SignInLogs = "sent" | "not-sent" | "no-workspace";
+export type SignInLogsTarget = { azureAccount: AzureAccount; tenantId: string | undefined; subscriptionId: string; corpName: string };
+
+const coreWorkspaceId = ({ azureAccount, tenantId, subscriptionId, corpName }: SignInLogsTarget) =>
+  corpName ? getWorkspaceId(azureAccount, subscriptionId, getCoreResourceGroupName(corpName), getCoreLogAnalyticsName(corpName), tenantId) : null;
+
+export async function readSignInLogs(target: SignInLogsTarget): Promise<SignInLogs> {
+  if (await sendsSignInLogs(target.azureAccount, target.tenantId)) return "sent";
+  return (await coreWorkspaceId(target)) ? "not-sent" : "no-workspace";
+}
+
+export const signInLogsModule = (target: SignInLogsTarget): ProvisionModule => ({
+  id: "sign-in-logs",
+  label: "Sign-in logs",
+  tasks: [{
+    key: "send",
+    label: "Send Entra sign-in logs to Log Analytics",
+    run: async () => {
+      const { azureAccount, tenantId } = target;
+      try {
+        if (await sendsSignInLogs(azureAccount, tenantId)) return { status: "skipped", detail: "Already sent" };
+        const workspaceId = await coreWorkspaceId(target);
+        if (!workspaceId) return { status: "skipped", detail: "No Log Analytics workspace yet" };
+        await sendSignInLogs(azureAccount, workspaceId, tenantId);
+        return { status: "completed", detail: `Sent to ${getCoreLogAnalyticsName(target.corpName)}` };
+      } catch (error) {
+        // The policies work without the logs.
+        if (error instanceof AzureHttpError && error.status === 403) return { status: "skipped", detail: `No access. ${SIGN_IN_LOGS_ACCESS}` };
+        throw error;
+      }
+    },
+  }],
 });

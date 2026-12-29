@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   updateVariable: vi.fn(),
   remoteStart: vi.fn(),
   remoteHook: vi.fn(),
+  getToken: vi.fn(async () => "azure-token"),
   onConfirmed: vi.fn(),
   variables: {} as Record<string, string>,
   plan: {} as Partial<UseDeploymentPlan>,
@@ -56,6 +57,8 @@ vi.mock("../../../hooks/useGithubVariablesV2", () => ({
     onConfirmed: mocks.onConfirmed,
   }),
 }));
+
+vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), getToken: mocks.getToken }));
 
 vi.mock("../useDeploymentPlan", () => ({
   useDeploymentPlan: () => mocks.plan,
@@ -431,6 +434,41 @@ describe("GA cards", () => {
     await act(async () => [...rendered.container.querySelectorAll("button")].find((button) => button.textContent === "Deploy")?.click());
     expect(mocks.plan.deployCard).toHaveBeenCalledOnce();
     expect(mocks.remoteStart).toHaveBeenCalledOnce();
+    const { getAzureToken } = mocks.remoteHook.mock.lastCall![0] as { getAzureToken: (scopes: string[]) => Promise<string> };
+    await expect(getAzureToken(["arm"])).resolves.toBe("azure-token");
+    expect(mocks.getToken).toHaveBeenCalledWith(expect.objectContaining({ homeAccountId: "home" }), ["arm"], "tenant");
+  });
+
+  it("links its ribbon to the plan and deploy workflows, then to their last runs, or the current one while running", async () => {
+    const actions = "https://github.com/owner/repo/actions";
+    const planned = { status: "success", runId: "plan-1", deployStatus: "success", deployRunId: "deploy-1" } as const;
+    const links = async (current: Partial<UseDeploymentPlan>) => {
+      mocks.plan = current;
+      const rendered = await renderCard();
+      const found = [...rendered.container.querySelectorAll<HTMLAnchorElement>(`#card-${GA_SUBSCRIPTION_BUDGET_CARD_ID} a`)]
+        .filter((link) => /workflow/.test(link.textContent ?? "")).map((link) => [link.textContent, link.getAttribute("href")]);
+      await act(async () => rendered.root.unmount());
+      return found;
+    };
+    const running = (kind: "plan" | "deploy", runId: string | null) =>
+      plan(planned, { runs: { SubscriptionBudget: { state: "active", kind, countdown: 30, retryCount: 0, runId } } });
+
+    expect(await links(plan())).toEqual([
+      ["Open plan workflow in GitHub", `${actions}/workflows/plan.yml`],
+      ["Open deploy workflow in GitHub", `${actions}/workflows/deploy.yml`],
+    ]);
+    expect(await links(plan(planned))).toEqual([
+      ["Open latest plan workflow run", `${actions}/runs/plan-1`],
+      ["Open latest deploy workflow run", `${actions}/runs/deploy-1`],
+    ]);
+    expect(await links(running("plan", "plan-2"))).toEqual([
+      ["Open current plan workflow run", `${actions}/runs/plan-2`],
+      ["Open latest deploy workflow run", `${actions}/runs/deploy-1`],
+    ]);
+    expect(await links(running("deploy", null))).toEqual([
+      ["Open latest plan workflow run", `${actions}/runs/plan-1`],
+      ["Open deploy workflow in GitHub", `${actions}/workflows/deploy.yml`],
+    ]);
   });
 
   it("loads and reveals failed plan output", async () => {

@@ -30,6 +30,7 @@
     "typescriptreact"
   ],
   "endOfLine": "auto",
+  "markdown.styles": [".vscode/markdown-heading-counters.css"],
   "workbench.editorAssociations": {
     "*.copilotmd": "vscode.markdown.preview.editor",
     "*.parquet": "duckdb.dataFileViewer",

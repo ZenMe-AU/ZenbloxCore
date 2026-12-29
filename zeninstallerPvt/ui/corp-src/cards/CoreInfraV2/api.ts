@@ -5,10 +5,28 @@
 
 import { ARM, azFetch, AzureHttpError, GRAPH } from "../../api/azureFetch";
 import { getToken } from "../../auth/msal";
-import { APP_SCOPES, ARM_SCOPES } from "../../config/azureConfig";
+import { APP_SCOPES, ARM_SCOPES } from "./azureConfig";
 import { getPrivateInstallerAppName } from "../../logic/naming";
 import type { AzureAccount } from "../../types";
 import { USER_READ_SCOPES, type LocationService } from "./config";
+
+export async function updateInstallerRedirects(account: AzureAccount, appObjectId: string, redirects: string[], tenantId?: string, correlationId?: string): Promise<string[]> {
+  const token = await getToken(account, APP_SCOPES, tenantId);
+  const path = `/applications/${appObjectId}`;
+  const app: { spa?: { redirectUris?: unknown } } = await azFetch(token, GRAPH, `${path}?$select=spa`, { cache: "no-store" }, correlationId);
+  const registered = app?.spa?.redirectUris;
+  if (!Array.isArray(registered) || !registered.every((uri): uri is string => typeof uri === "string")) {
+    throw new Error("Couldn't read the sign-in app's existing redirect URLs");
+  }
+  const added = redirects.filter((uri) => !registered.includes(uri));
+  if (added.length) {
+    await azFetch(token, GRAPH, path, {
+      method: "PATCH",
+      body: JSON.stringify({ spa: { redirectUris: [...registered, ...added] } }),
+    }, correlationId);
+  }
+  return added;
+}
 
 // Null when there is no such group.
 export async function getResourceGroupLocation(account: AzureAccount, subscriptionId: string, name: string, tenantId?: string): Promise<string | null> {

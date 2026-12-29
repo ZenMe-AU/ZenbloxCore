@@ -44,6 +44,20 @@ export async function fetchFailedStepUrl(token: string, account: Account, repo: 
   return null;
 }
 
+export type ActiveRun = { id: string; createdAt: number };
+
+// The workflow's newest unfinished run with this run-name.
+export async function fetchActiveRun(token: string, account: Account, repo: string, workflowId: string, runName: string): Promise<ActiveRun | null> {
+  const res = await fetch(`${GH}/repos/${account.login}/${repo}/actions/workflows/${workflowId}/runs?per_page=30`, {
+    cache: "no-store",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+  });
+  if (!res.ok) throw await githubResponseError(res, "Could not read the workflow runs");
+  const data = (await res.json()) as { workflow_runs?: { id: number; status: string; display_title: string; created_at: string }[] };
+  const run = data.workflow_runs?.find((candidate) => candidate.status !== "completed" && candidate.display_title === runName);
+  return run ? { id: String(run.id), createdAt: new Date(run.created_at).getTime() } : null;
+}
+
 // ─── Provider factory — token injected once, all calls use it via closure ─────
 
 export type RemoteLoginDispatch = {

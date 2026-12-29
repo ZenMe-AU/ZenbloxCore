@@ -34,6 +34,8 @@ const graph = vi.hoisted(() => ({
   hasRbacRole: vi.fn(),
 }));
 vi.mock("../../../api/azureGraph", async (importOriginal) => ({ ...await importOriginal<object>(), ...graph }));
+const hasFederatedCredential = vi.hoisted(() => vi.fn());
+vi.mock("../api", () => ({ hasFederatedCredential }));
 const ensureCardResourceAccess = vi.hoisted(() => vi.fn());
 vi.mock("../../../hooks/util/useAzureAccessCheck", async (importOriginal) => ({
   ...await importOriginal<object>(),
@@ -101,13 +103,15 @@ it("keeps the card out of loading while the name is typed, and looks it up once 
   }
 });
 
-it("is complete when GitHub holds the app and it has its role, even without the access to re-run", async () => {
+it("is complete when GitHub holds the app and it has its role and GitHub link, even without the access to re-run", async () => {
   cardMocks.accessStatus = "warning";
   cardMocks.savedValues = { AZURE_CLIENT_ID: "client-id", AZURE_PLAN_CLIENT_ID: "client-id" };
   graph.getAppNameByAppId.mockResolvedValue("zeninstaller-github");
   graph.getExistingApp.mockResolvedValue({ appId: "client-id", id: "object-id" });
   graph.getExistingSP.mockResolvedValue({ id: "sp-id" });
   graph.hasRbacRole.mockResolvedValue(true);
+  graph.ensureServicePrincipalAccess.mockResolvedValue(undefined);
+  hasFederatedCredential.mockResolvedValue(true);
   const store = storeWithPrerequisites();
   let latest: UseAzureAppRegistrationV2 | undefined;
   function Harness() { latest = useAzureAppRegistrationV2(store); return null; }
@@ -121,6 +125,19 @@ it("is complete when GitHub holds the app and it has its role, even without the 
     expect(latest?.baseCardContext.lifecycle).toBe("complete");
     expect(latest?.privateContext.runAllowed).toBe(true);
     expect(store.getSnapshot().cards.azure_app_registration_v2).toMatchObject({ azureClientId: "client-id", planClientId: "client-id" });
+    expect(hasFederatedCredential).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(), "client-id", "repo:org@1/repo@2:environment:dev", "tenant", expect.anything(),
+    );
+
+    cardMocks.accessStatus = "ready";
+    hasFederatedCredential.mockResolvedValueOnce(false);
+    await act(async () => latest!.privateContext.managementAccess.retry());
+    await wait(10);
+
+    expect(latest?.privateContext.rbacStatus).toBe("missing-credential");
+    expect(latest?.baseCardContext).toMatchObject({ lifecycle: "ready", summary: "Re-run app registration" });
+    expect(latest?.privateContext.runAllowed).toBe(true);
+    expect(store.getSnapshot().cards.azure_app_registration_v2).toMatchObject({ azureClientId: null, planClientId: null });
   } finally {
     cardMocks.accessStatus = "ready";
     cardMocks.savedValues = {};
@@ -155,12 +172,13 @@ function runInput(overrides: Partial<RunAppRegistrationInput> = {}): RunAppRegis
 it("reuses Reader access after switching back to a configured environment", async () => {
   graph.getExistingSP.mockResolvedValue({ id: "sp-id" });
   graph.hasRbacRole.mockResolvedValueOnce(true);
+  hasFederatedCredential.mockResolvedValue(true);
   const account = runInput().account;
   const client = new QueryClient();
   const root = createRoot(document.createElement("div"));
   let access: ReturnType<typeof useRbacCheck>;
   function Harness({ clientId }: { clientId: string }) {
-    access = useRbacCheck({ azureAccount: account, tenantId: "tenant", subscriptionId: "sub", spClientId: clientId });
+    access = useRbacCheck({ azureAccount: account, tenantId: "tenant", subscriptionId: "sub", spClientId: clientId, federatedSubject: "subject" });
     return null;
   }
   const selectEnvironment = (clientId: string) => act(async () => {

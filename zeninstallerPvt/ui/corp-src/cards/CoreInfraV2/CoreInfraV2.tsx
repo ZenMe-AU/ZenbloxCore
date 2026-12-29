@@ -7,12 +7,14 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Box, Button, ButtonBase, CircularProgress, Collapse, Typography } from "@mui/material";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
-import AzureAccessCheck from "../../components/AzureAccessCheck";
+import AzureAccessCheck from "./AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
-import { DeploymentDetails, ProvisioningProgress, ResourceGroupList } from "../../components/ResourceProvisioning";
+import RefreshButton from "../../components/RefreshButton";
+import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
+import { DeploymentDetails, ProvisioningProgress, ResourceGroupList, VerificationNotice } from "./ResourceProvisioning";
 import { warningMessageIconSx } from "../../config/styles";
 import { CORE_RESOURCE_GROUP_KEYS, CORP_NAME_KEYS, DEPLOYMENT_TERMINAL_KEYS, DNS_KEYS, PRIVATE_FRONTEND_KEYS, TFSTATE_BACKEND_KEYS } from "../../logic/variables";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
@@ -50,9 +52,7 @@ function WarningNotice({ children }: { children: ReactNode }) {
 function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
   const { infra, createDomain, frontend, creationAccess, grantedAccess, corpName, dnsName, variables, missing, locations, locationsLoading, locationsError, location, suggestedLocation, otherRegions } = privateContext;
   const { resultMatches, containerName, result } = infra;
-  const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   const [settingsToggled, setSettingsToggled] = useState<boolean | null>(null);
-  const settingsOpen = settingsToggled ?? (!(corpName && dnsName) || !!suggestedLocation);
   const githubRepository = variables.target;
 
   // New options would reset the typed text.
@@ -70,9 +70,12 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
   const accessBlocked = creationAccess.status === "warning" || creationAccess.status === "error";
   // A finished run's roles are missing or what they sit on is gone.
   const grantsMissing = grantedAccess.status === "warning" || grantedAccess.status === "error";
+  const settingsOpen = settingsToggled ?? (!(corpName && dnsName) || !!suggestedLocation || accessBlocked || grantsMissing);
 
   return (
-    <Box component="section" aria-label="Core environment" sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+    <Box component="section" aria-label="Core environment">
+      <CollapsiblePanel label="Prerequisites" id="core-environment-v2-settings" open={settingsOpen} onToggle={() => setSettingsToggled(!settingsOpen)} stage>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
       {missing.length > 0 && (
         <Box role="status" aria-live="polite" sx={{ backgroundColor: "background.default", border: "1px solid", borderColor: "warning.main", borderRadius: 1, px: 2, py: 1.25 }}>
           <Typography color="warning.dark">
@@ -82,7 +85,6 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
       )}
 
       {githubRepository && (
-        <CollapsiblePanel label="Prerequisites" id="core-environment-v2-settings" open={settingsOpen} onToggle={() => setSettingsToggled(!settingsOpen)} stage>
           <CloudVariableDetailV2
             key={JSON.stringify([githubRepository.account.id, githubRepository.repository.name, githubRepository.environment.name])}
             keys={CORE_ENVIRONMENT_KEYS}
@@ -90,6 +92,7 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
             variables={variables}
             populate={Object.keys(populate).length ? populate : undefined}
             title="Prerequisites"
+            showRefresh={false}
             keyOptions={{ [LOCATION_KEY]: { options: locationOptions, loading: locationsLoading } }}
             keyHints={{
               NAME: (
@@ -109,7 +112,6 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
             autoSaveCounter={infra.runNonce + createDomain.runNonce}
             onAutoSaveResult={privateContext.reportAutoSave}
           />
-        </CollapsiblePanel>
       )}
 
       {otherRegions.length > 0 && (
@@ -120,11 +122,13 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
 
       {grantsMissing && (
         <>
-          <WarningNotice>Some of the setup is missing — re-run to recreate it and grant its roles. Ensure you have Owner or User Access Administrator permissions on the subscription and tenant root management group.</WarningNotice>
-          <AzureAccessCheck access={grantedAccess} resourceAccess />
+          <WarningNotice>{grantedAccess.status === "error"
+            ? "Couldn't verify access for the saved setup. Recheck before making changes."
+            : "The saved setup's access needs attention. Review the requirements below before re-running."}</WarningNotice>
+          <AzureAccessCheck access={grantedAccess} tenantId={privateContext.tenantId} />
         </>
       )}
-      {createDomain.checkStatusError && <ErrorText>Couldn't check existing setup: {createDomain.checkStatusError}</ErrorText>}
+      {createDomain.checkStatusError && <ErrorText>Couldn't check the existing domain setup. Recheck, or sign in again if the problem continues.</ErrorText>}
       {frontend.siteUrlError && (
         <Box>
           <ErrorText>Couldn't read the private site URL. Frontend deployment requires it.</ErrorText>
@@ -139,14 +143,9 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
       )}
 
       {/* Whether the domain is already set up shows on its rows in the resource list, not here: saving only saves. */}
-      {creationAccess.status === "error" && (
-        <WarningNotice>Insufficient permissions to continue. You need Owner or User Access Administrator role on the selected subscription and tenant root management group.</WarningNotice>
-      )}
-      {accessBlocked && (
-        <CollapsiblePanel label="Prerequisites" id="core-infra-v2-prerequisites" open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
-          <AzureAccessCheck access={creationAccess} resourceAccess errorStyle />
-        </CollapsiblePanel>
-      )}
+      {accessBlocked && <AzureAccessCheck access={creationAccess} tenantId={privateContext.tenantId} />}
+      </Box>
+      </CollapsiblePanel>
     </Box>
   );
 }
@@ -254,14 +253,16 @@ function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
           </Button>
           {/* Fixed once a run has started. */}
           {started && <Typography color="text.muted">Location: {locations.find((region) => region.name === location)?.displayName ?? location}</Typography>}
-          {started && !hosting.running && (
+          {started && !hosting.running && !hosting.rechecking && (
             <Button size="small" onClick={privateContext.reset} sx={{ color: "text.muted", "&:hover": { color: "primary.main" } }}>
               ↩ Start over
             </Button>
           )}
         </Box>
         {nameProblem && <WarningNotice>{nameProblem}</WarningNotice>}
+        {privateContext.refreshError && <ErrorText>Couldn't refresh the prerequisites or setup checks. Retry Refresh.</ErrorText>}
         <ProvisioningProgress provisioning={hosting} rowOfTask={rowOfTask} />
+        <VerificationNotice provisioning={hosting} />
       </Box>
 
       <ResourceGroupList
@@ -281,8 +282,18 @@ function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
 
 function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   const { baseCardContext, privateContext } = useCoreInfraV2(appCtx);
+  const { refreshResult, markClicked } = useRefreshIndicator(privateContext.refreshing, !!privateContext.refreshError || privateContext.variables.error);
   return (
-    <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} privateContext={privateContext} blockedIntro={<Intro />}>
+    <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} privateContext={privateContext} blockedIntro={<Intro />}
+      ribbonButtonsPanel={
+        <RefreshButton
+          busy={privateContext.refreshing}
+          result={refreshResult}
+          ariaLabel="Refresh prerequisites and verification"
+          disabled={!privateContext.variables.target || privateContext.refreshing || privateContext.provisioning.running}
+          onClick={() => { markClicked(); void privateContext.refresh(); }}
+        />
+      }>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
         <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />
       </Box>

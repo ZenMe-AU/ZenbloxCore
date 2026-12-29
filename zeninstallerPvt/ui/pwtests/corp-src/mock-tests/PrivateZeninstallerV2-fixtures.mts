@@ -55,7 +55,7 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
       WEBPUBSUB_CLIENT_ID: pipelineClientId,
       WEBPUBSUB_TENANT_ID: mockTenantId,
       VITE_GITHUB_CLIENT_ID: options.missingClient ? "" : "mock-oauth-client",
-      TF_VAR_GALLERY_RG: "paw_gallery",
+      TF_VAR_IMAGE_GALLERY_NAME: "paw_gallery",
       TF_VAR_IMAGE_NAME: "PrivilegedWorkstation",
       TF_VAR_IMAGE_VERSION: "1.0",
       TF_VAR_BUILD_VM_SIZE: "Standard_D4s_v5",
@@ -239,6 +239,10 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
         json: { value: type && name ? [{ name, id: `/subscriptions/${mockSubscriptionId}/resourceGroups/${group}/providers/${type}/${name}` }] : [] },
       });
     }
+    if (path.includes(`/storageAccounts/${storage}/blobServices/default/containers/`))
+      return route.fulfill({
+        json: { properties: { metadata: Object.fromEntries(Object.entries(metadata).map(([key, value]) => [key.replace("x-ms-meta-", ""), value])) } },
+      });
     if (/\/resourceGroups\/[^/]+/i.test(path))
       return route.fulfill({
         json: { id: path, identity: { principalId: "mock-function-principal" }, properties: { provisioningState: "Succeeded", TXTRecords: [] } },
@@ -287,6 +291,7 @@ export async function preparePrivateMocks(page: Page, context: BrowserContext, o
       return route.fulfill({ json: report ? [{ created_at: "2099-01-01T00:00:00Z", payload: report }] : [] });
     }
     const workflow = /\/actions\/workflows\/([^/]+)\/dispatches$/.exec(path)?.[1];
+    if (request.method() === "GET" && path.endsWith("/actions/workflows/deployPrivAvd.yml/runs")) return route.fulfill({ json: { workflow_runs: [] } });
     if (request.method() === "POST" && (workflow === "buildFrontend.yml" || workflow === "deployPrivAvd.yml")) {
       expect(request.postDataJSON()).toMatchObject({
         ref: "PROD",

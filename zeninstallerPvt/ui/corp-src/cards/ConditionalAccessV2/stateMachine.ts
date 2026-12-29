@@ -13,7 +13,10 @@ export const cardTitle = "Conditional Access policies";
 
 declare module "../../appContext" {
   interface SharedCardDataById {
-    [cardId]: Record<never, never>;
+    [cardId]: {
+      conditionalAccessPolicies?: readonly Readonly<{ key: string; id: string; name: string }>[]; // The created ones.
+      allowedAdminDevices?: number; // Devices the PAW block lets through.
+    };
   }
 }
 
@@ -58,11 +61,11 @@ export const stateGraph = {
     baseCardLifecycle: "action",
     transitions: ["ready", "complete", "error"],
   },
-  // A new pick or drift reopens it.
+  // A new pick or drift reopens it; action sends only the sign-in logs.
   complete: {
     label: "Complete",
     baseCardLifecycle: "complete",
-    transitions: ["ready", "error"],
+    transitions: ["ready", "action", "error"],
   },
   // A task, read or access check failed.
   error: {

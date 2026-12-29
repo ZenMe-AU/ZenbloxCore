@@ -93,6 +93,7 @@ async function prepare(page: Page, context: BrowserContext, contact: string) {
           : [],
       });
     }
+    if (request.method() === "GET" && /\/actions\/workflows\/(plan|deploy)\.yml\/runs$/.test(path)) return route.fulfill({ json: { workflow_runs: [] } });
     if (request.method() === "POST" && path === `/repos/mock-user/${repo}/actions/workflows/plan.yml/dispatches`) {
       dispatches.push(request.postDataJSON());
       return route.fulfill({ status: 204 });
