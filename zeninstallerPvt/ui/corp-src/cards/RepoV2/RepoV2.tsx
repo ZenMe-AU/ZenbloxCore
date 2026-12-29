@@ -90,6 +90,7 @@ export function CardContentMain({ privateContext: { repo, env } }: UseRepoV2) {
   );
 }
 
+
 function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   const card = useRepoV2(appCtx);
   const { baseCardContext, privateContext } = card;
@@ -98,7 +99,7 @@ function CardEntrypoint({ appCtx }: CardEntrypointProps) {
       baseCardContext={baseCardContext}
       appContext={privateContext.appContext} privateContext={privateContext}
       blockedIntro={<Intro />}
-      action={<Action repoFullName={privateContext.repo.repoFullName} />}
+      ribbonButtonsPanel={<Action repoFullName={privateContext.repo.repoFullName} />}
     >
       <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />
     </BaseCard>
