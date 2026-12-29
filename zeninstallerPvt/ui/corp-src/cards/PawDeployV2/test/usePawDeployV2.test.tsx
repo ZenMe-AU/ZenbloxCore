@@ -16,8 +16,8 @@ import { pawImageCardId } from "../stateMachine";
 import { usePawDeployV2 } from "../usePawDeployV2";
 
 const mocks = vi.hoisted(() => ({ deployment: vi.fn(), variables: vi.fn(), access: vi.fn(), refetchResources: vi.fn() }));
-vi.mock("../../../hooks/util/usePrivAvdDeployV2", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../hooks/util/usePrivAvdDeployV2")>()),
+vi.mock("../usePrivAvdDeployV2", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../usePrivAvdDeployV2")>()),
   usePrivAvdDeployV2: mocks.deployment,
   usePrivAvdFound: () => ({ data: [], refetch: mocks.refetchResources }),
 }));

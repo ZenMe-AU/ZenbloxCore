@@ -13,7 +13,7 @@ import { useCardAppContext } from "../../components/baseCard/useBaseCard";
 import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
 import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
-import { unsavedSettingKeys, usePrivAvdDeployV2, usePrivAvdDone, type PrivAvdDeploy } from "../../hooks/util/usePrivAvdDeployV2";
+import { unsavedSettingKeys, usePrivAvdDeployV2, usePrivAvdDone, type PrivAvdDeploy } from "./usePrivAvdDeployV2";
 import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
 import { getAzureVmSizePickerUrl, getLatestGalleryImageVersion, listTrustedLaunchVmSizes, type AzureVmSize } from "./azure";
 import { galleryImageVersion, /* packageStorageAccount, */ PRIVAVD_IMAGE_DIR, PRIVAVD_IMAGE_RESOURCES, /* packageStorageAccountName, */ pawImageAccess } from "./config";

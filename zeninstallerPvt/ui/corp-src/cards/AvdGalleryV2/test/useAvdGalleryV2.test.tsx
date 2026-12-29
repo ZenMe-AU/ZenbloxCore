@@ -13,7 +13,7 @@ import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import AvdGalleryV2 from "../AvdGalleryV2";
 import { /* avdGalleryAccess, */ PRIVAVD_GALLERY_RESOURCES } from "../config";
-import { savedVariableKeys } from "../../../hooks/util/usePrivAvdDeployV2";
+import { savedVariableKeys } from "../usePrivAvdDeployV2";
 import { useAvdGalleryV2 } from "../useAvdGalleryV2";
 import { coreInfraCardId, initialCardContext, initialState, reducer, repoCardId } from "../stateMachine";
 import { checkPrerequisites } from "../../../components/baseCard/useBaseCard";
@@ -34,8 +34,8 @@ vi.mock("../../../hooks/util/useAzureCardAccessV2", () => ({
   useCardResourceAccessV2: accessHook,
 }));
 
-vi.mock("../../../hooks/util/usePrivAvdDeployV2", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../hooks/util/usePrivAvdDeployV2")>()),
+vi.mock("../usePrivAvdDeployV2", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../usePrivAvdDeployV2")>()),
   usePrivAvdDeployV2: deploymentHook,
   usePrivAvdFound: foundHook,
 }));

@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { PrivAvdResource } from "../../components/PrivAvdDeployCard/PrivAvdDeployCard";
+import type { PrivAvdResource } from "./PrivAvdDeployCard";
 import { readWrite } from "../../config/azureConfig";
 import type { ArmRole, CardResourceAccessRequest } from "../../types";
 

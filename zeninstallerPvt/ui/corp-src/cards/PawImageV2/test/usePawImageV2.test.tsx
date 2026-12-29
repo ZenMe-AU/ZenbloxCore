@@ -37,8 +37,8 @@ vi.mock("../azure", async (importOriginal) => ({
   listTrustedLaunchVmSizes: mocks.vmSizes,
   getLatestGalleryImageVersion: mocks.latestVersion,
 }));
-vi.mock("../../../hooks/util/usePrivAvdDeployV2", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../hooks/util/usePrivAvdDeployV2")>()),
+vi.mock("../usePrivAvdDeployV2", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../usePrivAvdDeployV2")>()),
   usePrivAvdDeployV2: mocks.deployment,
   // Nothing is found in Azure; the gallery test covers the lookup.
   usePrivAvdFound: () => ({ data: [], refetch: mocks.refetchResources }),
