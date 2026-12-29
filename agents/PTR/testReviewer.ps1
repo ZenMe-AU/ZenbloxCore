@@ -17,7 +17,7 @@ Retained for compatibility. Reviewing an integration spec does not run it.
 .PARAMETER BaseRef
 Compares the working tree against this Git revision in changed-card mode.
 Defaults to HEAD. Non-ignored untracked files are also considered.
-Changed-card mode uses PTR to discover consumers of changed UI source and
+Changed-card mode uses a static dependency graph to discover consumers of changed UI source and
 reviews their source and available specs. PTD editing and repair are disabled.
 Specs are matched by card folder name first, then by UI component headers for
 naming exceptions. Ambiguous matches are reported as failures.
@@ -195,164 +195,21 @@ function ConvertFrom-PTRJson([string]$Content) {
     return $value
 }
 
-function Get-AffectedCards([string[]]$ChangedFiles, [string[]]$ChangedCards, [System.IO.FileInfo[]]$MockSpecs) {
-    $filesJson = ConvertTo-Json -InputObject $ChangedFiles -Compress
-    $cardsJson = ConvertTo-Json -InputObject $ChangedCards -Compress
-    $candidateDirectories = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'zeninstallerPvt\ui\corp-src\cards') -Directory |
-        ForEach-Object { [System.IO.Path]::GetRelativePath($repoRoot, $_.FullName).Replace('\', '/') } |
-        Sort-Object)
-    $candidatesJson = ConvertTo-Json -InputObject $candidateDirectories -Compress
-    $prompt = @"
-Act as PTR, the Playwright test reviewer. Inspect the repository with read-only
-tools to find every installer card directly or indirectly using the changed
-UI source files below. Follow imports, re-exports and other relevant references,
-including shared components inside the cards directory. Deleted files may no
-longer exist; investigate their remaining references and report uncertainty
-if you cannot determine their consumers.
-
-Changed files: $filesJson
-Changed card directories: $cardsJson
-Existing directory candidates: $candidatesJson
-
-Only return affectedCards from these existing directories after verifying they
-are installer cards. Top-level files directly in cards/ are modules, not
-directory review targets: follow their consumers into existing card directories.
-Do not invent a directory from a module filename. Inspect the complete consumer
-chain, including nested files within each card. App.tsx is a composition root;
-its imports alone do not make sibling cards consumers of each other.
-
-The script will review every changed card directory itself. Identify a changed
-directory as shared only when it is a shared component, not an installer card;
-an installer card without tests is still a card. List all affected installer
-card directories, even if they have no tests. If any dependency or
-classification cannot be determined, explain it in uncertainties rather than
-guessing. An empty affectedCards array is valid when there are no consumers.
-
-Return only one JSON object with these arrays of strings:
-examinedFiles (every changed file above), sharedDirectories (changed card
-directories that are shared components, not cards), affectedCards (repository-
-relative zeninstallerPvt/ui/corp-src/cards/<card> directories), uncertainties.
-Return the object itself, without Markdown, commentary, or draft selections.
-Do not edit files or run commands.
-"@
-    $correctionPrompt = @"
-Your preceding final discovery response did not match the required JSON format.
-Return only one JSON object, without Markdown, commentary, or draft selections.
-Required properties: examinedFiles, sharedDirectories, affectedCards,
-uncertainties. Each must be an array of strings, empty when appropriate.
-Preserve your discovered consumers and all uncertainty; do not invent results
-or claim to have examined files you did not examine. If discovery was incomplete,
-explain that in uncertainties. Do not return review findings.
-Original changed files: $filesJson
-Original changed card directories: $cardsJson
-"@
-    $formatCorrectionUsed = $false
-    $investigationUsed = $false
-    $readTools = $true
-    for ($discoveryAttempt = 0; $discoveryAttempt -lt 3; $discoveryAttempt++) {
-        $previousOutputEncoding = [Console]::OutputEncoding
-        Push-Location -LiteralPath $repoRoot
-        try {
-            [Console]::OutputEncoding = $utf8
-            if ($discoveryAttempt -eq 0) {
-                $output = @($prompt | & copilot --no-ask-user --silent --output-format json `
-                    '--available-tools=view,grep,glob' '--allow-tool=read')
-            }
-            elseif ($readTools) {
-                $output = @($prompt | & copilot --resume $sessionId --no-ask-user --silent --output-format json `
-                    '--available-tools=view,grep,glob' '--allow-tool=read')
-            }
-            else {
-                $output = @($prompt | & copilot --resume $sessionId --no-ask-user --silent `
-                    --output-format json '--available-tools=')
-            }
-            $exitCode = $LASTEXITCODE
-        }
-        finally {
-            try { [Console]::OutputEncoding = $previousOutputEncoding }
-            finally { Pop-Location }
-        }
-        if ($exitCode -ne 0) { throw "PTR affected-card discovery failed with exit code $exitCode." }
-        $response = Get-PTRFinalMessage $output
-        if ($discoveryAttempt -gt 0) {
-            $returnedSessionId = [guid]::Empty
-            if ($response.sessionId -isnot [string] -or
-                -not [guid]::TryParse($response.sessionId, [ref]$returnedSessionId) -or
-                $returnedSessionId -ne $parsedSessionId) {
-                throw 'PTR discovery follow-up did not return the original discovery session.'
-            }
-        }
-        $formatValid = $false
-        try {
-            $selection = ConvertFrom-PTRJson $response.content
-            foreach ($key in @('examinedFiles', 'sharedDirectories', 'affectedCards', 'uncertainties')) {
-                if ($selection[$key] -isnot [array] -or @($selection[$key] | Where-Object { $_ -isnot [string] -or [string]::IsNullOrWhiteSpace($_) }).Count) {
-                    throw [System.FormatException]::new("PTR affected-card discovery must return '$key' as an array of non-empty strings.")
-                }
-            }
-            $formatValid = $true
-        }
-        catch [System.FormatException] {
-            if ($formatCorrectionUsed) { throw }
-            $formatCorrectionUsed = $true
-            $prompt = $correctionPrompt
-            $readTools = $false
-            Write-Warning "PTR returned invalid discovery JSON; requesting one correction. $($_.Exception.Message)"
-        }
-        if ($formatValid) {
-            if ($selection.uncertainties.Count -eq 0) { break }
-            if ($investigationUsed) {
-                throw "PTR could not determine all affected cards after follow-up: $($selection.uncertainties -join '; ')"
-            }
-            $investigationUsed = $true
-            $uncertaintiesJson = ConvertTo-Json -InputObject $selection.uncertainties -Compress
-            $prompt = @"
-Continue the same read-only discovery. Use view, grep and glob to investigate
-each unresolved point before returning a final selection. Do not merely remove
-uncertainty statements or guess; keep anything you cannot resolve.
-Unresolved points: $uncertaintiesJson
-Original changed files: $filesJson
-Original changed card directories: $cardsJson
-Existing directory candidates: $candidatesJson
-Top-level files in cards/ are modules, not directory review targets. Trace them
-through shared and nested modules to their actual installer card consumers.
-Verify nested imports and re-exports; do not infer consumers from App.tsx alone.
-Return the complete selection, preserving all previously verified affected cards.
-Return only one JSON object with examinedFiles, sharedDirectories, affectedCards,
-and uncertainties arrays of strings. affectedCards must use existing directory
-candidates, never paths invented from module filenames. Do not edit files or run commands.
-"@
-            $readTools = $true
-            Write-Warning "PTR discovery is incomplete; requesting one read-only investigation: $($selection.uncertainties -join '; ')"
-        }
-        if ($discoveryAttempt -eq 0) {
-            $sessionId = $response.sessionId
-            $parsedSessionId = [guid]::Empty
-            if ($sessionId -isnot [string] -or -not [guid]::TryParse($sessionId, [ref]$parsedSessionId)) {
-                throw 'PTR discovery needs a follow-up but returned no usable session ID.'
-            }
-        }
+function Get-AffectedCards([string[]]$ChangedFiles, [string]$Revision, [System.IO.FileInfo[]]$MockSpecs) {
+    $cards = @{}
+    foreach ($directory in @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'zeninstallerPvt\ui\corp-src\cards') -Directory)) {
+        $relative = [System.IO.Path]::GetRelativePath($repoRoot, $directory.FullName).Replace('\', '/')
+        $cards[$relative] = (Test-Path -LiteralPath (Join-Path $directory.FullName 'stateMachine.ts') -PathType Leaf) -or
+            @(Get-CardSpecMatches $repoRoot $relative $MockSpecs).Count -gt 0
     }
-    if (@(Compare-Object -ReferenceObject $ChangedFiles -DifferenceObject $selection.examinedFiles -CaseSensitive).Count -or
-        @($selection.examinedFiles | Sort-Object -Unique).Count -ne $ChangedFiles.Count) {
-        throw 'PTR did not examine exactly the changed UI files.'
+    $inputJson = ConvertTo-Json -InputObject @{ changedFiles = $ChangedFiles; cards = $cards } -Depth 5 -Compress
+    $output = $inputJson | & node (Join-Path $PSScriptRoot 'dependencyGraph.mjs') $repoRoot $Revision
+    if ($LASTEXITCODE -ne 0) { throw "Static dependency discovery failed with exit code $LASTEXITCODE." }
+    $selection = ConvertFrom-Json -InputObject ($output -join "`n") -NoEnumerate -ErrorAction Stop
+    if ($selection -isnot [array] -or @($selection | Where-Object { $_ -isnot [string] -or $_ -cnotin $cards.Keys }).Count) {
+        throw 'Static dependency discovery returned invalid card directories.'
     }
-    foreach ($directory in $selection.sharedDirectories) {
-        if ($directory -cnotin $ChangedCards -or
-            @(Get-CardSpecMatches $repoRoot $directory $MockSpecs).Count -gt 0 -or
-            (Test-Path -LiteralPath (Join-Path $repoRoot "$directory/stateMachine.ts") -PathType Leaf)) {
-            throw "PTR returned an invalid shared directory: $directory"
-        }
-    }
-    foreach ($directory in $selection.affectedCards) {
-        if ($directory -cnotmatch '^zeninstallerPvt/ui/corp-src/cards/[A-Za-z0-9_-]+$' -or
-            $directory -cnotin $candidateDirectories -or
-            $directory -cin $selection.sharedDirectories) {
-            throw "PTR returned an invalid affected card: $directory"
-        }
-    }
-    return @(@($ChangedCards | Where-Object { $_ -cnotin $selection.sharedDirectories }) + $selection.affectedCards |
-        Sort-Object -Unique)
+    return $selection
 }
 
 function Get-CardReviewInputs([string]$Directory) {
@@ -562,14 +419,11 @@ if ($PSCmdlet.ParameterSetName -eq 'ChangedCards') {
         exit 0
     }
 
-    $changedCards = @($changedFiles | ForEach-Object {
-        if ($_ -cmatch '^(zeninstallerPvt/ui/corp-src/cards/[^/]+)/') { $Matches[1] }
-    } | Where-Object { Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Container } | Sort-Object -Unique)
     $mockSpecs = @(if (Test-Path -LiteralPath $mockTestDir -PathType Container) {
         Get-ChildItem -LiteralPath $mockTestDir -File | Where-Object { $_.Name -match '\.spec\.(ts|mts)$' }
     })
     Write-Host 'Discovering cards affected by changed UI files.'
-    $cardDirectories = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
+    $cardDirectories = @(Get-AffectedCards $changedFiles $BaseRef $mockSpecs)
     Update-ReviewManifest
     if ($cardDirectories.Count -eq 0) {
         Write-Host 'No affected installer cards found.'

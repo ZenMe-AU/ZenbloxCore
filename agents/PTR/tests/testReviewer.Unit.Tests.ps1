@@ -4,6 +4,8 @@ $script = Join-Path $ptrRoot 'testReviewer.ps1'
 $playwrightScript = Join-Path $ptrRoot 'runPlaywright.ps1'
 Import-Module (Join-Path $ptrRoot 'cardSpecSelection.psm1')
 $source = Get-Content -LiteralPath $script -Raw
+$graphScript = (Join-Path $ptrRoot 'dependencyGraph.mjs').Replace("'", "''")
+$source = $source.Replace("(Join-Path `$PSScriptRoot 'dependencyGraph.mjs')", "'$graphScript'")
 $tokens = $null
 $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$tokens, [ref]$parseErrors)
@@ -119,7 +121,8 @@ try {
     $galleryHeader = '// UI component: ../../../corp-src/cards/AvdGalleryV2/AvdGalleryV2.tsx'
     [System.IO.File]::WriteAllText((Join-Path $accessDirectory 'AccessPassV2.tsx'), '')
     [System.IO.File]::WriteAllText((Join-Path $galleryDirectory 'AvdGalleryV2.tsx'), '')
-    [System.IO.File]::WriteAllText((Join-Path $componentDirectory 'BeforeRename.tsx'), 'shared component')
+    [System.IO.File]::WriteAllText((Join-Path $galleryDirectory 'stateMachine.ts'), '')
+    [System.IO.File]::WriteAllText((Join-Path $componentDirectory 'BeforeRename.tsx'), 'export const shared = true;')
     [System.IO.File]::WriteAllText($accessSpec, '// No header required')
     [System.IO.File]::WriteAllText($legacySpec, $accessHeader)
     [System.IO.File]::WriteAllText($gallerySpec, $galleryHeader)
@@ -162,10 +165,12 @@ try {
     $null = New-Item -ItemType Directory -Path $fixturePtr -Force
     [System.IO.File]::WriteAllText((Join-Path $fixtureAgents 'PTR.md'), 'Fixture guide')
     $fixtureScript = Join-Path $fixturePtr 'testReviewer.ps1'
-    Copy-Item -LiteralPath $script -Destination $fixtureScript
+    [System.IO.File]::WriteAllText($fixtureScript, $source, $utf8)
     $fixturePlaywright = Join-Path $fixturePtr 'runPlaywright.ps1'
     Copy-Item -LiteralPath $playwrightScript -Destination $fixturePlaywright
     Copy-Item -LiteralPath (Join-Path $ptrRoot 'cardSpecSelection.psm1') -Destination $fixturePtr
+    Copy-Item -LiteralPath (Join-Path $ptrRoot 'sharedCardDirectories.json') -Destination $fixturePtr
+    [System.IO.File]::WriteAllText((Join-Path $uiRoot 'tsconfig.json'), '{"compilerOptions":{"module":"ESNext","moduleResolution":"bundler"},"include":["corp-src"]}')
     $manifestPath = Join-Path $fixturePtr 'reviewManifest.jsonl'
     $record = @{
         component = @{ path = "$accessCard/AccessPassV2.tsx"; gitHash = 'outdated' }
@@ -198,20 +203,9 @@ try {
     $null = New-Item -ItemType Directory -Path $newCard -Force
     [System.IO.File]::WriteAllText((Join-Path $newCard 'stateMachine.ts'), '')
     [System.IO.File]::WriteAllText((Join-Path $accessDirectory 'AccessPassV2.tsx'), 'changed')
-    $changedFiles = @(Get-ChangedSourceFiles $mappingRoot 'HEAD' | Where-Object {
-        $_ -cmatch '^zeninstallerPvt/ui/corp-src/.+\.(tsx?|mts)$'
-    })
-    $discovery = @{ examinedFiles = $changedFiles; sharedDirectories = @(); affectedCards = @(); uncertainties = @() } |
-        ConvertTo-Json -Compress
-    $discoveryFinal = New-Event 'assistant.message' @{ turnId = '1'; content = $discovery; toolRequests = @() }
-    [System.IO.File]::WriteAllLines($eventsPath, [string[]]@($start1, $discoveryFinal, $end1, $result), $utf8)
     $batchRunner = @'
 param($Reviewer, $Events)
-function copilot {
-    $null = @($input)
-    Get-Content -LiteralPath $Events
-    $global:LASTEXITCODE = 0
-}
+function copilot { throw 'Static discovery must not invoke Copilot.' }
 & $Reviewer -BaseRef HEAD
 exit $LASTEXITCODE
 '@
@@ -230,185 +224,6 @@ exit $LASTEXITCODE
     $null = New-Item -ItemType Directory -Path (Join-Path $uiRoot 'corp-src\components') -Force
     [System.IO.File]::WriteAllText((Join-Path $repoRoot $sharedFile), '')
     [System.IO.File]::WriteAllText((Join-Path $repoRoot $sharedComponent), '')
-    $changedFiles = @($sharedFile, $sharedComponent, "$accessCard/AccessPassV2.tsx")
-    $changedCards = @($sharedCard, $accessCard)
-    $mockSpecs = @(Get-ChildItem -LiteralPath $mockDirectory -File)
-    $script:discoveryCalls = [System.Collections.Generic.List[string]]::new()
-    function copilot {
-        $promptText = @($input) -join "`n"
-        if ('--resume' -in $args) {
-            if ('11111111-1111-4111-8111-111111111111' -notin $args) {
-                throw 'Discovery follow-ups must resume the original session.'
-            }
-            if ('--available-tools=' -in $args) {
-                $script:discoveryCalls.Add('correction')
-                if ($promptText -notmatch 'Preserve your discovered consumers and all uncertainty') {
-                    throw 'Discovery correction must preserve uncertainty.'
-                }
-                $script:discoveryCorrectionEvents
-            }
-            else {
-                $script:discoveryCalls.Add('investigation')
-                if ('--available-tools=view,grep,glob' -notin $args -or '--allow-tool=read' -notin $args -or
-                    $promptText -notmatch 'Unresolved points:' -or $promptText -notmatch [regex]::Escape($galleryCard)) {
-                    throw 'Discovery investigation must use read-only tools and include unresolved points and directory candidates.'
-                }
-                $script:discoveryInvestigationEvents
-            }
-        }
-        else {
-            $script:discoveryCalls.Add('discovery')
-            if ($promptText -notmatch 'Existing directory candidates:' -or
-                $promptText -notmatch [regex]::Escape($galleryCard)) {
-                throw 'Discovery must be given existing directories, including unchanged candidates.'
-            }
-            $script:discoveryEvents
-        }
-        $global:LASTEXITCODE = 0
-    }
-    function Set-DiscoveryResponse($value) {
-        $content = if ($value -is [string]) { $value } else { ConvertTo-Json -InputObject $value -Depth 10 -Compress }
-        $message = New-Event 'assistant.message' @{ turnId = '1'; content = $content; toolRequests = @() }
-        $script:discoveryEvents = @($start1, $message, $end1, $result)
-        $script:discoveryCorrectionEvents = $script:discoveryEvents
-        $script:discoveryInvestigationEvents = $script:discoveryEvents
-        $script:discoveryCalls.Clear()
-    }
-    $selection = @{
-        examinedFiles = $changedFiles
-        sharedDirectories = @($sharedCard)
-        affectedCards = @($accessCard, $galleryCard)
-        uncertainties = @()
-    }
-    Set-DiscoveryResponse $selection
-    $affected = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
-    if ($affected.Count -ne 2 -or $accessCard -notin $affected -or $galleryCard -notin $affected) {
-        throw "Discovery must deduplicate direct and indirect cards and exclude shared components: $($affected -join ', ')."
-    }
-    $goodSelection = ConvertTo-Json -InputObject $selection -Depth 10 -Compress
-    $goodDiscoveryEvents = $script:discoveryEvents
-    Set-DiscoveryResponse "${fence}json`n$goodSelection`n${fence}"
-    $affected = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
-    if ($affected.Count -ne 2 -or ($script:discoveryCalls -join ',') -cne 'discovery') {
-        throw 'A single wholly fenced discovery object must be accepted without correction.'
-    }
-    foreach ($invalidContent in @(
-        'Based on my analysis, these cards are affected.'
-        "Based on my analysis:`n$goodSelection"
-        '{"affectedCards":[]}'
-        "[$goodSelection]"
-    )) {
-        Set-DiscoveryResponse $invalidContent
-        $script:discoveryCorrectionEvents = $goodDiscoveryEvents
-        $affected = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
-        if ($affected.Count -ne 2 -or ($script:discoveryCalls -join ',') -cne 'discovery,correction') {
-            throw 'Invalid discovery text or schema must request one correction and use the validated selection.'
-        }
-    }
-    foreach ($case in @('invalid correction', 'wrong session', 'no session', 'missing final', 'uncertain correction')) {
-        Set-DiscoveryResponse 'Based on my analysis, these cards are affected.'
-        switch ($case) {
-            'wrong session' {
-                $script:discoveryCorrectionEvents = @($goodDiscoveryEvents[0..2]) +
-                    '{"type":"result","exitCode":0,"sessionId":"22222222-2222-4222-8222-222222222222"}'
-            }
-            'no session' {
-                $script:discoveryEvents = @($script:discoveryEvents[0..2]) + '{"type":"result","exitCode":0}'
-            }
-            'missing final' { $script:discoveryEvents = @($start1, $end1, $result) }
-            'uncertain correction' {
-                $uncertain = ConvertFrom-Json -InputObject $goodSelection -AsHashtable
-                $uncertain.uncertainties = @('Could not resolve every consumer')
-                $message = New-Event 'assistant.message' @{
-                    turnId = '1'; content = (ConvertTo-Json -InputObject $uncertain -Depth 10 -Compress); toolRequests = @()
-                }
-                $script:discoveryCorrectionEvents = @($start1, $message, $end1, $result)
-                $script:discoveryInvestigationEvents = $script:discoveryCorrectionEvents
-            }
-        }
-        $rejected = $false
-        try { $null = Get-AffectedCards $changedFiles $changedCards $mockSpecs } catch { $rejected = $true }
-        $expectedCalls = if ($case -in @('no session', 'missing final')) {
-            'discovery'
-        } elseif ($case -eq 'uncertain correction') {
-            'discovery,correction,investigation'
-        } else {
-            'discovery,correction'
-        }
-        if (-not $rejected -or ($script:discoveryCalls -join ',') -cne $expectedCalls) {
-            throw "Discovery must fail safely for $case with no additional retries."
-        }
-    }
-    $uncertain = ConvertFrom-Json -InputObject $goodSelection -AsHashtable
-    $uncertain.affectedCards += 'zeninstallerPvt/ui/corp-src/cards/CloudVariableDetailV2'
-    $uncertain.uncertainties = @('Top-level CloudVariableDetailV2.tsx classification and nested card consumers were not fully examined')
-    Set-DiscoveryResponse $uncertain
-    $uncertainDiscoveryEvents = $script:discoveryEvents
-    $script:discoveryInvestigationEvents = $goodDiscoveryEvents
-    $affected = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
-    if ($affected.Count -ne 2 -or $accessCard -notin $affected -or $galleryCard -notin $affected -or
-        ($script:discoveryCalls -join ',') -cne 'discovery,investigation') {
-        throw 'Unfinished classification must trigger read-only investigation and use only validated real card directories.'
-    }
-    Set-DiscoveryResponse 'Prose followed by an invalid selection'
-    $script:discoveryCorrectionEvents = $uncertainDiscoveryEvents
-    $script:discoveryInvestigationEvents = $goodDiscoveryEvents
-    $affected = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
-    if ($affected.Count -ne 2 -or ($script:discoveryCalls -join ',') -cne 'discovery,correction,investigation') {
-        throw 'A formatting correction must not prevent a subsequent read-only investigation.'
-    }
-    Set-DiscoveryResponse $uncertain
-    $message = New-Event 'assistant.message' @{ turnId = '1'; content = 'Investigation completed, but not JSON'; toolRequests = @() }
-    $script:discoveryInvestigationEvents = @($start1, $message, $end1, $result)
-    $script:discoveryCorrectionEvents = $goodDiscoveryEvents
-    $affected = @(Get-AffectedCards $changedFiles $changedCards $mockSpecs)
-    if ($affected.Count -ne 2 -or ($script:discoveryCalls -join ',') -cne 'discovery,investigation,correction') {
-        throw 'A read-only investigation must retain the one formatting correction when it has not been used.'
-    }
-    Set-DiscoveryResponse $uncertain
-    $script:discoveryInvestigationEvents = @($goodDiscoveryEvents[0..2]) +
-        '{"type":"result","exitCode":0,"sessionId":"22222222-2222-4222-8222-222222222222"}'
-    $rejected = $false
-    try { $null = Get-AffectedCards $changedFiles $changedCards $mockSpecs } catch { $rejected = $true }
-    if (-not $rejected -or ($script:discoveryCalls -join ',') -cne 'discovery,investigation') {
-        throw 'Read-only investigation must fail if it returns another session.'
-    }
-    $selection.affectedCards = @()
-    Set-DiscoveryResponse $selection
-    $affected = @(Get-AffectedCards $changedFiles @($sharedCard) $mockSpecs)
-    if ($affected.Count -ne 0) { throw 'A shared component without consumers must not select a card.' }
-    $selection.affectedCards = @('zeninstallerPvt/ui/corp-src/cards/NewCard')
-    Set-DiscoveryResponse $selection
-    $affected = @(Get-AffectedCards $changedFiles @($sharedCard) $mockSpecs)
-    if ($affected.Count -ne 1 -or $affected[0] -ne 'zeninstallerPvt/ui/corp-src/cards/NewCard') {
-        throw 'A discovered card without a mock spec must remain selected for source review.'
-    }
-    foreach ($case in @('invalid JSON', 'uncertainty', 'unexamined', 'traversal', 'missing', 'card marked shared')) {
-        $selection = @{
-            examinedFiles = $changedFiles; sharedDirectories = @($sharedCard)
-            affectedCards = @(); uncertainties = @()
-        }
-        switch ($case) {
-            'invalid JSON' { Set-DiscoveryResponse '{invalid}' }
-            'uncertainty' { $selection.uncertainties = @('Cannot resolve imports'); Set-DiscoveryResponse $selection }
-            'unexamined' { $selection.examinedFiles = @($sharedFile); Set-DiscoveryResponse $selection }
-            'traversal' { $selection.affectedCards = @("$accessCard/../Other"); Set-DiscoveryResponse $selection }
-            'missing' { $selection.affectedCards = @('zeninstallerPvt/ui/corp-src/cards/Missing'); Set-DiscoveryResponse $selection }
-            'card marked shared' { $selection.sharedDirectories = @($accessCard); Set-DiscoveryResponse $selection }
-        }
-        $rejected = $false
-        try { $null = Get-AffectedCards $changedFiles $changedCards $mockSpecs } catch { $rejected = $true }
-        if (-not $rejected) { throw "Discovery must reject $case." }
-        $expectedCalls = switch ($case) {
-            'invalid JSON' { 'discovery,correction' }
-            'uncertainty' { 'discovery,investigation' }
-            default { 'discovery' }
-        }
-        if (($script:discoveryCalls -join ',') -cne $expectedCalls) {
-            throw 'Discovery must bound formatting corrections and investigations separately.'
-        }
-    }
-    Remove-Item function:\copilot
 
     $runner = @'
 param($Reviewer, $Spec, $Events, $CorrectionEvents, $Log, $Requests)
@@ -556,6 +371,7 @@ exit $LASTEXITCODE
         throw "Changed-card execution must continue after a failing spec and report failure.`n$($output | Out-String)"
     }
 
+    [System.IO.File]::WriteAllText((Join-Path $galleryDirectory 'AvdGalleryV2.tsx'), 'import "../StepRow/StepRow";')
     $workerLogs = Join-Path $fixturePtr 'worker-logs'
     $null = New-Item -ItemType Directory -Path $workerLogs
     [System.IO.File]::WriteAllLines((Join-Path $fixturePtr 'worker-events.jsonl'), [string[]]@($start1, $validFinal, $end1, $result), $utf8)
@@ -589,15 +405,6 @@ function copilot {
 '@
     $singleMarker = '# --------------------------- SINGLE SPEC WORKFLOW ------------------------------------------'
     [System.IO.File]::WriteAllText($fixtureScript, $source.Replace($singleMarker, "$singleMarker`n$workerStub"), $utf8)
-    $changedFiles = @(Get-ChangedSourceFiles $repoRoot 'HEAD' -IncludeRenamedSources | Where-Object {
-        $_ -cmatch '^zeninstallerPvt/ui/corp-src/.+\.(tsx?|mts)$'
-    })
-    $discovery = @{
-        examinedFiles = $changedFiles; sharedDirectories = @($sharedCard)
-        affectedCards = @($galleryCard); uncertainties = @()
-    } | ConvertTo-Json -Compress
-    $message = New-Event 'assistant.message' @{ turnId = '1'; content = $discovery; toolRequests = @() }
-    [System.IO.File]::WriteAllLines($eventsPath, [string[]]@($start1, $message, $end1, $result), $utf8)
     [System.IO.File]::WriteAllText($runnerPath, $batchRunner.Replace('-BaseRef HEAD', '-BaseRef HEAD -MaxWorkers 2'), $utf8)
     foreach ($failCards in @(@(), @('NewCard.spec'))) {
         foreach ($file in @(Get-ChildItem -LiteralPath $workerLogs -File)) { Remove-Item -LiteralPath $file.FullName }

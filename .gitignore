@@ -63,4 +63,6 @@ corpSetup/CloudFront/source/loginApp/config.js
 /zeninstallerPvt/ui/Feedback.md
 # Playwright's last-run selection is local runner state, not a test artifact to commit.
 zeninstallerPvt/ui/test-results/.last-run.json
+# Generated from the current and base UI source before PTR reviews.
+/.ptr-dependency-graph.json
 
