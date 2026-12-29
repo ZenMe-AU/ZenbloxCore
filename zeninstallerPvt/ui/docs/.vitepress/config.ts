@@ -11,8 +11,8 @@ const IGNORE_DEAD_LINKS = [
 ];
 
 export default defineConfig({
-  title: "ZenInstaller Docs",
-  description: "ZenInstaller documentation and guides",
+  title: "ZenInstaller",
+  description: "Install Zenblox on your infrastructure",
   base: "/",
   outDir: "../dist",
   ignoreDeadLinks: IGNORE_DEAD_LINKS,
