@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-21T07:14:58.584Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="15">
+<section id="ptr-report" data-generated="2026-12-29T03:57:55.496Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="15">
 <h1>PTR Review Report</h1>
 <article data-component="zeninstallerPvt/ui/corp-src/cards/AzureSubscriptionV2/AzureSubscriptionV2.tsx" data-name="AzureSubscriptionV2" data-group="cards" data-git-hash="9686aeec2c704426862c5bd8a56fb0dacd6838e5" data-reviewed="2026-12-21T05:45:21.0148649Z" data-max-severity="critical" data-critical="1" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="8">
 <h2>AzureSubscriptionV2</h2>
@@ -62,6 +62,34 @@
 <li data-severity="medium">Knip reports 13 unused files, 5 unused devDependencies, 64 unused exports, and 27 unused exported types. Triage configured entry points and dynamic registration before removing code.</li>
 <li data-severity="medium">PTR coverage guidance points to zeninstallerPvt/ui/pwtests/test-results, but Playwright outputDir is repository-root pwtest-results. No current v8 coverage artifacts were found; align the discovery path and capture a fresh run.</li>
 <li data-severity="medium">Without zeninstallerPvt/ui/.env, VITE_AZURE_CLIENT_ID is unset and mock setup is not self-contained. The targeted Azure sign-in test passed 2/2 with a test-only client ID; configure mock runs deterministically.</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AccessPassV2/AccessPassV2.tsx" data-name="AccessPassV2" data-group="cards" data-git-hash="2a45c74c4a8081d4f3e93171d41b17026df18e56" data-reviewed="2026-12-29T03:56:57.382564Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="4">
+<h2>AccessPassV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AccessPassV2/AccessPassV2.tsx</dd>
+<dt>Git hash</dt><dd>2a45c74c4a8081d4f3e93171d41b17026df18e56</dd>
+<dt>Reviewed</dt><dd>2026-12-29T03:56:57.382564Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AccessPassV2.spec.mts" data-git-hash="ba5d226a053a1e380f77960ac8b44193198f6d1e">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">- Missing test for CopyRow&#39;s copy button functionality when temporary access pass is displayed after user confirms identity; test only validates label text presence</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AccessPassV2.spec.mts" data-git-hash="dae8dca40b83f16d3928d42b7b5ccc8e821d4779">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">- Missing test for CopyRow&#39;s copy button functionality when temporary access pass is displayed; snapshots only validate label text visibility but do not test copy button behavior or masked display rendering</li>
+<li data-severity="info">- Missing test to verify that the masked temporary access pass value displays asterisks rather than the actual value</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">- CopyRow component has changed; SetAccessPass.tsx uses CopyRow with masked=true for sensitive pass data, but tests do not verify masked rendering or copy button interaction</li>
 </ul>
 </section>
 </article>
@@ -281,31 +309,51 @@
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/DnsVerifyV2/DnsVerifyV2.tsx" data-name="DnsVerifyV2" data-group="cards" data-git-hash="94e5940a031061597c456ca8dc36b48188926db7" data-reviewed="2026-12-21T05:46:18.4655793Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="4">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/DnsVerifyV2/DnsVerifyV2.tsx" data-name="DnsVerifyV2" data-group="cards" data-git-hash="94e5940a031061597c456ca8dc36b48188926db7" data-reviewed="2026-12-29T03:57:52.4731551Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="24">
 <h2>DnsVerifyV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/DnsVerifyV2/DnsVerifyV2.tsx</dd>
 <dt>Git hash</dt><dd>94e5940a031061597c456ca8dc36b48188926db7</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:46:18.4655793Z</dd>
+<dt>Reviewed</dt><dd>2026-12-29T03:57:52.4731551Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/DnsVerifyV2.spec.mts" data-git-hash="062392a2dd1f1edce0936f8a2f9c7e66d4a3cde8">
 <h3>Integration tests</h3>
 <ul>
+<li data-severity="info">- Missing test: CopyButton &#39;Copy all name servers&#39; interaction not tested</li>
+<li data-severity="info">- Missing test: Individual name server CopyButton icon-only interactions not tested</li>
+<li data-severity="info">- Missing test: Explicit &#39;Set as primary domain&#39; button action test (only conditionally checked if enabled)</li>
+<li data-severity="info">- Missing test: Domain verify failure scenario</li>
+<li data-severity="info">- Missing test: Set primary domain failure scenario</li>
+<li data-severity="info">- Missing test: Domain verification retry after propagation delay</li>
+<li data-severity="info">- Partial coverage: Card locked state appears only in snapshot; blocked intro and button visibility not explicitly asserted</li>
+<li data-severity="info">+ Integration test captures locked card baseline before prerequisites complete</li>
+<li data-severity="info">+ Integration test verifies card state transitions correctly after prerequisites</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/DnsVerifyV2.spec.mts" data-git-hash="5576e4d78c25c69856ffe3f482b3802715bd6024">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">Mock test waits for prerequisite cards to reach &#39;Complete&#39; state but does not explicitly verify the DnsVerifyV2 card is unlocked and in &#39;Ready&#39; state before exercising the verify button. PTR criteria requires asserting the target card is unlocked and its relevant controls are visible before exercising API-mocked behavior.</li>
+<li data-severity="info">- Missing test: CopyButton &#39;Copy all name servers&#39; interaction not tested (name servers panel header button)</li>
+<li data-severity="info">- Missing test: Individual name server CopyButton icon-only interactions not tested</li>
+<li data-severity="info">- Missing test: &#39;Set as primary domain&#39; button action after domain is verified</li>
+<li data-severity="info">- Missing test: Domain verify error scenario (failure after clicking verify)</li>
+<li data-severity="info">- Missing test: Set primary domain error scenario</li>
+<li data-severity="info">+ Mock test correctly asserts &#39;Set as primary domain&#39; button disabled until domain verified</li>
+<li data-severity="info">+ Mock test correctly validates domain verification success message displays</li>
+<li data-severity="info">+ Mock test properly seeds prerequisite cards&#39; completion states via GitHub and Azure mocks</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">Changed UI files (StepRow.tsx, ExternalLink.tsx) do not affect the DnsVerifyV2 card; neither is imported or used by it.</li>
-<li data-severity="info">CopyButton component has proper accessibility (aria-label for all buttons, aria-live for state changes) and correct state management via React hooks.</li>
-<li data-severity="info">No snapshot baselines found in repository; baseline comparisons for visual regressions cannot be validated.</li>
+<li data-severity="info">+ CopyButton is correctly imported as named export from CopyRow.tsx in DnsVerifyV2.tsx</li>
+<li data-severity="info">+ CopyButton usage in DnsVerifyV2: &#39;Copy all&#39; button at name servers panel header with proper label, plus icon-only buttons per row with correct labels</li>
+<li data-severity="info">+ CopyButton accessibility attributes correct: aria-label for button identification, aria-live for status updates in text variant</li>
+<li data-severity="info">+ CopyRow.tsx refactoring maintains backward compatibility: default export is CopyRow (full row component), named export provides CopyButton (button-only variant)</li>
+<li data-severity="info">+ Card state machine properly implements verify state machine (idle/verifying/awaitingPropagation/verified/failed) and primary state (blocked/optional/setting/primary/failed)</li>
+<li data-severity="info">+ Mock test correctly mocks Microsoft Graph domain endpoints (/v1.0/domains, /v1.0/domains/{dnsName}/verify) and validates API calls</li>
+<li data-severity="info">+ Mock test validates network activity with relay guard to prevent unexpected requests</li>
 </ul>
 </section>
 </article>
