@@ -3,54 +3,46 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useReducer, useRef, type Dispatch } from "react";
+import { useEffect, useLayoutEffect, useReducer } from "react";
 import type { AppContext } from "../../appContext";
-import { serializeContext } from "../../components/baseCard/serializeContext";
 import { useCardAppContext } from "../../components/useBaseCard";
-import { cardId, getBaseCardContext, initialState, reducer, type Event } from "./stateMachine";
+import { cardId, getBaseCardContext, initialState, reducer } from "./stateMachine";
+import type { UseProtoCard } from "./types";
 
-export interface UseProtoCard {
-  baseCardContext: ReturnType<typeof getBaseCardContext>;
-  privateContext: {
-    baseCardContext: UseProtoCard["baseCardContext"];
-    appContext: ReturnType<AppContext["getSnapshot"]>;
-    dispatch: Dispatch<Event>;
-    error: string | null;
-    correlationId: string;
-  };
-}
+export type { UseProtoCard } from "./types";
 
 export function useProtoCard(appCtx: AppContext): UseProtoCard {
   const [state, dispatch] = useReducer(reducer, initialState);
-  const correlationId = useRef(crypto.randomUUID());
   const { appContext, unmet } = useCardAppContext(appCtx, getBaseCardContext(state));
-  if (unmet.length !== state.unmetCardPrerequisites.length
-    || unmet.some((id, index) => id !== state.unmetCardPrerequisites[index])) {
-    dispatch({ type: "sync-card-prerequisites", unmet });
-  }
+  const { prerequisiteIds, unmetCardPrerequisites } = state.baseCardContext;
+  const { pendingCheck } = state.privateContext;
+  useLayoutEffect(() => {
+    if (unmet.length !== unmetCardPrerequisites.length
+      || unmet.some((id, index) => id !== unmetCardPrerequisites[index])
+      || (state.lifecycle === "loading" && pendingCheck?.needsSync)) {
+      const cause = state.lifecycle === "loading" && pendingCheck?.needsSync
+        ? { correlationId: pendingCheck.correlationId, systemInitiated: pendingCheck.systemInitiated }
+        : { correlationId: crypto.randomUUID().replaceAll("-", ""), systemInitiated: true };
+      dispatch({ type: "sync-card-prerequisites", unmet, ...cause });
+    }
+  }, [unmet, unmetCardPrerequisites, state.lifecycle, pendingCheck]);
   useEffect(() => {
     if (state.lifecycle !== "loading") return;
-    const timer = setTimeout(() => dispatch({ type: "check-prerequisites" }), 2000);
+    const cause = pendingCheck
+      ? { correlationId: pendingCheck.correlationId, systemInitiated: pendingCheck.systemInitiated }
+      : { correlationId: crypto.randomUUID().replaceAll("-", ""), systemInitiated: true };
+    const timer = setTimeout(() => dispatch({ type: "check-prerequisites", ...cause }), 2000);
     return () => clearTimeout(timer);
-  }, [state.lifecycle, state.prerequisiteIds, state.unmetCardPrerequisites]);
+  }, [state.lifecycle, pendingCheck, prerequisiteIds, unmetCardPrerequisites]);
   const baseCardContext = getBaseCardContext(state);
   useEffect(() => {
     appCtx.update(cardId, {
       title: baseCardContext.title,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
+      prerequisiteIds,
     });
-  }, [appCtx, cardId, baseCardContext.title, baseCardContext.lifecycle, state.lifecycle]);
+  }, [appCtx, baseCardContext.title, baseCardContext.lifecycle, state.lifecycle, prerequisiteIds]);
 
-  const dispatchWithCorrelation = (event: Omit<Event, "correlationId"> & { correlationId?: string }) => {
-    if ("correlationId" in event && event.correlationId === undefined) {
-      (event as any).correlationId = correlationId.current;
-    }
-    dispatch(event as Event);
-  };
-
-  return {
-    baseCardContext,
-    privateContext: { baseCardContext, appContext, dispatch: dispatchWithCorrelation, error: state.error, correlationId: correlationId.current },
-  };
+  return { baseCardContext, appContext, dispatch };
 }

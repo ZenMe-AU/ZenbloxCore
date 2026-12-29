@@ -172,13 +172,12 @@ it("keeps the hook's context references current after state and app updates", as
   try {
     await act(async () => root.render(<Harness />));
     const previousBase = latest!.baseCardContext;
-    await act(async () => latest!.privateContext.dispatch({ type: "check-prerequisites" }));
+    await act(async () => latest!.dispatch({ type: "check-prerequisites", correlationId: "a".repeat(32), systemInitiated: true }));
     expect(latest!.baseCardContext).not.toBe(previousBase);
-    expect(latest!.privateContext.baseCardContext).toBe(latest!.baseCardContext);
     await act(async () => store.update("github_login_v2", {
       title: "GitHub", currentBaseCardStatus: "ready", currentStatus: "ready",
     }));
-    expect(latest!.privateContext.appContext).toBe(store.getSnapshot());
+    expect(latest!.appContext).toBe(store.getSnapshot());
   } finally {
     await act(async () => root.unmount());
   }
