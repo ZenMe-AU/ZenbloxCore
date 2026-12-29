@@ -44,7 +44,7 @@ export interface UseGithubRepo {
   repoError?: string | null;
   onClone: () => Promise<void>;
   onRefresh: () => void;
-  onCreateBranch: (targetName: string) => Promise<void>;
+  onCreateBranch: (targetName: string, sourceBranch?: string) => Promise<void>;
 }
 
 export function useGithubRepo(
@@ -164,17 +164,19 @@ export function useGithubRepo(
     if (selectedRepo && !selectedRepo.isNew) void verificationQuery.refetch();
   }, [accountsQuery, reposQuery, selectedAccount, selectedRepo, verificationQuery]);
 
-  const onCreateBranch = useCallback(async (targetName: string) => {
+  const onCreateBranch = useCallback(async (targetName: string, sourceBranchOverride?: string) => {
     if (!api || !selectedAccount || !selectedRepo) return;
     setCreatingBranch(true);
     setCreateBranchError(null);
     try {
-      let source = sourceBranch;
+      let source = sourceBranchOverride ?? sourceBranch;
       if (!source) {
         const refreshed = await verificationQuery.refetch({ throwOnError: true });
         const branches = refreshed.data?.branches;
         if (!branches) throw new Error("Repository branch refresh returned no data");
-        source = branches.find((branch) => branch.name === "main")?.name ?? branches[0]?.name ?? "";
+        source = sourceBranchOverride
+          ? branches.find((branch) => branch.name === sourceBranchOverride)?.name ?? ""
+          : branches.find((branch) => branch.name === "main")?.name ?? branches[0]?.name ?? "";
         if (branches.some((branch) => branch.name === targetName)) return;
         if (!source) {
           console.error("No source branch is available after refreshing repository branches.");

@@ -16,6 +16,7 @@ import PersonIcon from "@mui/icons-material/Person";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import type { Account, Repo, RepoOption } from "../../types";
 import RefreshButton from "../../components/RefreshButton";
+import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
 import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import { warningMessageIconSx } from "../../config/styles";
@@ -98,11 +99,7 @@ export function Intro() {
     <Typography variant="body1" color="text.secondary">
       ZenInstaller uses GitHub to store the all environment code and private settings. Select your GitHub account and either:
       <ul>
-        <li>Clone a new repo from the{" "}
-          <Link href="https://github.com/ZenMe-AU/ZenbloxCore">
-            ZenMe-AU/ZenbloxCore <OpenInNewIcon fontSize="inherit" />
-          </Link>{" "}
-          template by entering a name like "ZenInstaller" in the text field.</li>
+        <li>Clone a new repo from the template by entering a name like "ZenInstaller" in the text field.</li>
         <li>Choose an existing repo from the dropdown.</li>
       </ul>
     </Typography>
@@ -138,6 +135,7 @@ export default function RepoDetail({
   const isNewRepo = selectedRepo?.isNew ?? false;
   const repoOptions: RepoOption[] = repos.map((r) => ({ id: r.id, name: r.name }));
   const [repoOpen, setRepoOpen] = useState(false);
+  const [advancedOptionsOpen, setAdvancedOptionsOpen] = useState(false);
   // Only set when the user aims at a row with arrows/mouse; MUI stays silent for its own auto-highlight.
   const aimedOption = useRef<RepoOption | null>(null);
 
@@ -156,7 +154,7 @@ export default function RepoDetail({
         <RefreshButton
           busy={repoLoading}
           result={refreshResult}
-          label="Refresh List"
+          label="Refresh GitHub Data"
           sx={{ ml: 2 }}
           onClick={() => {
             markClicked();
@@ -325,9 +323,12 @@ export default function RepoDetail({
           <Typography color="warning.light">
             This repo is not a clone of the template. Only repos cloned from{" "}
             <Box component="span" sx={{ typography: "technicalBody", fontWeight: 600 }}>
-              {defaultTemplateRepo}
+              <Link href={`https://github.com/${defaultTemplateRepo}`} target="_blank" rel="noopener noreferrer">
+                {defaultTemplateRepo}
+                <OpenInNewIcon fontSize="inherit" />
+              </Link>
             </Box>{" "}
-            can be used.
+            can be used. Select a different repo or type in a new name to clone one.
           </Typography>
         </Box>
       )}
@@ -338,65 +339,94 @@ export default function RepoDetail({
           <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1, rowGap: 0.5, mb: 2.5 }}>
             <Typography color="text.muted">Clone from template</Typography>
             <Typography color="primary.main" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
-              {defaultTemplateRepo}
+              <Link href={`https://github.com/${defaultTemplateRepo}`} target="_blank" rel="noopener noreferrer">
+                {defaultTemplateRepo}
+                <OpenInNewIcon fontSize="inherit" />
+              </Link>
             </Typography>
           </Box>
 
-          <Box sx={{ display: "flex", flexWrap: "wrap", columnGap: 4, rowGap: 0.5, mb: 2 }}>
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={isPrivate}
-                  onChange={(e) => onIsPrivateChange(e.target.checked)}
-                  size="small"
-                  sx={{ "& .Mui-checked + .MuiSwitch-track": { backgroundColor: "primary.light" } }}
-                />
-              }
-              label={<Typography color="text.secondary">Private repository</Typography>}
-            />
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={includeAllBranch}
-                  onChange={(e) => onIncludeAllBranchChange(e.target.checked)}
-                  size="small"
-                  sx={{ "& .Mui-checked + .MuiSwitch-track": { backgroundColor: "primary.light" } }}
-                />
-              }
-              label={
-                <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                  <Typography color="text.secondary">Clone all branches</Typography>
-                  <Tooltip title="When enabled, all branches from the template will be copied. Otherwise only the default branch is cloned.">
-                    <InfoOutlinedIcon aria-hidden="true" sx={{ typography: "body2", color: "text.muted" }} />
-                  </Tooltip>
-                </Box>
-              }
-            />
+          <Button
+            onClick={onClone}
+            disabled={cloning}
+            variant="contained"
+            size="small"
+            sx={{ mb: 2 }}
+          >
+            {cloning ? (
+              <>
+                <CircularProgress aria-label="Cloning repository" size={12} sx={{ mr: 1 }} />
+                Cloning...
+              </>
+            ) : (
+              "Clone Repository"
+            )}
+          </Button>
 
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={createEnvs}
-                  onChange={(e) => onCreateEnvsChange(e.target.checked)}
-                  size="small"
-                  sx={{ "& .Mui-checked + .MuiSwitch-track": { backgroundColor: "primary.light" } }}
+          <CollapsiblePanel
+            label="Advanced Options"
+            id="repo-v2-advanced-options"
+            open={advancedOptionsOpen}
+            onToggle={() => setAdvancedOptionsOpen((open) => !open)}
+          >
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 1, py: 4 }}>
+              <Box sx={{ display: "flex", flexWrap: "wrap", columnGap: 4, rowGap: 0.5 }}>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={isPrivate}
+                      onChange={(e) => onIsPrivateChange(e.target.checked)}
+                      size="small"
+                      sx={{ "& .Mui-checked + .MuiSwitch-track": { backgroundColor: "primary.light" } }}
+                    />
+                  }
+                  label={<Typography color="text.secondary">Private repository</Typography>}
                 />
-              }
-              label={
-                <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                  <Typography color="text.secondary">Create environments</Typography>
-                  <Tooltip title="Automatically creates PROD and TEST GitHub environments in the new repo.">
-                    <InfoOutlinedIcon aria-hidden="true" sx={{ typography: "body2", color: "text.muted" }} />
-                  </Tooltip>
-                </Box>
-              }
-            />
-          </Box>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={includeAllBranch}
+                      onChange={(e) => onIncludeAllBranchChange(e.target.checked)}
+                      size="small"
+                      sx={{ "& .Mui-checked + .MuiSwitch-track": { backgroundColor: "primary.light" } }}
+                    />
+                  }
+                  label={
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                      <Typography color="text.secondary">Clone all branches</Typography>
+                      <Tooltip title="When enabled, all branches from the template will be copied. Otherwise only the default branch is cloned.">
+                        <InfoOutlinedIcon aria-hidden="true" sx={{ typography: "body2", color: "text.muted" }} />
+                      </Tooltip>
+                    </Box>
+                  }
+                />
 
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            A private repository is visible only to people with access. “Clone all branches” copies every template branch; otherwise only the default branch is
-            copied. “Create environments” adds PROD and TEST to the new repository.
-          </Typography>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={createEnvs}
+                      onChange={(e) => onCreateEnvsChange(e.target.checked)}
+                      size="small"
+                      sx={{ "& .Mui-checked + .MuiSwitch-track": { backgroundColor: "primary.light" } }}
+                    />
+                  }
+                  label={
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                      <Typography color="text.secondary">Create environments</Typography>
+                      <Tooltip title="Automatically creates PROD and TEST GitHub environments in the new repo.">
+                        <InfoOutlinedIcon aria-hidden="true" sx={{ typography: "body2", color: "text.muted" }} />
+                      </Tooltip>
+                    </Box>
+                  }
+                />
+              </Box>
+
+              <Typography variant="body2" color="text.secondary">
+                A private repository is visible only to people with access. “Clone all branches” copies every template branch; otherwise only the default branch is
+                copied. “Create environments” adds PROD and TEST to the new repository.
+              </Typography>
+            </Box>
+          </CollapsiblePanel>
 
           {cloneValidationWarning && (
             <Box role="status" aria-live="polite" sx={{ display: "flex", alignItems: "center", gap: 1, mb: 2 }}>
@@ -424,21 +454,6 @@ export default function RepoDetail({
               <ErrorText>{cloneError}</ErrorText>
             </Box>
           )}
-          <Button
-            onClick={onClone}
-            disabled={cloning}
-            variant="contained"
-            size="small"
-          >
-            {cloning ? (
-              <>
-                <CircularProgress aria-label="Cloning repository" size={12} sx={{ mr: 1 }} />
-                Cloning...
-              </>
-            ) : (
-              "Clone Repository"
-            )}
-          </Button>
         </Box>
       </Collapse>
     </Box>

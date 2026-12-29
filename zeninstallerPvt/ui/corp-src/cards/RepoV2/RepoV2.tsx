@@ -27,6 +27,11 @@ function Action({ repoFullName }: { repoFullName: string | null }) {
 }
 
 export function CardContentMain({ privateContext: { repo, env } }: UseRepoV2) {
+  const canRefreshEnvironment = repo.status === "complete"
+    && repo.templateStatus === "ready"
+    && !!repo.selectedAccount
+    && !!repo.selectedRepo
+    && !repo.selectedRepo.isNew;
   return (
     <>
       <Intro />
@@ -51,10 +56,13 @@ export function CardContentMain({ privateContext: { repo, env } }: UseRepoV2) {
         createEnvs={repo.createEnvs}
         onCreateEnvsChange={repo.setCreateEnvs}
         cloneEnvWarning={repo.cloneEnvWarning}
-        repoLoading={repo.repoLoading}
-        repoRefreshFailed={repo.repoRefreshFailed}
+        repoLoading={repo.repoLoading || (canRefreshEnvironment && env.envLoading)}
+        repoRefreshFailed={repo.repoRefreshFailed || (canRefreshEnvironment && env.envRefreshFailed)}
         repoError={repo.repoError}
-        onRefresh={repo.onRefresh}
+        onRefresh={() => {
+          repo.onRefresh();
+          if (canRefreshEnvironment) env.onRefresh();
+        }}
       />
       {repo.status === "complete" && repo.templateStatus === "ready" && (
         <Box sx={{ mt: 2.5, pt: 2.5, borderTop: "1px solid", borderColor: "divider" }}>
@@ -68,10 +76,6 @@ export function CardContentMain({ privateContext: { repo, env } }: UseRepoV2) {
             branchMatchError={env.branchMatchError}
             loading={env.envLoading}
             refreshFailed={env.envRefreshFailed}
-            onRefresh={() => {
-              env.onRefresh();
-              repo.onRefresh();
-            }}
             repoFullName={repo.repoFullName}
             branches={repo.branchList}
             sourceBranch={repo.sourceBranch}
