@@ -22,11 +22,15 @@ import ViewLink from "../../components/ViewLink/ViewLink";
 import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import { getAzureResourceUrl } from "../../logic/consoleUrls";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
-import { PRIVAVD_PAW_DESCRIPTION, PRIVAVD_PAW_RESOURCES, type PrivAvdResource } from "./config";
+import { PRIVAVD_PAW_RESOURCES, type PrivAvdResource } from "./config";
 import { createdResources, DEPLOY_WORKFLOW, hiddenVariableKeys, privAvdArmPath, privAvdValue, savedVariableKeys, usePawDeployV2, type UsePawDeployV2 } from "./usePawDeployV2";
 
 function Intro() {
-  return <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.7 }}>{PRIVAVD_PAW_DESCRIPTION}</Typography>;
+  return (
+    <Typography variant="body1" color="text.secondary">
+      Deploys the Azure Virtual Desktop host pool and session host from the newest image version replicated to the region.
+    </Typography>
+  );
 }
 
 // The card's GitHub Actions workflow: its current or last deploy run, else the workflow page before anything has run.

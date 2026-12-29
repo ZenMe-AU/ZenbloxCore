@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import PawImageV2 from "../PawImageV2";
-import { PRIVAVD_IMAGE_DESCRIPTION /* , packageStorageAccountName */ } from "../config";
+// import { packageStorageAccountName } from "../config";
 import { avdGalleryCardId, cardId } from "../stateMachine";
 import { usePawImageV2 } from "../usePawImageV2";
 
@@ -226,7 +226,7 @@ describe("PawImageV2", () => {
   it("shows its intro and the force unlock while blocked; force unlocking shows the content but leaves the card blocked", async () => {
     setGallery(store, "ready");
     const card = await renderCard(store);
-    expect(card.container.textContent).toContain(PRIVAVD_IMAGE_DESCRIPTION);
+    expect(card.container.textContent).toContain("Builds the Windows 11 privileged access workstation image");
     expect(card.container.textContent).not.toContain("Resources");
 
     await act(async () => card.button("click here to force unlock this card.")!.click());
@@ -246,7 +246,7 @@ describe("PawImageV2", () => {
 
     await act(async () => setGallery(store, "complete"));
     await settle();
-    expect(card.container.textContent).toContain(PRIVAVD_IMAGE_DESCRIPTION);
+    expect(card.container.textContent).toContain("Builds the Windows 11 privileged access workstation image");
     expect(card.container.textContent).toContain("Resources");
     expect(card.container.textContent).toContain("Missing Microsoft.Compute/galleries/images/versions/write");
     expect(card.button("Deploy")!.disabled).toBe(true);

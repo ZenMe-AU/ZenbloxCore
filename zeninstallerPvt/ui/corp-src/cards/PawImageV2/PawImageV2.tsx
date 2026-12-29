@@ -23,11 +23,15 @@ import ViewLink from "../../components/ViewLink/ViewLink";
 import { getAzureResourceUrl } from "../../logic/consoleUrls";
 import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
-import { PRIVAVD_IMAGE_DESCRIPTION, PRIVAVD_IMAGE_RESOURCES, galleryImageVersion /* , packageStorageAccount */, type PrivAvdResource } from "./config";
+import { PRIVAVD_IMAGE_RESOURCES, galleryImageVersion /* , packageStorageAccount */, type PrivAvdResource } from "./config";
 import { createdResources, DEPLOY_WORKFLOW, privAvdArmPath, privAvdValue, settingResources, unsavedSettingKeys, usePawImageV2, type UsePawImageV2 } from "./usePawImageV2";
 
 function Intro() {
-  return <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.7 }}>{PRIVAVD_IMAGE_DESCRIPTION}</Typography>;
+  return (
+    <Typography variant="body1" color="text.secondary">
+      Builds the Windows 11 privileged access workstation image with Packer and publishes a new version to the gallery. A build takes about an hour.
+    </Typography>
+  );
 }
 
 // The card's GitHub Actions workflow: its current or last deploy run, else the workflow page before anything has run.

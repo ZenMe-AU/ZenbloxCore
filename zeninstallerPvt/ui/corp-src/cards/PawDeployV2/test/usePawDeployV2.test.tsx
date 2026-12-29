@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import theme from "../../../theme";
 import PawDeployV2 from "../PawDeployV2";
-import { PRIVAVD_PAW_DESCRIPTION } from "../config";
 import { pawImageCardId } from "../stateMachine";
 import { usePawDeployV2 } from "../usePawDeployV2";
 
@@ -132,7 +131,7 @@ describe("PawDeployV2", () => {
     setImage(store, "ready");
     mocks.access.mockReturnValue({ status: "warning", missingRoles: "Missing Microsoft.DesktopVirtualization/hostPools/write", retry: vi.fn() });
     const card = await renderCard(store);
-    expect(card.container.textContent).toContain(PRIVAVD_PAW_DESCRIPTION);
+    expect(card.container.textContent).toContain("Deploys the Azure Virtual Desktop host pool and session host");
     expect(card.container.textContent).not.toContain("Resources");
 
     await act(async () => card.button("click here to force unlock this card.")!.click());
