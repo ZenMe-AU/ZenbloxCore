@@ -390,7 +390,7 @@ export async function ensureResourceGroupCreationAccess(account: AzureAccount, s
 //   }
 // }
 
-function grantsArmAction(permissions: ArmPermission[], action: string, data = false): boolean {
+export function grantsArmAction(permissions: ArmPermission[], action: string, data = false): boolean {
   const matches = (pattern: string) =>
     new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "i").test(action);
   // NotActions excludes actions from this grant only; another grant can still allow them.

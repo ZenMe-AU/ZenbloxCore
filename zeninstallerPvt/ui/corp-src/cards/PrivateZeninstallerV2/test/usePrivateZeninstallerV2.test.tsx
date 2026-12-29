@@ -26,6 +26,7 @@ const { mocks, githubVariables } = vi.hoisted(() => ({
     deployZipToFunctionApp: vi.fn(),
     updateFunctionAppSettings: vi.fn(),
     readDeployedSite: vi.fn(),
+    ensureStaticSiteWriteRole: vi.fn(),
     ensureStaticSiteDataReadAccess: vi.fn(),
     uploadStaticSite: vi.fn(),
     recordDeployedSite: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock("../azureArm", async (importOriginal) => ({
 vi.mock("../azureBlob", async (importOriginal) => ({
   ...await importOriginal<object>(),
   readDeployedSite: mocks.readDeployedSite,
+  ensureStaticSiteWriteRole: mocks.ensureStaticSiteWriteRole,
   ensureStaticSiteDataReadAccess: mocks.ensureStaticSiteDataReadAccess,
   uploadStaticSite: mocks.uploadStaticSite,
   recordDeployedSite: mocks.recordDeployedSite,
@@ -98,6 +100,7 @@ beforeEach(() => {
   mocks.deployZipToFunctionApp.mockImplementation(async (...args: unknown[]) => (args[6] as (phase: string) => void)("deploying"));
   mocks.updateFunctionAppSettings.mockResolvedValue(undefined);
   mocks.readDeployedSite.mockResolvedValue({ version: "5", sha: "5sha000", builtAt: 500 });
+  mocks.ensureStaticSiteWriteRole.mockResolvedValue("exists");
   mocks.ensureStaticSiteDataReadAccess.mockResolvedValue(undefined);
   mocks.uploadStaticSite.mockResolvedValue(undefined);
 });
@@ -472,10 +475,32 @@ it("deploys the frontend's new build, then reads the new version back as live", 
     await vi.waitFor(() => expect(card().privateContext.web).toMatchObject({ canDeploy: true, summary: "Ready to deploy the new build" }));
     await act(async () => card().privateContext.web.deploy("123"));
     expect(card().privateContext.web.error).toBeNull();
+    expect(mocks.ensureStaticSiteWriteRole).toHaveBeenCalledWith(expect.anything(), "sub", "testsite", "tenant");
+    expect(card().privateContext.web.steps.every((step) => step.status === "done")).toBe(true);
     expect(mocks.recordDeployedSite).toHaveBeenCalledWith(expect.anything(), expect.any(String), { version: "5", sha: "5sha000", builtAt: 500 }, "tenant");
     await vi.waitFor(() => expect(card().privateContext.web).toMatchObject({ done: true, deployed: { version: "5" } }));
     expect(card().baseCardContext).toMatchObject({ lifecycle: "complete", summary: "Deployed" });
   } finally {
+    await unmount();
+  }
+});
+
+it("uploads nothing when the deployer can't be granted the blob role", async () => {
+  mocks.readDeployedSite.mockResolvedValue({ version: "4", sha: "4sha000", builtAt: 400 });
+  mocks.ensureStaticSiteWriteRole.mockRejectedValue(new AzureHttpError(403, "403 /roleAssignments: denied"));
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.web.canDeploy).toBe(true));
+    await act(async () => card().privateContext.web.deploy("123"));
+    expect(card().privateContext.web.steps.find((step) => step.status === "error")?.id).toBe("role");
+    expect(card().privateContext.webAccess.status).toBe("error");
+    expect(mocks.fetchArtifactZip).not.toHaveBeenCalled();
+    expect(mocks.uploadStaticSite).not.toHaveBeenCalled();
+  } finally {
+    logged.mockRestore();
     await unmount();
   }
 });

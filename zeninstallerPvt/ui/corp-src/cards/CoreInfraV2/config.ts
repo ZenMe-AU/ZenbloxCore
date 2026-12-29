@@ -75,7 +75,7 @@ export const coreInfraAccess = (core: CoreNames | null, names: PrivateNames | nu
           {
             scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.Storage/storageAccounts/${names.siteStorage}`, locate: true },
             createActions: STORAGE_NAME_CHECK,
-            actions: STORAGE,
+            actions: readWrite("Microsoft.Storage/storageAccounts"),
             children: [{ path: "blobServices/default", actions: BLOB_SERVICE }],
           },
           {
@@ -117,14 +117,13 @@ const WEB_PUBSUB_DATA = ["Microsoft.SignalRService/WebPubSub/*"] as const;
 // Who the run grants roles to: the GitHub Actions app, the terminal pipeline app and the Function App's identity.
 type Principals = { githubActions: string; pipeline: string; functionApp: string };
 
-// The roles the run grants, checked afterwards to tell whether the setup is complete; a role without objectId is the signed-in user's.
-export const coreInfraGrants = (core: Pick<CoreNames, "resourceGroup" | "storageAccount">, names: Pick<PrivateNames, "resourceGroup" | "siteStorage" | "apiStorage" | "appInsights" | "webPubSub">, principals: Principals): CardResourceAccessRequest => ({
+// The roles the run grants, checked afterwards to tell whether the setup is complete.
+export const coreInfraGrants = (core: Pick<CoreNames, "resourceGroup" | "storageAccount">, names: Pick<PrivateNames, "resourceGroup" | "apiStorage" | "appInsights" | "webPubSub">, principals: Principals): CardResourceAccessRequest => ({
   resourceProviders: [],
   appConsent: [],
   armRoles: [
     { scope: { resourceGroup: core.resourceGroup, mustExist: true }, objectId: principals.githubActions, actions: ["*/read"] },
     { scope: { resourceGroup: core.resourceGroup, resource: `Microsoft.Storage/storageAccounts/${core.storageAccount}`, locate: true, mustExist: true }, objectId: principals.githubActions, actions: [], dataActions: BLOB_DATA },
-    { scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.Storage/storageAccounts/${names.siteStorage}`, locate: true, mustExist: true }, actions: [], dataActions: BLOB_DATA },
     {
       scope: { resourceGroup: names.resourceGroup, resource: `Microsoft.Storage/storageAccounts/${names.apiStorage}`, locate: true, mustExist: true },
       objectId: principals.functionApp,

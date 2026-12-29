@@ -593,7 +593,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   const savedSetupConfirmed = partsDone && resourcesConfirmed && !provisioning.started;
   const grantedAccess = useCardResourceAccessV2({ azureAccount, subscriptionId: principals && savedSetupConfirmed ? subscriptionId : "", tenantId }, coreInfraGrants(
     { resourceGroup: infra.resourceGroupName, storageAccount: infra.storage.name },
-    { resourceGroup: frontend.resourceGroupName, siteStorage: frontend.siteStorage.name, apiStorage: backend.storage.name, appInsights: backend.appInsightsName, webPubSub: backend.webPubSub.name },
+    { resourceGroup: frontend.resourceGroupName, apiStorage: backend.storage.name, appInsights: backend.appInsightsName, webPubSub: backend.webPubSub.name },
     principals ?? { githubActions: "", pipeline: "", functionApp: "" }
   ));
   const grantsStatus = grantedAccess.status; // Post-update checks live on tasks; saved-setup checks retain their actual result.

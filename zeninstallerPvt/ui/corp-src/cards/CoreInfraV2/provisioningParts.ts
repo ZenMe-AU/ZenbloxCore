@@ -470,24 +470,6 @@ export function frontendPart(input: FrontendInput): ProvisionTaskDef[] {
         return verify.staticWebsite(context, groupOf(context.output, "webStorage"), webStorageAccountName, [new URL(siteUrl).origin]);
       },
     },
-    // Owner does not reach the blob data plane, so the browser needs this to upload the built site.
-    {
-      key: "webRbac",
-      label: "Grant yourself Storage Blob Data Contributor on it",
-      dependsOn: ["webStorage"],
-      run: async ({ output }) =>
-        exists(
-          await ensureRbacRoleAtScope(
-            need(),
-            storageAccountScope(subscriptionId, groupOf(output, "webStorage"), webStorageAccountName),
-            need().localAccountId,
-            "Storage Blob Data Contributor",
-            tenantId,
-            "User"
-          )
-        ),
-      verify: (context) => verify.role(context, storageAccountScope(subscriptionId, groupOf(context.output, "webStorage"), webStorageAccountName), need().localAccountId, "Storage Blob Data Contributor"),
-    },
     // One setting per subscription, shared with the core part, so a combined run writes it once to the core workspace.
     {
       key: "activityLog",

@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import JSZip from "jszip";
 import { deployZipToFunctionApp, findFunctionAppGroup, updateFunctionAppSettings } from "./azureArm";
-import { ensureStaticSiteDataReadAccess, recordDeployedSite, uploadStaticSite } from "./azureBlob";
+import { ensureStaticSiteDataReadAccess, ensureStaticSiteWriteRole, recordDeployedSite, uploadStaticSite } from "./azureBlob";
 import type { ApiProvider } from "./github";
 import { BACKEND_VERSION_KEYS } from "../../config/azureConfig";
 import type { CardResourceAccessV2 } from "./useAzureCardAccessV2";
@@ -123,7 +123,8 @@ export async function deployBackend(input: DeployInput & { appName: string }): P
 }
 
 export const webSteps = (storageAccountName: string): SetupStep[] => [
-  { id: "access", label: "Check Azure resource and storage read access", status: "pending" },
+  { id: "access", label: "Check Azure resource access", status: "pending" },
+  { id: "role", label: `Grant yourself Storage Blob Data Contributor on ${storageAccountName}`, status: "pending" },
   { id: "download", label: "Download the built site", status: "pending" },
   { id: "unpack", label: "Unpack it", status: "pending" },
   { id: "upload", label: `Upload it to ${storageAccountName}`, status: "pending" },
@@ -131,14 +132,20 @@ export const webSteps = (storageAccountName: string): SetupStep[] => [
 
 // Writes the site's files into the $web container, then records the version on the container so any machine sees what is live.
 export async function deployWeb(input: DeployInput & { storageAccountName: string; reportAccessFailure: (error: unknown) => void }): Promise<void> {
-  const { azureAccount, tenantId, storageAccountName, build, checkAccess, reportAccessFailure, updateStep } = input;
+  const { azureAccount, subscriptionId, tenantId, storageAccountName, build, checkAccess, reportAccessFailure, updateStep } = input;
   updateStep("access", "running");
   await checkAccess();
-  await ensureStaticSiteDataReadAccess(azureAccount, storageAccountName, tenantId).catch((error: unknown) => {
+  updateStep("access", "done");
+  updateStep("role", "running");
+  try {
+    const role = await ensureStaticSiteWriteRole(azureAccount, subscriptionId, storageAccountName, tenantId);
+    if (role === "created") updateStep("role", "running", "Azure can take a few minutes to apply it");
+    await ensureStaticSiteDataReadAccess(azureAccount, storageAccountName, tenantId);
+    updateStep("role", "done", role === "exists" ? "Already assigned" : undefined);
+  } catch (error) {
     reportAccessFailure(error);
     throw error;
-  });
-  updateStep("access", "done", "Storage read checked; upload permission is enforced during upload.");
+  }
   updateStep("download", "running");
   const zip = await downloadArtifact(input);
   updateStep("download", "done", `${megabytes(zip.size)} MB`);
