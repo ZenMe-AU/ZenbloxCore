@@ -87,7 +87,7 @@ export default function EnvDetail({
     <Box>
       {/* ── Environment selection ── */}
       {!loading && !refreshFailed && (
-        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 1, mt: 1 }}>
+        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
           {statusEnv ? (
             <Box role="status" aria-live="polite" sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
               <CheckCircleIcon aria-hidden="true" sx={{ ...warningMessageIconSx, color: "success.main" }} />

@@ -96,8 +96,44 @@ it("renders the registered prerequisite through BaseCard while blocked", async (
     ));
     await act(async () => container.querySelector<HTMLButtonElement>("#card-title-repo_v2 button")?.click());
     expect([...container.querySelectorAll("#card-content-repo_v2 button")].some((button) => button.textContent?.includes("GitHub login 2"))).toBe(true);
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="Refresh GitHub Data"]')?.disabled).toBe(true);
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+it.each([true, false])("refreshes from the card header with repository selected: %s", async (selected) => {
+  const store = createAppContext(selected ? { account: "v2-user", repo: "test-repo", env: "PROD" } : {}, true);
+  store.update("github_login_v2", {
+    title: "GitHub login 2", currentBaseCardStatus: "complete", currentStatus: "signed-in",
+    githubAccount: { login: "v2-user" }, githubToken: new SensitiveToken("token"), githubMode: "direct",
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  try {
+    await act(async () => root.render(
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider theme={theme}>
+          <RepoV2 appCtx={store} />
+        </ThemeProvider>
+      </QueryClientProvider>,
+    ));
+    await waitFor(() => expect(getPublishedRepo(store)?.currentBaseCardStatus).toBe(selected ? "complete" : "ready"));
+    await act(async () => container.querySelector<HTMLButtonElement>("#card-title-repo_v2 button")?.click());
+    const refresh = container.querySelector<HTMLButtonElement>('button[aria-label="Refresh GitHub Data"]');
+    expect(refresh).toBeTruthy();
+    expect(refresh?.disabled).toBe(false);
+    expect(container.querySelector("#card-content-repo_v2")?.contains(refresh ?? null)).toBe(false);
+    api.fetchOrgList.mockClear();
+    api.fetchEnvs.mockClear();
+    await act(async () => refresh?.click());
+    await waitFor(() => expect(api.fetchOrgList).toHaveBeenCalled());
+    expect(api.fetchEnvs).toHaveBeenCalledTimes(selected ? 1 : 0);
+    expect(container.querySelector("#card-title-repo_v2 button")?.getAttribute("aria-expanded")).toBe("true");
+  } finally {
+    await act(async () => root.unmount());
+    queryClient.clear();
   }
 });
 
@@ -312,13 +348,13 @@ it.each([
   }
 });
 
-it.each(["external", "local"])("detects a %s branch through the environment Refresh button", async (creation) => {
+it.each(["external", "local"])("detects a %s branch through the GitHub refresh button", async (creation) => {
   const main = { name: "main", commit: "abc", protected: false };
   const testBranch = { name: "TEST", commit: "def", protected: false };
   api.fetchBranches.mockResolvedValue([main]);
   api.fetchEnvs.mockResolvedValue([{ id: 3, name: "TEST", url: "https://example.test/env" }]);
   api.createBranch.mockResolvedValue(testBranch);
-  const store = createAppContext({ account: "v2-user", repo: "test-repo", env: "TEST" });
+  const store = createAppContext({ account: "v2-user", repo: "test-repo", env: "TEST" }, true);
   store.update("github_login_v2", {
     title: "GitHub login 2", currentBaseCardStatus: "complete", currentStatus: "signed-in",
     githubAccount: { login: "v2-user" }, githubToken: new SensitiveToken("token"), githubMode: "direct",
@@ -333,7 +369,7 @@ it.each(["external", "local"])("detects a %s branch through the environment Refr
       </QueryClientProvider>,
     ));
     await act(async () => container.querySelector<HTMLButtonElement>("#card-title-repo_v2 button")?.click());
-    await waitFor(() => expect(container.querySelector('#card-content-repo_v2 [role="status"]')?.textContent).toContain("No branch found"));
+    await waitFor(() => expect(container.querySelector("#card-content-repo_v2")?.textContent).toContain("No branch found"));
     if (creation === "local") {
       const create = [...container.querySelectorAll<HTMLButtonElement>("button")]
         .find((button) => button.textContent?.includes("Create New Branch: TEST"));
@@ -342,7 +378,7 @@ it.each(["external", "local"])("detects a %s branch through the environment Refr
       await waitFor(() => expect(getPublishedRepo(store)?.currentBaseCardStatus).toBe("complete"));
     }
     api.fetchBranches.mockResolvedValue([main, testBranch]);
-    const refresh = container.querySelector<HTMLButtonElement>('#card-content-repo_v2 button[aria-label="Refresh"]');
+    const refresh = container.querySelector<HTMLButtonElement>('button[aria-label="Refresh GitHub Data"]');
     expect(refresh).not.toBeNull();
     await act(async () => refresh?.click());
     await waitFor(() => {

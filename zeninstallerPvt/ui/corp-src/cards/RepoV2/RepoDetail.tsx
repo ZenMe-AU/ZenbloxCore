@@ -15,10 +15,8 @@ import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import PersonIcon from "@mui/icons-material/Person";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import type { Account, Repo, RepoOption } from "../../types";
-import RefreshButton from "../../components/RefreshButton";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText";
-import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import { warningMessageIconSx } from "../../config/styles";
 
 // ─── Template status badge ────────────────────────────────────────────────────
@@ -86,23 +84,22 @@ type Props = {
   createEnvs: boolean;
   onCreateEnvsChange: (v: boolean) => void;
   cloneEnvWarning: string | null;
-  repoLoading: boolean;
-  repoRefreshFailed?: boolean;
   repoError?: string | null;
-  onRefresh: () => void;
 };
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export function Intro() {
   return (
-    <Typography variant="body1" color="text.secondary">
-      ZenInstaller uses GitHub to store the all environment code and private settings. Select your GitHub account and either:
-      <ul>
+    <Box>
+      <Typography variant="body1" color="text.secondary">
+        ZenInstaller uses GitHub to store the all environment code and private settings. Select your GitHub account and either:
+      </Typography>
+      <Box component="ul" sx={{ typography: "body1", color: "text.secondary", mt: 0.5, mb: 1, pl: 5 }}>
         <li>Clone a new repo from the template by entering a name like "ZenInstaller" in the text field.</li>
         <li>Choose an existing repo from the dropdown.</li>
-      </ul>
-    </Typography>
+      </Box>
+    </Box>
   );
 }
 
@@ -127,10 +124,7 @@ export default function RepoDetail({
   createEnvs,
   onCreateEnvsChange,
   cloneEnvWarning,
-  repoLoading,
-  repoRefreshFailed,
   repoError,
-  onRefresh,
 }: Props) {
   const isNewRepo = selectedRepo?.isNew ?? false;
   const repoOptions: RepoOption[] = repos.map((r) => ({ id: r.id, name: r.name }));
@@ -145,24 +139,8 @@ export default function RepoDetail({
     setRepoOpen(false);
   };
 
-  const { refreshResult, markClicked } = useRefreshIndicator(repoLoading, repoRefreshFailed);
-
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
-      {/* ── Description + Refresh ── */}
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end" }}>
-        <RefreshButton
-          busy={repoLoading}
-          result={refreshResult}
-          label="Refresh GitHub Data"
-          sx={{ ml: 2 }}
-          onClick={() => {
-            markClicked();
-            onRefresh();
-          }}
-        />
-      </Box>
-
+    <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
       {/* ── Selectors row ── */}
       <Box sx={{ display: "flex", gap: 2, alignItems: "flex-start", flexWrap: "wrap" }}>
         {/* Org selector */}
@@ -335,41 +313,23 @@ export default function RepoDetail({
 
       {/* ── Clone panel ── */}
       <Collapse in={isNewRepo} sx={{ display: isNewRepo ? "block" : "none" }}>
-        <Box sx={{ p: 2.5, border: "1px solid", borderColor: "primary.light", borderRadius: 1, backgroundColor: "background.default" }}>
-          <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1, rowGap: 0.5, mb: 2.5 }}>
-            <Typography color="text.muted">Clone from template</Typography>
-            <Typography color="primary.main" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
-              <Link href={`https://github.com/${defaultTemplateRepo}`} target="_blank" rel="noopener noreferrer">
-                {defaultTemplateRepo}
-                <OpenInNewIcon fontSize="inherit" />
-              </Link>
-            </Typography>
-          </Box>
-
-          <Button
-            onClick={onClone}
-            disabled={cloning}
-            variant="contained"
-            size="small"
-            sx={{ mb: 2 }}
-          >
-            {cloning ? (
-              <>
-                <CircularProgress aria-label="Cloning repository" size={12} sx={{ mr: 1 }} />
-                Cloning...
-              </>
-            ) : (
-              "Clone Repository"
-            )}
-          </Button>
-
+        <Box>
           <CollapsiblePanel
             label="Advanced Options"
             id="repo-v2-advanced-options"
             open={advancedOptionsOpen}
             onToggle={() => setAdvancedOptionsOpen((open) => !open)}
           >
-            <Box sx={{ display: "flex", flexDirection: "column", gap: 1, py: 4 }}>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 1, py: 1.5 }}>
+              <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1, rowGap: 0.5 }}>
+                <Typography color="text.muted">Clone from template</Typography>
+                <Typography color="primary.main" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
+                  <Link href={`https://github.com/${defaultTemplateRepo}`} target="_blank" rel="noopener noreferrer">
+                    {defaultTemplateRepo}
+                    <OpenInNewIcon fontSize="inherit" />
+                  </Link>
+                </Typography>
+              </Box>
               <Box sx={{ display: "flex", flexWrap: "wrap", columnGap: 4, rowGap: 0.5 }}>
                 <FormControlLabel
                   control={
@@ -427,6 +387,23 @@ export default function RepoDetail({
               </Typography>
             </Box>
           </CollapsiblePanel>
+
+          <Button
+            onClick={onClone}
+            disabled={cloning}
+            variant="contained"
+            size="small"
+            sx={{ my: 2 }}
+          >
+            {cloning ? (
+              <>
+                <CircularProgress aria-label="Cloning repository" size={12} sx={{ mr: 1 }} />
+                Cloning...
+              </>
+            ) : (
+              "Create Repository"
+            )}
+          </Button>
 
           {cloneValidationWarning && (
             <Box role="status" aria-live="polite" sx={{ display: "flex", alignItems: "center", gap: 1, mb: 2 }}>
