@@ -42,8 +42,8 @@ export default function Header() {
         alt=""
         aria-hidden="true"
         sx={{
-          width: 28,
-          height: 28,
+          width: 60,
+          height: 60,
           flexShrink: 0,
         }}
       />
