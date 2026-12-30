@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-30T03:16:50.109Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="20">
+<section id="ptr-report" data-generated="2026-12-30T07:47:18.127Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="20">
 <h1>PTR Review Report</h1>
 <article data-component="General" data-name="General" data-group="." data-git-hash="" data-reviewed="2026-10-25T15:49:43.029Z" data-max-severity="high" data-critical="0" data-high="1" data-medium="4" data-low="0" data-gap="0" data-info="0">
 <h2>General</h2>
@@ -387,53 +387,36 @@
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/DnsVerifyV2/DnsVerifyV2.tsx" data-name="DnsVerifyV2" data-group="cards" data-git-hash="b421556d5b232ffeb73faf48508ac2df2645289c" data-reviewed="2026-12-30T03:12:50.2766151Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="26">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/DnsVerifyV2/DnsVerifyV2.tsx" data-name="DnsVerifyV2" data-group="cards" data-git-hash="02f38011ff34bb9498416c7f9e856e7fac4ee4ab" data-reviewed="2026-12-30T07:46:57.3587636Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="9">
 <h2>DnsVerifyV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/DnsVerifyV2/DnsVerifyV2.tsx</dd>
-<dt>Git hash</dt><dd>b421556d5b232ffeb73faf48508ac2df2645289c</dd>
-<dt>Reviewed</dt><dd>2026-12-30T03:12:50.2766151Z</dd>
+<dt>Git hash</dt><dd>02f38011ff34bb9498416c7f9e856e7fac4ee4ab</dd>
+<dt>Reviewed</dt><dd>2026-12-30T07:46:57.3587636Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/DnsVerifyV2.spec.mts" data-git-hash="062392a2dd1f1edce0936f8a2f9c7e66d4a3cde8">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">+ Integration test captures locked card state before prerequisites are met, validating blocked lifecycle behavior</li>
-<li data-severity="info">+ Test properly completes all prerequisite cards in sequence (GitHub login, repo, Azure login, subscription, app registration, core infrastructure)</li>
-<li data-severity="info">+ Card transitions correctly from blocked to ready/complete lifecycle as prerequisites complete</li>
-<li data-severity="info">+ Test exercises both verify and optional set-primary actions in real Azure/GitHub environment</li>
-<li data-severity="info">+ Proper timeout handling (900,000ms for infrastructure deployment) reflects realistic async operations</li>
-<li data-severity="info">- Integration test does not capture DNS verification failure scenarios or retry behavior after propagation delay</li>
-<li data-severity="info">- Missing snapshots for intermediate states: ready (after prerequisites complete), verifying, and error states</li>
-<li data-severity="info">- No validation of error message text displayed when verification fails</li>
+<li data-severity="info">+ Integration test verifies all prerequisite cards reach Complete/Ready state before DNS card is tested</li>
+<li data-severity="info">+ Locked state captured as separate step before prerequisites, not substituting for happy path</li>
+<li data-severity="info">+ Happy path properly waits for button enabled state and verifies domain verification response</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/DnsVerifyV2.spec.mts" data-git-hash="07e6fc518a2dd8d01a0a0c7991763e5913d0f5fc">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">+ Happy path test verifies domain successfully and enables optional primary domain button after verification</li>
-<li data-severity="info">+ Mock test properly seeds all prerequisite card completion states before navigation using mock authentication and mocked Azure/GitHub APIs</li>
-<li data-severity="info">+ Test validates that &quot;Set as primary domain&quot; button remains disabled until domain is verified, confirming locked-state prerequisite enforcement</li>
-<li data-severity="info">+ Mock test uses network relay guard to catch unexpected requests and validates correct API writes (POST /v1.0/domains/{dnsName}/verify and PATCH for primary domain)</li>
-<li data-severity="info">+ Test captures both Desktop and Mobile viewports with separate snapshots via getViewportName and expectSnapshot</li>
-<li data-severity="info">- Mock test does not cover awaitingPropagation state when DNS record hasn&#39;t propagated yet; verify fails and retry is required</li>
-<li data-severity="info">- Missing test scenario for verification failure and retry behavior when DNS propagation is incomplete</li>
-<li data-severity="info">- No coverage for domain status check failure (checkStatusError path) or consent-denied read scenarios</li>
-<li data-severity="info">- Test does not validate detailed error messages (e.g., &quot;Verification failed — make sure your registrar&#39;s NS records point to the Azure DNS name servers&quot;)</li>
+<li data-severity="info">+ Mock test seeds all prerequisite completion states via localStorage, sessionStorage, and mocked Graph/Management APIs before testing DnsVerifyV2</li>
+<li data-severity="info">+ Happy path verifies Verify button is enabled before clicking, assertion matches actual card unlock predicate</li>
+<li data-severity="info">+ Mock responses correctly satisfy application&#39;s completion predicate: Graph isVerified property for domain</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">+ Card correctly imports and uses mocked API functions: getEntraDomain, listVerifiedDomains, verifyEntraDomain, setPrimaryEntraDomain from azureGraph; findDnsZone from azureArm</li>
-<li data-severity="info">+ React Query implementation uses proper query keys and stale-time infinity for domain and name server queries</li>
-<li data-severity="info">+ Accessibility attributes present: role=&quot;alert&quot;/role=&quot;status&quot; for action status, aria-hidden on icons, aria-label on name servers list</li>
-<li data-severity="info">+ Component structure separates concerns: Intro, ActionRow with tone-based status display (success/processing/warning/error), CardContentMain</li>
-<li data-severity="info">+ State machine properly validates lifecycle transitions with dev-time warning for off-graph transitions</li>
-<li data-severity="info">+ Hook exports UseDnsVerifyV2 interface with baseCardContext and privateContext</li>
-<li data-severity="info">- Styling uses inline fontWeight in sx objects (dnsPanelHeadingSx, toneMessageSx) instead of theme typography variants</li>
-<li data-severity="info">- Raw error messages exposed in UI via messageOf(error.message) without i18n or message normalization</li>
-<li data-severity="info">- No error boundaries wrapping Intro, CardContentMain, or ActionRow components</li>
+<li data-severity="info">+ DnsVerifyV2 depends on github_login_v2 prerequisite to access DNS variable via useGithubVariablesV2 hook, correctly declared in stateMachine prerequisiteIds</li>
+<li data-severity="info">+ Completion predicate correctly reads from Graph query (domainVerified = isVerified property), never stored locally</li>
+<li data-severity="info">+ Card lifecycle properly transitions blocked → checking → unverified → verifying → complete matching stateGraph</li>
 </ul>
 </section>
 </article>
@@ -517,48 +500,39 @@
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/GithubLoginV2/GithubLoginV2.tsx" data-name="GithubLoginV2" data-group="cards" data-git-hash="91d1352a39e7a99c63d7029fce57b11a666a17d5" data-reviewed="2026-12-30T03:14:22.2995861Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="21">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/GithubLoginV2/GithubLoginV2.tsx" data-name="GithubLoginV2" data-group="cards" data-git-hash="bb82662cf8f23c0a1156dab9e57b35a968bc4868" data-reviewed="2026-12-30T07:47:13.9520381Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="12">
 <h2>GithubLoginV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/GithubLoginV2/GithubLoginV2.tsx</dd>
-<dt>Git hash</dt><dd>91d1352a39e7a99c63d7029fce57b11a666a17d5</dd>
-<dt>Reviewed</dt><dd>2026-12-30T03:14:22.2995861Z</dd>
+<dt>Git hash</dt><dd>bb82662cf8f23c0a1156dab9e57b35a968bc4868</dd>
+<dt>Reviewed</dt><dd>2026-12-30T07:47:13.9520381Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/GithubLoginV2.spec.mts" data-git-hash="f0db4f113c99b258cb9346c5e91d514e7f7740b6">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">- Integration test does not verify prerequisite card completion state or conditions under which GitHub card becomes unlocked</li>
-<li data-severity="info">- PAT validation error message matching uses regex and does not assert exact error text, masking potential changes to error diagnostics</li>
-<li data-severity="info">- Snapshot assertions do not verify absence of sensitive tokens, correlation IDs, or other PII in rendered output</li>
-<li data-severity="info">- Backend mode conditional skip does not assert that unavailable Backend mode and its disabled/hidden state are tested under actual configuration conditions</li>
+<li data-severity="info">- Integration happy path does not verify card unlock state before or after session restoration; lacks assertion that card&#39;s lifecycle or completion status matches expected prerequisites</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/GithubLoginV2.spec.mts" data-git-hash="2f1d251a9298135a352cef614ba4ddf57dbcb0fc">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">- Mock test does not verify card is unlocked before exercising happy path; PAT submission and login flow not asserted against prerequisite completion state</li>
-<li data-severity="info">- Mock test does not validate exact shape of hook return object including baseCardContext and privateContext properties</li>
-<li data-severity="info">- Mock test does not verify privateContext.appContext references match baseCardContext.appContext</li>
-<li data-severity="info">- Error scenarios not tested: verifyAuth API failures, token-exchange exceptions, backend unavailability; only PAT validation and expired-token edge cases covered</li>
-<li data-severity="info">- Console error diagnostics not verified as sanitised; unstructured &#39;GitHub token exchange failed&#39;, &#39;Missing PAT&#39;, &#39;Backend sign-in needs VITE_API_URL&#39;, &#39;Login failed&#39; messages logged without correlation IDs or error codes</li>
-<li data-severity="info">- Session restoration snapshots not verified to exclude sensitive tokens from DOM or JSON output</li>
+<li data-severity="info">- Mock happy path lacks explicit assertion that GitHub card is in an unlocked/available state before exercising the login form; expandGithubLoginCard only checks DOM visibility and aria-expanded attribute, not application completion predicates</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">- API changes to github.ts fetchGithubUser and createGithubApi().verifyAuth throw generic &#39;Unauthorized&#39; errors; backend.ts verifyAuthWithToken throws generic Error; useGithubLoginV2 catches but logs unstructured messages without error details or correlation IDs</li>
-<li data-severity="info">- githubError.ts exported but not used by useGithubLoginV2; error sanitisation logic not applied to diagnostics</li>
-<li data-severity="info">- useGithubLoginV2 contains unresolved TODOs: &#39;TODO: check if sessionExpired is still needed&#39; and &#39;TODO: PATerror&#39; indicate incomplete error handling design</li>
-<li data-severity="info">- Six unstructured console.error calls in useGithubLoginV2 lack correlation IDs, operation context, and safe error classification</li>
-<li data-severity="info">- GithubLoginV2.tsx exports CardContentMain and defines unused GithubSignupButton; test imports named export instead of CardEntrypoint</li>
-<li data-severity="info">- CardEntrypoint is arrow function not typed function declaration; violates card standard entrypoint style requirement</li>
-<li data-severity="info">- No types.ts contract; UseGithubLoginV2 exposed only via ReturnType; privateContext properties lack JSDoc or formal schema</li>
-<li data-severity="info">- GithubLoginV2.tsx uses sx={{ lineHeight: 1.7, fontWeight: 600 }} instead of theme typography variants; two eslint theme violations</li>
-<li data-severity="info">- No error boundary or section-level error isolation; CardContentMain or Intro render failure could collapse entire card</li>
-<li data-severity="info">- Correlation ID decision not implemented for OAuth flow, PAT sign-in, session restoration, or refresh operations</li>
-<li data-severity="info">- Test coverage does not assert exact hook return shape, verify CardEntrypoint sole export, or validate that named-export refactoring is complete</li>
+<li data-severity="info">- CardContentMain exported as named export; card design requires only default CardEntrypoint export</li>
+<li data-severity="info">- GithubSignupButton defined but never rendered in component</li>
+<li data-severity="info">- AppContext type imported but unused in GithubLoginV2.tsx</li>
+<li data-severity="info">- CardEntrypoint defined as arrow function; card standard requires typed function declaration</li>
+<li data-severity="info">- Hook contract UseGithubLoginV2 exposed only via ReturnType; missing canonical documented type with JSDoc</li>
+<li data-severity="info">- No correlation ID propagated for sign-in, OAuth exchange, refresh, logout, or session-restoration operations</li>
+<li data-severity="info">- Console logging of raw exception objects and diagnostics lacks sanitization and operation context</li>
+<li data-severity="info">- No section-level error boundaries; render failures could cascade beyond card scope</li>
+<li data-severity="info">- Failure classification lacks structured kind, operation purpose, and recovery metadata</li>
+<li data-severity="info">- Tests do not assert exact hook return shape, private/public context references, or validate named-export removal</li>
 </ul>
 </section>
 </article>
