@@ -106,6 +106,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 // The card at a lifecycle with its prerequisites met.
@@ -196,8 +197,50 @@ it("rejects a ready lifecycle while prerequisites are unmet", () => {
 it("asks for a missing setting even when the part is already deployed", () => {
   const deployedPart = { status: "complete" as const, summary: "Deployed abc1234", done: true, building: false, deploying: false, needsConfiguration: false };
   const unconfigured = { ...deployedPart, status: "warning" as const, summary: "VITE_GITHUB_CLIENT_ID not set", needsConfiguration: true };
-  const input = { prerequisitesMet: true, blockedSummary: "", checking: false };
+  const input = { prerequisitesMet: true, blockedSummary: "", checking: false, onPrivateSite: true, hasSiteUrl: true };
   expect(deriveStatus("complete", { ...input, parts: [deployedPart, unconfigured] })).toEqual({ lifecycle: "configure", summary: "VITE_GITHUB_CLIENT_ID not set" });
+});
+
+it("requires both deployments even on the private site", () => {
+  const deployed = { status: "complete" as const, summary: "Deployed", done: true, building: false, deploying: false, needsConfiguration: false };
+  const pending = { ...deployed, status: "warning" as const, summary: "Ready to deploy", done: false };
+  expect(deriveStatus("complete", {
+    prerequisitesMet: true, blockedSummary: "", checking: false, onPrivateSite: true, hasSiteUrl: true, parts: [deployed, pending],
+  })).toEqual({ lifecycle: "ready", summary: "Ready to deploy" });
+});
+
+it("publishes completion only on the selected private site", async () => {
+  vi.stubEnv("BASE_URL", "/core/");
+  mocks.fetchDeployedBackend.mockResolvedValue({ version: "2", sha: "2sha000", builtAt: 200 });
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  const hosting = {
+    title: "Private hosting", currentBaseCardStatus: "complete", currentStatus: "complete",
+    corpName: "corp", dnsName: "corp.example", location: "australiaeast",
+  } as const;
+  const dependent = { cardId: "lockdown" as const, prerequisiteIds: [cardId] };
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("switch-site"));
+    for (const [siteBaseUrl, siteStorageAccount, expected] of [
+      [`${window.location.origin}/another/`, "testsite", false],
+      ["https://another.example/core/", "testsite", false],
+      [undefined, "testsite", false],
+      [`${window.location.origin}/core/`, "otheraccount", false],
+      [`${window.location.origin}/core/`, "testsite", true],
+      ["https://another.example/core/", "testsite", false],
+    ] as const) {
+      await act(async () => store.update("core_infra_v2", { ...hosting, siteBaseUrl, siteStorageAccount }));
+      expect(card().privateContext.onPrivateSite).toBe(expected);
+      expect(card().baseCardContext.lifecycle).toBe(expected ? "complete" : "ready");
+      expect(card().baseCardContext.stateMachine?.currentState).toBe(expected ? "complete" : "switch-site");
+      expect(card().baseCardContext.summary).toBe(expected ? "Deployed" : siteBaseUrl && siteStorageAccount === "testsite" ? "Open my private ZenInstaller site" : "Private site URL unavailable");
+      expect(store.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: expected ? "complete" : "ready" });
+      expect(checkPrerequisites(store.getSnapshot(), dependent).includes(cardId)).toBe(!expected);
+    }
+  } finally {
+    await unmount();
+  }
 });
 
 it("tracks build and deploy independently, including either completion order", () => {
@@ -315,7 +358,7 @@ it.each(["backend", "frontend"] as const)("disables %s deploy and explains a mis
   }
 });
 
-it("deploys the backend's new build, then is complete with both parts on their latest build", async () => {
+it("deploys the backend's new build, then prompts to switch sites", async () => {
   const store = createAppContext();
   completePrerequisites(store);
   const { card, states, unmount } = await render(store);
@@ -338,8 +381,8 @@ it("deploys the backend's new build, then is complete with both parts on their l
     expect(mocks.fetchArtifactZip).toHaveBeenCalledWith(expect.objectContaining({ login: "org" }), "repo", 7, expect.any(Function));
     expect(mocks.updateFunctionAppSettings).toHaveBeenCalledWith(expect.anything(), "sub", "zp-corp-rg", expect.any(String), expect.objectContaining({ BACKEND_VERSION: "2" }), "tenant");
     expect(card().privateContext.backend.steps.map((step) => step.status)).toEqual(["done", "done", "done", "done"]);
-    await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "complete", summary: "Deployed" }));
-    expect(store.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "complete" });
+    await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "Open my private ZenInstaller site" }));
+    expect(store.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "ready", currentStatus: "switch-site" });
   } finally {
     await unmount();
   }
@@ -479,7 +522,7 @@ it("deploys the frontend's new build, then reads the new version back as live", 
     expect(card().privateContext.web.steps.every((step) => step.status === "done")).toBe(true);
     expect(mocks.recordDeployedSite).toHaveBeenCalledWith(expect.anything(), expect.any(String), { version: "5", sha: "5sha000", builtAt: 500 }, "tenant");
     await vi.waitFor(() => expect(card().privateContext.web).toMatchObject({ done: true, deployed: { version: "5" } }));
-    expect(card().baseCardContext).toMatchObject({ lifecycle: "complete", summary: "Deployed" });
+    expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "Open my private ZenInstaller site" });
   } finally {
     await unmount();
   }

@@ -11,7 +11,7 @@ import theme from "../../../theme";
 import PrivateZeninstallerV2 from "../PrivateZeninstallerV2";
 
 const { context } = vi.hoisted(() => {
-  const baseCardContext = { lifecycle: "ready" };
+  const baseCardContext = { lifecycle: "ready", stateMachine: { currentState: "ready" } };
   const part = {
     status: "warning", summary: "", latest: null, deployed: null, loadingLatest: false, loadingDeployed: false,
     error: null, buildError: null as { message: string; summary: string } | null,
@@ -27,6 +27,7 @@ const { context } = vi.hoisted(() => {
         backend: { ...part },
         web: { ...part, staleVariables: [] as string[], showCurrent: false },
         siteBaseUrl: "https://private.example/core/" as string | undefined,
+        onPrivateSite: false,
         backendAccess: { status: "ready", missingConsent: [] },
         webAccess: { status: "ready", missingConsent: [] },
         variables: { values: {}, target: null, api: null, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn() },
@@ -112,7 +113,7 @@ it("shows independent build and deploy progress and read errors", async () => {
   }
 });
 
-it("opens prerequisites when attention is needed and results on completion without overriding manual collapse", async () => {
+it("opens results when ready to switch sites or complete without overriding manual collapse", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
   const { backendAccess, baseCardContext } = context.privateContext;
@@ -121,9 +122,16 @@ it("opens prerequisites when attention is needed and results on completion witho
     await act(async () => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={null!} /></ThemeProvider>));
     expect(container.querySelector('[aria-controls="private-zeninstaller-v2-prerequisites"]')?.getAttribute("aria-expanded")).toBe("true");
     expect(container.querySelector('[aria-controls="private-zeninstaller-v2-results"]')?.getAttribute("aria-expanded")).toBe("false");
-    baseCardContext.lifecycle = "complete";
+    baseCardContext.stateMachine.currentState = "switch-site";
     await act(async () => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={null!} /></ThemeProvider>));
     const results = container.querySelector('[aria-controls="private-zeninstaller-v2-results"]') as HTMLButtonElement;
+    expect(results.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => results.click());
+    await act(async () => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={null!} /></ThemeProvider>));
+    expect(results.getAttribute("aria-expanded")).toBe("false");
+    baseCardContext.lifecycle = "complete";
+    baseCardContext.stateMachine.currentState = "complete";
+    await act(async () => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={null!} /></ThemeProvider>));
     expect(results.getAttribute("aria-expanded")).toBe("true");
     await act(async () => results.click());
     await act(async () => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={null!} /></ThemeProvider>));
@@ -132,6 +140,20 @@ it("opens prerequisites when attention is needed and results on completion witho
     await act(async () => root.unmount());
     backendAccess.status = "ready";
     baseCardContext.lifecycle = "ready";
+    baseCardContext.stateMachine.currentState = "ready";
+  }
+});
+
+it("opens results initially when the deployments already require switching sites", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  context.baseCardContext.stateMachine.currentState = "switch-site";
+  try {
+    await act(async () => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={null!} /></ThemeProvider>));
+    expect(container.querySelector('[aria-controls="private-zeninstaller-v2-results"]')?.getAttribute("aria-expanded")).toBe("true");
+  } finally {
+    await act(async () => root.unmount());
+    context.baseCardContext.stateMachine.currentState = "ready";
   }
 });
 
@@ -167,7 +189,7 @@ it("uses the configured frontend path for both the private link and OAuth instru
         await act(async () => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={null!} /></ThemeProvider>));
         const baseUrl = `https://private.example${base}`;
         expect([...container.querySelectorAll("code")].map((element) => element.textContent)).toContain(baseUrl);
-        const siteLink = container.querySelector('a[aria-label^="Zeninstaller Private site"]');
+        const siteLink = container.querySelector('a[aria-label^="ZenInstaller Private site"]');
         expect(siteLink?.getAttribute("href")).toBe(`${baseUrl}?account=org&env=test`);
         expect(siteLink?.querySelectorAll('[data-testid="OpenInNewIcon"]')).toHaveLength(1);
       }
@@ -186,15 +208,44 @@ it("uses the configured frontend path for both the private link and OAuth instru
     expect(field).not.toBeNull();
     expect(heading!.compareDocumentPosition(instructions[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(instructions[3].compareDocumentPosition(field!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(container.querySelector('a[aria-label^="Zeninstaller Private site"]')?.getAttribute("href"))
+    expect(container.querySelector('a[aria-label^="ZenInstaller Private site"]')?.getAttribute("href"))
       .toBe("https://private.example/core/");
     context.privateContext.siteBaseUrl = undefined;
     await act(async () => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={null!} /></ThemeProvider>));
     expect(container.textContent).toContain("Frontend deployment requires the site URL");
-    expect(container.querySelector('a[aria-label^="Zeninstaller Private site"]')).toBeNull();
+    expect(container.querySelector('a[aria-label^="ZenInstaller Private site"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     context.privateContext.siteBaseUrl = "https://private.example/core/";
     context.privateContext.web.showCurrent = false;
+  }
+});
+
+it("shows the current private-site message only for the matching site and application base", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  vi.stubEnv("BASE_URL", "/core/");
+  window.history.replaceState(null, "", "/core/?account=org&env=test#details");
+  try {
+    for (const [siteBaseUrl, onPrivateSite] of [
+      [`${window.location.origin}/core/`, true],
+      [`${window.location.origin}/another/`, false],
+      ["https://private.example/core/", false],
+      [undefined, false],
+    ] as const) {
+      context.privateContext.siteBaseUrl = siteBaseUrl;
+      context.privateContext.onPrivateSite = onPrivateSite;
+      await act(async () => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={null!} /></ThemeProvider>));
+      const results = container.querySelector("#private-zeninstaller-v2-results")!;
+      expect(results.textContent?.includes("You are currently using your Private ZenInstaller")).toBe(onPrivateSite);
+      expect(results.querySelector('a[aria-label^="ZenInstaller Private site"]') !== null).toBe(!!siteBaseUrl && !onPrivateSite);
+      if (onPrivateSite) expect(results.textContent).not.toContain("You are now ready to switch");
+      else if (siteBaseUrl) expect(results.textContent).toContain("You are now ready to switch");
+      else expect(results.textContent).toContain("Waiting for the private site URL");
+    }
+  } finally {
+    await act(async () => root.unmount());
+    context.privateContext.siteBaseUrl = "https://private.example/core/";
+    context.privateContext.onPrivateSite = false;
   }
 });

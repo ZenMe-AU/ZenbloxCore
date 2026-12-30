@@ -49,6 +49,7 @@ type PrivateContext = {
   appName: string;
   storageAccountName: string;
   siteBaseUrl: string | undefined; // Only published when it points to the selected storage account.
+  onPrivateSite: boolean; // The current app's origin and base path match the selected private site.
   backendAccess: CardResourceAccessV2;
   webAccess: CardResourceAccessV2;
   backend: BackendPart;

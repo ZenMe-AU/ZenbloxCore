@@ -225,22 +225,32 @@ function ActionContent({ privateContext }: CardProps) {
 }
 
 function ResultsPanel({ privateContext }: CardProps) {
-  const { baseCardContext, siteBaseUrl } = privateContext;
+  const { baseCardContext, siteBaseUrl, onPrivateSite } = privateContext;
   const lifecycle = baseCardContext.lifecycle;
-  const [panel, setPanel] = useState({ lifecycle, open: lifecycle === "complete" });
-  if (panel.lifecycle !== lifecycle) setPanel({ lifecycle, open: lifecycle === "complete" });
+  const switchingSite = baseCardContext.stateMachine?.currentState === "switch-site";
+  const [panel, setPanel] = useState({ lifecycle, switchingSite, open: lifecycle === "complete" || switchingSite });
+  if (panel.lifecycle !== lifecycle || panel.switchingSite !== switchingSite) {
+    setPanel({ lifecycle, switchingSite, open: lifecycle === "complete" || switchingSite });
+  }
   const siteLink = siteBaseUrl ? `${siteBaseUrl}${window.location.search}` : null;
   return (
     <CollapsiblePanel label="Results" id="private-zeninstaller-v2-results" open={panel.open} onToggle={() => setPanel((current) => ({ ...current, open: !current.open }))}>
-      {siteLink ? (
-        <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
-          <Typography>You are now ready to switch to your own private ZenInstaller website. <br />
-            When you click on the following link, it will open your private ZenInstaller where you must enter all the same information you entered on this page. <br />
-            Your private ZenInstaller will re-run everything to verify it was deployed correctly. From now on you should only use your private ZenInstaller and not this public version anymore.
+      {onPrivateSite ?
+        <Box >
+          <Typography variant="sectionLabel">You are currently using your Private ZenInstaller </Typography>
+          <Typography>From now on you should use this for all environment updates and not the public ZenInstaller.<br />
+            In a future step we will be locking down your network so that internet users cannot make changes to your network.
           </Typography>
-          <ExternalLink href={siteLink} label="Zeninstaller Private site"><Box component="span" sx={{ wordBreak: "break-all" }}>Open my private ZenInstaller site</Box></ExternalLink>
         </Box>
-      ) : <Typography color="text.muted">Waiting for the private site URL</Typography>}
+        : siteLink ? (
+          <Box >
+            <Typography variant="sectionLabel">You are now ready to switch to your own private ZenInstaller website.</Typography>
+            <Typography>When you click on the following link, it will open your private ZenInstaller where you must re-do the login for Github and Azure like you did earlier on this page. <br />
+              Your private ZenInstaller will re-run everything to verify it was deployed correctly. From now on you should only use your private ZenInstaller and not the public version anymore.
+            </Typography>
+            <ExternalLink href={siteLink} label="ZenInstaller Private site"><Box component="span" sx={{ wordBreak: "break-all" }}>Open my private ZenInstaller site</Box></ExternalLink>
+          </Box>
+        ) : <Typography color="text.muted">Waiting for the private site URL</Typography>}
     </CollapsiblePanel>
   );
 }

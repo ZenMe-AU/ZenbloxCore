@@ -184,8 +184,9 @@ function AppDashboard() {
               <AzureSubscriptionCardV2 appCtx={appCtxStore} />
               <AzureAppRegistrationCardV2 appCtx={appCtxStore} />
               <CoreInfraV2 appCtx={appCtxStore} />
-              <PrivateZeninstallerV2 appCtx={appCtxStore} />
               <DnsVerifyV2 appCtx={appCtxStore} />
+              <PrivateZeninstallerV2 appCtx={appCtxStore} />
+              {/* THIS IS THE END OF THE PUBLIC ZENINSTALLER APP */}
 
               <AvdGalleryV2 appCtx={appCtxStore} />
               <PawImageV2 appCtx={appCtxStore} />
