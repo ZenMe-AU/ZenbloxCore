@@ -4,17 +4,17 @@ name: Playwright testReviewer
 on:
   push:
     branches: Awan-testReviewer
+  workflow_dispatch:
 
 permissions:
-  contents: write
   contents: write
   copilot-requests: write
 
 jobs:
   review:
-    if: ${{ !github.event.deleted }}
+    if: ${{ !github.event.deleted && github.ref_type == 'branch' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 120
   
     steps:
       - name: Checkout repository
@@ -42,12 +42,24 @@ jobs:
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          BASE_REF: ${{ github.event.before }}
         run: |
-          if ($env:BASE_REF -match '^0+$') {
-            throw 'Cannot determine a comparison commit for a new branch.'
+          $ErrorActionPreference = 'Stop'
+          $checkpoint = 'agents/PTR/reviewCheckpoint.txt'
+          if (Test-Path -LiteralPath $checkpoint) {
+            $baseRef = (Get-Content -LiteralPath $checkpoint -Raw).Trim()
+            if ($baseRef -notmatch '^[0-9a-f]{40,64}$') {
+              throw 'Invalid PTR review checkpoint.'
+            }
+            git merge-base --is-ancestor $baseRef HEAD
+            if ($LASTEXITCODE -ne 0) { throw 'PTR review checkpoint is not an ancestor of this commit.' }
+          } else {
+            $roots = @(git rev-list --max-parents=0 HEAD)
+            if ($LASTEXITCODE -ne 0 -or $roots.Count -ne 1) {
+              throw 'Cannot determine a unique initial revision for the PTR review.'
+            }
+            $baseRef = $roots[0]
           }
-          ./agents/PTR/testReviewer.ps1 -BaseRef $env:BASE_REF
+          ./agents/PTR/testReviewer.ps1 -BaseRef $baseRef
           exit $LASTEXITCODE
 
       - name: Generate PTR report
@@ -75,58 +87,27 @@ jobs:
         env:
           REVIEWED_SHA: ${{ github.sha }}
           TARGET_BRANCH: ${{ github.ref_name }}
+          REVIEW_OUTCOME: ${{ steps.ptr_review.outcome }}
         run: |
           $ErrorActionPreference = 'Stop'
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git diff --cached --quiet
           if ($LASTEXITCODE -ne 0) { throw 'Unexpected staged changes; refusing to commit PTR results.' }
-          git add -- agents/PTR/reviewManifest.jsonl agents/PTR/report/report.html
-          if ($LASTEXITCODE -ne 0) { throw 'Could not stage PTR results.' }
-          git diff --cached --quiet
-          if ($LASTEXITCODE -eq 0) { Write-Host 'No PTR changes to commit.'; exit 0 }
-          if ($LASTEXITCODE -ne 1) { throw 'Could not inspect staged PTR changes.' }
           $head = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0 -or $head -ne $env:REVIEWED_SHA) { throw 'Checkout no longer matches the reviewed commit.' }
-          git commit -m "chore: update PTR review results" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
-          if ($LASTEXITCODE -ne 0) { throw 'Could not commit PTR results.' }
-          $target = "refs/heads/$env:TARGET_BRANCH"
-          git push "--force-with-lease=${target}:$env:REVIEWED_SHA" origin "HEAD:$target"
-          if ($LASTEXITCODE -ne 0) { throw 'Branch changed or push was rejected; rerun the review on the latest commit.' }
-        run: ./agents/PTR/report/generateReport.ps1 -NoHost -MarkdownOut (Join-Path $env:RUNNER_TEMP 'ptr-report.md')
-
-      - name: Publish PTR summary
-        if: ${{ always() && steps.ptr_report.outcome == 'success' }}
-        shell: pwsh
-        run: |
-          $report = Join-Path $env:RUNNER_TEMP 'ptr-report.md'
-          if ((Get-Item -LiteralPath $report).Length -ge 1MB) {
-            $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
-            "# PTR Review Report`n`nThe report exceeds GitHub's 1 MiB summary limit. Download the ptr-report artifact from [this run]($url)." |
-              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
-          } else {
-            Get-Content -LiteralPath $report -Raw | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8
+          if ($env:REVIEW_OUTCOME -eq 'success') {
+            [System.IO.File]::WriteAllText('agents/PTR/reviewCheckpoint.txt', "$env:REVIEWED_SHA`n")
           }
-
-      - name: Commit PTR results
-        if: ${{ always() && steps.ptr_review.outcome != 'skipped' && steps.ptr_report.outcome == 'success' }}
-        shell: pwsh
-        env:
-          REVIEWED_SHA: ${{ github.sha }}
-          TARGET_BRANCH: ${{ github.ref_name }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git diff --cached --quiet
-          if ($LASTEXITCODE -ne 0) { throw 'Unexpected staged changes; refusing to commit PTR results.' }
           git add -- agents/PTR/reviewManifest.jsonl agents/PTR/report/report.html
           if ($LASTEXITCODE -ne 0) { throw 'Could not stage PTR results.' }
+          if (Test-Path -LiteralPath 'agents/PTR/reviewCheckpoint.txt') {
+            git add -- agents/PTR/reviewCheckpoint.txt
+            if ($LASTEXITCODE -ne 0) { throw 'Could not stage PTR review checkpoint.' }
+          }
           git diff --cached --quiet
           if ($LASTEXITCODE -eq 0) { Write-Host 'No PTR changes to commit.'; exit 0 }
           if ($LASTEXITCODE -ne 1) { throw 'Could not inspect staged PTR changes.' }
-          $head = git rev-parse HEAD
-          if ($LASTEXITCODE -ne 0 -or $head -ne $env:REVIEWED_SHA) { throw 'Checkout no longer matches the reviewed commit.' }
           git commit -m "chore: update PTR review results" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
           if ($LASTEXITCODE -ne 0) { throw 'Could not commit PTR results.' }
           $target = "refs/heads/$env:TARGET_BRANCH"

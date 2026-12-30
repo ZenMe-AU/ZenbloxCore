@@ -239,7 +239,8 @@ function main() {
     return isExternal(relative) ? ts.sys.fileExists(file) : basePaths.has(relative);
   };
   const current = buildGraph(root, currentFiles(root), compilerOptions(root, ts.sys.readFile));
-  const previous = buildGraph(root, baseFiles(root, base), compilerOptions(root, readBaseConfig, baseConfigExists));
+  const previousFiles = baseFiles(root, base);
+  const previous = buildGraph(root, previousFiles, previousFiles.size ? compilerOptions(root, readBaseConfig, baseConfigExists) : {});
   const shared = new Set(JSON.parse(fs.readFileSync(path.join(root, "agents", "PTR", "sharedCardDirectories.json"), "utf8")));
   const cards = new Map(Object.entries(input.cards));
   const inventory = sharedUiInventory(current, shared, cards);

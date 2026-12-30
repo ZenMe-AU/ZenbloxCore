@@ -10,7 +10,7 @@ const script = fileURLToPath(new URL("../dependencyGraph.mjs", import.meta.url))
 const source = "zeninstallerPvt/ui/corp-src";
 const card = (name) => `${source}/cards/${name}`;
 
-function fixture(t) {
+function fixture(t, beforeInstaller = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ptr-graph-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const write = (file, content) => {
@@ -19,6 +19,14 @@ function fixture(t) {
     fs.writeFileSync(target, content);
   };
   const git = (...args) => execFileSync("git", ["-C", root, ...args], { stdio: "pipe" });
+  git("init", "-q");
+  let initial;
+  if (beforeInstaller) {
+    write("README", "initial");
+    git("add", "README");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "initial");
+    initial = git("rev-parse", "HEAD").toString().trim();
+  }
   write("zeninstallerPvt/ui/tsconfig.json", JSON.stringify({
     compilerOptions: { module: "ESNext", moduleResolution: "bundler", baseUrl: ".", paths: { "@/*": ["corp-src/*"] } },
     include: ["corp-src"],
@@ -29,14 +37,13 @@ function fixture(t) {
   write(`${card("Alpha")}/Alpha.tsx`, 'import { link } from "../Shared/Shared"; export { link };');
   write(`${card("Beta")}/Beta.tsx`, "export const beta = 1;");
   write(`${source}/App.tsx`, 'import "./cards/Alpha/Alpha"; import "./cards/Beta/Beta";');
-  git("init", "-q");
   git("add", ".");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base");
   const cards = { [card("Shared")]: false, [card("Alpha")]: true, [card("Beta")]: true };
   const run = (changedFiles, selectedCards = cards) => spawnSync(process.execPath, [script, root, "HEAD"], {
     input: JSON.stringify({ changedFiles, cards: selectedCards }), encoding: "utf8",
   });
-  return { root, write, run, cards, git };
+  return { root, write, run, cards, git, initial };
 }
 
 test("resolves aliases and transitive shared imports without selecting sibling cards", (t) => {
@@ -47,6 +54,16 @@ test("resolves aliases and transitive shared imports without selecting sibling c
   const graph = JSON.parse(fs.readFileSync(path.join(root, ".ptr-dependency-graph.json"), "utf8"));
   assert.deepEqual(graph.current.files[`${card("Shared")}/Shared.tsx`], [`${source}/components/Link.tsx`]);
   assert.deepEqual(graph.current.unresolved, []);
+});
+
+test("accepts a base revision before the installer and its TypeScript configuration existed", (t) => {
+  const { root, initial } = fixture(t, true);
+  const result = spawnSync(process.execPath, [script, root, initial], {
+    input: JSON.stringify({ changedFiles: [`${source}/App.tsx`], cards: { [card("Shared")]: false, [card("Alpha")]: true, [card("Beta")]: true } }),
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), [card("Alpha"), card("Beta")]);
 });
 
 test("inventories current shared UI source and its distinct direct and indirect card consumers", (t) => {
