@@ -16,7 +16,15 @@ The card withdraws the projection during a new tenant confirmation and sign-out.
 
 ## Consent and recovery
 
-The user sees notice before tenant selection that selection or confirmation requests consent and that Microsoft may ask for approval. Selecting or confirming initiates a combined tenant-and-consent redirect without a permission or consent-authority precheck. Tenant IDs from a URL, a pinned configuration or session restoration do not themselves initiate an interactive request.
+The user sees notice before tenant selection that selection or confirmation requests consent and that Microsoft may ask for approval. Selecting or confirming first requests ARM and every declared scope silently from cached and refresh tokens. If all succeed, the tenant is confirmed without a Microsoft prompt. Otherwise the card requests combined tenant-and-consent approval without a permission or consent-authority precheck. Tenant IDs from a URL, a pinned configuration or session restoration do not themselves initiate an interactive request.
+
+### Pop-up and redirect
+
+Sign-in, tenant consent and **Request consent** use a Microsoft pop-up so the page stays loaded. The pop-up returns to the [redirect bridge](../../../redirect.html), so `<installer URL>redirect.html` (for example `http://localhost:5174/core/redirect.html`) must be a single-page application redirect URI on the Entra app. Core Infra adds it to private installer apps when that step runs; other registrations need it added manually.
+
+A blocked pop-up falls back to the full-page redirect immediately. A pop-up that closes or times out without an answer, including when the redirect URI is not registered, shows an error, and the next attempt redirects. Renewing an expired session and other cards' consent requests still redirect.
+
+Silent token requests pass the same bridge page as their redirect URI, so MSAL's hidden-iframe fallback can return through it. Entra also checks that URI on refresh-token requests, so `acquireSilent` retries without it when the app has not registered it (`AADSTS50011`). Iframe renewal does not work without the registered URI, or in browsers that block third-party cookies.
 
 Redirect context in session storage identifies the selected account, tenant and scope set without storing tokens. A failed redirect does not establish that the account is valid in that tenant. The card verifies the tenant silently using an ARM token; if verification fails, the selected tenant remains unverified. Restoration and rechecks do not automatically open an interactive prompt.
 

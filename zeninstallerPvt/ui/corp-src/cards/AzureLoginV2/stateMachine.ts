@@ -62,7 +62,7 @@ export const stateGraph = {
   "signing-in": {
     label: "Signing in",
     baseCardLifecycle: "action",
-    transitions: ["error"],
+    transitions: ["selecting-tenant", "error"],
   },
   "selecting-tenant": {
     label: "Select a tenant",

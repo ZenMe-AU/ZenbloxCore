@@ -88,6 +88,15 @@ describe("getToken", () => {
     expect(msalMocks.acquireTokenRedirect).not.toHaveBeenCalled();
   });
 
+  it("retries without the bridge page when the app has not registered it", async () => {
+    msalMocks.acquireTokenSilent
+      .mockRejectedValueOnce(new Error("invalid_client: AADSTS50011: redirect URI mismatch"))
+      .mockResolvedValueOnce({ accessToken: "token" });
+    await expect(getToken(account, graph)).resolves.toBe("token");
+    expect(msalMocks.acquireTokenSilent.mock.calls[0][0]).toHaveProperty("redirectUri");
+    expect(msalMocks.acquireTokenSilent.mock.calls[1][0]).not.toHaveProperty("redirectUri");
+  });
+
   it("leaves missing consent to the caller", async () => {
     msalMocks.acquireTokenSilent.mockRejectedValue(new InteractionRequiredAuthError("consent_required", ""));
     await expect(getToken(account, graph)).rejects.toBeInstanceOf(InteractionRequiredAuthError);

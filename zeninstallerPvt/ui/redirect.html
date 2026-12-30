@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- MSAL v5 pop-ups return here; this URL must be a SPA redirect URI on the Entra app. Serve it without Cross-Origin-Opener-Policy headers. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Signing in</title>
+  </head>
+  <body>
+    <p>Processing authentication...</p>
+    <script type="module">
+      import { broadcastResponseToMainFrame } from "@azure/msal-browser/redirect-bridge";
+
+      broadcastResponseToMainFrame().catch(() => console.error("Azure Login: pop-up response could not be returned"));
+    </script>
+  </body>
+</html>
