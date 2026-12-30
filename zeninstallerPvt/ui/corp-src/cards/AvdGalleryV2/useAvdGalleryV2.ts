@@ -3,17 +3,17 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useEffect, useReducer } from "react";
+import { useCallback, useEffect, useReducer, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { getArmResource, listLocations, resourceGroupScope, type AzureLocation } from "../../api/azureArm";
+import { armExists, armResourceId, getArmResource, listLocations, resourceGroupScope, type AzureLocation } from "../../api/azureArm";
 import type { AppContext } from "../../appContext";
-import type { AzureTokenGetter } from "../../auth/msal";
+import { useRemoteTerminal, type UseRemoteTerminal } from "../../components/RemoteTerminal/useRemoteTerminal";
 import { useCardAppContext } from "../../components/baseCard/useBaseCard";
 import { ARM_SCOPES } from "../../config/azureConfig";
 import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
 import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
-import { unsavedSettingKeys, usePrivAvdDeployV2, usePrivAvdDone, type PrivAvdDeploy } from "../../hooks/util/usePrivAvdDeployV2";
+import type { Stage, StageReport } from "../../types";
 import {
   canTransition,
   cardId,
@@ -26,23 +26,96 @@ import {
   githubLoginCardId,
   repoCardId,
 } from "./stateMachine";
-import { avdGalleryAccess, GALLERY_GROUP_DEFAULT, LOCATION_SERVICES, PRIVAVD_GALLERY_DIR, PRIVAVD_GALLERY_RESOURCES, USER_READ_SCOPES } from "./config";
-import { fetchDeployReports, getUsageLocation, listServiceLocations } from "./api";
+import { avdGalleryAccess, GALLERY_GROUP_DEFAULT, LOCATION_SERVICES, PRIVAVD_GALLERY_DIR, PRIVAVD_GALLERY_RESOURCES, USER_READ_SCOPES, type PrivAvdResource } from "./config";
+import { fetchActiveRun, fetchDeployReports, fetchFailedStepUrl, getUsageLocation, listServiceLocations } from "./api";
 import { keepSupportedLocations, suggestAzureLocation } from "./location";
+
+export const DEPLOY_WORKFLOW = "deployPrivAvd.yml";
+// Must match run-name in deployPrivAvd.yml.
+const deployRunName = (envName: string) => `Priv Run PrivAVD/init.ps1 @ ${envName}`;
+const POLL_MS = 60_000;
+const MAX_WAIT_MS = 3 * 60 * 60_000; // The golden-image build alone runs for over an hour
+
+const REPORTS_PER_PAGE = 100; // GitHub's maximum.
+
+async function findLastSuccess(read: (page: number) => Promise<(StageReport | null)[]>): Promise<StageReport | null> {
+  for (let page = 1; ; page++) {
+    const reports = await read(page);
+    const success = reports.find((report) => report?.stage.deployStatus === "success");
+    if (success) return success;
+    if (reports.length < REPORTS_PER_PAGE) return null;
+  }
+}
+
+function awaitingReport(startedAt: number, read: { data?: StageReport | null; dataUpdatedAt: number; errorUpdatedAt: number }): boolean {
+  if (read.data && read.data.createdAt > startedAt) return false;
+  if (read.errorUpdatedAt > Math.max(startedAt, read.dataUpdatedAt)) return false;
+  return Math.max(read.dataUpdatedAt, read.errorUpdatedAt) < startedAt + MAX_WAIT_MS;
+}
+
+// A resource's value as the workflow will read it: GitHub's, else the default.
+export const privAvdValue = (resources: readonly PrivAvdResource[], values: Record<string, string>) => {
+  const value = (key: string): string => {
+    const resource = resources.find((candidate) => candidate.key === key);
+    if (!resource) return (values[key] ?? "").trim();
+    return resource.display ? resource.display(value)
+      : resource.hidden ? resource.defaultValue // Not shown, so a saved value can't be checked; always the default.
+        : (values[key] || resource.defaultValue).trim();
+  };
+  return value;
+};
+
+export function privAvdArmPath(resource: PrivAvdResource, value: (key: string) => string, subscriptionId: string): string | null {
+  const target = resource.arm?.(value);
+  if (!target || !subscriptionId) return null;
+  const id = target.type && target.name
+    ? armResourceId(subscriptionId, target.resourceGroup, target.type, target.name)
+    : resourceGroupScope(subscriptionId, target.resourceGroup);
+  return `${id}?api-version=${target.apiVersion}`;
+}
+
+// What the workflow creates, as Private hosting environment 2 lists it: one group and what goes in it.
+export const createdResources = (resources: readonly PrivAvdResource[]): PrivAvdResource[] =>
+  resources.filter((resource) => !resource.setting && !resource.hidden);
+
+// A setting filled in from the Prerequisites table, before Deploy.
+const isSetting = (resource: PrivAvdResource): boolean => !!resource.setting;
+// The variables Deploy saves to GitHub: every resource except the names shown only for display and the settings,
+// which the Prerequisites table saves and shows, so Results doesn't list them again.
+export const savedVariableKeys = (resources: readonly PrivAvdResource[]): string[] =>
+  resources.filter((resource) => !resource.display && !isSetting(resource)).map((resource) => resource.key);
+// Of those, the ones saved but never shown, e.g. an image definition's publisher.
+export const hiddenVariableKeys = (resources: readonly PrivAvdResource[]): string[] =>
+  resources.filter((resource) => resource.hidden && !resource.display).map((resource) => resource.key);
+export const settingResources = (resources: readonly PrivAvdResource[]): PrivAvdResource[] => resources.filter(isSetting);
+// Of the settings, the ones GitHub doesn't hold yet: the card waits in configure until they are saved.
+export const unsavedSettingLabels = (resources: readonly PrivAvdResource[], values: Record<string, string>): string[] =>
+  settingResources(resources).filter((resource) => !values[resource.key]).map((resource) => resource.label);
 
 export interface UseAvdGalleryV2 {
   baseCardContext: ReturnType<typeof getBaseCardContext>;
   privateContext: {
     baseCardContext: UseAvdGalleryV2["baseCardContext"];
     appContext: ReturnType<AppContext["getSnapshot"]>;
-    deployment: PrivAvdDeploy;
+    deployment: {
+      done: boolean;
+      report: Stage | null; // The last deploy.
+      failedStepUrl: string | null; // Where a failed deploy stopped in GitHub Actions, once looked up.
+      deploying: boolean;
+      runningRunId: string | null; // The run being waited on; null until GitHub returns its id.
+      error: string | null;
+      terminal: UseRemoteTerminal;
+      deploy: () => Promise<void>;
+      refresh: () => Promise<void>; // Reads the deploy result from GitHub again, e.g. after a run started elsewhere.
+    };
+    foundResources: readonly string[]; // The ARM paths of the card's resources that exist in Azure.
+    refreshResources: () => void;
     variables: UseGithubVariablesV2;
     selectedEnv: ReturnType<typeof useGithubTargetV2>["selectedEnv"];
     fetchLog: ReturnType<typeof useGithubTargetV2>["fetchLog"];
     access: CardResourceAccessV2;
     deployAllowed: boolean;
     tenantId: string | undefined; // Portal links open in this tenant.
-    getAzureToken: AzureTokenGetter; // Finds the deployed resources in Azure.
     locations: AzureLocation[]; // The subscription's regions for the PAW location; empty means the region is typed.
     locationsLoading: boolean;
     locationsError: string | null;
@@ -83,15 +156,77 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   const { appContext, unmet, blockedSummary } = useCardAppContext(appStore, initialCardContext);
   const { githubApi, githubSession, fetchLog, target, selectedEnv } = useGithubTargetV2(appContext, { githubLoginCardId, repoCardId }, unmet.length === 0);
   const { azureAccount, tenantId, getAzureToken } = useAzureTokenV2(appContext, azureLoginCardId, unmet.length === 0);
-  const lastDeploy = usePrivAvdDeployV2({
-    dir: PRIVAVD_GALLERY_DIR,
-    account: target?.account ?? null,
-    repoName: target?.repository.name ?? "",
-    selectedEnv,
-    githubSession,
-    fetchDeployReports,
-    getAzureToken,
+
+  const account = target?.account ?? null;
+  const repoName = target?.repository.name ?? "";
+  const envName = selectedEnv?.name;
+  const readable = !!githubSession && !!account && !!repoName && !!envName;
+  const terminal = useRemoteTerminal({ account, repoName, workflowId: DEPLOY_WORKFLOW, dir: PRIVAVD_GALLERY_DIR, planRunId: undefined, selectedEnv, githubSession, getAzureToken });
+  const startTerminal = terminal.start;
+  const targetKey = JSON.stringify([account?.id, repoName, envName]);
+  const [started, setStarted] = useState<{ targetKey: string; at: number; runId: string | null } | null>(null);
+  const startedHere = started?.targetKey === targetKey ? started : null;
+  // Finds a run started before a page reload or from GitHub.
+  const activeRunQuery = useQuery({
+    queryKey: [cardId, "active_run", account?.id, repoName, envName],
+    enabled: readable,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => fetchActiveRun(githubSession!.token.reveal(), account!, repoName, DEPLOY_WORKFLOW, deployRunName(envName!)).catch((error: unknown) => {
+      console.warn(`[${cardId}] couldn't look for a running deploy:`, error);
+      throw error;
+    }),
   });
+  const activeRun = activeRunQuery.data;
+  const waitingOn = activeRun && (!startedHere || activeRun.createdAt > startedHere.at)
+    ? { at: activeRun.createdAt, runId: activeRun.id }
+    : startedHere;
+  const reportQuery = useQuery({
+    queryKey: [cardId, "report", account?.id, repoName, envName],
+    enabled: readable,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => (await fetchDeployReports(githubSession!.token.reveal(), account!, repoName, envName!, 1, 1))[0] ?? null,
+    refetchInterval: (current) => (waitingOn && awaitingReport(waitingOn.at, current.state) ? POLL_MS : false),
+  });
+  const lastReport = reportQuery.data ?? null;
+  const report = lastReport?.stage ?? null;
+  const reportLoading = reportQuery.isLoading || activeRunQuery.isLoading;
+  const deploying = !!waitingOn && awaitingReport(waitingOn.at, reportQuery);
+  const timedOut = !!waitingOn && !deploying && !reportQuery.error && !(lastReport && lastReport.createdAt > waitingOn.at);
+  const deployError = deploying ? null
+    : reportQuery.error ? (reportQuery.error instanceof Error ? reportQuery.error.message : "Could not read the deploy result")
+    : timedOut ? "The deploy is taking longer than expected — check GitHub Actions."
+    : null;
+  const deploy = useCallback(async () => {
+    if (!readable) return;
+    const at = Date.now();
+    setStarted({ targetKey, at, runId: null });
+    const onDispatched = (runId: string | null) => setStarted((current) => (current?.at === at ? { ...current, runId } : current));
+    if (!(await startTerminal(undefined, onDispatched))) setStarted((current) => (current?.at === at ? null : current));
+  }, [readable, targetKey, startTerminal]);
+  const refetchReport = reportQuery.refetch;
+  const refetchActiveRun = activeRunQuery.refetch;
+  const refreshDeployment = useCallback(async () => {
+    if (readable) await Promise.all([refetchReport(), refetchActiveRun()]);
+  }, [readable, refetchReport, refetchActiveRun]);
+  const failedRunId = report?.deployStatus === "failed" ? report.deployRunId : undefined;
+  const failedStepQuery = useQuery({
+    queryKey: [cardId, "failed_step", account?.id, repoName, failedRunId],
+    enabled: !!githubSession && !!account && !!failedRunId,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => fetchFailedStepUrl(githubSession!.token.reveal(), account!, repoName, failedRunId!),
+  });
+  const lastDeployFellShort = !!report && report.deployStatus !== "success";
+  const lastSuccessQuery = useQuery({
+    queryKey: [cardId, "last_success", account?.id, repoName, envName, lastReport?.createdAt],
+    enabled: readable && lastDeployFellShort,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => findLastSuccess((page) => fetchDeployReports(githubSession!.token.reveal(), account!, repoName, envName!, REPORTS_PER_PAGE, page)),
+  });
+
   const variables = useGithubVariablesV2({ target, api: githubApi });
   const { values } = variables;
   // Checked as Azure login 2's account against the subscription and names the workflow reads from the environment, once they are in.
@@ -129,12 +264,30 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   });
   // Defaults fill once, so wait for it.
   const suggestionLoading = !values.TF_VAR_PAW_LOCATION && (locationsQuery.isLoading || countryQuery.isLoading);
-  const deployment = usePrivAvdDone(lastDeploy, PRIVAVD_GALLERY_RESOURCES, variables.loading ? null : values, getAzureToken);
-  const missingSettings = unsavedSettingKeys(PRIVAVD_GALLERY_RESOURCES, values);
+  // The workflow doesn't report each resource, so they are looked up in Azure.
+  const resourceValue = privAvdValue(PRIVAVD_GALLERY_RESOURCES, values);
+  const resourcePaths = PRIVAVD_GALLERY_RESOURCES.map((resource) => privAvdArmPath(resource, resourceValue, subscriptionId)).filter((path): path is string => !!path);
+  const foundQuery = useQuery({
+    queryKey: [cardId, "found", azureAccount?.homeAccountId, tenantId, resourcePaths, report?.deployedAt],
+    enabled: !!azureAccount && resourcePaths.length > 0 && !reportLoading,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      const token = await getAzureToken(ARM_SCOPES);
+      const exists = await Promise.all(resourcePaths.map((path) => armExists(token, path)));
+      return resourcePaths.filter((_, index) => exists[index]);
+    },
+  });
+  const allFound = resourcePaths.length > 0 && resourcePaths.every((path) => foundQuery.data?.includes(path));
+  // A deploy that isn't a success still counts as done while everything it creates is in Azure and an earlier one succeeded.
+  const stillDeployed = lastDeployFellShort && allFound && !!lastSuccessQuery.data;
+  const checkingDeployed = lastDeployFellShort && (foundQuery.isLoading || (allFound && lastSuccessQuery.isLoading));
+  const done = report?.deployStatus === "success" || stillDeployed;
+  const missingSettings = unsavedSettingLabels(PRIVAVD_GALLERY_RESOURCES, values);
   const suggestedLocation = suggestAzureLocation(countryQuery.data, locationsQuery.data);
   const galleryGroup = values.TF_VAR_IMAGE_GALLERY_NAME || GALLERY_GROUP_DEFAULT;
   const groupLocationQuery = useQuery({
-    queryKey: ["avd_gallery_v2", "group_location", azureAccount?.homeAccountId, subscriptionId, tenantId, galleryGroup, lastDeploy.report?.deployedAt],
+    queryKey: ["avd_gallery_v2", "group_location", azureAccount?.homeAccountId, subscriptionId, tenantId, galleryGroup, report?.deployedAt],
     enabled: !!azureAccount && !!subscriptionId,
     staleTime: Infinity,
     retry: false,
@@ -157,11 +310,11 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
     : null;
   const lifecycle = deriveLifecycle({
     unmet,
-    loading: deployment.status === "loading" || variables.loading || access.status === "checking" || suggestionLoading,
-    deploying: deployment.deploying,
-    error: deployment.error,
+    loading: reportLoading || checkingDeployed || variables.loading || access.status === "checking" || suggestionLoading,
+    deploying,
+    error: deployError,
     variablesError: variables.error,
-    done: deployment.done,
+    done,
     missingSettings,
   });
 
@@ -171,6 +324,11 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
     dispatch({ type: "sync", lifecycle, unmetCardPrerequisites: unmet });
   }
 
+  const deploySummary = stillDeployed ? `Deployed · last deploy ${report.deployStatus === "cancelled" ? "cancelled" : "failed"}`
+    : done ? "Deployed"
+    : report?.deployStatus === "failed" ? "Last deploy failed"
+    : report?.deployStatus === "cancelled" ? "Last deploy cancelled"
+    : "Not deployed";
   const summary = lifecycle === "blocked"
     ? blockedSummary
     : lifecycle === "loading"
@@ -180,10 +338,10 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
         : lifecycle === "error"
           ? variables.error
             ? "Couldn't load GitHub variables"
-            : deployment.error ?? "Deployment failed"
+            : deployError ?? "Deployment failed"
           : lifecycle === "configure"
             ? `Set ${missingSettings.join(", ")}`
-            : deployment.summary;
+            : deploySummary;
   const baseCardContext = getBaseCardContext(state, summary);
 
   useEffect(() => {
@@ -205,7 +363,10 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
     baseCardContext,
     privateContext: {
       baseCardContext,
-      appContext, deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken,
+      appContext,
+      deployment: { done, report, failedStepUrl: failedStepQuery.data ?? null, deploying, runningRunId: deploying ? waitingOn.runId : null, error: deployError, terminal, deploy, refresh: refreshDeployment },
+      foundResources: foundQuery.data ?? [], refreshResources: () => void foundQuery.refetch(),
+      variables, selectedEnv, fetchLog, access, deployAllowed, tenantId,
       locations: locationsQuery.data ?? [], locationsLoading: locationsQuery.isLoading, locationsError: locationsQuery.error?.message ?? null,
       suggestedLocation, locationMismatch,
       refreshGroupLocation: () => void groupLocationQuery.refetch(),
