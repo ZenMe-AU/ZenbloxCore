@@ -71,6 +71,13 @@ UI components live in their own folders under `components`, and cards live in th
 - **Publication boundary:** Private context is not shared automatically; only explicitly published AppContext data is available to other cards.
 - **Direct imports:** When importing the hook, perform direct import of any functions on the hook rather than destructuring them. This enables IDE navigation and clearer traceability.
 
+#### Sensitive data handling
+
+- **Classification:** Apply the repository's [data classification annotations](../../../../Documentation/Decisions/data-classification.md). Use distinct TypeScript branded types named `SensitivePii` and `SensitiveSecret` to identify the applicable categories in card-owned code; data can belong to both. Keep types card-local unless sharing is explicitly approved.
+- **Retention:** Keep sensitive data in a card-owned closure or a class `#private` field. Provide accessors only where needed. Neither a brand nor a private field protects a raw value after it has been returned or passed elsewhere. In exceptional cases a shared sensitive-field wrapper such as `SensitiveToken` can be used when a secret must be exported, it then rely on consumers to treat it with care. 
+- **Private Hook interface:** Do not expose secret values, their refs or wrappers, or accessors that return them through the hook return type (`privateContext`), by exception use `SensitiveToken`. Sensitive PII may be exposed when it's needed to be available for the UI or diagnostics.
+- **App Context:** Do not publish secret values or their wrappers to AppContext, by exception use `SensitiveToken`. Necessary use at boundaries such as authenticated requests or approved browser storage still requires careful handling. Everything except `SensitiveToken` on App context may be logged. 
+
 #### Card subcomponents: UI
 
 - **Card-specific UI:** Own panels, forms, actions, and domain presentation using `baseCardContext` plus the hook return type (the private context of the hook).
@@ -100,7 +107,7 @@ The `lifecycle` omission is intentional: the reducer stores the workflow lifecyc
 
 `card` (the hook return type, the private context of the hook) is private by visibility, not by serialization. It may contain serializable card-internal UI/query data as well as callbacks and runtime services. Other cards must never depend on it. When another card needs a value, publish an intentional, typed projection through AppContext instead of moving that value into `baseCardContext`.
 
-BaseCard's card info appears below card content and contains independently collapsible state diagram, dependency diagram, and context sections. The context section stacks the hook return type (the private context of the hook) and `baseCardContext` beside `appContext`, with horizontal scrolling on narrow screens. Each uses `@uiw/react-json-view` with collapsible JSON nodes. The private viewer excludes `dispatch` and the separately displayed context references. Sensitive fields are redacted before display, including `SensitiveToken` values; card contexts must not expose credentials through unrecognised fields or error messages. ProtoCard's Results panel contains a placeholder for card-specific action output.
+BaseCard's card info appears below card content and contains independently collapsible state diagram, dependency diagram, and context sections. The context section stacks the hook return type (the private context of the hook) and `baseCardContext` beside `appContext`, with horizontal scrolling on narrow screens. Each uses `@uiw/react-json-view` with collapsible JSON nodes. The hook context viewer excludes `dispatch` and the other separately displayed context references. `SensitiveToken` most not be displayed, while all other fields are excpected to the displayed regardless of whether they are sensitive or PII.
 
 TanStack Query owns server-state caching, deduplication, cancellation, and refresh status. The hook projects the query result needed by its own UI into the hook return type (the private context of the hook); it publishes only stable cross-card output to AppContext after the card's workflow confirms that output.
 
