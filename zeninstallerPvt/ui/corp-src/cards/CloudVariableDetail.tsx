@@ -6,7 +6,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Box, CircularProgress, Typography } from "@mui/material";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import type { Account } from "../types";
 import type { UseGithubVariables } from "../hooks/useGithubVariables";
 import VariablesCard from "../components/VariablesCard/VariablesCard";
@@ -184,7 +183,6 @@ export default function CloudVariableDetail({
               <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
                 Manage on GitHub
               </Box>
-              <OpenInNewIcon aria-hidden="true" sx={{ typography: "caption" }} />
             </Box>
           </ExternalLink>
         )}

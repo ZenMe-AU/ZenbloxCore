@@ -186,12 +186,13 @@ function AppDashboard() {
               <CoreInfraV2 appCtx={appCtxStore} />
               <PrivateZeninstallerV2 appCtx={appCtxStore} />
               <DnsVerifyV2 appCtx={appCtxStore} />
-              <CreateAdminUsersV2 appCtx={appCtxStore} />
-              <AccessPassV2 appCtx={appCtxStore} />
 
               <AvdGalleryV2 appCtx={appCtxStore} />
               <PawImageV2 appCtx={appCtxStore} />
               <PawDeployV2 appCtx={appCtxStore} />
+
+              <CreateAdminUsersV2 appCtx={appCtxStore} />
+              <AccessPassV2 appCtx={appCtxStore} />
 
               <AwsSsoV2 appCtx={appCtxStore} />
               <AwsSsoStackV2 appCtx={appCtxStore} />

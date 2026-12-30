@@ -167,8 +167,9 @@ it("uses the configured frontend path for both the private link and OAuth instru
         await act(async () => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={null!} /></ThemeProvider>));
         const baseUrl = `https://private.example${base}`;
         expect([...container.querySelectorAll("code")].map((element) => element.textContent)).toContain(baseUrl);
-        expect(container.querySelector('a[aria-label^="Zeninstaller Private site"]')?.getAttribute("href"))
-          .toBe(`${baseUrl}?account=org&env=test`);
+        const siteLink = container.querySelector('a[aria-label^="Zeninstaller Private site"]');
+        expect(siteLink?.getAttribute("href")).toBe(`${baseUrl}?account=org&env=test`);
+        expect(siteLink?.querySelectorAll('[data-testid="OpenInNewIcon"]')).toHaveLength(1);
       }
     }
     context.privateContext.siteBaseUrl = "https://private.example/core/";

@@ -135,6 +135,12 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
           <Button onClick={frontend.retrySiteUrl} size="small">Retry</Button>
         </Box>
       )}
+      {frontend.siteStorageCheckError && (
+        <Box>
+          <ErrorText>Couldn't verify the site storage configuration. Check your Azure access and retry.</ErrorText>
+          <Button onClick={frontend.retrySiteStorageCheck} size="small">Retry</Button>
+        </Box>
+      )}
       {frontend.installerCheckError && (
         <Box>
           <ErrorText>Couldn't verify the sign-in app registration. Check your Azure access and retry.</ErrorText>

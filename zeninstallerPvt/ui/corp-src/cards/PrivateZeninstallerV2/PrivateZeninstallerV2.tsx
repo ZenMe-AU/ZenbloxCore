@@ -234,8 +234,11 @@ function ResultsPanel({ privateContext }: CardProps) {
     <CollapsiblePanel label="Results" id="private-zeninstaller-v2-results" open={panel.open} onToggle={() => setPanel((current) => ({ ...current, open: !current.open }))}>
       {siteLink ? (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
-          <Typography color="text.muted">Private Zeninstaller endpoint:</Typography>
-          <ExternalLink href={siteLink} label="Zeninstaller Private site"><Box component="span" sx={{ wordBreak: "break-all" }}>{siteLink}</Box></ExternalLink>
+          <Typography>You are now ready to switch to your own private ZenInstaller website. <br />
+            When you click on the following link, it will open your private ZenInstaller where you must enter all the same information you entered on this page. <br />
+            Your private ZenInstaller will re-run everything to verify it was deployed correctly. From now on you should only use your private ZenInstaller and not this public version anymore.
+          </Typography>
+          <ExternalLink href={siteLink} label="Zeninstaller Private site"><Box component="span" sx={{ wordBreak: "break-all" }}>Open my private ZenInstaller site</Box></ExternalLink>
         </Box>
       ) : <Typography color="text.muted">Waiting for the private site URL</Typography>}
     </CollapsiblePanel>

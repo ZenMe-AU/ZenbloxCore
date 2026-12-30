@@ -52,6 +52,7 @@ type ResourceRowData = {
   name: string;
   href?: string | null; // The resource's own page, once it exists.
   taskIds: readonly string[]; // The tasks that create it; their state is the row's status.
+  verificationTaskIds?: readonly string[]; // Additional updates whose verification belongs on this row.
   exists?: boolean; // Known to exist from an earlier run or a live check.
   configurationMismatch?: boolean;
   plainStatus?: boolean; // Status reads Created / Already exists, never the task's detail (e.g. a zone's name servers).
@@ -135,7 +136,7 @@ export function VerificationNotice({ provisioning }: { provisioning: UseProvisio
   if (!pending.length && !provisioning.rechecking) return null;
   return (
     <Box role="status" aria-live="polite" sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
-      <Typography color="warning.main">Updated, verify manually. These updates succeeded but could not be confirmed.</Typography>
+      <Typography color="warning.main">Updated. These updates succeeded but some could not be confirmed automatically.</Typography>
       {pending.map((task) => <Typography key={task.id} color="text.secondary">{task.label}</Typography>)}
       <Button
         size="small"
@@ -327,6 +328,7 @@ export function ResourceGroupList({ groups, provisioning, title, editing, onEdit
                   <TableBody>
                     {group.rows.map((row) => {
                       const tasks = row.taskIds.map((id) => state[id]);
+                      const verificationTasks = [...tasks, ...(row.verificationTaskIds ?? []).map((id) => state[id])];
                       const status = row.taskIds.length ? rowStatus(tasks) : "pending";
                       const created = started && row.taskIds.length > 0 && tasks.every((task) => isSettled(task?.status));
                       const needsName = tasks.some((task) => task?.status === "action_required" && task.error?.kind === "name_conflict");
@@ -335,11 +337,11 @@ export function ResourceGroupList({ groups, provisioning, title, editing, onEdit
                       const retryIds = row.taskIds.filter((id) => state[id]?.status === "action_required" || state[id]?.status === "failed");
                       const error = tasks.find((task) => task?.status === "action_required" || task?.status === "failed")?.error;
                       const checking = !started && row.checking;
-                      const mismatch = row.configurationMismatch && !checking && (!started || (created && !running && !tasks.every((task) => task?.verification === "verified")));
-                      const manual = isSettled(status) && tasks.some((task) => task?.verification === "manual");
-                      const verifying = tasks.some((task) => task?.verification === "checking");
-                      const statusText = verifying ? "Verifying update" : manual ? "Updated, verify manually"
-                        : checking || (mismatch ? "Mismatch" : row.taskIds.length ? rowStatusText(status, started, !!row.exists, tasks, !!row.plainStatus) : row.exists ? "Exists" : "Not created");
+                      const mismatch = row.configurationMismatch && !checking && !running && (!started || created);
+                      const manual = isSettled(status) && verificationTasks.some((task) => task?.verification === "manual");
+                      const verifying = verificationTasks.some((task) => task?.verification === "checking");
+                      const statusText = verifying ? "Verifying update" : mismatch ? "Mismatch" : manual ? "Updated, verify manually"
+                        : checking || (row.taskIds.length ? rowStatusText(status, started, !!row.exists, tasks, !!row.plainStatus) : row.exists ? "Exists" : "Not created");
                       return (
                         <TableRow key={row.key} id={`resource-row-${row.key}`} sx={needsName ? { backgroundColor: "action.hover" } : undefined}>
                           <TableCell sx={{ color: "text.muted", verticalAlign: "top" }}>{row.type}</TableCell>

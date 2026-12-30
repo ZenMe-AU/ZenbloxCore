@@ -46,6 +46,14 @@ it.each([1280, 390])("renders both parts and their independent controls at %spx"
   try {
     flushSync(() => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={store} /></ThemeProvider>));
     flushSync(() => container.querySelector<HTMLButtonElement>("#card-title-private_zeninstaller_v2 button")!.click());
+    flushSync(() => container.querySelector<HTMLButtonElement>('button[aria-controls="private-zeninstaller-v2-results"]')!.click());
+    const siteLink = container.querySelector<HTMLAnchorElement>('a[aria-label="Zeninstaller Private site (opens in new tab)"]')!;
+    const icons = siteLink.querySelectorAll<SVGElement>('[data-testid="OpenInNewIcon"]');
+    expect(siteLink.target).toBe("_blank");
+    expect(siteLink.rel).toBe("noopener noreferrer");
+    expect(icons).toHaveLength(1);
+    expect(icons[0].getAttribute("aria-hidden")).toBe("true");
+    expect(icons[0].getBoundingClientRect().width).toBeGreaterThan(0);
     const table = container.querySelector<HTMLTableElement>('table[aria-label="Build and deployment"]')!;
     expect(table).not.toBeNull();
     expect([...table.querySelectorAll("thead th")].map((cell) => cell.textContent)).toEqual(["", "Frontend", "Backend"]);

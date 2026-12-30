@@ -19,6 +19,7 @@ import {
 import { createResultStorage } from "../../logic/resultStorage";
 import type { ResettableHook, AzureTarget, CardHook } from "../../types";
 import { verifyInstallerRedirects } from "./api";
+import { coreInfraVerification, siteStorageOrigins } from "./verification";
 
 export type PrivateFrontendInfraResult = {
   subscriptionId: string;
@@ -44,6 +45,9 @@ export interface UseFrontendPart extends Pick<CardHook, "done">, ResettableHook 
   siteBaseUrl: string | undefined;
   siteUrlError: boolean;
   retrySiteUrl: () => void;
+  siteStorageMismatch: boolean;
+  siteStorageCheckError: boolean;
+  retrySiteStorageCheck: () => void;
   installerMismatch: boolean;
   installerCheckError: boolean;
   retryInstallerCheck: () => void;
@@ -88,12 +92,12 @@ export function useFrontendPart({
         resourceGroupExists(azureAccount!, subscriptionId, resourceGroupName, tenantId).catch(() => false),
         findStorageAccountGroup(azureAccount!, subscriptionId, webStorageAccountName, tenantId).catch(() => null),
       ]);
-      return rg && !!storage && storage.toLowerCase() === resourceGroupName.toLowerCase();
+      return { groupExists: rg, storageGroup: storage };
     },
   });
   const siteUrlQuery = useQuery({
     queryKey: ["core_infra_v2", "site-url", azureAccount?.homeAccountId, subscriptionId, tenantId, webStorageAccountName, runNonce],
-    enabled: !!azureAccount && !!subscriptionId && existsQuery.data === true,
+    enabled: !!azureAccount && !!subscriptionId && !!existsQuery.data?.storageGroup,
     staleTime: Infinity,
     retry: false,
     queryFn: async () => {
@@ -105,6 +109,19 @@ export function useFrontendPart({
   useEffect(() => {
     if (siteUrlQuery.error) console.error("[core_infra_v2] Could not read the private site URL:", siteUrlQuery.error);
   }, [siteUrlQuery.error]);
+  const siteStorageQuery = useQuery({
+    queryKey: ["core_infra_v2", "site-storage-config", azureAccount?.homeAccountId, subscriptionId, tenantId, existsQuery.data?.storageGroup, webStorageAccountName, siteUrlQuery.data, runNonce],
+    enabled: !!azureAccount && !!subscriptionId && !!existsQuery.data?.storageGroup && !!siteUrlQuery.data,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => coreInfraVerification({ subscriptionId, tenantId, location }, () => azureAccount!).staticWebsite(
+      { output: () => { throw new Error("No task output available"); } },
+      existsQuery.data!.storageGroup!, webStorageAccountName, siteStorageOrigins(siteUrlQuery.data!),
+    ),
+  });
+  useEffect(() => {
+    if (siteStorageQuery.error) console.error("[core_infra_v2] Could not verify the site storage configuration");
+  }, [siteStorageQuery.error]);
   const installerClientId = variableValues.VITE_AZURE_CLIENT_ID || "";
   const installerQuery = useQuery({
     queryKey: ["core_infra_v2", "installer-redirects", azureAccount?.homeAccountId, tenantId, installerClientId, siteUrlQuery.data, runNonce],
@@ -116,7 +133,9 @@ export function useFrontendPart({
   useEffect(() => {
     if (installerQuery.error) console.error("[core_infra_v2] Could not verify the sign-in app registration");
   }, [installerQuery.error]);
-  const done = existsQuery.data === true && installerQuery.data === true && !installerQuery.isFetching && !installerQuery.isError;
+  const done = !!existsQuery.data?.groupExists && existsQuery.data.storageGroup?.toLowerCase() === resourceGroupName.toLowerCase()
+    && siteStorageQuery.data === true && !siteStorageQuery.isFetching && !siteStorageQuery.isError
+    && installerQuery.data === true && !installerQuery.isFetching && !installerQuery.isError;
 
   const provisioning = useMemo<ProvisionModule>(() => ({
     id: "private_frontend_infra",
@@ -146,11 +165,14 @@ export function useFrontendPart({
 
   return {
     siteStorage,
-    checking: existsQuery.isLoading || siteUrlQuery.isFetching || installerQuery.isFetching,
-    siteBaseUrl: (existsQuery.data === true && !siteUrlQuery.isError ? siteUrlQuery.data : undefined)
+    checking: existsQuery.isLoading || siteUrlQuery.isFetching || siteStorageQuery.isFetching || installerQuery.isFetching,
+    siteBaseUrl: (existsQuery.data?.storageGroup && !siteUrlQuery.isError ? siteUrlQuery.data : undefined)
       ?? (runNonce > 0 && resultMatches && result?.siteStorageAccount === webStorageAccountName ? result.siteBaseUrl : undefined),
     siteUrlError: siteUrlQuery.isError,
     retrySiteUrl: () => { void siteUrlQuery.refetch(); },
+    siteStorageMismatch: !siteStorageQuery.isFetching && !siteStorageQuery.isError && siteStorageQuery.data === false,
+    siteStorageCheckError: siteStorageQuery.isError,
+    retrySiteStorageCheck: () => { void siteStorageQuery.refetch(); },
     installerMismatch: !installerQuery.isFetching && installerQuery.data === false,
     installerCheckError: installerQuery.isError,
     retryInstallerCheck: () => { void installerQuery.refetch(); },

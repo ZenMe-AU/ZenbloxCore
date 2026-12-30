@@ -7,7 +7,6 @@ import { Box, Button, CircularProgress, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import LockIcon from "@mui/icons-material/Lock";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import type { Branch } from "../../types";
 import type { GithubEnvironment } from "./types";
@@ -204,7 +203,6 @@ export default function EnvDetail({
             <ExternalLink href={githubEnvironmentsUrl} label="Manage on GitHub">
               <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
                 <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>Manage on GitHub</Box>
-                <OpenInNewIcon aria-hidden="true" sx={{ typography: "caption" }} />
               </Box>
             </ExternalLink>
           )}

@@ -64,7 +64,7 @@ import {
 } from "../../logic/naming";
 import { ResourceNameError, type ProvisionTaskDef, type TaskContext, type TaskOutcome } from "./provisioning";
 import type { Account, AzureAccount } from "../../types";
-import { coreInfraVerification, installerRedirectUris } from "./verification";
+import { coreInfraVerification, installerRedirectUris, siteStorageOrigins } from "./verification";
 import { updateInstallerRedirects } from "./api";
 import { errorStatus } from "./accessErrors";
 
@@ -456,18 +456,18 @@ export function frontendPart(input: FrontendInput): ProvisionTaskDef[] {
         let siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, webStorageAccountName, tenantId);
         if (!siteUrl) {
           // A new account may expose its web endpoint only after static hosting is enabled.
-          await ensureBlobServiceProperties(need(), subscriptionId, groupOf(output, "webStorage"), webStorageAccountName, [], tenantId);
+          await ensureBlobServiceProperties(need(), subscriptionId, groupOf(output, "webStorage"), webStorageAccountName, [window.location.origin], tenantId);
           siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, webStorageAccountName, tenantId);
         }
         if (!siteUrl) throw new Error("The site's web endpoint is not available yet");
-        const allowedOrigins = [new URL(siteUrl).origin];
-        await ensureBlobServiceProperties(need(), subscriptionId, groupOf(output, "webStorage"), webStorageAccountName, allowedOrigins, tenantId);
-        return { status: "completed", detail: allowedOrigins.join(", ") };
+        const origins = siteStorageOrigins(siteUrl);
+        await ensureBlobServiceProperties(need(), subscriptionId, groupOf(output, "webStorage"), webStorageAccountName, origins, tenantId);
+        return { status: "completed", detail: origins.join(", ") };
       },
       verify: async (context) => {
         const siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, webStorageAccountName, tenantId);
         if (!siteUrl) throw new Error("The site's web endpoint is not available yet");
-        return verify.staticWebsite(context, groupOf(context.output, "webStorage"), webStorageAccountName, [new URL(siteUrl).origin]);
+        return verify.staticWebsite(context, groupOf(context.output, "webStorage"), webStorageAccountName, siteStorageOrigins(siteUrl));
       },
     },
     // One setting per subscription, shared with the core part, so a combined run writes it once to the core workspace.

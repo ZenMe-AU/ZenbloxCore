@@ -108,7 +108,7 @@ export const stateGraph = {
   complete: {
     label: "Complete",
     baseCardLifecycle: "complete",
-    transitions: ["running", "verifying", "configure", "permissions"],
+    transitions: ["running", "verifying", "ready", "configure", "permissions"],
   },
   // A task failed or waits on the user, an access or role check couldn't run, the results couldn't be saved to GitHub,
   // or this app has no Azure registration. Running again continues the same run; Start over or a Recheck moves on;
