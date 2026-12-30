@@ -10,9 +10,9 @@ import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import ErrorText from "../../components/ErrorText";
-import ViewLink from "../../components/ViewLink";
-import WarningNotice from "../../components/WarningNotice";
+import ErrorText from "../../components/ErrorText/ErrorText";
+import ViewLink from "../../components/ViewLink/ViewLink";
+import WarningNotice from "../../components/WarningNotice/WarningNotice";
 import { AWS_SSO_APP_NAME } from "../../config/awsConfig";
 // GaCloudFront/config.ts also consumes the AWS_ROLE_ARN variable name.
 import { AWS_VARIABLE_KEYS } from "../../logic/variables";
@@ -20,7 +20,7 @@ import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import { CREATE_STACK_URL, GITHUB_ROLE_OUTPUT, samlStackName } from "./config";
 import { useAwsSsoStackV2, type UseAwsSsoStackV2 } from "./useAwsSsoStackV2";
 import { AWS_SSO_ADMIN_GROUPS } from "../AwsSsoV2/config";
-import ExternalLink from "../../components/ExternalLink";
+import ExternalLink from "../../components/ExternalLink/ExternalLink";
 
 
 function Intro() {

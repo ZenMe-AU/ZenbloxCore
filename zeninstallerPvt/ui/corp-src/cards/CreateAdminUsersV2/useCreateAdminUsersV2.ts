@@ -21,7 +21,7 @@ import {
 } from "../../api/azureGraph";
 import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
-import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
+import { useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { AZURE_CLIENT_ID } from "../../config/azureConfig";
 import { useCardResourceAccessV2, useRetryWhenAccessPasses, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import { useGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";

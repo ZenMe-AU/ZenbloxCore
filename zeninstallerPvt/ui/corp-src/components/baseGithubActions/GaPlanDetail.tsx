@@ -11,9 +11,9 @@ import { ACTION_CONFIG } from "./gaConfig";
 import { getActionType } from "../../logic/stage";
 import type { PlanItem, PlanSummary } from "./types";
 import { MONO_FONT, warningMessageIconSx } from "../../config/styles";
-import ErrorText from "../ErrorText";
-import StatusText from "../StatusText";
-import InfoTip from "../InfoTip";
+import ErrorText from "../ErrorText/ErrorText";
+import StatusText from "../StatusText/StatusText";
+import InfoTip from "../InfoTip/InfoTip";
 
 function SummaryPill({ label, count, color }: { label: string; count: number; color: "success" | "warning" | "error" | "info" }) {
   return (

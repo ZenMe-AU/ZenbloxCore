@@ -16,7 +16,7 @@ import { /* avdGalleryAccess, */ PRIVAVD_GALLERY_RESOURCES } from "../config";
 import { savedVariableKeys } from "../../../hooks/util/usePrivAvdDeployV2";
 import { useAvdGalleryV2 } from "../useAvdGalleryV2";
 import { coreInfraCardId, initialCardContext, initialState, reducer, repoCardId } from "../stateMachine";
-import { checkPrerequisites } from "../../../components/useBaseCard";
+import { checkPrerequisites } from "../../../components/baseCard/useBaseCard";
 
 const { deploymentHook, variablesHook, accessHook, foundHook } = vi.hoisted(() => ({
   deploymentHook: vi.fn(),

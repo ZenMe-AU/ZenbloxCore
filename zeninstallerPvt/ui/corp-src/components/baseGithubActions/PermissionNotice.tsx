@@ -4,7 +4,7 @@
  */
 
 import { Button } from "@mui/material";
-import WarningNotice from "../WarningNotice";
+import WarningNotice from "../WarningNotice/WarningNotice";
 
 type Props = {
   missing: readonly string[] | null;

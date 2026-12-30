@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import { findAwsSsoApp, getAwsSsoSigningCertificate } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
-import { checkPrerequisites } from "../../../components/useBaseCard";
+import { checkPrerequisites } from "../../../components/baseCard/useBaseCard";
 import { awsSsoCardId, cardId, initialCardContext, repoCardId } from "../stateMachine";
 import { useAwsSsoStackV2 } from "../useAwsSsoStackV2";
 

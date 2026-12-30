@@ -10,7 +10,7 @@ import type {
   BaseCardState,
   BaseCardStateGraph,
   BaseCardStateMachine,
-} from "../../components/basecardlifecycle";
+} from "../../components/baseCard/basecardlifecycle";
 import type { SensitiveToken } from "../../appContext";
 
 export type GithubAccount = { login: string };

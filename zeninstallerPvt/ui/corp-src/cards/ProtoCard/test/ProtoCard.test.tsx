@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
 import { ApplicationInsights } from "@microsoft/applicationinsights-web";
 import { describe, expect, it, vi } from "vitest";
-import type { Lifecycle } from "../../../components/useBaseCard";
+import type { Lifecycle } from "../../../components/baseCard/useBaseCard";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import * as collapsiblePanel from "../../../components/CollapsiblePanel/CollapsiblePanel";
 import { getAppInsights } from "../../../monitor/applicationInsights";

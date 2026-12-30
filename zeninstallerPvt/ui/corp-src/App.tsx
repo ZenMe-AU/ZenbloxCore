@@ -12,11 +12,11 @@ import { INITIAL_URL_PARAMS } from "./hooks/useUrlStateManager";
 import GaCloudFront from "./cards/GaCloudFront/GaCloudFront";
 import GaSubscriptionBudget from "./cards/GaSubscriptionBudget/GaSubscriptionBudget";
 
-import Header from "./components/Header";
-import Footer from "./components/Footer";
-import CardIntro from "./components/CardIntro";
-import ExternalLink from "./components/ExternalLink";
-import WarningNotice from "./components/WarningNotice";
+import Header from "./page/components/Header/Header";
+import Footer from "./page/components/Footer/Footer";
+import CardIntro from "./page/components/CardIntro/CardIntro";
+import ExternalLink from "./components/ExternalLink/ExternalLink";
+import WarningNotice from "./components/WarningNotice/WarningNotice";
 import GithubLoginV2 from "./cards/GithubLoginV2/GithubLoginV2";
 import RepoV2 from "./cards/RepoV2/RepoV2";
 import AzureLoginV2 from "./cards/AzureLoginV2/AzureLoginV2";

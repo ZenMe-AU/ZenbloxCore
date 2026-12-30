@@ -5,9 +5,9 @@
 
 import { useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
-import ExternalLink from "../../components/ExternalLink";
-import WarningNotice from "../../components/WarningNotice";
-import ErrorText from "../../components/ErrorText";
+import ExternalLink from "../../components/ExternalLink/ExternalLink";
+import WarningNotice from "../../components/WarningNotice/WarningNotice";
+import ErrorText from "../../components/ErrorText/ErrorText";
 import { azureAccessUrl, azurePimUrl, entraOverviewUrl, entraPimUrl } from "./accessUrls";
 import type { CardResourceAccessV2, EntraAccessGap } from "./useAzureCardAccessV2";
 import type { AccessFailure } from "./accessErrors";

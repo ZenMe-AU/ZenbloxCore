@@ -31,9 +31,9 @@
 import { useState, type ReactElement, Component, type ReactNode } from "react";
 import { Box, Button, TextField, Typography, Alert } from "@mui/material";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import type { BaseCardContext, Lifecycle } from "../../components/useBaseCard";
+import type { BaseCardContext, Lifecycle } from "../../components/baseCard/useBaseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
-import ViewLink from "../../components/ViewLink";
+import ViewLink from "../../components/ViewLink/ViewLink";
 import { getAppInsights } from "../../monitor/applicationInsights";
 import { canTransition, cardId, InvalidTransitionError } from "./stateMachine";
 import type { UseProtoCard } from "./types";

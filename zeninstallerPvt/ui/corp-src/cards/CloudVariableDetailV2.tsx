@@ -8,10 +8,10 @@ import { Box, CircularProgress, Typography } from "@mui/material";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import type { UseGithubVariablesV2 } from "../hooks/useGithubVariablesV2";
-import VariablesCard, { type VariableOptions } from "../components/VariablesCard";
-import ExternalLink from "../components/ExternalLink";
-import RefreshButton from "../components/RefreshButton";
-import SaveButton from "../components/SaveButton";
+import VariablesCard, { type VariableOptions } from "../components/VariablesCard/VariablesCard";
+import ExternalLink from "../components/ExternalLink/ExternalLink";
+import RefreshButton from "../components/RefreshButton/RefreshButton";
+import SaveButton from "../components/SaveButton/SaveButton";
 import { useVariableEditorV2 } from "../hooks/util/useVariableEditorV2";
 import { useRefreshIndicator } from "../hooks/util/useRefreshIndicator";
 

@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import JSZip from "jszip";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createAppContext } from "../../../appContext";
-import { checkPrerequisites } from "../../../components/useBaseCard";
+import { checkPrerequisites } from "../../../components/baseCard/useBaseCard";
 import { canPartTransition, cardId, deriveStatus, initialPartState, initialState, partReducer, reducer, type Lifecycle } from "../stateMachine";
 import { usePrivateZeninstallerV2 } from "../usePrivateZeninstallerV2";
 import type { UsePrivateZeninstallerV2 } from "../types";

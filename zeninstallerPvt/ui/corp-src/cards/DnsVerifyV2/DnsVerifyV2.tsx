@@ -9,13 +9,13 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import ScheduleIcon from "@mui/icons-material/Schedule";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import { CopyButton } from "../../components/CopyRow";
-import ErrorText from "../../components/ErrorText";
-import StatusText from "../../components/StatusText";
+import { CopyButton } from "../../components/CopyRow/CopyRow";
+import ErrorText from "../../components/ErrorText/ErrorText";
+import StatusText from "../../components/StatusText/StatusText";
 import { warningMessageIconSx } from "../../config/styles";
 import type { PrimaryState, VerifyState } from "./stateMachine";
 import { useDnsVerifyV2, type UseDnsVerifyV2 } from "./useDnsVerifyV2";
-import ExternalLink from "../../components/ExternalLink";
+import ExternalLink from "../../components/ExternalLink/ExternalLink";
 
 
 // Blocked, the domain isn't known yet.

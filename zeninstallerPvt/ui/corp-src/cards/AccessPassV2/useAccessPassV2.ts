@@ -6,10 +6,10 @@
 import { useEffect, useReducer, useRef, useSyncExternalStore, type Dispatch, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { AppContext } from "../../appContext";
-import type { BaseCardContext } from "../../components/basecardlifecycle";
+import type { BaseCardContext } from "../../components/baseCard/basecardlifecycle";
 import { serializeContext } from "../../components/baseCard/serializeContext";
 import { getTemporaryAccessPassPolicyState, isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listAccessPassUsers, getUniqueAccessPassGroupId } from "./api";
-import { checkPrerequisites } from "../../components/useBaseCard";
+import { checkPrerequisites } from "../../components/baseCard/useBaseCard";
 import { cardAccess } from "./config";
 import { getAccessPassIdentity, newCorrelationId } from "./logic";
 import { getToken } from "../../auth/msal";

@@ -5,7 +5,7 @@
 
 import { useEffect, useLayoutEffect, useReducer } from "react";
 import type { AppContext } from "../../appContext";
-import { useCardAppContext } from "../../components/useBaseCard";
+import { useCardAppContext } from "../../components/baseCard/useBaseCard";
 import { cardId, getBaseCardContext, initialState, reducer } from "./stateMachine";
 import type { UseProtoCard } from "./types";
 

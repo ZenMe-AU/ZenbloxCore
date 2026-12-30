@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { BaseCardStateGraph, BaseCardStateMachine } from "../../components/basecardlifecycle";
+import type { BaseCardStateGraph, BaseCardStateMachine } from "../../components/baseCard/basecardlifecycle";
 import type { Event, Lifecycle, State } from "./types";
 
 declare module "../../appContext" {

@@ -4,7 +4,7 @@
  */
 
 import type { AppContextCardId } from "../../appContext";
-import type { Lifecycle as BaseCardLifecycle, BaseCardContext, BaseCardStateGraph } from "../../components/basecardlifecycle";
+import type { Lifecycle as BaseCardLifecycle, BaseCardContext, BaseCardStateGraph } from "../../components/baseCard/basecardlifecycle";
 
 export const cardId = "lockdown" as const;
 export const cardTitle = "Lock down environment";

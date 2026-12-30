@@ -10,10 +10,10 @@ import { lightTheme } from "@uiw/react-json-view/light";
 import { Box, Typography } from "@mui/material";
 import { useColorScheme } from "@mui/material/styles";
 import type { AppContext } from "../../appContext";
-import type { BaseCardContext, StateGraph } from "../basecardlifecycle";
+import type { BaseCardContext, StateGraph } from "./basecardlifecycle";
 import { serializeContext } from "./serializeContext";
 import CollapsiblePanel from "../CollapsiblePanel/CollapsiblePanel";
-import StateDiagram, { type StateDiagramLayout } from "../StateDiagram/StateDiagram";
+import StateDiagram, { type StateDiagramLayout } from "./StateDiagram/StateDiagram";
 
 type Props<StateId extends string> = {
   baseCardContext: BaseCardContext<StateId>;

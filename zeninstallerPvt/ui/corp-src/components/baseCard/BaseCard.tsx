@@ -17,8 +17,8 @@ import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { alpha, useTheme } from "@mui/material/styles";
 import type { AppContext } from "../../appContext";
 import { borderHoverTint, borderTint } from "../../config/styles";
-import type { BaseCardContext, Lifecycle } from "../basecardlifecycle";
-import type { StateDiagramLayout } from "../StateDiagram/StateDiagram";
+import type { BaseCardContext, Lifecycle } from "./basecardlifecycle";
+import type { StateDiagramLayout } from "./StateDiagram/StateDiagram";
 import CardInfo from "./CardInfo";
 
 /**

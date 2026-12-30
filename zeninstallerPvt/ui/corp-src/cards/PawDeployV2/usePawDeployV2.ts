@@ -6,7 +6,7 @@
 import { useEffect, useReducer } from "react";
 import type { AppContext } from "../../appContext";
 import type { AzureTokenGetter } from "../../auth/msal";
-import { useCardAppContext } from "../../components/useBaseCard";
+import { useCardAppContext } from "../../components/baseCard/useBaseCard";
 import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
 import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";

@@ -8,7 +8,7 @@ import type {
   Lifecycle as BaseCardLifecycle,
   BaseCardContext,
   BaseCardStateGraph,
-} from "../../components/basecardlifecycle";
+} from "../../components/baseCard/basecardlifecycle";
 
 function assertNever(x: never): never {
   throw new Error(`Unexpected event: ${JSON.stringify(x)}`);

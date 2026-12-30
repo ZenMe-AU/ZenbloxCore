@@ -8,7 +8,7 @@ import type {
   BaseCardContext,
   BaseCardStateGraph,
   BaseCardStateMachine,
-} from "../../components/basecardlifecycle";
+} from "../../components/baseCard/basecardlifecycle";
 
 export const cardId = "azure_subscription_v2" as const;
 export const cardTitle = "Azure subscription" as const;

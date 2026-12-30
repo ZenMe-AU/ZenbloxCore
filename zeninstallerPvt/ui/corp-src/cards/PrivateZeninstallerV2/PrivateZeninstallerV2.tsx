@@ -5,14 +5,14 @@
 
 import { Component, useState, type ReactElement, type ReactNode } from "react";
 import { Box, Button, CircularProgress, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
-import AzureAccessCheck from "../../components/AzureAccessCheck";
+import AzureAccessCheck from "../../components/AzureAccessCheck/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
-import ErrorText from "../../components/ErrorText";
-import ExternalLink from "../../components/ExternalLink";
+import ErrorText from "../../components/ErrorText/ErrorText";
+import ExternalLink from "../../components/ExternalLink/ExternalLink";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
-import RefreshButton from "../../components/RefreshButton";
-import ViewLink from "../../components/ViewLink";
+import RefreshButton from "../../components/RefreshButton/RefreshButton";
+import ViewLink from "../../components/ViewLink/ViewLink";
 import type { SetupStep } from "../../types";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import StepRow from "../StepRow/StepRow";

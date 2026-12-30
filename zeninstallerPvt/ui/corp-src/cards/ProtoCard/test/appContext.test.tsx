@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { stringify } from "yaml";
 import { createAppContext, SensitiveToken } from "../../../appContext";
-import { checkPrerequisites } from "../../../components/useBaseCard";
+import { checkPrerequisites } from "../../../components/baseCard/useBaseCard";
 import { useProtoCard, type UseProtoCard } from "../useProtoCard";
 
 it("keeps startup URL params available as cards register and publish", () => {

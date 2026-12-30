@@ -26,7 +26,7 @@ import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
 import { getToken } from "../../auth/msal";
 import type { ResourceGroupData } from "./ResourceProvisioning";
-import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
+import { useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { ARM_SCOPES, AZURE_CLIENT_ID } from "./azureConfig";
 import { githubVariablesQueryRoot, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "./useAzureCardAccessV2";

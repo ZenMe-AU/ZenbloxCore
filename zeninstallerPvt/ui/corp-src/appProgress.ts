@@ -4,7 +4,7 @@
  */
 
 import type { AppContext, AppContextCardId } from "./appContext";
-import type { Lifecycle } from "./components/basecardlifecycle";
+import type { Lifecycle } from "./components/baseCard/basecardlifecycle";
 
 export function getAppProgress(snapshot: ReturnType<AppContext["getSnapshot"]>, goal: AppContextCardId) {
   const cards: { id: AppContextCardId; title: string; lifecycle: Lifecycle }[] = [];

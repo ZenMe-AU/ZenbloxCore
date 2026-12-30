@@ -15,7 +15,7 @@ import {
   GITHUB_CLIENT_ID,
   GITHUB_SCOPES,
 } from "../../config/githubConfig";
-import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
+import { useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { SensitiveToken, type AppContext } from "../../appContext";
 import {
   deriveLifecycle,

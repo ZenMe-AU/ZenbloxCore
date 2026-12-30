@@ -7,7 +7,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Box, Tooltip, Typography } from "@mui/material";
 import DragHandleIcon from "@mui/icons-material/DragHandle";
 import { MONO_FONT } from "../../config/styles";
-import StatusText from "../StatusText";
+import StatusText from "../StatusText/StatusText";
 
 export default function FailureLog({ fetched, text }: { fetched: boolean; text: string | null }) {
   const [height, setHeight] = useState<number | null>(null);

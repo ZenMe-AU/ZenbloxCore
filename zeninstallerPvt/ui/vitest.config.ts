@@ -19,7 +19,7 @@ export default defineConfig({
           include: [
             "*-src/test/**/*.test.{ts,tsx,js,jsx}",
             "*-src/cards/*/test/**/*.test.{ts,tsx,js,jsx}",
-            "*-src/{api,auth,components,hooks,integration,logic,monitor}/**/test/**/*.test.{ts,tsx,js,jsx}",
+            "*-src/{api,auth,components,hooks,integration,logic,monitor,page}/**/test/**/*.test.{ts,tsx,js,jsx}",
           ],
           exclude: ["**/*.browser.test.{ts,tsx,js,jsx}"],
           environment: "jsdom",
@@ -34,7 +34,7 @@ export default defineConfig({
         },
         test: {
           name: "web",
-          include: ["*-src/test/**/*.browser.test.{ts,tsx,js,jsx}", "*-src/cards/*/test/**/*.browser.test.{ts,tsx,js,jsx}"],
+          include: ["*-src/test/**/*.browser.test.{ts,tsx,js,jsx}", "*-src/cards/*/test/**/*.browser.test.{ts,tsx,js,jsx}", "*-src/components/**/test/**/*.browser.test.{ts,tsx,js,jsx}"],
           setupFiles: ["./vitest.monitor.setup.ts"],
           browser: {
             enabled: true,

@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, type AppContext } from "../../../appContext";
-import { checkPrerequisites } from "../../../components/useBaseCard";
+import { checkPrerequisites } from "../../../components/baseCard/useBaseCard";
 import type { Lifecycle } from "../stateMachine";
 import { useAzureLoginV2, type UseAzureLoginV2 } from "../useAzureLoginV2";
 import AzureLoginV2 from "../AzureLoginV2";
@@ -21,8 +21,8 @@ const { msalMocks, configMocks, boundaryMocks } = vi.hoisted(() => ({
   boundaryMocks: { failWarning: false },
 }));
 
-vi.mock("../../../components/WarningNotice", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../../components/WarningNotice")>();
+vi.mock("../../../components/WarningNotice/WarningNotice", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../../components/WarningNotice/WarningNotice")>();
   return {
     default: (props: Parameters<typeof original.default>[0]) => {
       if (boundaryMocks.failWarning) throw new Error("sensitive render error");

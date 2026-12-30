@@ -38,7 +38,7 @@ const { context } = vi.hoisted(() => {
 
 vi.mock("../usePrivateZeninstallerV2", () => ({ usePrivateZeninstallerV2: () => context }));
 vi.mock("../../../components/baseCard", () => ({ default: ({ children, ribbonButtonsPanel }: { children: ReactNode; ribbonButtonsPanel: ReactNode }) => <>{ribbonButtonsPanel}{children}</> }));
-vi.mock("../../../components/AzureAccessCheck", () => ({ default: () => null }));
+vi.mock("../../../components/AzureAccessCheck/AzureAccessCheck", () => ({ default: () => null }));
 afterEach(() => {
   vi.unstubAllEnvs();
   window.history.replaceState(null, "", "/");

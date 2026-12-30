@@ -4,7 +4,7 @@
  */
 
 import type { AppContextCardId } from "../../appContext";
-import type { BaseCardContext, BaseCardState, BaseCardStateGraph, BaseCardStateMachine, Lifecycle as BaseCardLifecycle } from "../../components/basecardlifecycle";
+import type { BaseCardContext, BaseCardState, BaseCardStateGraph, BaseCardStateMachine, Lifecycle as BaseCardLifecycle } from "../../components/baseCard/basecardlifecycle";
 import { PRIVAVD_IMAGE_TITLE } from "./config";
 
 export const cardId = "paw_image_v2" as const;

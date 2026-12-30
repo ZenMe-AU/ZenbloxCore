@@ -8,7 +8,7 @@ import type {
   BaseCardContext,
   BaseCardStateGraph,
   BaseCardStateMachine,
-} from "../../components/basecardlifecycle";
+} from "../../components/baseCard/basecardlifecycle";
 import { tenantDisplayName } from "./tenant";
 import type { AccountInfo } from "@azure/msal-browser";
 import type { AzureLoginTenant } from "./types";

@@ -5,12 +5,12 @@
 
 import { Alert, Box, Button, Typography } from "@mui/material";
 import { useMemo, useRef, type ReactElement, type Ref } from "react";
-import AzureAccessCheck from "../../components/AzureAccessCheck";
+import AzureAccessCheck from "../../components/AzureAccessCheck/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import ExternalLink from "../../components/ExternalLink";
-import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
-import RefreshButton from "../../components/RefreshButton";
-import ViewLink from "../../components/ViewLink";
+import ExternalLink from "../../components/ExternalLink/ExternalLink";
+import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard/PrivAvdDeployCard";
+import RefreshButton from "../../components/RefreshButton/RefreshButton";
+import ViewLink from "../../components/ViewLink/ViewLink";
 import { getAzureResourceUrl } from "../../logic/consoleUrls";
 import { DEPLOY_WORKFLOW } from "../../hooks/util/usePrivAvdDeployV2";
 import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";

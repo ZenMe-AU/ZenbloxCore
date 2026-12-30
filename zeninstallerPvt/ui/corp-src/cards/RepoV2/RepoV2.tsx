@@ -5,8 +5,8 @@
 
 import { Box } from "@mui/material";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import ViewLink from "../../components/ViewLink";
-import RefreshButton from "../../components/RefreshButton";
+import ViewLink from "../../components/ViewLink/ViewLink";
+import RefreshButton from "../../components/RefreshButton/RefreshButton";
 import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import RepoDetail, { Intro as RepoDetailIntro } from "./RepoDetail";
 import EnvDetail from "./EnvDetail";

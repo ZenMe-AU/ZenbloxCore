@@ -34,7 +34,7 @@ import UndoIcon from "@mui/icons-material/Undo";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { isSettled, stageStatus, type StageStatus, type TaskState, type TaskStatus, type TaskError } from "./provisioning";
 import type { UseProvisioning } from "./useProvisioning";
-import ErrorText from "../../components/ErrorText";
+import ErrorText from "../../components/ErrorText/ErrorText";
 import type { NameIssue } from "./provisioningParts";
 
 // ─── Data a card passes in ────────────────────────────────────────────────────

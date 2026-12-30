@@ -10,7 +10,7 @@ import type {
   BaseCardStateGraph,
   BaseCardStateMachine,
   Lifecycle as BaseCardLifecycle,
-} from "../../components/basecardlifecycle";
+} from "../../components/baseCard/basecardlifecycle";
 import type { CardStatus, SetupStep } from "../../types";
 
 function assertNever(x: never): never {

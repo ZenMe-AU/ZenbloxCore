@@ -9,7 +9,7 @@ import type {
   BaseCardStateGraph,
   BaseCardStateMachine,
   Lifecycle,
-} from "../../components/basecardlifecycle";
+} from "../../components/baseCard/basecardlifecycle";
 import type { AppContextCardId } from "../../appContext";
 import { serializeContext } from "../../components/baseCard/serializeContext";
 

@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getArmResource, listLocations, resourceGroupScope, type AzureLocation } from "../../api/azureArm";
 import type { AppContext } from "../../appContext";
 import type { AzureTokenGetter } from "../../auth/msal";
-import { useCardAppContext } from "../../components/useBaseCard";
+import { useCardAppContext } from "../../components/baseCard/useBaseCard";
 import { ARM_SCOPES } from "../../config/azureConfig";
 import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
 import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";

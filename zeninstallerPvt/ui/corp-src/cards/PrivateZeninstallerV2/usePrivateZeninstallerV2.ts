@@ -7,7 +7,7 @@ import { useEffect, useMemo, useReducer, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { createGithubApi } from "./github";
 import type { AppContext, SharedCard } from "../../appContext";
-import { useCardAppContext } from "../../components/useBaseCard";
+import { useCardAppContext } from "../../components/baseCard/useBaseCard";
 import { useCardResourceAccessV2 } from "./useAzureCardAccessV2";
 import { useGithubVariablesV2 } from "./useGithubVariablesV2";
 import { functionAppFromApiUrl, getFunctionAppName, getPrivateResourceGroupName, getWebStorageAccountName } from "../../logic/naming";

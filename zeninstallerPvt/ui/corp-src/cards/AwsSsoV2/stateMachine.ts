@@ -10,7 +10,7 @@ import type {
   BaseCardStateGraph,
   BaseCardStateMachine,
   Lifecycle as BaseCardLifecycle,
-} from "../../components/basecardlifecycle";
+} from "../../components/baseCard/basecardlifecycle";
 import { AWS_SSO_V2_TITLE } from "./config";
 
 export const cardId = "aws_sso_v2" as const;

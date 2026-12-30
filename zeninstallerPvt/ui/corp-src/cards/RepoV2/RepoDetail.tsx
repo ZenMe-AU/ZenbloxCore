@@ -16,7 +16,7 @@ import PersonIcon from "@mui/icons-material/Person";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import type { Account, Repo, RepoOption } from "../../types";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
-import ErrorText from "../../components/ErrorText";
+import ErrorText from "../../components/ErrorText/ErrorText";
 import { warningMessageIconSx } from "../../config/styles";
 
 // ─── Template status badge ────────────────────────────────────────────────────

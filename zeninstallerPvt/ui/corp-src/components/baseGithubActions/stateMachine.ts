@@ -10,7 +10,7 @@ import type {
   BaseCardStateGraph,
   BaseCardStateMachine,
   Lifecycle,
-} from "../../components/basecardlifecycle";
+} from "../baseCard/basecardlifecycle";
 
 export type State = BaseCardState<Lifecycle> & {
   baseCardContext: Omit<BaseCardContext<Lifecycle>, "lifecycle"> & {

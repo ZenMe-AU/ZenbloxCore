@@ -14,10 +14,10 @@ import type { GithubEnvironment } from "./types";
 import { isValidEnvName, matchBranch } from "./env";
 import EnvBranchDetail from "./EnvBranchDetail";
 import { getEnvironmentsUrl, getEnvSettingsUrl } from "./githubUrls";
-import ExternalLink from "../../components/ExternalLink";
-import ErrorText from "../../components/ErrorText";
+import ExternalLink from "../../components/ExternalLink/ExternalLink";
+import ErrorText from "../../components/ErrorText/ErrorText";
 import { warningMessageIconSx } from "../../config/styles";
-import StatusText from "../../components/StatusText";
+import StatusText from "../../components/StatusText/StatusText";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import { useState } from "react";
 

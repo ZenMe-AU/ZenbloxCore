@@ -11,7 +11,7 @@ import { serializeContext } from "../../components/baseCard/serializeContext";
 import { listTenants } from "../../api/azureGraph";
 import { ARM_SCOPES, AZURE_CLIENT_ID, LOGIN_SCOPES } from "../../config/azureConfig";
 import type { AppContext, SharedCard } from "../../appContext";
-import { useCardAppContext } from "../../components/useBaseCard";
+import { useCardAppContext } from "../../components/baseCard/useBaseCard";
 import type { AccountInfo } from "@azure/msal-browser";
 import { findIgnoreCase } from "../../logic/search";
 import { checkConsent, collectConsentScopes } from "./consent";

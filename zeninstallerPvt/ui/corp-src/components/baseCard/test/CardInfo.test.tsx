@@ -11,7 +11,7 @@ import { createAppContext, SensitiveToken } from "../../../appContext";
 import { useProtoCard, type UseProtoCard } from "../../../cards/ProtoCard/useProtoCard";
 import theme from "../../../theme";
 import BaseCard from "../BaseCard";
-import type { BaseCardContext } from "../../basecardlifecycle";
+import type { BaseCardContext } from "../basecardlifecycle";
 
 const graph = {
   ready: { label: "Ready", baseCardLifecycle: "ready", transitions: [] },

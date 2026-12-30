@@ -5,13 +5,13 @@
 
 import { Box, Typography } from "@mui/material";
 import { useRef, useState, type ReactElement, type Ref } from "react";
-import AzureAccessCheck from "../../components/AzureAccessCheck";
+import AzureAccessCheck from "../../components/AzureAccessCheck/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
-import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
-import RefreshButton from "../../components/RefreshButton";
+import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard/PrivAvdDeployCard";
+import RefreshButton from "../../components/RefreshButton/RefreshButton";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
-import ViewLink from "../../components/ViewLink";
+import ViewLink from "../../components/ViewLink/ViewLink";
 import { DEPLOY_WORKFLOW, hiddenVariableKeys, savedVariableKeys } from "../../hooks/util/usePrivAvdDeployV2";
 import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
