@@ -26,5 +26,6 @@ This repository contains the core implementation and the reusable patterns behin
 11. **Business Context.** Every user interface or user-accessible API must have a business-context.md file showing actors, systems, and information assets exchanged within or across bounded contexts. See [business-context.md](./Documentation/Decisions/business-context.md) for template and rules.
 12. **CQRS for API Architecture.** Prefer command/query separation for APIs where possible. See [cqrs.md](./Documentation/Decisions/cqrs.md).
 13. **Correlation ID.** Each user action gets a correlation ID that is passed through all layers and recorded in all logs; introduce it in every refactor. See [correlation-id.md](./Documentation/Decisions/correlation-id.md).
+14. **Data classification annotations.** Identify sensitive data and its classification using the applicable annotation scheme so developers and AI agents can trace it and apply the relevant handling rules. See [data-classification.md](./Documentation/Decisions/data-classification.md).
 
 14. AI agents MUST NOT change user-facing text without first checking with the developer and receiving clear guidance or approval. The developer may instead ask the agent to mark the text with a TODO: and proposed new text. Agents do not have permission to change user-facing text without clear guidance.
