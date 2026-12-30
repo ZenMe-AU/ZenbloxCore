@@ -7,7 +7,6 @@ import { useEffect, useReducer, useRef, useSyncExternalStore, type Dispatch, typ
 import { useQuery } from "@tanstack/react-query";
 import type { AppContext } from "../../appContext";
 import type { BaseCardContext } from "../../components/baseCard/basecardlifecycle";
-import { serializeContext } from "../../components/baseCard/serializeContext";
 import { getTemporaryAccessPassPolicyState, isSignedInUserInAccessPassGroup, isSignedInUserInternalMember, listAccessPassUsers, getUniqueAccessPassGroupId } from "./api";
 import { checkPrerequisites } from "../../components/baseCard/useBaseCard";
 import { cardAccess } from "./config";
@@ -27,15 +26,6 @@ export function getIssue(facts: Facts): Issue | null {
   if (!rule) return null;
   const sources = rule.sources(facts);
   return { kind: rule.kind, severity: rule.severity, sources, guidance: rule.guidance(sources) };
-}
-
-/**
- * Accessor: returns the hook return type as JSON for debugging/CardInfo.
- * Uses serializeContext to handle redaction of sensitive fields automatically.
- */
-export function getHookContextJson(card: UseAccessPassV2): Record<string, unknown> {
-  const result = serializeContext(card as object);
-  return "error" in result ? {} : result.value;
 }
 
 // ─── Implementation ────────────────────────────────────────────────────────────

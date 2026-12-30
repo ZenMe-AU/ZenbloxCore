@@ -88,6 +88,21 @@ describe("AccessPassV2 UI", () => {
     }
   }
 
+  it("shows its live private context in card info", async () => {
+    const store = createAppContext();
+    login(store);
+    await render(store, "dark", false);
+    await expect.poll(() => store.getSnapshot().cards.access_pass_v2?.currentBaseCardStatus).toBe("complete");
+    flushSync(() => container.querySelector("#card-title-access_pass_v2")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })));
+    flushSync(() => document.body.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!.click());
+    const viewer = container.querySelector('[aria-label="privateContext JSON"]')!;
+    expect(viewer.textContent).toContain("currentPage");
+    expect(viewer.textContent).toContain("membership");
+    expect(viewer.textContent).not.toContain("baseCardContext");
+    expect(viewer.textContent).not.toContain("appContext");
+    expect(viewer.textContent).not.toContain("dispatch");
+  });
+
   it("collapses completed user accounts, expands from the heading and keeps refresh separate", async () => {
     const store = createAppContext();
     login(store);

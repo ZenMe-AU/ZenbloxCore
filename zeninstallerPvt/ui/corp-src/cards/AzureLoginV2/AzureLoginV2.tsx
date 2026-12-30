@@ -15,7 +15,7 @@ import ExternalLink from "../../components/ExternalLink/ExternalLink";
 import FieldLabel from "../../components/FieldLabel/FieldLabel";
 import StatusText from "../../components/StatusText/StatusText";
 import type { UseAzureLoginV2 } from "./useAzureLoginV2";
-import { useAzureLoginV2, getHookContextJson } from "./useAzureLoginV2";
+import { useAzureLoginV2 } from "./useAzureLoginV2";
 import { tenantDisplayName } from "./tenant";
 
 // The same links as AzureLogin's config, kept here so this card does not depend on that folder.
@@ -300,7 +300,7 @@ function CardEntrypoint({ appCtx }: CardEntrypointProps) {
 
   return (
     <BaseCard
-      baseCardContext={{ ...baseCardContext, getHookContextJson: () => getHookContextJson(cardHook) }}
+      baseCardContext={baseCardContext}
       appContext={privateContext.appContext} privateContext={privateContext}
       blockedIntro={<CardBoundary label="introduction"><Intro /></CardBoundary>}
       ribbonButtonsPanel={<AzureLoginActionButton />}

@@ -11,7 +11,6 @@ import type {
   Lifecycle,
 } from "../../components/baseCard/basecardlifecycle";
 import type { AppContextCardId } from "../../appContext";
-import { serializeContext } from "../../components/baseCard/serializeContext";
 
 export const cardId = "proto_card" as const;
 export const cardTitle = "ProtoCard Prototype Card" as const;
@@ -72,7 +71,6 @@ export function getBaseCardContext(state: State) {
     stateMachine: { graph: stateGraph, currentState: state.lifecycle },
     summary: summaryFor(state.lifecycle),
     done: state.baseCardContext.unmetCardPrerequisites.length === 0 && state.lifecycle === "complete",
-    getHookContextJson: () => getHookContextJson(state),
   } as const;
 }
 
@@ -150,7 +148,3 @@ export const stateMachine: BaseCardStateMachine<Lifecycle, State, Event> = {
   reducer,
   toBaseCardLifecycle,
 };
-
-export function getHookContextJson(state: State) {
-  return serializeContext(state);
-}

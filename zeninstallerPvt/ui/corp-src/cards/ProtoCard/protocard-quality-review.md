@@ -8,9 +8,7 @@ Reviewed against the [card design rules](../card_design_rules.md), [state and er
 
 2. **Misleading lifecycle summary.** [summaryFor](./stateMachine.ts) returns “Ready to proceed” for `action`, `commit`, `complete` and `error`. Agree on state-appropriate user-facing text before changing it.
 
-3. **Card-info contract requires shared-owner work.** ProtoCard passes its hook return as `privateContext`, but [CardInfo.tsx](../../components/baseCard/CardInfo.tsx) ignores that prop and renders `hookContext JSON` from `getHookContextJson`. ProtoCard's current accessor serializes reducer state rather than the actual hook return. Coordinate a shared BaseCard fix that displays and safely redacts the private context, excluding the separately displayed contexts and dispatch. Removing the accessor alone would make the existing view unavailable.
-
-4. **Shared diagnostic tests remain failing.** Two ProtoCard browser tests and two shared CardInfo tests fail because the expected private-context viewer is absent; the latter also checks unserialisable contexts. Shared BaseCard integration tests exercising the same contract fail independently of ProtoCard's state. Re-run these tests after the shared fix. Scoped ProtoCard lint has no errors but retains eight spelling warnings.
+3. **Shared integration tests remain failing.** Two [BaseCard integration tests](../../integration/test/basecardlifecycle.test.ts) fail on card expansion and focus before the CardInfo assertions. These failures are independent of the private-context viewer. Scoped ProtoCard lint retains spelling warnings.
 
 ## Confirmed alignment
 
@@ -18,6 +16,7 @@ Reviewed against the [card design rules](../card_design_rules.md), [state and er
 - Selected prerequisite IDs are published to AppContext and covered by a transitive prerequisite test. User actions and system checks use separate W3C-format correlation IDs; a user edit retains its ID for its follow-up check.
 - The reducer has a guarded transition graph and no logging side effects. Section and entrypoint failures are isolated, unknown errors are sanitised, and caught errors classified as safe are attached to diagnostics and telemetry.
 - Template comments reflect advisory access checks and keep operation-step failures in action content. The broken refresh example was removed, and [RIBBON_DESIGN.md](./RIBBON_DESIGN.md) reflects BaseCard ribbon ownership.
+- CardInfo displays the supplied private context, excluding the separately displayed contexts and dispatch; it reports serialization failures without hiding card content.
 - ProtoCard unit tests cover loading accessibility, dependency changes, lifecycle transitions, correlation, failure isolation and sanitisation. The UI TypeScript build passes.
 
 ## Cross-cutting scope
@@ -30,7 +29,8 @@ Reviewed against the [card design rules](../card_design_rules.md), [state and er
 From `zeninstallerPvt\ui`:
 
 - `pnpm exec vitest run --project unit corp-src\cards\ProtoCard\test` — 24 passed.
-- `pnpm exec vitest run --project web corp-src\cards\ProtoCard\test\protoCardResults.browser.test.tsx` — two failures on the shared viewer contract.
-- `pnpm exec vitest run --project unit corp-src\components\baseCard\test\CardInfo.test.tsx` — four passed, two failed on the shared viewer contract.
+- `pnpm exec vitest run --project web corp-src\cards\ProtoCard\test\protoCardResults.browser.test.tsx` — two passed.
+- `pnpm exec vitest run --project unit corp-src\components\baseCard\test\CardInfo.test.tsx` — nine passed.
+- `pnpm exec vitest run --project unit corp-src\integration\test\basecardlifecycle.test.ts` — ten passed, two failed on expansion and focus.
 - `pnpm exec eslint corp-src\cards\ProtoCard` — no errors, eight spelling warnings.
 - `pnpm exec tsc -b --pretty false` — passed.

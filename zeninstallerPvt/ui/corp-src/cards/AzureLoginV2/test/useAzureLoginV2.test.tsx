@@ -6,6 +6,7 @@
 import { act, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ThemeProvider } from "@mui/material";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, type AppContext } from "../../../appContext";
 import { checkPrerequisites } from "../../../components/baseCard/useBaseCard";
@@ -14,6 +15,7 @@ import { useAzureLoginV2, type UseAzureLoginV2 } from "../useAzureLoginV2";
 import AzureLoginV2 from "../AzureLoginV2";
 import type { AccountInfo } from "@azure/msal-browser";
 import { collectConsentScopes, type ConsentResult, type ConsentScope } from "../consent";
+import theme from "../../../theme";
 
 const { msalMocks, configMocks, boundaryMocks } = vi.hoisted(() => ({
   msalMocks: { getMsal: vi.fn(), getToken: vi.fn(), listTenants: vi.fn(), checkConsent: vi.fn() },
@@ -177,6 +179,32 @@ describe("useAzureLoginV2", () => {
     const diagnostic = logged.mock.calls.find(([message]) => message === "Azure Login: section render failed");
     expect(diagnostic?.[1]).toMatchObject({ section: "Azure Login", systemInitiated: true, correlationId: expect.stringMatching(/^[0-9a-f]{32}$/) });
     expect(JSON.stringify(diagnostic)).not.toContain("sensitive store failure");
+  });
+
+  it("shows its private context in card info without duplicating other contexts", async () => {
+    msalMocks.getMsal.mockResolvedValue(createMsal([homeAccount]));
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    root = createRoot(container);
+    try {
+      await act(async () => root!.render(<QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><AzureLoginV2 appCtx={createAppContext()} /></ThemeProvider></QueryClientProvider>));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      const title = container.querySelector<HTMLButtonElement>("#card-title-azure_login_v2 button")!;
+      if (title.getAttribute("aria-expanded") === "false") await act(async () => title.click());
+      await act(async () => container.querySelector("#card-title-azure_login_v2")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })));
+      await act(async () => document.body.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!.click());
+      const viewer = container.querySelector('[aria-label="privateContext JSON"]')!;
+      expect(viewer.textContent).toContain("signedInUsername");
+      expect(viewer.textContent).not.toContain("baseCardContext");
+      expect(viewer.textContent).not.toContain("appContext");
+      expect(viewer.textContent).not.toContain("secret-id-token");
+    } finally {
+      await act(async () => root!.unmount());
+      root = undefined;
+      queryClient.clear();
+      container.remove();
+    }
   });
 
   it("derives consent from published permissions and redirects only the requested resource scopes", async () => {

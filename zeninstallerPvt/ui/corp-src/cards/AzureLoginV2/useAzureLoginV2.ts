@@ -7,7 +7,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import type { AuthenticationResult } from "@azure/msal-browser";
 import { useQuery } from "@tanstack/react-query";
 import { cleanTenantId, getMsal, getToken, isSessionExpired, LOGIN_AUTHORITY, MSA_TENANT, PINNED_TENANT_ID, renewSession, reportSessionExpired, sessionExpiry } from "../../auth/msal";
-import { serializeContext } from "../../components/baseCard/serializeContext";
 import { listTenants } from "../../api/azureGraph";
 import { ARM_SCOPES, AZURE_CLIENT_ID, LOGIN_SCOPES } from "../../config/azureConfig";
 import type { AppContext, SharedCard } from "../../appContext";
@@ -630,13 +629,4 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       },
     },
   };
-}
-
-/**
- * Accessor: returns the hook return type as JSON for debugging/CardInfo.
- * Uses serializeContext to handle redaction of sensitive fields automatically.
- */
-export function getHookContextJson(card: UseAzureLoginV2): Record<string, unknown> {
-  const result = serializeContext(card as object);
-  return "error" in result ? {} : result.value;
 }

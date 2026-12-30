@@ -58,6 +58,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
     refresh: onRefresh,
     redirecting,
   } = privateContext;
+  const patValue = pat?.reveal() ?? "";
   const signingIn = redirecting === "login";
   const [patError, setPatError] = useState("");
   const [showPat, setShowPat] = useState(false);
@@ -80,7 +81,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
   };
 
   const handlePatSubmit = () => {
-    const trimmed = pat.trim();
+    const trimmed = patValue.trim();
     if (!trimmed.startsWith("ghp_") && !trimmed.startsWith("github_pat_")) {
       setPatError("Must be a GitHub PAT (ghp_… or github_pat_…)");
       return;
@@ -171,7 +172,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
                 name="password"
                 autoComplete="current-password"
                 placeholder="ghp_… or github_pat_…"
-                value={pat}
+                value={patValue}
                 onChange={(e) => {
                   setPat(e.target.value);
                   setPatError("");
@@ -183,7 +184,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
                 InputProps={{
                   endAdornment: (
                     <InputAdornment position="end">
-                      {pat && (
+                      {patValue && (
                         <IconButton
                           aria-label="Clear GitHub Personal Access Token"
                           size="small"
@@ -213,7 +214,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
               <Button
                 variant="contained"
                 type="submit"
-                disabled={!pat?.trim() || signingIn}
+                disabled={!patValue.trim() || signingIn}
                 startIcon={signingIn ? <CircularProgress size={14} sx={{ color: "text.disabled" }} /> : undefined}
                 sx={{
                   alignSelf: "flex-start",
