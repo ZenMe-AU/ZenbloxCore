@@ -28,6 +28,7 @@ const { context } = vi.hoisted(() => {
       baseCardContext, appContext: null, backend: { ...part }, web: { ...part, staleVariables: [] },
       backendAccess: { status: "ready", missingConsent: [] }, webAccess: { status: "ready", missingConsent: [] },
       siteBaseUrl: "https://private.example/core/",
+      onPrivateSite: false,
       variables: { values: {}, target: null, api: null, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn() },
       githubRepository: { account: { id: 1, login: "org" }, repository: { name: "repo" }, environment: { name: "env" } },
     },
@@ -46,6 +47,17 @@ it.each([1280, 390])("renders both parts and their independent controls at %spx"
   try {
     flushSync(() => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={store} /></ThemeProvider>));
     flushSync(() => container.querySelector<HTMLButtonElement>("#card-title-private_zeninstaller_v2 button")!.click());
+    flushSync(() => container.querySelector<HTMLButtonElement>('button[aria-controls="private-zeninstaller-v2-results"]')!.click());
+    const heading = container.querySelector<HTMLElement>("#private-zeninstaller-v2-results .MuiTypography-sectionLabel")!;
+    expect(heading.textContent).toBe("You are now ready to switch to your own private ZenInstaller website.");
+    expect(getComputedStyle(heading).fontWeight).toBe("700");
+    const siteLink = container.querySelector<HTMLAnchorElement>('a[aria-label="ZenInstaller Private site (opens in new tab)"]')!;
+    const icons = siteLink.querySelectorAll<SVGElement>('[data-testid="OpenInNewIcon"]');
+    expect(siteLink.target).toBe("_blank");
+    expect(siteLink.rel).toBe("noopener noreferrer");
+    expect(icons).toHaveLength(1);
+    expect(icons[0].getAttribute("aria-hidden")).toBe("true");
+    expect(icons[0].getBoundingClientRect().width).toBeGreaterThan(0);
     const table = container.querySelector<HTMLTableElement>('table[aria-label="Build and deployment"]')!;
     expect(table).not.toBeNull();
     expect([...table.querySelectorAll("thead th")].map((cell) => cell.textContent)).toEqual(["", "Frontend", "Backend"]);
@@ -62,8 +74,16 @@ it.each([1280, 390])("renders both parts and their independent controls at %spx"
     }
     expect(container.getBoundingClientRect().right).toBeLessThanOrEqual(width);
     expect(getComputedStyle(table.parentElement!).overflowX).toBe("auto");
+    context.privateContext.siteBaseUrl = new URL(import.meta.env.BASE_URL, window.location.origin).href;
+    context.privateContext.onPrivateSite = true;
+    flushSync(() => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={store} /></ThemeProvider>));
+    const results = container.querySelector("#private-zeninstaller-v2-results")!;
+    expect(results.textContent).toContain("You are currently using your Private ZenInstaller");
+    expect(results.querySelector('a[aria-label^="ZenInstaller Private site"]')).toBeNull();
   } finally {
     flushSync(() => root.unmount());
+    context.privateContext.siteBaseUrl = "https://private.example/core/";
+    context.privateContext.onPrivateSite = false;
     container.remove();
     await page.viewport(1280, 720);
   }

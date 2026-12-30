@@ -8,7 +8,7 @@ import type {
   Lifecycle as BaseCardLifecycle,
   BaseCardContext,
   BaseCardStateGraph,
-} from "../../components/basecardlifecycle";
+} from "../../components/baseCard/basecardlifecycle";
 import type { SetupStep } from "../../types";
 
 export const cardId = "azure_app_registration_v2" as const;

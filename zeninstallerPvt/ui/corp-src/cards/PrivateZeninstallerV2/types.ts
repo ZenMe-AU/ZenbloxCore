@@ -6,7 +6,7 @@
 import type { AppContext } from "../../appContext";
 import type { DeployedBackend } from "./azureArm";
 import type { DeployedSite } from "./azureBlob";
-import type { BaseCardContext } from "../../components/useBaseCard";
+import type { BaseCardContext } from "../../components/baseCard/useBaseCard";
 import type { UseGithubVariablesV2 } from "./useGithubVariablesV2";
 import type { CardResourceAccessV2 } from "./useAzureCardAccessV2";
 import type { DeployCardPresentation } from "./buildStatus";
@@ -49,6 +49,7 @@ type PrivateContext = {
   appName: string;
   storageAccountName: string;
   siteBaseUrl: string | undefined; // Only published when it points to the selected storage account.
+  onPrivateSite: boolean; // The current app's origin and base path match the selected private site.
   backendAccess: CardResourceAccessV2;
   webAccess: CardResourceAccessV2;
   backend: BackendPart;

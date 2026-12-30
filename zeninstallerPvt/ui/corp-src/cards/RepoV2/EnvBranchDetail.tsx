@@ -4,8 +4,8 @@
  */
 
 import { Box, Button, CircularProgress, MenuItem, Select } from "@mui/material";
-import FieldLabel from "../../components/FieldLabel";
-import ErrorText from "../../components/ErrorText";
+import FieldLabel from "../../components/FieldLabel/FieldLabel";
+import ErrorText from "../../components/ErrorText/ErrorText";
 import AddIcon from "@mui/icons-material/Add";
 import CallSplitIcon from "@mui/icons-material/CallSplit";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";

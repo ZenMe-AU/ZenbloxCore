@@ -4,7 +4,7 @@
  */
 
 import type { AppContextCardId } from "../../appContext";
-import type { Lifecycle } from "../basecardlifecycle";
+import type { Lifecycle } from "../baseCard/basecardlifecycle";
 import type { GaReport, GaCardDefinition, GaStatus } from "./types";
 import type { GaRun, UseDeploymentPlan } from "./useDeploymentPlan";
 import { assessPrerequisites, type PrerequisiteAssessment } from "./assessPrerequisites";

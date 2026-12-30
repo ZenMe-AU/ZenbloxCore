@@ -4,7 +4,7 @@
  */
 
 import type { AppContextCardId } from "../../appContext";
-import type { Lifecycle as BaseCardLifecycle, BaseCardContext, BaseCardStateGraph } from "../../components/basecardlifecycle";
+import type { Lifecycle as BaseCardLifecycle, BaseCardContext, BaseCardStateGraph } from "../../components/baseCard/basecardlifecycle";
 import type { SetupStep } from "../../types";
 import { ADMIN_GROUPS } from "./config";
 import { waitingReducer, type CreatedAdmin, type WaitingAdmin } from "./logic";

@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { findResourceGroupOf } from "../../api/azureArm";
+import { ensureRbacRoleAtScope, findResourceGroupOf, grantsArmAction, readPermissionsAtScope } from "../../api/azureArm";
 import { ARM, AzureHttpError, azFetch } from "../../api/azureFetch";
 import { getToken } from "../../auth/msal";
 import { ARM_SCOPES, STORAGE_SCOPES } from "../../config/azureConfig";
@@ -12,6 +12,9 @@ import type { AzureAccount } from "../../types";
 const API_VERSION = "2021-08-06";
 const STORAGE_API = "2023-01-01";
 const WEB_CONTAINER = "$web";
+const BLOB_WRITE = "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write";
+const ROLE_TIMEOUT_MS = 600_000; // Azure can take ten minutes to apply a role.
+const ROLE_POLL_MS = 10_000;
 
 async function blobFetch(account: AzureAccount, accountName: string, path: string, init: RequestInit, overrideTenantId?: string): Promise<Response> {
   const token = await getToken(account, STORAGE_SCOPES, overrideTenantId);
@@ -97,11 +100,31 @@ export async function readDeployedSite(account: AzureAccount, subscriptionId: st
   return { version, sha, builtAt: Number(builtat ?? 0) };
 }
 
-/** Verify container read access; Azure enforces write access during upload. */
+// Owner does not reach blob data, so whoever deploys gets the role on the site's storage.
+export async function ensureStaticSiteWriteRole(account: AzureAccount, subscriptionId: string, accountName: string, overrideTenantId?: string): Promise<"created" | "exists"> {
+  const resource = `Microsoft.Storage/storageAccounts/${accountName}`;
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const resourceGroup = await findResourceGroupOf(token, subscriptionId, resource);
+  if (!resourceGroup) throw new Error(`Storage account ${accountName} was not found in this subscription`);
+  const scope = `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/${resource}`;
+  if (grantsArmAction(await readPermissionsAtScope(account, scope, overrideTenantId), BLOB_WRITE, true)) return "exists";
+  return ensureRbacRoleAtScope(account, scope, account.localAccountId, "Storage Blob Data Contributor", overrideTenantId, "User");
+}
+
+/** Verify container read access, waiting while a new role is applied; Azure enforces write access during upload. */
 export async function ensureStaticSiteDataReadAccess(account: AzureAccount, accountName: string, overrideTenantId?: string): Promise<void> {
-  try {
-    await blobFetch(account, accountName, `/${WEB_CONTAINER}?restype=container&comp=metadata`, { method: "GET" }, overrideTenantId);
-  } catch (error) {
-    throw new Error(`Could not read the $web container in ${accountName}. Ensure the hosting environment exists and grant or activate Storage Blob Data Contributor (or equivalent data permissions), then recheck. Details:\n\n ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  const deadline = Date.now() + ROLE_TIMEOUT_MS;
+  while (true) {
+    try {
+      await blobFetch(account, accountName, `/${WEB_CONTAINER}?restype=container&comp=metadata`, { method: "GET" }, overrideTenantId);
+      return;
+    } catch (error) {
+      // A closed network is also a 403, but waiting won't fix it.
+      if (error instanceof Error && error.message.includes("AuthorizationPermissionMismatch") && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, ROLE_POLL_MS));
+        continue;
+      }
+      throw new Error(`Could not read the $web container in ${accountName}. Ensure the hosting environment exists and grant or activate Storage Blob Data Contributor (or equivalent data permissions), then recheck. Details:\n\n ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
   }
 }

@@ -15,7 +15,7 @@ import {
   GITHUB_CLIENT_ID,
   GITHUB_SCOPES,
 } from "../../config/githubConfig";
-import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
+import { useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { SensitiveToken, type AppContext } from "../../appContext";
 import {
   deriveLifecycle,
@@ -57,7 +57,7 @@ export interface PrivateContext {
   signupEmail: string;
   setSignupEmail: (email: string) => void;
   backendAvailable: boolean;
-  token: string | null;
+  token: SensitiveToken | null;
   setToken: (token: string | null) => void;
 }
 
@@ -151,7 +151,7 @@ export function useGithubLoginV2(appStore: AppContext) {
   const [mode, setMode] = useState<GithubAuthRecord["mode"]>(BACKEND_CONFIGURED ? "backend" : "direct");
   const [selection, setSelection] = useState<GithubLoginSelection>(BACKEND_CONFIGURED ? "backend" : "direct");
   const [signupEmail, setSignupEmail] = useState("");
-  const [token, setToken] = useState<string | null>(null);
+  const [token, setToken] = useState<SensitiveToken | null>(null);
   const loginConfigRef = useRef<GithubAuthRecord>(BACKEND_CONFIGURED ? { mode: "backend" } : { mode: "direct", token: "" });
   const sessionGeneration = useRef(0);
   const pendingExchange = useRef<Promise<string> | null>(null);
@@ -177,7 +177,7 @@ export function useGithubLoginV2(appStore: AppContext) {
   }, [setModeState]);
 
   const setTokenState = useCallback((nextToken: string | null) => {
-    setToken(nextToken);
+    setToken(nextToken === null ? null : new SensitiveToken(nextToken));
 
     if (loginConfigRef.current.mode === "direct") {
       loginConfigRef.current = {

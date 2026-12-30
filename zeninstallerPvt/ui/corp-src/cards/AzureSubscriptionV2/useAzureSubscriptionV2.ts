@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AzureHttpError } from "../../api/azureFetch";
 import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
-import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
+import { useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { useGithubVariablesV2, type GithubTarget, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { findIgnoreCase } from "../../logic/search";
 import { ARM_SCOPES } from "../../config/azureConfig";

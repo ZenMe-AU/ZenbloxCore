@@ -10,10 +10,10 @@ import { lightTheme } from "@uiw/react-json-view/light";
 import { Box, Typography } from "@mui/material";
 import { useColorScheme } from "@mui/material/styles";
 import type { AppContext } from "../../appContext";
-import type { BaseCardContext, StateGraph } from "../basecardlifecycle";
+import type { BaseCardContext, StateGraph } from "./basecardlifecycle";
 import { serializeContext } from "./serializeContext";
 import CollapsiblePanel from "../CollapsiblePanel/CollapsiblePanel";
-import StateDiagram, { type StateDiagramLayout } from "../StateDiagram/StateDiagram";
+import StateDiagram, { type StateDiagramLayout } from "./StateDiagram/StateDiagram";
 
 type Props<StateId extends string> = {
   baseCardContext: BaseCardContext<StateId>;
@@ -61,9 +61,8 @@ function DependencyDiagramPanel<StateId extends string>({ baseCardContext, appCo
 
 function ContextsPanel<StateId extends string>({ baseCardContext, appContext, privateContext }: Props<StateId>) {
   const { mode, systemMode } = useColorScheme();
-  const hookContextJson = baseCardContext.getHookContextJson?.();
   const contexts = [
-    { name: "hookContext", value: hookContextJson },
+    { name: "privateContext", value: privateContext },
     { name: "baseCardContext", value: baseCardContext },
     { name: "appContext", value: appContext },
   ];
@@ -73,7 +72,7 @@ function ContextsPanel<StateId extends string>({ baseCardContext, appContext, pr
         {[contexts.slice(0, 2), contexts.slice(2)].map((column, index) => (
           <Box key={index} sx={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
             {column.map(({ name, value }) => {
-              const serialized = value === undefined ? { error: "Context unavailable." } : serializeContext(value);
+              const serialized = value === undefined ? { error: "Context unavailable." } : serializeContext(value, name === "privateContext");
               return (
                 <Box key={name} role="region" aria-label={`${name} JSON`} sx={{ minWidth: 0 }}>
                   <Typography component="h4" sx={{ fontWeight: 600, mb: 1 }}>{name}</Typography>

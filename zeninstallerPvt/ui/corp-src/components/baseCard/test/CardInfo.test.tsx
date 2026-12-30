@@ -11,11 +11,36 @@ import { createAppContext, SensitiveToken } from "../../../appContext";
 import { useProtoCard, type UseProtoCard } from "../../../cards/ProtoCard/useProtoCard";
 import theme from "../../../theme";
 import BaseCard from "../BaseCard";
-import type { BaseCardContext } from "../../basecardlifecycle";
+import { serializeContext } from "../serializeContext";
+import type { BaseCardContext } from "../basecardlifecycle";
 
 const graph = {
   ready: { label: "Ready", baseCardLifecycle: "ready", transitions: [] },
 } as const;
+
+it("omits only root private-context references before serializing", () => {
+  const circular: { self?: object } = {};
+  circular.self = circular;
+  expect(serializeContext({
+    baseCardContext: circular,
+    appContext: circular,
+    get dispatch() { throw new Error("excluded reference was accessed"); },
+    toJSON: () => ({ appContext: "not-shown" }),
+    nested: { appContext: "retained", dispatch: "retained" },
+  }, true)).toEqual({ value: { nested: { appContext: "retained", dispatch: "retained" } } });
+});
+
+it("preserves ordinary field values and respects sensitive objects' JSON serialization", () => {
+  expect(serializeContext({
+    tokenScopes: ["User.Read"],
+    passwordPolicy: "enabled",
+    value: new SensitiveToken("wrapped-secret"),
+  })).toEqual({ value: {
+    tokenScopes: ["User.Read"],
+    passwordPolicy: "enabled",
+    value: "[REDACTED]",
+  } });
+});
 
 async function showInfo(container: HTMLElement) {
   const title = container.querySelector("#card-title-proto_card")!;
@@ -23,7 +48,7 @@ async function showInfo(container: HTMLElement) {
   await act(async () => document.body.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!.click());
 }
 
-it("renders independent, initially open info sections below the card content and redacts credentials", async () => {
+it("renders independent, initially open info sections below the card content and protects wrapped credentials", async () => {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -33,8 +58,8 @@ it("renders independent, initially open info sections below the card content and
     stateMachine: { graph, currentState: "ready" },
   } satisfies BaseCardContext<"ready">;
   const privateContext = {
-    baseCardContext, appContext, dispatch: () => {}, token: "raw-secret",
-    wrapped: new SensitiveToken("wrapped-secret"), display: "visible-data",
+    baseCardContext, appContext, dispatch: "not-shown", token: new SensitiveToken("token-secret"),
+    tokenScopes: "User.Read", wrapped: new SensitiveToken("wrapped-secret"), display: "visible-data",
   };
   try {
     await act(async () => root.render(
@@ -53,7 +78,8 @@ it("renders independent, initially open info sections below the card content and
     const privateViewer = container.querySelector('[aria-label="privateContext JSON"]')!;
     expect(privateViewer.textContent).toContain("[REDACTED]");
     expect(privateViewer.textContent).toContain("visible-data");
-    expect(privateViewer.textContent).not.toContain("raw-secret");
+    expect(privateViewer.textContent).toContain("User.Read");
+    expect(privateViewer.textContent).not.toContain("token-secret");
     expect(privateViewer.textContent).not.toContain("wrapped-secret");
     expect(privateViewer.textContent).not.toContain("dispatch");
     expect(privateViewer.textContent).not.toContain("baseCardContext");
@@ -92,7 +118,7 @@ it.each(["loading", "blocked"] as const)("shows info below %s content without a 
   }
 });
 
-it("reports an unserializable context without hiding card content", async () => {
+it.each(["circular", "bigint"] as const)("reports a %s context serialization failure without hiding card content", async (kind) => {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -102,7 +128,7 @@ it("reports an unserializable context without hiding card content", async () => 
   try {
     await act(async () => root.render(
       <ThemeProvider theme={theme}>
-        <BaseCard baseCardContext={{ cardId: "proto_card", title: "Test", lifecycle: "ready", prerequisiteIds: [] }} privateContext={circular} expanded>
+        <BaseCard baseCardContext={{ cardId: "proto_card", title: "Test", lifecycle: "ready", prerequisiteIds: [] }} privateContext={kind === "circular" ? circular : { value: BigInt(1) }} expanded>
           <p>Card content</p>
         </BaseCard>
       </ThemeProvider>,
@@ -110,7 +136,7 @@ it("reports an unserializable context without hiding card content", async () => 
     await showInfo(container);
     expect(container.textContent).toContain("Card content");
     expect(container.textContent).toContain("This context cannot be displayed.");
-    expect(consoleError).toHaveBeenCalledWith("Card info context serialization failed.");
+    expect(consoleError).toHaveBeenCalledWith("Context serialization failed.");
   } finally {
     await act(async () => root.unmount());
     consoleError.mockRestore();
@@ -172,13 +198,12 @@ it("keeps the hook's context references current after state and app updates", as
   try {
     await act(async () => root.render(<Harness />));
     const previousBase = latest!.baseCardContext;
-    await act(async () => latest!.privateContext.dispatch({ type: "check-prerequisites" }));
+    await act(async () => latest!.dispatch({ type: "check-prerequisites", correlationId: "a".repeat(32), systemInitiated: true }));
     expect(latest!.baseCardContext).not.toBe(previousBase);
-    expect(latest!.privateContext.baseCardContext).toBe(latest!.baseCardContext);
     await act(async () => store.update("github_login_v2", {
       title: "GitHub", currentBaseCardStatus: "ready", currentStatus: "ready",
     }));
-    expect(latest!.privateContext.appContext).toBe(store.getSnapshot());
+    expect(latest!.appContext).toBe(store.getSnapshot());
   } finally {
     await act(async () => root.unmount());
   }

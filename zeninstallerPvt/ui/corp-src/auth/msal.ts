@@ -24,6 +24,9 @@ export function cleanTenantId(tenant?: string | null): string | undefined {
 export const PINNED_TENANT_ID = cleanTenantId(import.meta.env.VITE_AZURE_TENANT_ID);
 export const LOGIN_AUTHORITY = `https://login.microsoftonline.com/${PINNED_TENANT_ID ?? "common"}`;
 
+// MSAL v5 pop-ups and hidden iframes answer through this page; it must be a SPA redirect URI on the Entra app.
+export const bridgeRedirectUri = () => new URL("redirect.html", appUrl()).href;
+
 let _msal: PublicClientApplication | null = null;
 let _initialized = false;
 
@@ -46,6 +49,16 @@ export async function getMsal(): Promise<PublicClientApplication | null> {
   return _msal;
 }
 
+// Entra checks the redirect URI on refresh-token requests too, so an app without the bridge registered retries without it.
+export async function acquireSilent(msal: PublicClientApplication, request: Parameters<PublicClientApplication["acquireTokenSilent"]>[0]) {
+  try {
+    return await msal.acquireTokenSilent({ ...request, redirectUri: bridgeRedirectUri() });
+  } catch (err) {
+    if (!String(err).includes("AADSTS50011")) throw err;
+    return msal.acquireTokenSilent(request);
+  }
+}
+
 export async function ensureScopeConsent(account: AzureAccount, scopes: string[], overrideTenantId?: string): Promise<boolean> {
   const msal = await getMsal();
   if (!msal) return false;
@@ -59,7 +72,7 @@ export async function ensureScopeConsent(account: AzureAccount, scopes: string[]
   };
 
   try {
-    await msal.acquireTokenSilent(request);
+    await acquireSilent(msal, request);
     return false;
   } catch (err) {
     // Signing in again leaves the page, so the Azure Login 2 card asks the user first.
@@ -166,7 +179,7 @@ export async function getToken(account: AzureAccount, scopes: string[], override
   const authority = tenant && tenant !== MSA_TENANT ? `https://login.microsoftonline.com/${tenant}` : undefined;
 
   try {
-    const res = await msal.acquireTokenSilent({
+    const res = await acquireSilent(msal, {
       scopes,
       account,
       forceRefresh,

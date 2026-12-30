@@ -42,6 +42,8 @@ it.each([
         />
       </ThemeProvider>,
     ));
+    const manageLink = container.querySelector('a[aria-label="Manage on GitHub (opens in new tab)"]');
+    expect(manageLink?.querySelectorAll('[data-testid="OpenInNewIcon"]')).toHaveLength(1);
     const buttons = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Refresh"]');
     expect(buttons.length).toBe(lockedByPR ? 0 : 1);
     if (!lockedByPR) {

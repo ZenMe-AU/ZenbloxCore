@@ -64,7 +64,7 @@ import {
 } from "../../logic/naming";
 import { ResourceNameError, type ProvisionTaskDef, type TaskContext, type TaskOutcome } from "./provisioning";
 import type { Account, AzureAccount } from "../../types";
-import { coreInfraVerification, installerRedirectUris } from "./verification";
+import { coreInfraVerification, installerRedirectUris, siteStorageOrigins } from "./verification";
 import { updateInstallerRedirects } from "./api";
 import { errorStatus } from "./accessErrors";
 
@@ -456,37 +456,19 @@ export function frontendPart(input: FrontendInput): ProvisionTaskDef[] {
         let siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, webStorageAccountName, tenantId);
         if (!siteUrl) {
           // A new account may expose its web endpoint only after static hosting is enabled.
-          await ensureBlobServiceProperties(need(), subscriptionId, groupOf(output, "webStorage"), webStorageAccountName, [], tenantId);
+          await ensureBlobServiceProperties(need(), subscriptionId, groupOf(output, "webStorage"), webStorageAccountName, [window.location.origin], tenantId);
           siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, webStorageAccountName, tenantId);
         }
         if (!siteUrl) throw new Error("The site's web endpoint is not available yet");
-        const allowedOrigins = [new URL(siteUrl).origin];
-        await ensureBlobServiceProperties(need(), subscriptionId, groupOf(output, "webStorage"), webStorageAccountName, allowedOrigins, tenantId);
-        return { status: "completed", detail: allowedOrigins.join(", ") };
+        const origins = siteStorageOrigins(siteUrl);
+        await ensureBlobServiceProperties(need(), subscriptionId, groupOf(output, "webStorage"), webStorageAccountName, origins, tenantId);
+        return { status: "completed", detail: origins.join(", ") };
       },
       verify: async (context) => {
         const siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, webStorageAccountName, tenantId);
         if (!siteUrl) throw new Error("The site's web endpoint is not available yet");
-        return verify.staticWebsite(context, groupOf(context.output, "webStorage"), webStorageAccountName, [new URL(siteUrl).origin]);
+        return verify.staticWebsite(context, groupOf(context.output, "webStorage"), webStorageAccountName, siteStorageOrigins(siteUrl));
       },
-    },
-    // Owner does not reach the blob data plane, so the browser needs this to upload the built site.
-    {
-      key: "webRbac",
-      label: "Grant yourself Storage Blob Data Contributor on it",
-      dependsOn: ["webStorage"],
-      run: async ({ output }) =>
-        exists(
-          await ensureRbacRoleAtScope(
-            need(),
-            storageAccountScope(subscriptionId, groupOf(output, "webStorage"), webStorageAccountName),
-            need().localAccountId,
-            "Storage Blob Data Contributor",
-            tenantId,
-            "User"
-          )
-        ),
-      verify: (context) => verify.role(context, storageAccountScope(subscriptionId, groupOf(context.output, "webStorage"), webStorageAccountName), need().localAccountId, "Storage Blob Data Contributor"),
     },
     // One setting per subscription, shared with the core part, so a combined run writes it once to the core workspace.
     {
@@ -514,8 +496,9 @@ export function frontendPart(input: FrontendInput): ProvisionTaskDef[] {
       run: async (context) => {
         const siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, webStorageAccountName, tenantId);
         if (!siteUrl) throw new Error("The site's web endpoint is not available yet");
-        // TODO: Decide whether the custom domain should be the entry point.
-        const redirectUris = installerRedirectUris(siteUrl);
+        // TODO: Decide whether the custom domain should be the entry point, currently using the hosting static website URL.
+        // redirect.html serves sign-in pop-ups and silent renewal. Not verified, so earlier installs stay valid without it.
+        const redirectUris = [...installerRedirectUris(siteUrl), new URL(`${import.meta.env.BASE_URL}redirect.html`, siteUrl).href];
         const existingInstaller = await getExistingApp(need(), getPrivateInstallerAppName(), tenantId);
         const installerApp =
           existingInstaller ?? (await createSpaAppRegistration(need(), getPrivateInstallerAppName(), redirectUris, PRIVATE_INSTALLER_DELEGATED, tenantId));

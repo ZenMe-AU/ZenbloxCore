@@ -9,7 +9,7 @@ import { findDnsZone } from "../../api/azureArm";
 import { getEntraDomain, listVerifiedDomains, setPrimaryEntraDomain, verifyEntraDomain, type VerifiedDomain } from "../../api/azureGraph";
 import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
-import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
+import { useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { AZURE_CLIENT_ID } from "../../config/azureConfig";
 import { useGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { isConsentError } from "../../logic/consent";

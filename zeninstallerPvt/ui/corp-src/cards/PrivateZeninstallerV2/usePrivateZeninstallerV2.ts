@@ -7,7 +7,7 @@ import { useEffect, useMemo, useReducer, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { createGithubApi } from "./github";
 import type { AppContext, SharedCard } from "../../appContext";
-import { useCardAppContext } from "../../components/useBaseCard";
+import { useCardAppContext } from "../../components/baseCard/useBaseCard";
 import { useCardResourceAccessV2 } from "./useAzureCardAccessV2";
 import { useGithubVariablesV2 } from "./useGithubVariablesV2";
 import { functionAppFromApiUrl, getFunctionAppName, getPrivateResourceGroupName, getWebStorageAccountName } from "../../logic/naming";
@@ -55,6 +55,7 @@ export function usePrivateZeninstallerV2(appStore: AppContext): UsePrivateZenins
   const resourceGroup = corpName ? getPrivateResourceGroupName(corpName) : "";
   // The link must point to the same storage account that receives the deployment.
   const siteBaseUrl = hosting?.siteStorageAccount === storageAccountName ? hosting.siteBaseUrl : undefined;
+  const onPrivateSite = !!siteBaseUrl && new URL(siteBaseUrl).href === new URL(import.meta.env.BASE_URL, window.location.origin).href; // Check that we are on the base URL for private zeninstaller
   const [state, dispatch] = useReducer(reducer, initialState);
 
   const accessTarget = { azureAccount, subscriptionId: resourceGroup ? subscriptionId : "", tenantId };
@@ -76,6 +77,8 @@ export function usePrivateZeninstallerV2(appStore: AppContext): UsePrivateZenins
     prerequisitesMet: !!prerequisites,
     blockedSummary,
     checking: variables.loading || [backend, web].some((part) => part.loadingLatest || part.loadingDeployed),
+    onPrivateSite,
+    hasSiteUrl: !!siteBaseUrl,
     parts: [backend, web],
   });
   if (state.lifecycle !== lifecycle || !sameIds(state.baseCardContext.unmetCardPrerequisites, unmet)) {
@@ -95,6 +98,6 @@ export function usePrivateZeninstallerV2(appStore: AppContext): UsePrivateZenins
 
   return {
     baseCardContext,
-    privateContext: { baseCardContext, appContext, githubRepository, variables, appName, storageAccountName, siteBaseUrl, backendAccess, webAccess, backend, web },
+    privateContext: { baseCardContext, appContext, githubRepository, variables, appName, storageAccountName, siteBaseUrl, onPrivateSite, backendAccess, webAccess, backend, web },
   };
 }

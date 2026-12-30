@@ -10,7 +10,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearGithubToken, useGithubLoginV2, type UseGithubLoginV2 } from "../useGithubLoginV2";
 import GithubLoginV2, { CardContentMain } from "../GithubLoginV2";
-import { createAppContext } from "../../../appContext";
+import { createAppContext, SensitiveToken } from "../../../appContext";
+import { createGithubApi } from "../../../api/github";
 import { clearStoredToken, getStoredToken, setStoredToken } from "../../../logic/tokenStore";
 import { generateCodeChallenge } from "../../../logic/oauth";
 import theme from "../../../theme";
@@ -144,7 +145,11 @@ describe("useGithubLoginV2", () => {
         latest?.privateContext.setMode("direct");
         latest?.privateContext.setToken("ghp_test");
       });
-      expect(latest?.privateContext.token).toBe("ghp_test");
+      expect(latest?.privateContext.token).toBeInstanceOf(SensitiveToken);
+      expect(latest?.privateContext.token?.reveal()).toBe("ghp_test");
+      expect(JSON.stringify({ value: latest?.privateContext.token })).toBe('{"value":"[REDACTED]"}');
+      expect(JSON.stringify(latest?.privateContext)).not.toContain("ghp_test");
+      expect(container.querySelector<HTMLInputElement>('input[name="password"]')?.value).toBe("ghp_test");
       expect(latest).not.toHaveProperty("login");
       expect(typeof latest?.privateContext.login).toBe("function");
       expect(getV2Shared()).not.toHaveProperty("token");
@@ -174,6 +179,28 @@ describe("useGithubLoginV2", () => {
       } finally {
         errorLog.mockRestore();
       }
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("accepts and submits a wrapped PAT from the input", async () => {
+    let latest: UseGithubLoginV2 | undefined;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<V2Harness onUpdate={(value) => { latest = value; }} />));
+      await act(async () => latest?.privateContext.setMode("direct"));
+      const input = container.querySelector<HTMLInputElement>('input[name="password"]')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "  ghp_input  ");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(latest?.privateContext.token?.reveal()).toBe("  ghp_input  ");
+      expect(JSON.stringify(latest?.privateContext)).not.toContain("ghp_input");
+      await act(async () => input.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+      expect(createGithubApi).toHaveBeenCalledWith("ghp_input");
+      expect(latest?.privateContext.account).toEqual({ login: "octocat" });
     } finally {
       await act(async () => root.unmount());
     }

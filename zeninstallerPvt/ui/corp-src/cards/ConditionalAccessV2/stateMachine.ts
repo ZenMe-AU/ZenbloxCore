@@ -4,7 +4,7 @@
  */
 
 import type { AppContextCardId } from "../../appContext";
-import type { Lifecycle as BaseCardLifecycle, BaseCardContext, BaseCardStateGraph } from "../../components/basecardlifecycle";
+import type { Lifecycle as BaseCardLifecycle, BaseCardContext, BaseCardStateGraph } from "../../components/baseCard/basecardlifecycle";
 import { POLICY_KEYS } from "./config";
 import { needsWrite, type PolicyStatus } from "./logic";
 

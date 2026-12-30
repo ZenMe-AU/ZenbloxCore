@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { Lifecycle } from "./components/basecardlifecycle";
+import type { Lifecycle } from "./components/baseCard/basecardlifecycle";
 import { getAppInsights } from "./monitor/applicationInsights";
 
 // ─── Card access ──────────────────────────────────────────────────────────────

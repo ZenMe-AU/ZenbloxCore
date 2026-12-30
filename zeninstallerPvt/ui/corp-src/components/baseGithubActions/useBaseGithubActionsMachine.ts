@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { AppContext } from "../../appContext";
 import { createGithubApi } from "../../api/github";
 import { createRepoApi } from "../../cards/RepoV2/api";
-import { useCardAppContext, type BaseCardContext, type Lifecycle } from "../useBaseCard";
+import { useCardAppContext, type BaseCardContext, type Lifecycle } from "../baseCard/useBaseCard";
 import { useGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useAzurePermissions, type UseAzurePermissions } from "../../hooks/util/useAzurePermissions";
 import type { Account, AzureAccount, GhEnv, PlanSummary, GaReport, GaCardDefinition } from "./types";

@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useReducer, useState } from "react";
 import type { SharedCard, AppContext } from "../../appContext";
-import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
+import { useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { createRepoApi } from "./api";
 import { useGithubRepo, type UseGithubRepo } from "./useGithubRepo";
 import { useGithubEnvironment, type UseGithubEnvironment } from "./useGithubEnvironment";

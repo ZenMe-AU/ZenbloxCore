@@ -5,17 +5,16 @@
 
 import { Component, useState, type ReactNode } from "react";
 import { Box, Button, CircularProgress, MenuItem, Select, TextField, Typography } from "@mui/material";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import ViewLink from "../../components/ViewLink";
+import ViewLink from "../../components/ViewLink/ViewLink";
 import { getEntraOverviewUrl, getEntraPimUrl } from "../../logic/consoleUrls";
-import ErrorText from "../../components/ErrorText";
-import WarningNotice from "../../components/WarningNotice";
-import ExternalLink from "../../components/ExternalLink";
-import FieldLabel from "../../components/FieldLabel";
-import StatusText from "../../components/StatusText";
+import ErrorText from "../../components/ErrorText/ErrorText";
+import WarningNotice from "../../components/WarningNotice/WarningNotice";
+import ExternalLink from "../../components/ExternalLink/ExternalLink";
+import FieldLabel from "../../components/FieldLabel/FieldLabel";
+import StatusText from "../../components/StatusText/StatusText";
 import type { UseAzureLoginV2 } from "./useAzureLoginV2";
-import { useAzureLoginV2, getHookContextJson } from "./useAzureLoginV2";
+import { useAzureLoginV2 } from "./useAzureLoginV2";
 import { tenantDisplayName } from "./tenant";
 
 // The same links as AzureLogin's config, kept here so this card does not depend on that folder.
@@ -116,9 +115,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAzureLoginV2) {
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexWrap: "wrap" }}>
               <Typography variant="body1">To create a new Azure account, follow this guide:</Typography>
               <ExternalLink href={CREATE_ACCOUNT_URL} label="How to create a free Azure account">
-                <>
-                  How to create a free Azure account <OpenInNewIcon fontSize="inherit" />
-                </>
+                How to create a free Azure account
               </ExternalLink>
               <Typography variant="body1">A payment method is required for verification; you are not charged unless you upgrade to Pay As You Go.</Typography>
             </Box>
@@ -156,11 +153,11 @@ function CardContentMain({ baseCardContext, privateContext }: UseAzureLoginV2) {
                 {!tenantPinned && (
                   <>
                     <ExternalLink href={TENANT_ID_URL} label="Find your Tenant ID in Microsoft Entra ID">
-                      You can find your Tenant ID in Microsoft Entra <OpenInNewIcon fontSize="inherit" />
+                      You can find your Tenant ID in Microsoft Entra
                     </ExternalLink>
                     {" or "}
                     <ExternalLink href={CREATE_TENANT_URL} label="Create an Azure account and organization tenant">
-                      Create a new organization tenant <OpenInNewIcon fontSize="inherit" />
+                      Create a new organization tenant
                     </ExternalLink>
                   </>
                 )}
@@ -279,7 +276,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAzureLoginV2) {
               <StatusText>
                 ✓{" "}
                 <ExternalLink href={consent.permissionsUrl} label="Consent granted">
-                  <>Consent granted <OpenInNewIcon fontSize="inherit" /></>
+                  Consent granted
                 </ExternalLink>
               </StatusText>
             )}
@@ -297,11 +294,17 @@ function AzureLoginActionButton() {
 function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   const cardHook = useAzureLoginV2(appCtx);
   const { baseCardContext, privateContext } = cardHook;
+  const awaitingTenant = !!privateContext.signedInUsername && baseCardContext.stateMachine?.currentState === "selecting-tenant";
+  const [expansion, setExpansion] = useState({ awaitingTenant, expanded: awaitingTenant });
+  if (expansion.awaitingTenant !== awaitingTenant) {
+    setExpansion({ awaitingTenant, expanded: awaitingTenant || expansion.expanded });
+  }
 
   return (
     <BaseCard
-      baseCardContext={{ ...baseCardContext, getHookContextJson: () => getHookContextJson(cardHook) }}
+      baseCardContext={baseCardContext}
       appContext={privateContext.appContext} privateContext={privateContext}
+      expanded={expansion.expanded} onToggle={() => setExpansion((current) => ({ ...current, expanded: !current.expanded }))}
       blockedIntro={<CardBoundary label="introduction"><Intro /></CardBoundary>}
       ribbonButtonsPanel={<AzureLoginActionButton />}
     >

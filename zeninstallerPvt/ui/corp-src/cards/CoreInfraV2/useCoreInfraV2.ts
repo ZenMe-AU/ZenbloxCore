@@ -26,7 +26,7 @@ import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
 import { getToken } from "../../auth/msal";
 import type { ResourceGroupData } from "./ResourceProvisioning";
-import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
+import { useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { ARM_SCOPES, AZURE_CLIENT_ID } from "./azureConfig";
 import { githubVariablesQueryRoot, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "./useAzureCardAccessV2";
@@ -326,8 +326,10 @@ function hostingResourceGroups({ hosting, infra, createDomain, frontend, backend
           type: "Site storage account",
           name: frontend.siteStorage.name,
           taskIds: [taskId("private_frontend_infra", "webStorage")],
+          verificationTaskIds: [taskId("private_frontend_infra", "webBlob")],
           exists: !!siteGroup,
           checking: checking("siteStorageGroup"),
+          configurationMismatch: frontend.siteStorageMismatch,
           href: siteGroup && portal(storageAccountScope(subscriptionId, siteGroup, frontend.siteStorage.name)),
           edit: frontend.siteStorage,
         },
@@ -593,7 +595,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   const savedSetupConfirmed = partsDone && resourcesConfirmed && !provisioning.started;
   const grantedAccess = useCardResourceAccessV2({ azureAccount, subscriptionId: principals && savedSetupConfirmed ? subscriptionId : "", tenantId }, coreInfraGrants(
     { resourceGroup: infra.resourceGroupName, storageAccount: infra.storage.name },
-    { resourceGroup: frontend.resourceGroupName, siteStorage: frontend.siteStorage.name, apiStorage: backend.storage.name, appInsights: backend.appInsightsName, webPubSub: backend.webPubSub.name },
+    { resourceGroup: frontend.resourceGroupName, apiStorage: backend.storage.name, appInsights: backend.appInsightsName, webPubSub: backend.webPubSub.name },
     principals ?? { githubActions: "", pipeline: "", functionApp: "" }
   ));
   const grantsStatus = grantedAccess.status; // Post-update checks live on tasks; saved-setup checks retain their actual result.
@@ -621,17 +623,18 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     registeringProviders: creationAccess.registeringProviders,
     variablesLoading: variables.loading,
     rolesError: partsDone && (grantsStatus === "error" || (!allSettled && pipelineNameQuery.isError)),
-    verificationError: frontend.installerCheckError || frontend.siteUrlError,
+    verificationError: frontend.installerCheckError || frontend.siteUrlError || frontend.siteStorageCheckError,
     verificationPending: !frontend.done,
     missingSettings: missing,
     nameProblem,
     nameChecking,
     locationChecking,
-    setupMissing: frontend.installerMismatch || grantsStatus === "warning" || identitiesMissing || (partsDone && !resourcesChecking && !resourcesConfirmed),
+    setupMissing: frontend.installerMismatch || frontend.siteStorageMismatch || grantsStatus === "warning" || identitiesMissing || (partsDone && !resourcesChecking && !resourcesConfirmed),
     runFinished: allSettled,
-    manualVerification: tasks.some((task) => provisioning.state[task.id]?.verification === "manual" || (provisioning.rechecking && provisioning.state[task.id]?.verification === "checking")),
+    manualVerification: (allSettled && (frontend.siteStorageMismatch || frontend.siteStorageCheckError))
+      || tasks.some((task) => provisioning.state[task.id]?.verification === "manual" || (provisioning.rechecking && provisioning.state[task.id]?.verification === "checking")),
     resultsSaved: infra.done && backend.done && !!variableValues.VITE_AZURE_CLIENT_ID,
-    verifying: (savedSetup || allSettled) && (createDomain.checkingStatus || frontend.checking || (!allSettled && (resourcesChecking || grantsPending)) || (allSettled && !frontend.done && !frontend.installerMismatch)),
+    verifying: (savedSetup || allSettled) && (createDomain.checkingStatus || frontend.checking || (!allSettled && (resourcesChecking || grantsPending)) || (allSettled && !frontend.done && !frontend.installerMismatch && !frontend.siteStorageMismatch)),
     done: allSettled || (partsDone && grantsStatus === "ready" && resourcesConfirmed),
   });
   const { lifecycle, buttonMessage, buttonBusy, runLabel, firstCheckDone } = status;

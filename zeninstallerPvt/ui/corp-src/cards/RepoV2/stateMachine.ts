@@ -11,7 +11,7 @@ import type {
   BaseCardStateGraph,
   BaseCardStateMachine,
   Lifecycle as BaseCardLifecycle,
-} from "../../components/basecardlifecycle";
+} from "../../components/baseCard/basecardlifecycle";
 import type { GithubAccount, GithubEnvironment, GithubRepositoryOption } from "./types";
 
 export const cardId = "repo_v2" as const;

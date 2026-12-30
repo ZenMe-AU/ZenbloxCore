@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePrivAvdDeployV2, usePrivAvdDone, type FetchDeployReports, type PrivAvdDeploy } from "../usePrivAvdDeployV2";
-import type { PrivAvdResource } from "../../../components/PrivAvdDeployCard";
+import type { PrivAvdResource } from "../../../components/PrivAvdDeployCard/PrivAvdDeployCard";
 import type { Account, GhEnv, StageReport } from "../../../types";
 
 const mocks = vi.hoisted(() => ({

@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { Button, ThemeProvider } from "@mui/material";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAzureAccessCheck, type ResourceGroupCreationAccess as Access } from "../../hooks/util/useAzureAccessCheck";
-import AzureAccessCheck from "../../components/AzureAccessCheck";
+import AzureAccessCheck from "../../components/AzureAccessCheck/AzureAccessCheck";
 import { AZURE_PIM_ACTIVATION_URL } from "../../logic/consoleUrls";
 import type { AzureAccount, AzureTarget } from "../../types";
 import theme from "../../theme";

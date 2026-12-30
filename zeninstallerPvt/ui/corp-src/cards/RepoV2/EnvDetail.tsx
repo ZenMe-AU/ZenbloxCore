@@ -7,17 +7,16 @@ import { Box, Button, CircularProgress, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import LockIcon from "@mui/icons-material/Lock";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import type { Branch } from "../../types";
 import type { GithubEnvironment } from "./types";
 import { isValidEnvName, matchBranch } from "./env";
 import EnvBranchDetail from "./EnvBranchDetail";
 import { getEnvironmentsUrl, getEnvSettingsUrl } from "./githubUrls";
-import ExternalLink from "../../components/ExternalLink";
-import ErrorText from "../../components/ErrorText";
+import ExternalLink from "../../components/ExternalLink/ExternalLink";
+import ErrorText from "../../components/ErrorText/ErrorText";
 import { warningMessageIconSx } from "../../config/styles";
-import StatusText from "../../components/StatusText";
+import StatusText from "../../components/StatusText/StatusText";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import { useState } from "react";
 
@@ -87,7 +86,7 @@ export default function EnvDetail({
     <Box>
       {/* ── Environment selection ── */}
       {!loading && !refreshFailed && (
-        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 1, mt: 1 }}>
+        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
           {statusEnv ? (
             <Box role="status" aria-live="polite" sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
               <CheckCircleIcon aria-hidden="true" sx={{ ...warningMessageIconSx, color: "success.main" }} />
@@ -204,7 +203,6 @@ export default function EnvDetail({
             <ExternalLink href={githubEnvironmentsUrl} label="Manage on GitHub">
               <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
                 <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>Manage on GitHub</Box>
-                <OpenInNewIcon aria-hidden="true" sx={{ typography: "caption" }} />
               </Box>
             </ExternalLink>
           )}

@@ -4,14 +4,13 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import type { AuthenticationResult } from "@azure/msal-browser";
+import { AuthError, BrowserAuthError, BrowserAuthErrorCodes, CacheLookupPolicy, type AuthenticationResult } from "@azure/msal-browser";
 import { useQuery } from "@tanstack/react-query";
-import { cleanTenantId, getMsal, getToken, isSessionExpired, LOGIN_AUTHORITY, MSA_TENANT, PINNED_TENANT_ID, renewSession, reportSessionExpired, sessionExpiry } from "../../auth/msal";
-import { serializeContext } from "../../components/baseCard/serializeContext";
+import { acquireSilent, bridgeRedirectUri, cleanTenantId, getMsal, getToken, isSessionExpired, LOGIN_AUTHORITY, MSA_TENANT, PINNED_TENANT_ID, renewSession, reportSessionExpired, sessionExpiry } from "../../auth/msal";
 import { listTenants } from "../../api/azureGraph";
 import { ARM_SCOPES, AZURE_CLIENT_ID, LOGIN_SCOPES } from "../../config/azureConfig";
 import type { AppContext, SharedCard } from "../../appContext";
-import { useCardAppContext } from "../../components/useBaseCard";
+import { useCardAppContext } from "../../components/baseCard/useBaseCard";
 import type { AccountInfo } from "@azure/msal-browser";
 import { findIgnoreCase } from "../../logic/search";
 import { checkConsent, collectConsentScopes } from "./consent";
@@ -35,6 +34,20 @@ const CONSENT_CONTEXT_KEY = "zeninstaller_consent_context_v2";
 const CONSENT_SKIP_KEY = "zeninstaller_consent_skip_v2";
 
 type ConsentRedirectContext = { homeAccountId: string; environment: string; tenantId: string; scopesKey: string };
+
+const POPUP_BLOCKED: readonly string[] = [BrowserAuthErrorCodes.popupWindowError, BrowserAuthErrorCodes.emptyWindowError];
+// The pop-up opened but no answer came back: closed, timed out, or e.g. its redirect URL isn't registered.
+const POPUP_UNFINISHED: readonly string[] = [BrowserAuthErrorCodes.userCancelled, BrowserAuthErrorCodes.timedOut, BrowserAuthErrorCodes.redirectBridgeEmptyResponse];
+const POPUP_UNFINISHED_MESSAGE = "The Microsoft window closed before finishing. Try again to continue on this page instead.";
+
+function isPopupUnfinished(error: unknown): boolean {
+  return error instanceof BrowserAuthError && POPUP_UNFINISHED.includes(error.errorCode);
+}
+
+// Microsoft answered with a refusal, as opposed to the browser failing to ask.
+function isMicrosoftError(error: unknown): boolean {
+  return error instanceof AuthError && !(error instanceof BrowserAuthError);
+}
 
 function isRejectedConsent(error: unknown): boolean {
   if (typeof error !== "object" || error === null || !("errorCode" in error) || typeof error.errorCode !== "string") return false;
@@ -149,7 +162,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
           tenants: discovered,
           warning: null,
         };
-      } catch (error) {
+      } catch {
         console.error("Azure Login: tenant listing failed", { correlationId });
         const ids = Array.from(acc.tenantProfiles?.keys() ?? []).filter((id) => id !== MSA_TENANT);
         return {
@@ -265,6 +278,21 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
     };
   }, [appStore]);
 
+  // A pop-up keeps this page loaded; the redirect remains for when a pop-up can't work. Resolves null once redirecting.
+  const popupUnavailable = useRef(false);
+  const popupOrRedirect = useCallback(async (popup: () => Promise<AuthenticationResult>, redirect: () => Promise<void>) => {
+    if (!popupUnavailable.current) {
+      try {
+        return await popup();
+      } catch (error) {
+        if (isPopupUnfinished(error)) popupUnavailable.current = true;
+        if (!(error instanceof BrowserAuthError && POPUP_BLOCKED.includes(error.errorCode))) throw error;
+      }
+    }
+    await redirect();
+    return null;
+  }, []);
+
   const login = useCallback(async (correlationId?: string) => {
     dispatch({ type: "login-requested" });
     try {
@@ -273,17 +301,24 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
         dispatch({ type: "login-failed", error: "Microsoft authentication is not configured" });
         return;
       }
-      // Navigates away to Microsoft; the mount check above picks the session up on the way back.
-      await msal.loginRedirect({
-        scopes: LOGIN_SCOPES,
-        authority: LOGIN_AUTHORITY,
-        prompt: "select_account",
+      const request = { scopes: LOGIN_SCOPES, authority: LOGIN_AUTHORITY, prompt: "select_account" };
+      // After a redirect, the mount check above picks the session up on the way back.
+      const result = await popupOrRedirect(
+        () => msal.loginPopup({ ...request, redirectUri: bridgeRedirectUri() }),
+        () => msal.loginRedirect(request),
+      );
+      if (!result) return;
+      dispatch({
+        type: "session-restored",
+        account: result.account,
+        prefilledTenantId: PINNED_TENANT_ID ?? Array.from(result.account.tenantProfiles?.keys() ?? []).find((id) => id !== MSA_TENANT) ?? "",
+        selectedTenantId: null,
       });
-    } catch {
+    } catch (error) {
       console.error("Azure Login: sign-in failed", { correlationId });
-      dispatch({ type: "login-failed", error: "Couldn't start Azure sign-in. Try again." });
+      dispatch({ type: "login-failed", error: isPopupUnfinished(error) ? POPUP_UNFINISHED_MESSAGE : "Couldn't start Azure sign-in. Try again." });
     }
-  }, []);
+  }, [popupOrRedirect]);
 
   const confirmTenantId = useCallback(
     async (tenantIdArg?: string) => {
@@ -303,7 +338,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
         if (!msal) throw new Error("Microsoft authentication is not configured");
         const tenantAccount = msal.getAllAccounts().find((candidate) => candidate.tenantId === tid) ?? account;
         // Silent ARM acquire first (listTenants/listSubscriptions are ARM-only) — may create a new AAD tenant account in MSAL cache
-        await msal.acquireTokenSilent({
+        await acquireSilent(msal, {
           scopes: ARM_SCOPES,
           account: tenantAccount,
           authority: `https://login.microsoftonline.com/${tid}`,
@@ -359,38 +394,62 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
             }
             const armScopes = currentScopes.filter((scope) => scope.resource === "https://management.azure.com").map((scope) => scope.scope);
             const extraScopes = currentScopes.filter((scope) => scope.resource !== "https://management.azure.com").map((scope) => scope.scope);
-            previousTenant = sessionStorage.getItem(SESSION_KEY);
+            const authority = `https://login.microsoftonline.com/${tid}`;
+            const tenantAccount = msal.getAllAccounts().find((candidate) => candidate.tenantId === tid) ?? account;
+            // Silent first. MSAL's hidden iframe is skipped: it is slow enough to get the pop-up below blocked.
+            const alreadyGranted = await Promise.all([ARM_SCOPES, ...currentScopes.map(({ scope }) => [scope])].map((scopes) =>
+              msal.acquireTokenSilent({ scopes, account: tenantAccount, authority, cacheLookupPolicy: CacheLookupPolicy.AccessTokenAndRefreshToken }),
+            )).then(() => true, () => false);
+            if (version !== selectionVersion.current) return;
+            let confirmedAccount = tenantAccount;
+            if (!alreadyGranted) {
+              const request = { account, authority, scopes: [...new Set([...ARM_SCOPES, ...armScopes])], extraScopesToConsent: extraScopes };
+              // Azure Login's consent standard omits authority prechecks; see TECHNICAL_DESIGN.md
+              // for the advance notice and recovery required by the refactor.
+              const result = await popupOrRedirect(
+                () => msal.loginPopup({ ...request, redirectUri: bridgeRedirectUri() }),
+                async () => {
+                  previousTenant = sessionStorage.getItem(SESSION_KEY);
+                  sessionStorage.setItem(SESSION_KEY, tid);
+                  savedTenant = true;
+                  sessionStorage.setItem(CONSENT_REDIRECT_KEY, "tenant");
+                  sessionStorage.setItem(CONSENT_CONTEXT_KEY, JSON.stringify({
+                    homeAccountId: account.homeAccountId, environment: account.environment, tenantId: tid, scopesKey: JSON.stringify(currentScopes),
+                  } satisfies ConsentRedirectContext));
+                  await msal.loginRedirect(request);
+                },
+              );
+              if (version !== selectionVersion.current) return;
+              if (!result) {
+                dispatch({ type: "tenant-consent-redirected" });
+                return;
+              }
+              confirmedAccount = result.account;
+            }
             sessionStorage.setItem(SESSION_KEY, tid);
-            savedTenant = true;
-            sessionStorage.setItem(CONSENT_REDIRECT_KEY, "tenant");
-            sessionStorage.setItem(CONSENT_CONTEXT_KEY, JSON.stringify({
-              homeAccountId: account.homeAccountId, environment: account.environment, tenantId: tid, scopesKey: JSON.stringify(currentScopes),
-            } satisfies ConsentRedirectContext));
-            // Azure Login's consent standard omits authority prechecks; see TECHNICAL_DESIGN.md
-            // for the advance notice and recovery required by the refactor.
-            await msal.loginRedirect({
-              account,
-              authority: `https://login.microsoftonline.com/${tid}`,
-              scopes: [...new Set([...ARM_SCOPES, ...armScopes])],
-              extraScopesToConsent: extraScopes,
-            });
-            if (version === selectionVersion.current) dispatch({ type: "tenant-consent-redirected" });
-          } catch {
+            dispatch({ type: "tenant-confirmed", tenantId: tid, account: confirmedAccount });
+          } catch (error) {
             if (savedTenant && version === selectionVersion.current) {
               sessionStorage.removeItem(CONSENT_REDIRECT_KEY);
               sessionStorage.removeItem(CONSENT_CONTEXT_KEY);
               if (previousTenant === null) sessionStorage.removeItem(SESSION_KEY);
               else sessionStorage.setItem(SESSION_KEY, previousTenant);
             }
-            console.error("Azure Login: combined consent request failed to start");
-            if (version === selectionVersion.current) dispatch({ type: "tenant-confirmation-failed", error: "Couldn't start the consent request. Check your Azure sign-in and try again.", consentFailed: true });
+            console.error("Azure Login: combined consent request failed");
+            if (version === selectionVersion.current) dispatch({
+              type: "tenant-confirmation-failed",
+              error: isPopupUnfinished(error) ? POPUP_UNFINISHED_MESSAGE
+                : isMicrosoftError(error) ? friendlyRedirectError(error)
+                : "Couldn't start the consent request. Check your Azure sign-in and try again.",
+              consentFailed: true,
+            });
           }
         })();
         return;
       }
       void confirmTenantId(tid);
     },
-    [account, appStore, confirmTenantId]
+    [account, appStore, confirmTenantId, popupOrRedirect]
   );
 
   useEffect(() => {
@@ -510,30 +569,42 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
         || JSON.stringify(currentScopes) !== scopesKey) throw new Error("Azure identity or permissions changed before consent");
       const firstResource = currentScopes[0]?.resource;
       if (!firstResource) throw new Error("No Azure delegated permissions have been declared");
-      previousTenant = sessionStorage.getItem(SESSION_KEY);
-      sessionStorage.setItem(SESSION_KEY, tenantId);
-      savedTenant = true;
-      sessionStorage.setItem(CONSENT_REDIRECT_KEY, "true");
-      sessionStorage.setItem(CONSENT_CONTEXT_KEY, JSON.stringify({
-        homeAccountId: account.homeAccountId, environment: account.environment, tenantId, scopesKey: JSON.stringify(currentScopes),
-      } satisfies ConsentRedirectContext));
-      // Azure Login's consent standard omits authority prechecks; see TECHNICAL_DESIGN.md
-      // for the advance notice and recovery required by the refactor.
-      await msal.acquireTokenRedirect({
+      const request = {
         account,
         authority: `https://login.microsoftonline.com/${tenantId}`,
         scopes: currentScopes.filter((scope) => scope.resource === firstResource).map((scope) => scope.scope),
         extraScopesToConsent: currentScopes.filter((scope) => scope.resource !== firstResource).map((scope) => scope.scope),
-      });
-    } catch {
-      console.error("Azure Login: consent request failed to start");
+      };
+      // Azure Login's consent standard omits authority prechecks; see TECHNICAL_DESIGN.md
+      // for the advance notice and recovery required by the refactor.
+      const result = await popupOrRedirect(
+        () => msal.acquireTokenPopup({ ...request, redirectUri: bridgeRedirectUri() }),
+        async () => {
+          previousTenant = sessionStorage.getItem(SESSION_KEY);
+          sessionStorage.setItem(SESSION_KEY, tenantId);
+          savedTenant = true;
+          sessionStorage.setItem(CONSENT_REDIRECT_KEY, "true");
+          sessionStorage.setItem(CONSENT_CONTEXT_KEY, JSON.stringify({
+            homeAccountId: account.homeAccountId, environment: account.environment, tenantId, scopesKey: JSON.stringify(currentScopes),
+          } satisfies ConsentRedirectContext));
+          await msal.acquireTokenRedirect(request);
+        },
+      );
+      if (result && version === selectionVersion.current) await consentQuery.refetch();
+    } catch (error) {
+      console.error("Azure Login: consent request failed");
+      const unfinished = isPopupUnfinished(error);
+      const refused = isMicrosoftError(error);
+      if ((unfinished || refused) && version === selectionVersion.current) dispatch({ type: "consent-failed" });
       if (savedTenant && version === selectionVersion.current) {
         sessionStorage.removeItem(CONSENT_REDIRECT_KEY);
         sessionStorage.removeItem(CONSENT_CONTEXT_KEY);
         if (previousTenant === null) sessionStorage.removeItem(SESSION_KEY);
         else sessionStorage.setItem(SESSION_KEY, previousTenant);
       }
-      if (version === selectionVersion.current) setConsentRequestError("Couldn't start the consent request. Check your Azure sign-in and try again.");
+      if (version === selectionVersion.current) setConsentRequestError(unfinished ? POPUP_UNFINISHED_MESSAGE
+        : refused ? friendlyRedirectError(error)
+        : "Couldn't start the consent request. Check your Azure sign-in and try again.");
     } finally {
       consentPending.current = false;
       setConsentBusy(false);
@@ -630,13 +701,4 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       },
     },
   };
-}
-
-/**
- * Accessor: returns the hook return type as JSON for debugging/CardInfo.
- * Uses serializeContext to handle redaction of sensitive fields automatically.
- */
-export function getHookContextJson(card: UseAzureLoginV2): Record<string, unknown> {
-  const result = serializeContext(card as object);
-  return "error" in result ? {} : result.value;
 }

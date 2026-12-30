@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { findAwsSsoApp, getAwsSsoSigningCertificate } from "../../api/azureGraph";
 import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
-import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
+import { useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { AWS_SSO_APP_NAME, isAwsAccountId } from "../../config/awsConfig";
 import { APP_SCOPES } from "../../config/azureConfig";
 import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";

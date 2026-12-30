@@ -9,7 +9,7 @@ import { ThemeProvider } from "@mui/material";
 import { expect, it } from "vitest";
 import { createAppContext, SensitiveToken, type SharedCard } from "../../appContext";
 import BaseCard from "../../components/baseCard";
-import { checkPrerequisites, type BaseCardContext } from "../../components/useBaseCard";
+import { checkPrerequisites, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { initialState as initialGithubState, reducer as githubReducer, toBaseCardLifecycle as githubToBaseCardLifecycle } from "../../cards/GithubLoginV2/stateMachine";
 import {
   canLifecycleTransition,

@@ -6,7 +6,7 @@
 import type { Dispatch } from "react";
 import type { AccountInfo } from "@azure/msal-browser";
 import type { AppContext, AppContextCardId } from "../../appContext";
-import type { BaseCardContext } from "../../components/basecardlifecycle";
+import type { BaseCardContext } from "../../components/baseCard/basecardlifecycle";
 import type { getBaseCardContext } from "./stateMachine";
 
 // ─── Microsoft Graph ──────────────────────────────────────────────────────────

@@ -81,6 +81,18 @@ vi.mock("../../../hooks/useGithubVariablesV2", () => ({
 
 const rows = (card: UseCoreInfraV2) => card.privateContext.groups.flatMap((group) => group.rows);
 
+function blobServiceResponse(origins: string[]) {
+  return new Response(JSON.stringify({
+    properties: {
+      staticWebsite: { enabled: true, indexDocument: "index.html", errorDocument404Path: "index.html" },
+      cors: { corsRules: [{
+        allowedOrigins: origins, allowedMethods: ["GET", "HEAD", "OPTIONS", "PUT"],
+        allowedHeaders: ["*"], exposedHeaders: ["*"], maxAgeInSeconds: 3600,
+      }] },
+    },
+  }), { status: 200 });
+}
+
 async function render(store: ReturnType<typeof createAppContext>) {
   let latest: UseCoreInfraV2 | undefined;
   const lifecycles: string[] = [];
@@ -117,8 +129,10 @@ it("returns the two-key card shape and stays blocked until its prerequisites are
 let warn: MockInstance<typeof console.warn>;
 beforeEach(() => {
   warn = vi.spyOn(console, "warn");
+  vi.stubGlobal("fetch", vi.fn(async () => blobServiceResponse(["https://private.example", window.location.origin])));
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   githubRefresh.mockReset().mockResolvedValue(undefined);
   githubValues.current = {};
   githubTarget.current = null;
@@ -422,7 +436,7 @@ it("isn't complete while Azure lacks some of a saved setup's resources", async (
     expect(card().privateContext.createDomain.done).toBe(true);
     // Every identity is there, but the resources aren't, so there are no roles to check yet.
     expect(accessChecks.roles).toBe(0);
-    expect(card().baseCardContext.stateMachine?.currentState).toBe("ready");
+    await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("ready"));
     expect(card().baseCardContext.summary).toBe("Some of the setup is missing — re-run");
     expect(card().privateContext.runLabel).toBe("Re-run");
 
@@ -667,7 +681,8 @@ it("retains the actual site URL from a successful update when subsequent Azure r
 it.each([
   ["https://first.z8.web.core.windows.net/core/", false],
   ["https://second.z9.web.core.windows.net/another/path/", true],
-])("configures Blob CORS from the actual hosting endpoint %s", async (siteUrl, enableFirst) => {
+  [`${window.location.origin}/site/`, false],
+])("configures Blob CORS for the hosting and deployment origins %s", async (siteUrl, enableFirst) => {
   githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
   const store = createAppContext();
   completePrerequisites(store);
@@ -678,28 +693,35 @@ it.each([
     if (enableFirst) vi.mocked(getStaticWebsiteUrl).mockResolvedValueOnce(null);
     const task = card().privateContext.frontend.provisioning.tasks.find((task) => task.key === "webBlob")!;
     const outcome = await task.run({ output: <T,>() => ({ group: "hosting-rg" }) as T });
+    const origins = [...new Set([new URL(siteUrl).origin, window.location.origin])];
     expect(ensureBlobServiceProperties).toHaveBeenCalledTimes(enableFirst ? 2 : 1);
+    if (enableFirst) expect(vi.mocked(ensureBlobServiceProperties).mock.calls[0][4]).toEqual([window.location.origin]);
     expect(ensureBlobServiceProperties).toHaveBeenLastCalledWith(
-      expect.anything(), "sub", "hosting-rg", card().privateContext.frontend.siteStorage.name, [new URL(siteUrl).origin], "tenant",
+      expect.anything(), "sub", "hosting-rg", card().privateContext.frontend.siteStorage.name, origins, "tenant",
     );
-    expect(outcome).toMatchObject({ status: "completed", detail: new URL(siteUrl).origin });
-    expect(vi.mocked(ensureBlobServiceProperties).mock.calls.flatMap((call) => call[4])).not.toContain(window.location.origin);
-    const response = (origin: string) => new Response(JSON.stringify({
+    expect(outcome).toMatchObject({ status: "completed", detail: origins.join(", ") });
+    const response = (allowedOrigins: string[]) => new Response(JSON.stringify({
       properties: {
         staticWebsite: { enabled: true, indexDocument: "index.html", errorDocument404Path: "index.html" },
         cors: { corsRules: [{
-          allowedOrigins: [origin], allowedMethods: ["GET", "HEAD", "OPTIONS", "PUT"],
+          allowedOrigins, allowedMethods: ["GET", "HEAD", "OPTIONS", "PUT"],
           allowedHeaders: ["*"], exposedHeaders: ["*"], maxAgeInSeconds: 3600,
         }] },
       },
     }), { status: 200 });
     const read = vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(response(new URL(siteUrl).origin))
-      .mockResolvedValueOnce(response(window.location.origin));
+      .mockResolvedValueOnce(response(origins))
+      .mockResolvedValueOnce(response([]))
+      .mockResolvedValueOnce(response([new URL(siteUrl).origin]))
+      .mockResolvedValueOnce(response([window.location.origin]));
     try {
       const context = { correlationId: "1234567890abcdef1234567890abcdef", output: <T,>() => ({ group: "hosting-rg" }) as T };
       await expect(task.verify!(context, outcome)).resolves.toBe(true);
       await expect(task.verify!(context, outcome)).resolves.toBe(false);
+      if (origins.length === 2) {
+        await expect(task.verify!(context, outcome)).resolves.toBe(false);
+        await expect(task.verify!(context, outcome)).resolves.toBe(false);
+      }
     } finally {
       read.mockRestore();
     }
@@ -719,7 +741,7 @@ it("fails explicitly when Azure still cannot provide the hosting endpoint", asyn
     const task = card().privateContext.frontend.provisioning.tasks.find((task) => task.key === "webBlob")!;
     await expect(task.run({ output: <T,>() => ({ group: "hosting-rg" }) as T })).rejects.toThrow("The site's web endpoint is not available yet");
     expect(ensureBlobServiceProperties).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(ensureBlobServiceProperties).mock.calls[0][4]).toEqual([]);
+    expect(vi.mocked(ensureBlobServiceProperties).mock.calls[0][4]).toEqual([window.location.origin]);
   } finally {
     await unmount();
   }
@@ -938,6 +960,118 @@ it("marks a saved sign-in app with incorrect redirects as mismatched and allows 
     } finally {
       await act(async () => root.unmount());
     }
+  } finally {
+    await unmount();
+  }
+});
+
+it("detects site storage CORS drift on a saved setup and refresh without writing", async () => {
+  githubValues.current = {
+    NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
+    ...Object.fromEntries(DEPLOYMENT_TERMINAL_KEYS.map((key) => [key, "saved"])),
+  };
+  vi.mocked(resourceGroupExists).mockResolvedValue(true);
+  vi.mocked(armExists).mockResolvedValue(true);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(findWebPubSubGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(findFunctionAppGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(findDnsZone).mockResolvedValue({ txtValues: [] } as never);
+  vi.mocked(getEntraDomain).mockResolvedValue({ isVerified: true } as never);
+  vi.mocked(getFunctionAppPrincipalId).mockResolvedValue("function-app-id");
+  const fetch = vi.mocked(globalThis.fetch);
+  fetch.mockImplementation(async () => blobServiceResponse(["https://private.example"]));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const repo = store.getSnapshot().cards.repo_v2;
+  githubTarget.current = repo?.initialised ? repo.githubRepository : null;
+  const { card, unmount } = await render(store);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.frontend.siteStorageMismatch).toBe(true));
+    await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("ready"));
+    expect(card().privateContext.runLabel).toBe("Re-run");
+    const show = async (started: boolean) => {
+      const row = rows(card()).find((item) => item.key === "siteStorage")!;
+      const state = Object.fromEntries(row.taskIds.map((id) => [id, { status: "skipped" as const, attempts: 1, history: [], verification: "verified" as const }]));
+      await act(async () => root.render(
+        <ThemeProvider theme={theme}>
+          <ResourceGroupList groups={card().privateContext.groups} provisioning={{ ...card().privateContext.provisioning, started, running: false, state }} title="Resources" editing={null} onEditingChange={() => {}} />
+        </ThemeProvider>
+      ));
+      expect(container.querySelectorAll("#resource-row-siteStorage td")[2].textContent).toBe("Mismatch");
+    };
+    await show(false);
+    await show(true);
+    const row = rows(card()).find((item) => item.key === "siteStorage")!;
+    const state = {
+      [row.taskIds[0]]: { status: "skipped" as const, attempts: 1, history: [], verification: "verified" as const },
+      [row.verificationTaskIds![0]]: { status: "completed" as const, attempts: 1, history: [], verification: "verified" as const },
+    };
+    const matchedGroups = card().privateContext.groups.map((group) => ({
+      ...group, rows: group.rows.map((item) => item.key === "siteStorage" ? { ...item, configurationMismatch: false } : item),
+    }));
+    await act(async () => root.render(
+      <ThemeProvider theme={theme}>
+        <ResourceGroupList groups={matchedGroups} provisioning={{ ...card().privateContext.provisioning, started: true, running: false, state }} title="Resources" editing={null} onEditingChange={() => {}} />
+      </ThemeProvider>
+    ));
+    expect(container.querySelectorAll("#resource-row-siteStorage td")[2].textContent).toBe("Already exists");
+    fetch.mockImplementation(async () => blobServiceResponse(["https://private.example", window.location.origin]));
+    await act(async () => card().privateContext.refresh());
+    await vi.waitFor(() => expect(card().privateContext.frontend.siteStorageMismatch).toBe(false));
+    await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("complete"));
+    fetch.mockImplementation(async () => blobServiceResponse(["https://private.example"]));
+    await act(async () => card().privateContext.refresh());
+    await vi.waitFor(() => expect(card().privateContext.frontend.siteStorageMismatch).toBe(true));
+    expect(ensureBlobServiceProperties).not.toHaveBeenCalled();
+    expect(fetch.mock.calls.every(([, options]) => options?.method === "GET")).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    await unmount();
+  }
+});
+
+it("reports a failed site storage check rather than a mismatch and allows retry", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast", VITE_AZURE_CLIENT_ID: "installer" };
+  vi.mocked(resourceGroupExists).mockResolvedValue(true);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("zp-acme-rg");
+  const fetch = vi.mocked(globalThis.fetch);
+  fetch.mockRejectedValue(new Error("access denied"));
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.frontend.siteStorageCheckError).toBe(true));
+    expect(card().privateContext.frontend.siteStorageMismatch).toBe(false);
+    expect(card().baseCardContext.stateMachine?.currentState).toBe("error");
+    fetch.mockImplementation(async () => blobServiceResponse(["https://private.example", window.location.origin]));
+    await act(async () => card().privateContext.frontend.retrySiteStorageCheck());
+    await vi.waitFor(() => expect(card().privateContext.frontend.siteStorageCheckError).toBe(false));
+    expect(card().privateContext.frontend.siteStorageMismatch).toBe(false);
+  } finally {
+    await unmount();
+    log.mockRestore();
+  }
+});
+
+it("checks site storage configuration in the account's actual resource group", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast", VITE_AZURE_CLIENT_ID: "installer" };
+  vi.mocked(resourceGroupExists).mockResolvedValue(true);
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("existing-storage-rg");
+  const fetch = vi.mocked(globalThis.fetch);
+  fetch.mockImplementation(async () => blobServiceResponse(["https://private.example"]));
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.frontend.siteStorageMismatch).toBe(true));
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/resourceGroups/existing-storage-rg/providers/Microsoft.Storage/storageAccounts/"),
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(rows(card()).find((row) => row.key === "siteStorage")?.configurationMismatch).toBe(true);
   } finally {
     await unmount();
   }

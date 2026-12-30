@@ -22,24 +22,13 @@ export type JsonValue =
 export type JsonObject = { [key: string]: JsonValue };
 
 /**
- * Hook context JSON type.
- * Represents the shape of data returned by getHookContextJson accessor.
- * Must be JSON-serializable (no functions, symbols, undefined, etc.).
- * Automatically redacted of sensitive fields by serializeContext.
- *
- * @see serializeContext - function that processes this type
- * @see GetHookContextJson - accessor that returns this type
- */
-export type contextJson = JsonObject;
-
-/**
  * Result of serializing context.
  * Either a successfully serialized object, or an error message.
  * Discriminated union allows type-safe narrowing in consumers.
  *
  * @example
  * ```ts
- * const result = serializeContext(contextJson);
+ * const result = serializeContext({ currentPage: 1 });
  * if ("error" in result) {
  *   console.error(result.error);
  * } else {
@@ -52,28 +41,14 @@ export type SerializedContext =
   | { readonly error: string; readonly value?: never };
 
 /**
- * Accessor that returns hook context.
- * Returns HookContextJson (must be JSON-serializable).
- * Will be passed through serializeContext for redaction.
- *
- * Card defines this to expose only the state relevant for debugging.
- *
- * @see contextJson - return type constraint
- * @see serializeContext - how the return value is processed
- */
-export type GetHookContextJson = () => contextJson;
-
-/**
- * Serializes context to JSON, automatically redacting sensitive fields.
- *
- * Redacts any field matching: token, secret, password, credential,
- * authorization, access pass value, temporary access pass.
+ * Serializes context to JSON.
  *
  * Type guarantees:
  * - Input: any object (readonly/deeply nested structures accepted)
  * - Output: SerializedContext (discriminated union for type safety)
  *
  * @param value - Object to serialize (hook context fields, appContext, baseCardContext, etc.)
+ * @param omitPrivateReferences - Exclude separately displayed contexts and dispatch at the root.
  * @returns Either { value: JsonObject } or { error: string }
  *
  * @example
@@ -86,14 +61,17 @@ export type GetHookContextJson = () => contextJson;
  * }
  * ```
  */
-export function serializeContext(value: object): SerializedContext {
+export function serializeContext(value: object, omitPrivateReferences = false): SerializedContext {
   try {
-    const json = JSON.stringify(value, (key, entry: unknown) => {
-      if (/(?:token|secret|password|credential|authorization|access.?pass.?value|temporary.?access.?pass)/i.test(key)) {
-        return "[REDACTED]";
-      }
-      return entry;
-    });
+    const context = omitPrivateReferences
+      ? Object.fromEntries(
+        Object.keys(value)
+          .filter((key) => key !== "baseCardContext" && key !== "appContext" && key !== "dispatch")
+          .map((key) => [key, Reflect.get(value, key)])
+          .filter(([, entry]) => typeof entry !== "function"),
+      )
+      : value;
+    const json = JSON.stringify(context);
     return { value: JSON.parse(json) as JsonObject };
   } catch {
     console.error("Context serialization failed.");

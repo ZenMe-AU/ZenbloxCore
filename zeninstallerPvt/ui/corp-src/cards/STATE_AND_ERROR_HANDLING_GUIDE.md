@@ -31,7 +31,7 @@ flowchart LR
   O[Operation failure] --> C[Capture and classify]
   C --> W
   C --> Q
-  C --> D[Sanitised console diagnostic]
+  C --> D[Console diagnostic]
 ```
 
 The arrows describe responsibilities, not a required file layout or React scheduling technique. A card can calculate facts and resolution during render, but logging, network requests and publication are effects, not resolver work.
@@ -85,6 +85,8 @@ The resolver chooses the desired lifecycle; the state machine controls which tra
 The resolution rules and transition graph must agree: for each reachable state and relevant fact change, the desired state must be reachable directly or through an intentional, documented intermediate transition. A rejected transition must not silently leave a stale or unsafe lifecycle. Synchronisation must converge without dispatch loops, and the published BaseCard state must reflect the actual workflow rather than a display override.
 
 ## Capturing and classifying errors
+
+Servers are responsible for returning safe error messages and codes without credentials, secrets or other sensitive data. Remove sensitive details before sending the response to the browser.
 
 Capture a failure where the operation has enough context to identify what failed. Propagate it to the owner that can update query or workflow state; do not turn an exception into a successful empty result. A failure may arise from a prerequisite check, an action step, result persistence or result verification.
 
@@ -161,15 +163,15 @@ Establish a React error boundary around each rendered key section, including the
 
 Each fallback must identify the affected section, explain in user-friendly language that it could not be displayed, and offer a safe recovery action when one is available. It must not expose raw exceptions or imply that an operation succeeded. Keep unaffected sections usable when required inputs, valid targets, legal transitions and conflicting-operation constraints are satisfied; enforce those guards independently of the UI. Access prechecks remain advisory under the read/write rules above; a render failure must not bypass backend authorization or silently start an operation.
 
-Log a sanitised diagnostic with the card and section context, following the console and correlation guidance below. Resetting a boundary may retry rendering, but must not silently restart an operation, discard a running workflow, or imply that an interrupted remote operation was rolled back.
+Log a diagnostic with the card and section context, following the console and correlation guidance below. Resetting a boundary may retry rendering, but must not silently restart an operation, discard a running workflow, or imply that an interrupted remote operation was rolled back.
 
 React error boundaries do not catch event-handler failures or arbitrary asynchronous failures. Capture those at their operation boundary and route them to the owning workflow, issue and UI as described above; do not rely on a render boundary as a substitute.
 
 ## Console diagnostics and correlation
 
-Log technical details for an operational failure to the browser console with enough context to diagnose the card and operation. Log at a boundary that knows the failure is actionable; propagate the failure to its owner instead of logging the same exception repeatedly at every layer. If layers add meaningful diagnostics, make their distinct purpose clear.
+Log technical details for an operational failure to the browser console with enough context to diagnose the card and operation. Attach the caught error to the console log by default, alongside the card, operation or step, and correlation ID. Log at a boundary that knows the failure is actionable; propagate the failure to its owner instead of logging the same exception repeatedly at every layer. If layers add meaningful diagnostics, make their distinct purpose clear.
 
-A diagnostic should identify the card, operation or step, correlation ID and safe error category or code; include other context only when necessary and safe. Never log credentials, tokens, access passes, passwords, sensitive request or response bodies, or unredacted error objects or messages that may contain them. Sanitize technical details before logging. Never display raw exceptions in the UI or put them in contexts exposed by card diagnostics.
+A diagnostic should include a safe error category or code when available; include other context only when necessary and safe. If an error may contain sensitive data, including data from client-side requests or third-party responses, attach a sanitised representation instead and retain safe diagnostic details. Never log credentials, tokens, access passes, passwords or sensitive request or response bodies. Never display raw exceptions in the UI or put them in contexts exposed by card diagnostics.
 
 Use the [correlation ID decision](../../../../Documentation/Decisions/correlation-id.md):
 
@@ -190,6 +192,6 @@ For each card, describe and test:
 - Recovery when an issue clears, a recheck succeeds, a retry fails, or retries are exhausted; ensure the next relevant issue appears.
 - Identity or resource changes and late responses, refresh freshness, concurrent actions, and interrupted operations with possible partial effects.
 - Render failures in each key section and the card entrypoint: verify the appropriate fallback, isolation, safe recovery and diagnostic logging; separately test event and asynchronous failures.
-- Safe, contextual console diagnostics and correlation propagation, without secrets or raw exceptions in UI or exposed contexts.
+- Console diagnostics attach the caught error by default and use a sanitised representation when needed; verify correlation propagation and that secrets are not logged or raw exceptions exposed in UI or card contexts.
 
 The authoritative standards continue to define the card contract, presentation, access checks and required validation. No shared types, helpers or components are implied by this document; shared code remains subject to explicit approval.

@@ -11,17 +11,17 @@ import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import type { AppContext } from "../../appContext";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
-import ErrorText from "../../components/ErrorText";
-import ExternalLink from "../../components/ExternalLink";
-import RefreshButton from "../../components/RefreshButton";
-import ViewLink from "../../components/ViewLink";
+import ErrorText from "../../components/ErrorText/ErrorText";
+import ExternalLink from "../../components/ExternalLink/ExternalLink";
+import RefreshButton from "../../components/RefreshButton/RefreshButton";
+import ViewLink from "../../components/ViewLink/ViewLink";
 import { getEntraGroupsUrl, getEntraPimUrl, getEntraUsersUrl } from "../../logic/consoleUrls";
 import { getEntraGroupIdUrl } from "./consoleUrls";
 import { newCorrelationId } from "./logic";
 import SetAccessPass from "./SetAccessPass";
 import { PAGE_SIZE } from "./stateMachine";
 import { SOURCE_LABEL } from "./status";
-import { useAccessPassV2, getIssue, getHookContextJson } from "./useAccessPassV2";
+import { useAccessPassV2, getIssue } from "./useAccessPassV2";
 import type { UseAccessPassV2 } from "./types";
 import type { Issue, IssueKind } from "./types";
 
@@ -206,7 +206,7 @@ function OpenEntraUsersButton() {
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = useAccessPassV2(appCtx);
   return (
-    <BaseCard baseCardContext={{ ...card.baseCardContext, getHookContextJson: () => getHookContextJson(card) }} appContext={card.appContext} privateContext={card} blockedIntro={<Intro />}
+    <BaseCard baseCardContext={card.baseCardContext} appContext={card.appContext} privateContext={card} blockedIntro={<Intro />}
       ribbonButtonsPanel={<OpenEntraUsersButton />}>
       <CardContentMain privateContext={card} appStore={appCtx} />
     </BaseCard>

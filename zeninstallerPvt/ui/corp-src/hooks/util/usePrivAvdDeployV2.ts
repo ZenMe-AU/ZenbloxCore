@@ -12,7 +12,7 @@ import type { AzureTokenGetter } from "../../auth/msal";
 import type { GithubSession } from "../../components/baseGithubActions/api";
 import { useRemoteTerminal, type UseRemoteTerminal } from "../../components/RemoteTerminal/useRemoteTerminal";
 import type { Account, CardHook, CardStatus, GhEnv, Stage, StageReport } from "../../types";
-import type { PrivAvdResource } from "../../components/PrivAvdDeployCard";
+import type { PrivAvdResource } from "../../components/PrivAvdDeployCard/PrivAvdDeployCard";
 
 export type PrivAvdTarget = {
   account: Account | null;

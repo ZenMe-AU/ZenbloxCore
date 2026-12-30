@@ -4,9 +4,10 @@
  */
 
 import { Box } from "@mui/material";
-import type { AppContext } from "../../appContext";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import ViewLink from "../../components/ViewLink";
+import ViewLink from "../../components/ViewLink/ViewLink";
+import RefreshButton from "../../components/RefreshButton/RefreshButton";
+import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import RepoDetail, { Intro as RepoDetailIntro } from "./RepoDetail";
 import EnvDetail from "./EnvDetail";
 import { getRepoUrl } from "./githubUrls";
@@ -27,11 +28,6 @@ function Action({ repoFullName }: { repoFullName: string | null }) {
 }
 
 export function CardContentMain({ privateContext: { repo, env } }: UseRepoV2) {
-  const canRefreshEnvironment = repo.status === "complete"
-    && repo.templateStatus === "ready"
-    && !!repo.selectedAccount
-    && !!repo.selectedRepo
-    && !repo.selectedRepo.isNew;
   return (
     <>
       <Intro />
@@ -56,16 +52,10 @@ export function CardContentMain({ privateContext: { repo, env } }: UseRepoV2) {
         createEnvs={repo.createEnvs}
         onCreateEnvsChange={repo.setCreateEnvs}
         cloneEnvWarning={repo.cloneEnvWarning}
-        repoLoading={repo.repoLoading || (canRefreshEnvironment && env.envLoading)}
-        repoRefreshFailed={repo.repoRefreshFailed || (canRefreshEnvironment && env.envRefreshFailed)}
         repoError={repo.repoError}
-        onRefresh={() => {
-          repo.onRefresh();
-          if (canRefreshEnvironment) env.onRefresh();
-        }}
       />
       {repo.status === "complete" && repo.templateStatus === "ready" && (
-        <Box sx={{ mt: 2.5, pt: 2.5, borderTop: "1px solid", borderColor: "divider" }}>
+        <Box sx={{ mt: 1.5, pt: 1.5, borderTop: "1px solid", borderColor: "divider" }}>
           <EnvDetail
             envList={env.envList}
             validEnvs={VALID_ENVS}
@@ -94,12 +84,37 @@ export function CardContentMain({ privateContext: { repo, env } }: UseRepoV2) {
 function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   const card = useRepoV2(appCtx);
   const { baseCardContext, privateContext } = card;
+  const { repo, env } = privateContext;
+  const canRefreshEnvironment = repo.status === "complete"
+    && repo.templateStatus === "ready"
+    && !!repo.selectedAccount
+    && !!repo.selectedRepo
+    && !repo.selectedRepo.isNew;
+  const refreshing = repo.repoLoading || (canRefreshEnvironment && env.envLoading);
+  const { refreshResult, markClicked } = useRefreshIndicator(
+    refreshing,
+    repo.repoRefreshFailed || (canRefreshEnvironment && env.envRefreshFailed),
+  );
   return (
     <BaseCard
       baseCardContext={baseCardContext}
       appContext={privateContext.appContext} privateContext={privateContext}
       blockedIntro={<Intro />}
-      ribbonButtonsPanel={<Action repoFullName={privateContext.repo.repoFullName} />}
+      ribbonButtonsPanel={<>
+        <RefreshButton
+          busy={refreshing}
+          result={refreshResult}
+          label="Refresh GitHub Data"
+          disabled={refreshing || (baseCardContext.lifecycle === "blocked" && !baseCardContext.forceUnlocked)
+            || (privateContext.appContext.monitoring === false && !baseCardContext.forceUnlocked)}
+          onClick={() => {
+            markClicked();
+            repo.onRefresh();
+            if (canRefreshEnvironment) env.onRefresh();
+          }}
+        />
+        <Action repoFullName={repo.repoFullName} />
+      </>}
     >
       <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />
     </BaseCard>

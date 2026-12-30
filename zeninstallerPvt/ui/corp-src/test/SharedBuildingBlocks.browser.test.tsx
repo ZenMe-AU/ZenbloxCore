@@ -18,18 +18,15 @@ import RepoCard from "../archive/cards/Repo/RepoCard";
 import type { UseRepoCard } from "../archive/cards/Repo/useRepoCard";
 import { getDeployCardPresentation } from "../logic/buildStatus";
 import type { CardResourceAccess } from "../hooks/util/useAzureCardAccess";
-import Caption from "../components/Caption";
-import CardIntro from "../components/CardIntro";
-import Card from "../components/Card/Card";
-import ConfigErrorNotice from "../components/ConfigErrorNotice";
-import CopyRow from "../components/CopyRow";
-import ErrorText from "../components/ErrorText";
-import ExternalLink from "../components/ExternalLink";
-import FieldLabel from "../components/FieldLabel";
-import RestoreToast from "../components/RestoreToast";
-import SecretsCard from "../components/SecretsCard";
-import StatusText from "../components/StatusText";
-import VariablesCard from "../components/VariablesCard";
+import Caption from "../components/AzureAccessCheck/Caption";
+import CardIntro from "../page/components/CardIntro/CardIntro";
+import CopyRow from "../components/CopyRow/CopyRow";
+import ErrorText from "../components/ErrorText/ErrorText";
+import ExternalLink from "../components/ExternalLink/ExternalLink";
+import FieldLabel from "../components/FieldLabel/FieldLabel";
+import SecretsCard from "../cards/EnvSecretsDetail/SecretsCard";
+import StatusText from "../components/StatusText/StatusText";
+import VariablesCard from "../components/VariablesCard/VariablesCard";
 import StepRow from "../cards/StepRow/StepRow";
 import FailureLog from "../components/baseGithubActions/FailureLog";
 import GaPlanDetail from "../components/baseGithubActions/GaPlanDetail";
@@ -567,7 +564,6 @@ describe("shared UI building blocks", () => {
         >
           <StepRow step={{ id: "running", label: "Running task", status: "running", progress: 0.4 }} />
           <StepRow step={{ id: "error", label: "Failed task", status: "error" }} />
-          <ConfigErrorNotice id="dark-config-error" />
         </ThemeProvider>
       ));
       document.documentElement.setAttribute("data-mui-color-scheme", "dark");
@@ -576,7 +572,6 @@ describe("shared UI building blocks", () => {
       expect(getComputedStyle(darkProgress).backgroundColor).toBe("rgb(53, 68, 72)");
       expect(getComputedStyle(darkProgress.querySelector(".MuiLinearProgress-bar")!).backgroundColor).toBe("rgb(96, 165, 250)");
       expect(getComputedStyle(darkFailedStep).color).toBe("rgb(252, 165, 165)");
-      expect(getComputedStyle(container.querySelector<HTMLElement>("#dark-config-error")!).color).toBe("rgb(252, 165, 165)");
     } finally {
       flushSync(() => root.unmount());
       container.remove();
@@ -584,44 +579,6 @@ describe("shared UI building blocks", () => {
       localStorage.removeItem("zeninstaller-scheme-regression-color-scheme");
       if (previousScheme === null) document.documentElement.removeAttribute("data-mui-color-scheme");
       else document.documentElement.setAttribute("data-mui-color-scheme", previousScheme);
-    }
-  });
-
-  it("associates the unavailable card controls with their configuration explanation", () => {
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    try {
-      flushSync(() => {
-        root.render(
-          <ThemeProvider theme={theme} defaultMode="light">
-            <Card
-              cardId="azure_login"
-              title="Azure login"
-              status="unavailable"
-              locked={false}
-              unavailable
-              requirements={[]}
-              expanded={false}
-              onToggle={() => {}}
-              onRequirementClick={() => {}}
-              descriptionId="azure-login-config-error"
-            >
-              <ConfigErrorNotice id="azure-login-config-error" />
-            </Card>
-          </ThemeProvider>
-        );
-      });
-
-      const notice = container.querySelector<HTMLElement>("#azure-login-config-error");
-      expect(notice?.textContent).toContain("This card is unavailable because a required setting is missing or invalid.");
-      expect(container.querySelectorAll('[aria-describedby="azure-login-config-error"]')).toHaveLength(2);
-      // The unavailable-card notice uses the light-scheme error text color.
-      expect(getComputedStyle(notice!).color).toBe("rgb(185, 28, 28)");
-    } finally {
-      flushSync(() => root.unmount());
-      container.remove();
     }
   });
 
@@ -669,8 +626,6 @@ describe("shared UI building blocks", () => {
               ]}
             />
             <CopyRow label="Temporary credential" value="top-secret-value" masked />
-            <RestoreToast loading warnings={[]} onDismiss={() => {}} />
-            <RestoreToast loading={false} warnings={["Restore warning"]} onDismiss={() => {}} />
             <ExternalLink href="https://example.com/docs" label="Documentation">
               Read documentation
             </ExternalLink>
@@ -699,10 +654,6 @@ describe("shared UI building blocks", () => {
       const liveStatuses = [...container.querySelectorAll<HTMLElement>('[role="status"][aria-live="polite"]')];
       expect(liveStatuses.map((status) => status.textContent)).toContain("just updated");
       expect(container.querySelector('[role="alert"][aria-label="Value is not valid"]')).not.toBeNull();
-      const politeStatusText = [...container.querySelectorAll<HTMLElement>('[role="status"][aria-live="polite"]')].map((status) => status.textContent);
-      expect(politeStatusText).toContain("Restoring settings");
-      expect(container.querySelector('button[aria-label="Dismiss restore warnings"]')).not.toBeNull();
-
       const revealButton = container.querySelector<HTMLButtonElement>('button[aria-label="Show pending value for API_TOKEN"]');
       expect(revealButton).not.toBeNull();
       const maskedValue = "•".repeat(Math.min("top-secret".length, 12));

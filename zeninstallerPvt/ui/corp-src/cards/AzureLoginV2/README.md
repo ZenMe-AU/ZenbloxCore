@@ -8,4 +8,6 @@
 4. **Consent failure and continuation.** After a consent request fails, the user can retry or choose **Continue without consent**. The choice completes the card with the selected tenant ID even when tenant verification fails; it does not grant permissions. Other cards remain responsible for their own access checks. The choice is retained for the same account and tenant and cleared on tenant change or sign-out.
 5. **Implementation status.** The [technical design](./TECHNICAL_DESIGN.md) describes the implemented flows and identifies the remaining standards gaps.
 
+After sign-in, the card opens when tenant selection needs user action. Users can still collapse it.
+
 The [business context](./business-context.md) describes the card's actors and information flows. The [card design standards](../card_design_rules.md) and [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md) apply to this card.

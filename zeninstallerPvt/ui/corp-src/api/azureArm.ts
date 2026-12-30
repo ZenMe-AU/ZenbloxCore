@@ -184,7 +184,7 @@ export async function getArmResource(token: string, path: string): Promise<ArmRe
 }
 
 // Polls fetchState until it returns "Succeeded". Throws on "Failed"/"Canceled" or timeout.
-async function pollProvisioning(fetchState: () => Promise<string | undefined>, resourceLabel: string, timeoutMs = 120_000): Promise<void> {
+export async function pollProvisioning(fetchState: () => Promise<string | undefined>, resourceLabel: string, timeoutMs = 120_000): Promise<void> {
   const start = Date.now();
   for (;;) {
     const state = await fetchState();
@@ -390,7 +390,7 @@ export async function ensureResourceGroupCreationAccess(account: AzureAccount, s
 //   }
 // }
 
-function grantsArmAction(permissions: ArmPermission[], action: string, data = false): boolean {
+export function grantsArmAction(permissions: ArmPermission[], action: string, data = false): boolean {
   const matches = (pattern: string) =>
     new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "i").test(action);
   // NotActions excludes actions from this grant only; another grant can still allow them.

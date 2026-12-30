@@ -10,7 +10,7 @@ import type {
   BaseCardStateGraph,
   BaseCardStateMachine,
   Lifecycle as BaseCardLifecycle,
-} from "../../components/basecardlifecycle";
+} from "../../components/baseCard/basecardlifecycle";
 import { AVD_GALLERY_V2_TITLE } from "./config";
 
 export const cardId = "avd_gallery_v2" as const;

@@ -20,7 +20,7 @@ import {
 import { createGithubApi } from "../../api/github";
 import type { AppContext, SharedCard } from "../../appContext";
 import { ensureScopeConsent, hasScopeConsent } from "../../auth/msal";
-import { useCardAppContext, type BaseCardContext } from "../../components/useBaseCard";
+import { useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { AWS_SSO_APP_NAME, isAwsAccountId } from "../../config/awsConfig";
 import { useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useStepRunner } from "../../hooks/util/useStepRunner";

@@ -12,11 +12,11 @@ import { INITIAL_URL_PARAMS } from "./hooks/useUrlStateManager";
 import GaCloudFront from "./cards/GaCloudFront/GaCloudFront";
 import GaSubscriptionBudget from "./cards/GaSubscriptionBudget/GaSubscriptionBudget";
 
-import Header from "./components/Header";
-import Footer from "./components/Footer";
-import CardIntro from "./components/CardIntro";
-import ExternalLink from "./components/ExternalLink";
-import WarningNotice from "./components/WarningNotice";
+import Header from "./page/components/Header/Header";
+import Footer from "./page/components/Footer/Footer";
+import CardIntro from "./page/components/CardIntro/CardIntro";
+import ExternalLink from "./components/ExternalLink/ExternalLink";
+import WarningNotice from "./components/WarningNotice/WarningNotice";
 import GithubLoginV2 from "./cards/GithubLoginV2/GithubLoginV2";
 import RepoV2 from "./cards/RepoV2/RepoV2";
 import AzureLoginV2 from "./cards/AzureLoginV2/AzureLoginV2";
@@ -33,6 +33,7 @@ import AvdGalleryV2 from "./cards/AvdGalleryV2/AvdGalleryV2";
 import PawImageV2 from "./cards/PawImageV2/PawImageV2";
 import PawDeployV2 from "./cards/PawDeployV2/PawDeployV2";
 import ConditionalAccessV2 from "./cards/ConditionalAccessV2/ConditionalAccessV2";
+import Lockdown from "./cards/Lockdown/Lockdown";
 import { cardId as progressGoal } from "./cards/ConditionalAccessV2/stateMachine";
 
 import { withAITracking } from "@microsoft/applicationinsights-react-js";
@@ -184,13 +185,15 @@ function AppDashboard() {
               <AzureAppRegistrationCardV2 appCtx={appCtxStore} />
               <CoreInfraV2 appCtx={appCtxStore} />
               <DnsVerifyV2 appCtx={appCtxStore} />
-              <CreateAdminUsersV2 appCtx={appCtxStore} />
-              <AccessPassV2 appCtx={appCtxStore} />
               <PrivateZeninstallerV2 appCtx={appCtxStore} />
+              {/* THIS IS THE END OF THE PUBLIC ZENINSTALLER APP */}
 
               <AvdGalleryV2 appCtx={appCtxStore} />
               <PawImageV2 appCtx={appCtxStore} />
               <PawDeployV2 appCtx={appCtxStore} />
+
+              <CreateAdminUsersV2 appCtx={appCtxStore} />
+              <AccessPassV2 appCtx={appCtxStore} />
 
               <AwsSsoV2 appCtx={appCtxStore} />
               <AwsSsoStackV2 appCtx={appCtxStore} />
@@ -198,6 +201,7 @@ function AppDashboard() {
               <GaSubscriptionBudget appCtx={appCtxStore} />
               <GaCloudFront appCtx={appCtxStore} />
               <ConditionalAccessV2 appCtx={appCtxStore} />
+              <Lockdown appCtx={appCtxStore} />
 
               {/* ProtoCard: Pass protocard=true in URL to show it at the end of the card list. */}
               {INITIAL_URL_PARAMS.get("protocard") === "true" && <ProtoCard appCtx={appCtxStore} />}

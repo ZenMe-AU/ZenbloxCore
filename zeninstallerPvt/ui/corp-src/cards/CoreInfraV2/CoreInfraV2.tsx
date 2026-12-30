@@ -10,9 +10,9 @@ import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import AzureAccessCheck from "./AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
-import ErrorText from "../../components/ErrorText";
+import ErrorText from "../../components/ErrorText/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
-import RefreshButton from "../../components/RefreshButton";
+import RefreshButton from "../../components/RefreshButton/RefreshButton";
 import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import { DeploymentDetails, ProvisioningProgress, ResourceGroupList, VerificationNotice } from "./ResourceProvisioning";
 import { warningMessageIconSx } from "../../config/styles";
@@ -133,6 +133,12 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
         <Box>
           <ErrorText>Couldn't read the private site URL. Frontend deployment requires it.</ErrorText>
           <Button onClick={frontend.retrySiteUrl} size="small">Retry</Button>
+        </Box>
+      )}
+      {frontend.siteStorageCheckError && (
+        <Box>
+          <ErrorText>Couldn't verify the site storage configuration. Check your Azure access and retry.</ErrorText>
+          <Button onClick={frontend.retrySiteStorageCheck} size="small">Retry</Button>
         </Box>
       )}
       {frontend.installerCheckError && (

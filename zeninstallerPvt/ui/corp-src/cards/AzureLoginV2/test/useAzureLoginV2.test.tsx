@@ -6,14 +6,16 @@
 import { act, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ThemeProvider } from "@mui/material";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppContext, type AppContext } from "../../../appContext";
-import { checkPrerequisites } from "../../../components/useBaseCard";
+import { checkPrerequisites } from "../../../components/baseCard/useBaseCard";
 import type { Lifecycle } from "../stateMachine";
 import { useAzureLoginV2, type UseAzureLoginV2 } from "../useAzureLoginV2";
 import AzureLoginV2 from "../AzureLoginV2";
-import type { AccountInfo } from "@azure/msal-browser";
+import { BrowserAuthError, type AccountInfo } from "@azure/msal-browser";
 import { collectConsentScopes, type ConsentResult, type ConsentScope } from "../consent";
+import theme from "../../../theme";
 
 const { msalMocks, configMocks, boundaryMocks } = vi.hoisted(() => ({
   msalMocks: { getMsal: vi.fn(), getToken: vi.fn(), listTenants: vi.fn(), checkConsent: vi.fn() },
@@ -21,8 +23,8 @@ const { msalMocks, configMocks, boundaryMocks } = vi.hoisted(() => ({
   boundaryMocks: { failWarning: false },
 }));
 
-vi.mock("../../../components/WarningNotice", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../../components/WarningNotice")>();
+vi.mock("../../../components/WarningNotice/WarningNotice", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../../components/WarningNotice/WarningNotice")>();
   return {
     default: (props: Parameters<typeof original.default>[0]) => {
       if (boundaryMocks.failWarning) throw new Error("sensitive render error");
@@ -35,6 +37,9 @@ vi.mock("../../../auth/msal", () => ({
   getMsal: msalMocks.getMsal,
   getToken: msalMocks.getToken,
   MSA_TENANT: "msa-tenant",
+  bridgeRedirectUri: () => "http://localhost/redirect.html",
+  acquireSilent: (msal: { acquireTokenSilent: (request: object) => unknown }, request: object) =>
+    msal.acquireTokenSilent({ ...request, redirectUri: "http://localhost/redirect.html" }),
   LOGIN_AUTHORITY: "https://login.microsoftonline.com/common",
   PINNED_TENANT_ID: undefined,
   cleanTenantId: (tenant?: string | null) => tenant?.trim() || undefined,
@@ -77,8 +82,13 @@ function createMsal(accounts: AccountInfo[]) {
     handleRedirectPromise: vi.fn().mockResolvedValue(null),
     getAllAccounts: vi.fn().mockReturnValue(accounts),
     loginRedirect: vi.fn().mockResolvedValue(undefined),
-    acquireTokenSilent: vi.fn().mockResolvedValue(undefined),
+    // By default the silent-first precheck finds nothing granted and pop-ups are blocked, so the redirect paths run.
+    acquireTokenSilent: vi.fn(async (request?: { cacheLookupPolicy?: unknown }) => {
+      if (request?.cacheLookupPolicy !== undefined) throw new Error("interaction required");
+    }),
     acquireTokenRedirect: vi.fn().mockResolvedValue(undefined),
+    loginPopup: vi.fn().mockRejectedValue(new BrowserAuthError("popup_window_error")),
+    acquireTokenPopup: vi.fn().mockRejectedValue(new BrowserAuthError("popup_window_error")),
     clearCache: vi.fn().mockResolvedValue(undefined),
   };
 }
@@ -179,6 +189,77 @@ describe("useAzureLoginV2", () => {
     expect(JSON.stringify(diagnostic)).not.toContain("sensitive store failure");
   });
 
+  it("opens after restoring a sign-in that needs tenant confirmation and respects manual collapse", async () => {
+    const redirect = deferred();
+    const msal = createMsal([homeAccount]);
+    msal.handleRedirectPromise.mockReturnValue(redirect.promise);
+    msalMocks.getMsal.mockResolvedValue(msal);
+    const store = createAppContext();
+    const container = document.createElement("div");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    root = createRoot(container);
+    const render = () => root!.render(<StrictMode><QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><AzureLoginV2 appCtx={store} /></ThemeProvider></QueryClientProvider></StrictMode>);
+
+    await act(async () => render());
+    const title = () => container.querySelector<HTMLButtonElement>("#card-title-azure_login_v2 button")!;
+    expect(title().getAttribute("aria-expanded")).toBe("false");
+    await act(async () => {
+      redirect.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.textContent).toContain("Select a tenant");
+    expect(title().getAttribute("aria-expanded")).toBe("true");
+    expect(container.textContent).toContain("Confirm tenant");
+
+    await act(async () => title().click());
+    await act(async () => render());
+    expect(title().getAttribute("aria-expanded")).toBe("false");
+    await act(async () => root!.unmount());
+    root = undefined;
+    queryClient.clear();
+  });
+
+  it.each(["signed out", "tenant already confirmed"] as const)("keeps the card collapsed when %s", async (scenario) => {
+    if (scenario === "tenant already confirmed") sessionStorage.setItem(V2_TENANT_KEY, "tenant-1");
+    msalMocks.getMsal.mockResolvedValue(createMsal(scenario === "signed out" ? [] : [homeAccount]));
+    const container = document.createElement("div");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    root = createRoot(container);
+    await act(async () => root!.render(<QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><AzureLoginV2 appCtx={createAppContext()} /></ThemeProvider></QueryClientProvider>));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.querySelector("#card-title-azure_login_v2 button")?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => root!.unmount());
+    root = undefined;
+    queryClient.clear();
+  });
+
+  it("shows its private context in card info without duplicating other contexts", async () => {
+    msalMocks.getMsal.mockResolvedValue(createMsal([homeAccount]));
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    root = createRoot(container);
+    try {
+      await act(async () => root!.render(<QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><AzureLoginV2 appCtx={createAppContext()} /></ThemeProvider></QueryClientProvider>));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      const title = container.querySelector<HTMLButtonElement>("#card-title-azure_login_v2 button")!;
+      if (title.getAttribute("aria-expanded") === "false") await act(async () => title.click());
+      await act(async () => container.querySelector("#card-title-azure_login_v2")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })));
+      await act(async () => document.body.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!.click());
+      const viewer = container.querySelector('[aria-label="privateContext JSON"]')!;
+      expect(viewer.textContent).toContain("signedInUsername");
+      expect(viewer.textContent).not.toContain("baseCardContext");
+      expect(viewer.textContent).not.toContain("appContext");
+      expect(viewer.textContent).not.toContain("secret-id-token");
+    } finally {
+      await act(async () => root!.unmount());
+      root = undefined;
+      queryClient.clear();
+      container.remove();
+    }
+  });
+
   it("derives consent from published permissions and redirects only the requested resource scopes", async () => {
     const msal = createMsal([homeAccount]);
     msalMocks.getMsal.mockResolvedValue(msal);
@@ -272,9 +353,62 @@ describe("useAzureLoginV2", () => {
     expect(msal.loginRedirect.mock.calls[0][0]).not.toHaveProperty("prompt");
     expect(msal.loginRedirect.mock.calls[0][0].extraScopesToConsent).not.toContain("https://management.azure.com/user_impersonation");
     expect(msal.acquireTokenRedirect).not.toHaveBeenCalled();
-    expect(msal.acquireTokenSilent).not.toHaveBeenCalled();
     expect(msalMocks.checkConsent).not.toHaveBeenCalled();
     expect(sessionStorage.getItem(CONSENT_REDIRECT_KEY)).toBe("tenant");
+  });
+
+  it("confirms an already consented tenant without any Microsoft prompt", async () => {
+    const msal = createMsal([homeAccount]);
+    msal.acquireTokenSilent.mockResolvedValue(undefined);
+    msalMocks.getMsal.mockResolvedValue(msal);
+    const store = createAppContext();
+    store.update("access_pass_v2", {
+      title: "Access Pass", currentBaseCardStatus: "ready", currentStatus: "ready",
+      permissions: { status: "partial", azure: { tokenScopes: ["https://graph.microsoft.com/Group.Read.All"] } },
+    });
+    const card = await renderCard(store);
+    root = card.root;
+
+    await act(async () => card.latest.privateContext.selectTenant("tenant-2", true));
+    expect(msal.loginPopup).not.toHaveBeenCalled();
+    expect(msal.loginRedirect).not.toHaveBeenCalled();
+    expect(card.history).toContain("tenant-confirmed");
+    expect(sessionStorage.getItem(V2_TENANT_KEY)).toBe("tenant-2");
+  });
+
+  it("signs in and consents through pop-ups without leaving the page", async () => {
+    const msal = createMsal([]);
+    msal.loginPopup.mockResolvedValue({ account: homeAccount });
+    msalMocks.getMsal.mockResolvedValue(msal);
+    const card = await renderCard(createAppContext());
+    root = card.root;
+
+    await act(async () => card.latest.privateContext.login());
+    expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("selecting-tenant");
+    await act(async () => card.latest.privateContext.selectTenant("tenant-1", true));
+    expect(card.history).toContain("tenant-confirmed");
+    expect(msal.loginPopup).toHaveBeenLastCalledWith(expect.objectContaining({
+      authority: "https://login.microsoftonline.com/tenant-1",
+      redirectUri: expect.stringMatching(/redirect\.html$/),
+    }));
+    expect(msal.loginRedirect).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(CONSENT_REDIRECT_KEY)).toBeNull();
+  });
+
+  it("falls back to a redirect on the attempt after an unfinished pop-up", async () => {
+    const msal = createMsal([]);
+    msal.loginPopup.mockRejectedValue(new BrowserAuthError("user_cancelled"));
+    msalMocks.getMsal.mockResolvedValue(msal);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const card = await renderCard(createAppContext());
+    root = card.root;
+
+    await act(async () => card.latest.privateContext.login());
+    expect(msal.loginRedirect).not.toHaveBeenCalled();
+    expect(card.latest.privateContext.loginError).toContain("window closed");
+    await act(async () => card.latest.privateContext.login());
+    expect(msal.loginPopup).toHaveBeenCalledTimes(1);
+    expect(msal.loginRedirect).toHaveBeenCalledTimes(1);
   });
 
   it("restores tenant state if combined consent cannot start", async () => {

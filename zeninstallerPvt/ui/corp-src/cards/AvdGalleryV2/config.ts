@@ -3,10 +3,31 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { PrivAvdResource } from "../../components/PrivAvdDeployCard";
+import type { ReactNode } from "react";
+import type { SelectionOption } from "../../components/ResourceRows/ResourceRows";
 import { readWrite } from "../../config/azureConfig";
 import type { ArmRole, CardResourceAccessRequest } from "../../types";
 import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
+
+// Where the workflow puts a resource in Azure: its group, and its ARM type (e.g. "Microsoft.Compute/galleries") and name unless it is the group itself.
+type PrivAvdArmTarget = { resourceGroup: string; type?: string; name?: string; apiVersion: string };
+
+export type PrivAvdResource = {
+  readonly key: string;
+  readonly label: string;
+  readonly defaultValue: string;
+  readonly hint?: ReactNode;
+  readonly options?: readonly SelectionOption[]; // Dropdown choices; empty falls back to typing.
+  readonly optionsLoading?: boolean;
+  readonly optionsError?: string | null; // Why the list couldn't load.
+  readonly setting?: boolean; // Workflow input saved in Prerequisites, not created.
+  readonly group?: boolean; // The resource group; heads the table.
+  readonly hidden?: boolean; // Not shown; always saved as defaultValue.
+  // Derived from other variables; not saved.
+  readonly display?: (value: (key: string) => string) => string;
+  // Azure lookup target, linked once it exists.
+  readonly arm?: (value: (key: string) => string) => PrivAvdArmTarget;
+};
 
 export const PRIVAVD_GALLERY_DIR = "initImageGallery";
 export const GALLERY_GROUP_DEFAULT = "paw_gallery";
@@ -48,7 +69,6 @@ export const PRIVAVD_GALLERY_RESOURCES = [
     label: "Location",
     setting: true,
     defaultValue: DEFAULT_AZURE_LOCATION,
-    editable: true,
     options: [], // AvdGalleryV2 fills in the subscription's regions.
     hint: "Azure region for every PAW resource, e.g. australiaeast",
   },

@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { stringify } from "yaml";
 import { createAppContext, SensitiveToken } from "../../../appContext";
+import { checkPrerequisites } from "../../../components/baseCard/useBaseCard";
 import { useProtoCard, type UseProtoCard } from "../useProtoCard";
 
 it("keeps startup URL params available as cards register and publish", () => {
@@ -113,23 +114,27 @@ it("lets ProtoCard observe existing and later card data and status changes", asy
   }
   try {
     await act(async () => root.render(<Harness />));
-    expect(Object.keys(latest ?? {})).toEqual(["baseCardContext", "privateContext"]);
-    expect(latest?.privateContext.appContext.cards.repo_v2).toBeUndefined();
+    expect(Object.keys(latest ?? {})).toEqual(["baseCardContext", "appContext", "dispatch"]);
+    expect(latest?.appContext.cards.repo_v2).toBeUndefined();
     expect(store.getSnapshot().cards.proto_card).toMatchObject({ initialised: true, title: "ProtoCard Prototype Card", currentBaseCardStatus: "loading", currentStatus: "loading" });
     await act(async () => store.update("repo_v2", { title: "Repository & environment", currentBaseCardStatus: "loading", currentStatus: "loading", githubRepository: null }));
-    expect(latest?.privateContext.appContext.cards.repo_v2).toMatchObject({ initialised: true, title: "Repository & environment", currentBaseCardStatus: "loading" });
+    expect(latest?.appContext.cards.repo_v2).toMatchObject({ initialised: true, title: "Repository & environment", currentBaseCardStatus: "loading" });
     await act(async () => store.update("repo_v2", { title: "Repository & environment", currentBaseCardStatus: "complete", currentStatus: "complete", githubRepository: null }));
-    expect(latest?.privateContext.appContext.cards.repo_v2).toMatchObject({ initialised: true, title: "Repository & environment", currentBaseCardStatus: "complete" });
+    expect(latest?.appContext.cards.repo_v2).toMatchObject({ initialised: true, title: "Repository & environment", currentBaseCardStatus: "complete" });
     const snapshot = store.getSnapshot();
-    await act(async () => latest?.privateContext.dispatch({ type: "card-prerequisite", index: 0, cardId: "repo_v2" }));
+    await act(async () => latest?.dispatch({ type: "card-prerequisite", index: 0, cardId: "repo_v2", correlationId: "a".repeat(32) }));
     expect(latest?.baseCardContext.prerequisiteIds[0]).toBe("repo_v2");
-    expect(store.getSnapshot()).toBe(snapshot);
+    expect(store.getSnapshot()).not.toBe(snapshot);
+    expect(store.getSnapshot().cards.proto_card).toMatchObject({ prerequisiteIds: ["repo_v2", ""] });
+    await act(async () => store.update("repo_v2", { title: "Repository & environment", currentBaseCardStatus: "loading", currentStatus: "loading", githubRepository: null }));
+    expect(checkPrerequisites(store.getSnapshot(), { cardId: "github_login_v2", prerequisiteIds: ["proto_card"] })).toEqual(["repo_v2", "proto_card"]);
+    await act(async () => store.update("repo_v2", { title: "Repository & environment", currentBaseCardStatus: "complete", currentStatus: "complete", githubRepository: null }));
     await act(async () => root.unmount());
 
     const laterRoot = createRoot(document.createElement("div"));
     try {
       await act(async () => laterRoot.render(<Harness />));
-      expect(latest?.privateContext.appContext.cards.repo_v2).toMatchObject({ initialised: true, title: "Repository & environment", currentBaseCardStatus: "complete" });
+      expect(latest?.appContext.cards.repo_v2).toMatchObject({ initialised: true, title: "Repository & environment", currentBaseCardStatus: "complete" });
     } finally {
       await act(async () => laterRoot.unmount());
     }
@@ -157,7 +162,7 @@ it("publishes typed GitHub snapshots and detects structural changes", async () =
       githubMode: "direct" as const,
     };
     await act(async () => store.update("github_login_v2", shared));
-    expect(latest?.privateContext.appContext.cards.github_login_v2).toEqual({
+    expect(latest?.appContext.cards.github_login_v2).toEqual({
       initialised: true,
       title: "GitHub login 2",
       currentBaseCardStatus: "complete",
@@ -173,9 +178,9 @@ it("publishes typed GitHub snapshots and detects structural changes", async () =
     await act(async () => store.update("github_login_v2", { ...shared, githubAccount: { login: "first" } }));
     expect(store.getSnapshot()).toBe(snapshot);
     await act(async () => store.update("github_login_v2", { ...shared, githubAccount: { login: "second" } }));
-    expect(latest?.privateContext.appContext.cards.github_login_v2).toMatchObject({ githubAccount: { login: "second" } });
+    expect(latest?.appContext.cards.github_login_v2).toMatchObject({ githubAccount: { login: "second" } });
     await act(async () => store.update("github_login_v2", { ...shared, githubAccount: null }));
-    expect(latest?.privateContext.appContext.cards.github_login_v2).toMatchObject({ githubAccount: null });
+    expect(latest?.appContext.cards.github_login_v2).toMatchObject({ githubAccount: null });
   } finally {
     await act(async () => root.unmount());
   }

@@ -8,7 +8,7 @@ import type {
   BaseCardContext,
   BaseCardStateGraph,
   BaseCardStateMachine,
-} from "../../components/basecardlifecycle";
+} from "../../components/baseCard/basecardlifecycle";
 import { tenantDisplayName } from "./tenant";
 import type { AccountInfo } from "@azure/msal-browser";
 import type { AzureLoginTenant } from "./types";
@@ -62,7 +62,7 @@ export const stateGraph = {
   "signing-in": {
     label: "Signing in",
     baseCardLifecycle: "action",
-    transitions: ["error"],
+    transitions: ["selecting-tenant", "error"],
   },
   "selecting-tenant": {
     label: "Select a tenant",

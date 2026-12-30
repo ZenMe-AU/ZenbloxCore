@@ -6,12 +6,11 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Box, CircularProgress, Typography } from "@mui/material";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import type { UseGithubVariablesV2 } from "../hooks/useGithubVariablesV2";
-import VariablesCard, { type VariableOptions } from "../components/VariablesCard";
-import ExternalLink from "../components/ExternalLink";
-import RefreshButton from "../components/RefreshButton";
-import SaveButton from "../components/SaveButton";
+import VariablesCard, { type VariableOptions } from "../components/VariablesCard/VariablesCard";
+import ExternalLink from "../components/ExternalLink/ExternalLink";
+import RefreshButton from "../components/RefreshButton/RefreshButton";
+import SaveButton from "../components/SaveButton/SaveButton";
 import { useVariableEditorV2 } from "../hooks/util/useVariableEditorV2";
 import { useRefreshIndicator } from "../hooks/util/useRefreshIndicator";
 
@@ -34,6 +33,7 @@ type Props = {
   // Rendered next to the Save button (e.g. an "unsaved change" warning); a function is told whether the draft has edits left to save.
   saveHint?: ReactNode | ((draft: { dirty: boolean }) => ReactNode);
   tableHint?: ReactNode; // Rendered under the variable table, above the Save button (e.g. a note on the whole set).
+  keyLabels?: Partial<Record<string, string>>; // Names the card gives its variables; others use the shared display name.
   keyHints?: Partial<Record<string, ReactNode>>; // Note under one variable's row, e.g. where its value comes from.
   keyOptions?: Partial<Record<string, VariableOptions>>; // Rows picked from a list rather than typed, e.g. a region's VM sizes.
   keyErrors?: Partial<Record<string, string>>; // Per-key external validation error, shown as a row-level error icon.
@@ -58,6 +58,7 @@ export default function CloudVariableDetailV2({
   onComplete,
   saveHint,
   tableHint,
+  keyLabels,
   keyHints,
   keyOptions,
   keyErrors,
@@ -160,6 +161,7 @@ export default function CloudVariableDetailV2({
         localValues={localValues}
         upsertStatuses={upsertStatuses}
         overwriteWarning
+        keyLabels={keyLabels}
         keyErrors={keyErrors}
         keyHints={keyHints}
         keyOptions={keyOptions}
@@ -196,7 +198,6 @@ export default function CloudVariableDetailV2({
               <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
                 Manage on GitHub
               </Box>
-              <OpenInNewIcon aria-hidden="true" sx={{ typography: "caption" }} />
             </Box>
           </ExternalLink>
         )}

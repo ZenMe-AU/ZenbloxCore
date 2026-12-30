@@ -51,6 +51,11 @@ export function installerRedirectUris(siteUrl: string): string[] {
   return [...new Set([siteUrl, new URL(import.meta.env.BASE_URL, siteUrl).href, `${siteUrl}/core/`])];
 }
 
+// The static website origin is for the private Zeninstaller; the current origin allows deployment from this site.
+export function siteStorageOrigins(siteUrl: string): string[] {
+  return [...new Set([new URL(siteUrl).origin, window.location.origin])];
+}
+
 async function read(account: AzureAccount, tenantId: string | undefined, base: string, path: string, correlationId: string | undefined, scopes: string[], method = "GET"): Promise<JsonObject | null> {
   const token = await getToken(account, scopes, tenantId);
   try {

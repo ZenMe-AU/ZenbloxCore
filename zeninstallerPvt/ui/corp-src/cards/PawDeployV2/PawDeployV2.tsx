@@ -3,23 +3,34 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { Box, Typography } from "@mui/material";
-import { useRef, useState, type ReactElement, type Ref } from "react";
-import AzureAccessCheck from "../../components/AzureAccessCheck";
+import { Box, Button, Typography } from "@mui/material";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import BlockIcon from "@mui/icons-material/Block";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import { useEffect, useId, useState, type ReactElement } from "react";
+import AzureAccessCheck from "../../components/AzureAccessCheck/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
-import { PrivAvdDeployContent } from "../../components/PrivAvdDeployCard";
-import RefreshButton from "../../components/RefreshButton";
+import ErrorText from "../../components/ErrorText/ErrorText";
+import FailureLog from "../../components/baseGithubActions/FailureLog";
+import RemoteTerminal from "../../components/RemoteTerminal/RemoteTerminal";
+import { ResourceGroupList, type ResourceGroupData } from "../../components/ResourceProvisioning/ResourceProvisioning";
+import RefreshButton from "../../components/RefreshButton/RefreshButton";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
-import ViewLink from "../../components/ViewLink";
-import { DEPLOY_WORKFLOW, hiddenVariableKeys, savedVariableKeys } from "../../hooks/util/usePrivAvdDeployV2";
+import ViewLink from "../../components/ViewLink/ViewLink";
 import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
+import { getAzureResourceUrl } from "../../logic/consoleUrls";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
-import { PRIVAVD_PAW_DESCRIPTION, PRIVAVD_PAW_RESOURCES } from "./config";
-import { usePawDeployV2, type UsePawDeployV2 } from "./usePawDeployV2";
+import { PRIVAVD_PAW_RESOURCES, type PrivAvdResource } from "./config";
+import { createdResources, DEPLOY_WORKFLOW, hiddenVariableKeys, privAvdArmPath, privAvdValue, savedVariableKeys, usePawDeployV2, type UsePawDeployV2 } from "./usePawDeployV2";
 
 function Intro() {
-  return <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.7 }}>{PRIVAVD_PAW_DESCRIPTION}</Typography>;
+  return (
+    <Typography variant="body1" color="text.secondary">
+      Deploys the Azure Virtual Desktop host pool and session host from the newest image version replicated to the region.
+    </Typography>
+  );
 }
 
 // The card's GitHub Actions workflow: its current or last deploy run, else the workflow page before anything has run.
@@ -37,40 +48,160 @@ function Action({ privateContext }: Pick<UsePawDeployV2, "privateContext">) {
   );
 }
 
-function CardContentMain({ privateContext, refreshResourcesRef }: Pick<UsePawDeployV2, "privateContext"> & { refreshResourcesRef: Ref<() => void> }) {
-  const { deployment, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, getAzureToken } = privateContext;
+// Keyed by the step ids in deployPrivAvd.yml.
+const deployFailedStepText: Partial<Record<string, string>> = {
+  deps: "Could not set up the terminal",
+  runner_az_login: "The runner could not sign in to Azure",
+  mint: "Could not connect the terminal",
+  user_login: "Azure sign-in failed",
+  script: "Deploy script failed",
+  setup: "Could not prepare the deploy",
+};
+
+function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContext">) {
+  const { deployment, foundResources, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId } = privateContext;
+  const resources: readonly PrivAvdResource[] = PRIVAVD_PAW_RESOURCES;
   const target = variables.target;
+  const account = target?.account ?? null;
+  const repoName = target?.repository.name ?? "";
+  const prerequisites = (access.status === "warning" || access.status === "error") && <AzureAccessCheck access={access} resourceAccess />;
+  const { report } = deployment;
+  const [deployLog, setDeployLog] = useState<{ id: number; text: string | null } | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
   const [resultsOpen, setResultsOpen] = useState(false);
+  const prerequisitesId = useId();
+
+  useEffect(() => {
+    const id = report?.deployLogId;
+    if (report?.deployStatus !== "failed" || !id || !account) return;
+    fetchLog(account, repoName, id)
+      .then((text) => setDeployLog({ id, text }))
+      .catch(console.error);
+  }, [report?.deployLogId, report?.deployStatus, account, repoName, fetchLog]);
+
+  const value = privAvdValue(resources, variables.values);
+  const valueOf = (resource: PrivAvdResource): string => value(resource.key);
+  const subscriptionId = variables.values.AZURE_SUBSCRIPTION_ID ?? "";
+  const armPath = (resource: PrivAvdResource): string | null => privAvdArmPath(resource, value, subscriptionId);
+  const exists = (resource: PrivAvdResource) => {
+    const path = armPath(resource);
+    return !!path && foundResources.includes(path);
+  };
+  const href = (resource: PrivAvdResource) => (exists(resource) ? getAzureResourceUrl(tenantId, armPath(resource)!.split("?")[0]) : null);
+
+  // The workflow reads these from the GitHub environment, so anything new or edited is saved before it is dispatched.
+  const deploy = async () => {
+    if (!target || !selectedEnv) return;
+    setSaveError(null);
+    try {
+      for (const resource of resources) {
+        if (resource.display) continue;
+        const value = valueOf(resource);
+        const saved = variables.values[resource.key];
+        if (value === saved) continue;
+        if (!variables.api) throw new Error("Connect to GitHub and select an environment before saving variables");
+        await (saved ? variables.api.updateVariable : variables.api.createVariable)(
+          target.account, target.repository.name, resource.key, value, target.environment.name,
+        );
+        variables.onConfirmed(resource.key, value);
+      }
+    } catch (e) {
+      console.error("Failed to save the PrivAVD variables:", e);
+      setSaveError("Couldn't save the variables to GitHub");
+      return;
+    }
+    await deployment.deploy();
+  };
+
+  const repoFullName = account && repoName ? `${account.login}/${repoName}` : null;
+  const created = createdResources(resources);
+  const groupResource = created.find((resource) => resource.group);
+  const groups: ResourceGroupData[] = groupResource
+    ? [{
+        id: groupResource.key,
+        name: valueOf(groupResource),
+        href: href(groupResource),
+        rows: created.filter((resource) => !resource.group).map((resource) => ({
+          key: resource.key,
+          type: resource.label,
+          name: valueOf(resource),
+          href: href(resource),
+          taskIds: [],
+          exists: exists(resource),
+        })),
+      }]
+    : [];
   return (
     <>
       <Intro />
-      <PrivAvdDeployContent
-        prerequisites={(access.status === "warning" || access.status === "error") && <AzureAccessCheck access={access} resourceAccess />}
-        resources={PRIVAVD_PAW_RESOURCES}
-        privAvd={deployment}
-        account={target?.account ?? null}
-        repoName={target?.repository.name ?? ""}
-        selectedEnv={selectedEnv}
-        variables={variables}
-        fetchLog={fetchLog}
-        deployBlocked={!deployAllowed}
-        tenantId={tenantId}
-        getAzureToken={getAzureToken}
-        refreshResourcesRef={refreshResourcesRef}
-        saveVariable={async (key, value, savedValue) => {
-          const api = variables.api;
-          if (!api || !target) throw new Error("Connect to GitHub and select an environment before saving variables");
-          await (savedValue ? api.updateVariable : api.createVariable)(
-            target.account, target.repository.name, key, value, target.environment.name,
-          );
-        }}
-      />
+      {prerequisites && (
+        <CollapsiblePanel label="Prerequisites" id={prerequisitesId} open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
+          {prerequisites}
+        </CollapsiblePanel>
+      )}
+
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
+        <Button
+          variant="contained"
+          onClick={() => void deploy()}
+          disabled={deployment.deploying || variables.loading || !selectedEnv || !deployAllowed}
+          sx={{ py: 0.85, px: 2.5 }}
+        >
+          {deployment.deploying ? "Deploying..." : deployment.done ? "Re-deploy" : "Deploy"}
+        </Button>
+      </Box>
+      <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.75 }}>
+        <Box sx={{ typography: "body1", height: "1lh", display: "flex", alignItems: "center", flexShrink: 0 }}>
+          <InfoOutlinedIcon aria-hidden="true" sx={{ typography: "body2", color: "info.main", display: "block" }} />
+        </Box>
+        <Typography color="text.secondary">
+          Runs with your own Azure permissions. Once the runner connects, open the sign-in link in the terminal below and enter its code.
+        </Typography>
+      </Box>
+      {(saveError ?? deployment.error) && <ErrorText>{saveError ?? deployment.error}</ErrorText>}
+      {/* Right under Deploy: the sign-in code the run waits on shows here. */}
+      <RemoteTerminal session={deployment.terminal} />
+
+      {groups.length > 0 && (
+        <ResourceGroupList title={deployment.done && created.every(exists) ? "Resources" : "Resources to be created"} groups={groups} editing={null} onEditingChange={() => { }} />
+      )}
+
+      {report?.deployStatus && (
+        <Box>
+          <Typography variant="sectionLabel" sx={{ mb: 0.75 }}>
+            Last Deploy
+          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            {report.deployStatus === "success" ? (
+              <CheckCircleIcon aria-hidden="true" sx={{ typography: "caption", color: "success.main", flexShrink: 0 }} />
+            ) : report.deployStatus === "cancelled" ? (
+              <BlockIcon aria-hidden="true" sx={{ typography: "caption", color: "text.muted", flexShrink: 0 }} />
+            ) : (
+              <WarningAmberIcon aria-hidden="true" sx={{ typography: "caption", color: "error.main", flexShrink: 0 }} />
+            )}
+            <Typography>{{ success: "Deploy succeeded", failed: deployFailedStepText[report.deployFailedStep ?? ""] ?? "Deploy failed", cancelled: "Deploy cancelled" }[report.deployStatus]}</Typography>
+            {report.deployedAt && <Typography color="text.secondary">{new Date(report.deployedAt * 1000).toLocaleString()}</Typography>}
+            {repoFullName && report.deployRunId && (
+              <ViewLink
+                href={deployment.failedStepUrl ?? getWorkflowRunUrl(repoFullName, report.deployRunId)}
+                label={deployment.failedStepUrl ? "View failed step on GitHub Actions" : "View run on GitHub Actions"}
+              />
+            )}
+          </Box>
+          {report.deployStatus === "failed" && (
+            <Box sx={{ pl: "21px" }}>
+              <FailureLog fetched={!!report.deployLogId && deployLog?.id === report.deployLogId} text={deployLog?.text ?? null} />
+            </Box>
+          )}
+        </Box>
+      )}
       {target && (
         <CollapsiblePanel label="Results" id="paw-deploy-v2-results" open={resultsOpen} onToggle={() => setResultsOpen((open) => !open)}>
           <CloudVariableDetailV2
             key={JSON.stringify([target.account.id, target.repository.name, target.environment.name])}
-            keys={savedVariableKeys(PRIVAVD_PAW_RESOURCES)}
-            hiddenKeys={hiddenVariableKeys(PRIVAVD_PAW_RESOURCES)}
+            keys={savedVariableKeys(resources)}
+            hiddenKeys={hiddenVariableKeys(resources)}
             variables={variables}
             title="Results saved to GitHub"
             showRefresh={false}
@@ -84,7 +215,6 @@ function CardContentMain({ privateContext, refreshResourcesRef }: Pick<UsePawDep
 function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const card = usePawDeployV2(appCtx);
   const { deployment, selectedEnv, variables } = card.privateContext;
-  const refreshResourcesRef = useRef<(() => void) | null>(null);
   const { refreshResult, markClicked } = useRefreshIndicator(variables.refreshing, variables.error);
   return (
     <BaseCard baseCardContext={card.baseCardContext} appContext={card.privateContext.appContext} privateContext={card.privateContext} blockedIntro={<Intro />}
@@ -96,7 +226,7 @@ function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
           onClick={() => {
             markClicked();
             void variables.onRefresh();
-            refreshResourcesRef.current?.();
+            card.privateContext.refreshResources();
             void deployment.refresh();
             deployment.terminal.clear();
           }}
@@ -104,7 +234,7 @@ function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
         <Action privateContext={card.privateContext} />
       </>}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        <CardContentMain privateContext={card.privateContext} refreshResourcesRef={refreshResourcesRef} />
+        <CardContentMain privateContext={card.privateContext} />
       </Box>
     </BaseCard>
   );

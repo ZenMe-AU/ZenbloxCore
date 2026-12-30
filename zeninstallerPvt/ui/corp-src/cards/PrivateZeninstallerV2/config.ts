@@ -31,13 +31,12 @@ const backendArmRoles = (functionApp: string, resourceGroup: string): readonly A
 const webArmRoles = (storageAccount: string, resourceGroup: string): readonly ArmRole[] => [
   {
     scope: { resourceGroup, resource: `Microsoft.Storage/storageAccounts/${storageAccount}`, locate: true, mustExist: true },
-    // Reading what is live and recording the new version use the $web container's metadata; uploading writes blobs.
+    // Reading what is live and recording the new version use the $web container's metadata; deploying grants the blob role itself.
     actions: [
       "Microsoft.Storage/storageAccounts/read",
       "Microsoft.Storage/storageAccounts/blobServices/containers/read",
       "Microsoft.Storage/storageAccounts/blobServices/containers/write",
     ] as const,
-    dataActions: ["Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"] as const,
   },
 ];
 

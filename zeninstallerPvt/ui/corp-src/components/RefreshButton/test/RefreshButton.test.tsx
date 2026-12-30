@@ -6,7 +6,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import RefreshButton from "../../RefreshButton";
+import RefreshButton from "../RefreshButton";
 
 it("keeps icon-only refresh accessible and reflects busy and result states", async () => {
   const container = document.createElement("div");

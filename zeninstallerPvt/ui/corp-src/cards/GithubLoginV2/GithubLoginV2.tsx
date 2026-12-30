@@ -9,9 +9,9 @@ import ClearIcon from "@mui/icons-material/Clear";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
-import ViewLink from "../../components/ViewLink";
+import ViewLink from "../../components/ViewLink/ViewLink";
 import { getGithubUserUrl, GITHUB_LOGIN_URL } from "./githubUrls";
-import RefreshButton from "../../components/RefreshButton";
+import RefreshButton from "../../components/RefreshButton/RefreshButton";
 import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import type { AppContext } from "../../appContext";
 import type { UseGithubLoginV2 } from "./useGithubLoginV2";
@@ -37,6 +37,10 @@ function GithubProfileButton({ privateContext }: { privateContext: UseGithubLogi
   return <GithubLoginAction login={privateContext.account?.login} />;
 }
 
+function GitHubPATButton() {
+  return <ViewLink href="https://github.com/settings/tokens" label="GitHub PAT (Classic)" />;
+}
+
 export function CardContentMain({ privateContext }: UseGithubLoginV2) {
   const {
     loggingIn: authLoading,
@@ -54,6 +58,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
     refresh: onRefresh,
     redirecting,
   } = privateContext;
+  const patValue = pat?.reveal() ?? "";
   const signingIn = redirecting === "login";
   const [patError, setPatError] = useState("");
   const [showPat, setShowPat] = useState(false);
@@ -76,7 +81,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
   };
 
   const handlePatSubmit = () => {
-    const trimmed = pat.trim();
+    const trimmed = patValue.trim();
     if (!trimmed.startsWith("ghp_") && !trimmed.startsWith("github_pat_")) {
       setPatError("Must be a GitHub PAT (ghp_… or github_pat_…)");
       return;
@@ -167,7 +172,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
                 name="password"
                 autoComplete="current-password"
                 placeholder="ghp_… or github_pat_…"
-                value={pat}
+                value={patValue}
                 onChange={(e) => {
                   setPat(e.target.value);
                   setPatError("");
@@ -179,7 +184,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
                 InputProps={{
                   endAdornment: (
                     <InputAdornment position="end">
-                      {pat && (
+                      {patValue && (
                         <IconButton
                           aria-label="Clear GitHub Personal Access Token"
                           size="small"
@@ -209,7 +214,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
               <Button
                 variant="contained"
                 type="submit"
-                disabled={!pat?.trim() || signingIn}
+                disabled={!patValue.trim() || signingIn}
                 startIcon={signingIn ? <CircularProgress size={14} sx={{ color: "text.disabled" }} /> : undefined}
                 sx={{
                   alignSelf: "flex-start",
@@ -274,7 +279,11 @@ const CardEntrypoint = ({ appCtx }: CardEntrypointProps): ReactElement => {
       baseCardContext={baseCardContext}
       appContext={privateContext.appContext} privateContext={privateContext}
       blockedIntro={<Intro />}
-      ribbonButtonsPanel={<GithubProfileButton privateContext={privateContext} />}
+      ribbonButtonsPanel={
+        <>
+          <GithubProfileButton privateContext={privateContext} /> <GitHubPATButton />
+        </>
+      }
     >
       <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />
     </BaseCard>

@@ -41,11 +41,10 @@ flowchart TB
 | Region | Component | Notes |
 |---|---|---|
 | Skip link | `Link.visually-hidden.skip-link` in [App.tsx](corp-src/App.tsx) | Revealed on `:focus-visible` by [App.css](corp-src/App.css); targets `#main-content` (`tabIndex=-1`). |
-| Header | [Header.tsx](corp-src/components/Header.tsx) | Decorative 28px gradient "ZB" mark (`aria-hidden`), the single page `h1` (`document.title`), and a labelled System/Light/Dark scheme cycle. System honors the browser's reported light or dark preference; unavailable preference detection falls back to dark. MUI persists explicit Light/Dark selections. |
-| Intro | inline in `App.tsx` + [CardIntro](corp-src/components/CardIntro.tsx) | Ordered list of prerequisites (personal email, org/domain name) with a secure `ExternalLink` to GoDaddy. |
+| Header | [Header.tsx](corp-src/page/components/Header/Header.tsx) | Decorative 28px gradient "ZB" mark (`aria-hidden`), the single page `h1` (`document.title`), and a labelled System/Light/Dark scheme cycle. System honors the browser's reported light or dark preference; unavailable preference detection falls back to dark. MUI persists explicit Light/Dark selections. |
+| Intro | inline in `App.tsx` + [CardIntro](corp-src/page/components/CardIntro/CardIntro.tsx) | Describes the installer and the card progression. |
 | Progress and card grid | inline in `App.tsx` / `groupSx` in [config/cardLayout.ts](corp-src/config/cardLayout.ts) | Progress counts Conditional Access and its transitive card prerequisites, once each, using their published titles and lifecycle. Other cards do not count toward the goal, but any registered card refreshing keeps the page in its refreshing state. The bar is indeterminate while cards refresh or goal prerequisites register; missing cards, missing dependency declarations or cycles report an error rather than completion. The next-step button opens the first available incomplete card on the goal path. Expanded cards span `1 / -1`. |
-| Footer | [Footer.tsx](corp-src/components/Footer.tsx) | Shortcut help dialog (`?` opens outside editable fields), contact placeholder, Privacy policy, Terms of use placeholder, and Support documentation; the footer content has no subgroup headings. |
-| Restore toast | [RestoreToast.tsx](corp-src/components/RestoreToast.tsx) | Polite `status` while restoring URL state; dismissible warning when a value cannot be restored. |
+| Footer | [Footer.tsx](corp-src/page/components/Footer/Footer.tsx) | Shortcut help dialog (`?` opens outside editable fields), contact placeholder, Privacy policy, Terms of use placeholder, and Support documentation; the footer content has no subgroup headings. |
 
 Responsive behaviour is intrinsic to the grid (3 to 2 to 1 columns as width shrinks) plus `xs`/`sm` MUI breakpoints for padding and for hiding button text labels (`SaveButton`, `ViewLink`; the accessible name is kept).
 
@@ -124,33 +123,9 @@ stateDiagram-v2
   Idle --> Skipped: optional stage, pending
 ```
 
-### 3.3 Anatomy of one card ([Card.tsx](corp-src/components/Card/Card.tsx))
+### 3.3 Anatomy of one card ([BaseCard.tsx](corp-src/components/baseCard/BaseCard.tsx))
 
-```mermaid
-flowchart LR
-  subgraph Header["Clickable header row (min-height 80px, hover tint = status border colour)"]
-    direction LR
-    H3["h3 > ButtonBase (title toggle)<br/>status icon · title and summary · visually-hidden status"]
-    Action["optional action (View link / Refresh) - only when expanded and not muted"]
-    Chev["IconButton chevron (separate toggle)"]
-  end
-  subgraph Body["Collapse > div role=region aria-labelledby=title"]
-    Locked["Locked: lockedIntro + 'Complete these first' list of requirement buttons"]
-    Unlocked["Unlocked: card children"]
-  end
-  Header --> Body
-```
-
-Key behaviours:
-
-- Outer element `id="card-<cardId>"` (test contract and jump-to target).
-- Clicking anywhere in the header toggles the card. The title and chevron are separate labelled, keyboard-operable controls; an expanded-card action stops propagation so it does not collapse the card.
-- Collapsed title and summary each occupy one line and ellipsize, keeping card faces the same height; full text remains in the DOM and accessible name, with a `title` attribute.
-- Expanded headers keep the summary beside the heading and wrap on narrow screens. Locked summaries show direct requirement labels such as "Sign in to AWS"; blocked stage summaries name missing values directly (for example, "CONTACT_EMAILS not set"), and failed-plan summaries say "Plan failed; check the GitHub Actions run" without a redundant "Failed:" prefix.
-- Both toggles carry `aria-expanded` and `aria-controls`; the chevron has an explicit `Expand/Collapse <title>` label.
-- A locked card still expands, to show its optional read-only introduction and unmet requirements; its live content is not rendered. Pipeline-stage descriptions are shown for both locked and unlocked stages.
-- Ripples are disabled; focus shows a 2px blue outline plus a 3px 12% halo.
-- Width transition 0.25s (suppressed by reduced motion).
+BaseCard owns the expandable header, lifecycle presentation, blocked prerequisites and card information panel. Cards supply their own content and runtime state.
 
 ---
 
@@ -430,7 +405,7 @@ Runnable process sections show the same retry guidance before and during executi
 | Status pill | bordered box, text label plus colour (plan create/update/delete/replace, `not latest`, `valid`/`invalid`) |
 | Tooltips | variable descriptions, drift/overwrite explanations and `not latest` use focusable named `InfoTip` surfaces; input help also has stable `aria-describedby` relationships. Revert and repo options retain their existing button tooltips. |
 | Dialogs | Footer shortcuts dialog (open with `?`, close with Escape); secrets edit dialog |
-| Resources list | `sectionLabel` "Resources" over a 2px `divider` left-bordered column of rows from [components/ResourceRows.tsx](corp-src/components/ResourceRows.tsx): `PlainRow` (label `text.muted`, value `text.primary`, both body1 sans), `EditableNameRow` and `SelectionRow` (options passed in, e.g. the Azure location list; free text when empty); step lists use the same left border. |
+| Resources list | `sectionLabel` "Resources" over a 2px `divider` left-bordered column of rows from [ResourceRows.tsx](corp-src/components/ResourceRows/ResourceRows.tsx): `PlainRow` (label `text.muted`, value `text.primary`, both body1 sans), `EditableNameRow` and `SelectionRow` (options passed in, e.g. the Azure location list; free text when empty); step lists use the same left border. |
 | Dark panel | Remote terminal only (`TERMINAL_COLORS`, Catppuccin-like) |
 
 ---

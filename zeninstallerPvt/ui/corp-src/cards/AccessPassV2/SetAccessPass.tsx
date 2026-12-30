@@ -5,8 +5,8 @@
 
 import { Box, Button, Checkbox, FormControlLabel, TableCell, TableRow, Typography } from "@mui/material";
 import type { Theme } from "@mui/material/styles";
-import CopyRow from "../../components/CopyRow";
-import ErrorText from "../../components/ErrorText";
+import CopyRow from "../../components/CopyRow/CopyRow";
+import ErrorText from "../../components/ErrorText/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
 import { borderTint } from "../../config/styles";
 import { logEvent } from "../../monitor/telemetry";

@@ -6,7 +6,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { AzureAccount } from "../../../types";
 import { deployZipToFunctionApp, fetchDeployedBackend, findFunctionAppGroup, formatAzureAccessError, updateFunctionAppSettings } from "../azureArm";
-import { readDeployedSite, recordDeployedSite, uploadStaticSite } from "../azureBlob";
+import { ensureStaticSiteDataReadAccess, ensureStaticSiteWriteRole, readDeployedSite, recordDeployedSite, uploadStaticSite } from "../azureBlob";
 
 vi.mock("../../../auth/msal", () => ({ getToken: vi.fn().mockResolvedValue("token") }));
 
@@ -119,4 +119,55 @@ it("reads the deployed site through ARM only, as a closed site refuses the blob 
   await expect(read()).resolves.toBeNull();
   container = () => new Response("denied", { status: 403 });
   await expect(read()).rejects.toThrow("403");
+});
+
+const siteStorageId = "/subscriptions/sub/resourceGroups/web-rg/providers/Microsoft.Storage/storageAccounts/storage";
+const blobWrite = "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write";
+
+it.each([
+  { name: "Owner alone", dataActions: [], result: "created" },
+  { name: "a role that only reads blobs", dataActions: ["Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"], result: "created" },
+  { name: "a role that writes blobs", dataActions: [blobWrite], result: "exists" },
+])("grants the deployer the blob role only when needed: $name", async ({ dataActions, result }) => {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
+    url.includes("/resources?") ? json({ value: [{ name: "storage", id: siteStorageId }] })
+      : url.includes("/permissions?") ? json({ value: [{ actions: ["*"], dataActions }] })
+        : json(init?.method === "PUT" ? {} : { value: [] }));
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(ensureStaticSiteWriteRole({ localAccountId: "deployer" } as AzureAccount, "sub", "storage", "tenant")).resolves.toBe(result);
+  const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT");
+  expect(writes).toHaveLength(result === "created" ? 1 : 0);
+  if (result === "created") {
+    expect(writes[0][0]).toContain(`${siteStorageId}/providers/Microsoft.Authorization/roleAssignments/`);
+    expect(JSON.parse(String(writes[0][1]?.body)).properties).toMatchObject({ principalId: "deployer", principalType: "User" });
+  }
+});
+
+const refused = (code: string) => new Response(`<?xml version="1.0" encoding="utf-8"?><Error><Code>${code}</Code></Error>`, { status: 403 });
+
+it("waits for a new role to reach the storage account", async () => {
+  vi.useFakeTimers();
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(refused("AuthorizationPermissionMismatch"))
+    .mockResolvedValueOnce(new Response(null, { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  const reading = ensureStaticSiteDataReadAccess(account, "storage", "tenant");
+  await vi.advanceTimersByTimeAsync(10_000);
+  await expect(reading).resolves.toBeUndefined();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it("stops waiting for a role that never applies", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn(async () => refused("AuthorizationPermissionMismatch")));
+  const reading = expect(ensureStaticSiteDataReadAccess(account, "storage", "tenant")).rejects.toThrow("Could not read the $web container");
+  await vi.advanceTimersByTimeAsync(600_000);
+  await reading;
+});
+
+it("does not wait when the network is refused", async () => {
+  const fetchMock = vi.fn(async () => refused("AuthorizationFailure"));
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(ensureStaticSiteDataReadAccess(account, "storage", "tenant")).rejects.toThrow("AuthorizationFailure");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });

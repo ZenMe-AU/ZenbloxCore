@@ -10,7 +10,7 @@ import type {
   BaseCardStateGraph,
   BaseCardStateMachine,
   Lifecycle as BaseCardLifecycle,
-} from "../../components/basecardlifecycle";
+} from "../../components/baseCard/basecardlifecycle";
 import type { CardStatus, SetupStep } from "../../types";
 
 function assertNever(x: never): never {
@@ -39,7 +39,7 @@ export const initialCardContext = {
 } satisfies Omit<BaseCardContext, "lifecycle">;
 
 // One card over two parts, the backend and the frontend; each builds and deploys on its own, and both can run at once.
-export type Lifecycle = "blocked" | "checking" | "configure" | "ready" | "building" | "deploying" | "complete" | "error";
+export type Lifecycle = "blocked" | "checking" | "configure" | "ready" | "building" | "deploying" | "switch-site" | "complete" | "error";
 
 // The card shows whichever part leads; only leaving blocked is guarded here.
 export const stateGraph = {
@@ -52,35 +52,41 @@ export const stateGraph = {
   checking: {
     label: "Checking",
     baseCardLifecycle: "loading",
-    transitions: ["configure", "ready", "complete", "error"],
+    transitions: ["configure", "ready", "switch-site", "complete", "error"],
   },
   // A part is missing a setting it builds with, even if what is live was built before it went missing.
   configure: {
     label: "Configure",
     baseCardLifecycle: "ready",
-    transitions: ["ready", "complete"],
+    transitions: ["ready", "switch-site", "complete"],
   },
   // A part has a build to make or deploy.
   ready: {
     label: "Ready",
     baseCardLifecycle: "ready",
-    transitions: ["building", "deploying"],
+    transitions: ["building", "deploying", "switch-site"],
   },
   building: {
     label: "Building",
     baseCardLifecycle: "action",
-    transitions: ["deploying", "ready", "error"],
+    transitions: ["deploying", "ready", "switch-site", "error"],
   },
   deploying: {
     label: "Deploying",
     baseCardLifecycle: "action",
-    transitions: ["building", "complete", "error"],
+    transitions: ["building", "switch-site", "complete", "error"],
   },
-  // Both parts run their latest build, which can still be deployed again.
+  // Both parts are deployed, but the current site is not the private installer.
+  "switch-site": {
+    label: "Switch to private ZenInstaller site",
+    baseCardLifecycle: "ready",
+    transitions: ["building", "deploying", "complete", "ready", "configure", "error"],
+  },
+  // Both parts run their latest build, and the user is on the private site.
   complete: {
     label: "Deployed",
     baseCardLifecycle: "complete",
-    transitions: ["building", "deploying", "ready", "configure"],
+    transitions: ["building", "deploying", "switch-site", "ready", "configure"],
   },
   // A part's build or deploy failed, or a read or the Azure access check couldn't run. Building or deploying again retries it.
   error: {
@@ -211,6 +217,8 @@ export type StatusInput = {
   prerequisitesMet: boolean;
   blockedSummary: string;
   checking: boolean; // A build report, what is live, or the Azure access hasn't been read yet.
+  onPrivateSite: boolean;
+  hasSiteUrl: boolean;
   parts: readonly PartStatus[];
 };
 
@@ -227,12 +235,13 @@ export function deriveStatus(previous: Lifecycle, input: StatusInput): Status {
     : parts.some((part) => part.building) ? "building"
     : failed ? "error"
     : unconfigured ? "configure"
-    : parts.every((part) => part.done) ? "complete"
+    : parts.every((part) => part.done) ? input.onPrivateSite ? "complete" : "switch-site"
     : "ready";
   // The header speaks for the part the lifecycle names: one deploying or building, else a failed one, else one missing a setting, else the first not yet deployed.
   const pending = parts.find((part) => part.deploying) ?? parts.find((part) => part.building) ?? failed ?? unconfigured ?? parts.find((part) => !part.done);
   const summary = lifecycle === "blocked" ? input.blockedSummary
     : lifecycle === "checking" ? "Checking build and deployment"
+    : lifecycle === "switch-site" ? input.hasSiteUrl ? "Switch to private ZenInstaller site to continue" : "Private site URL unavailable"
     : pending?.summary ?? "Deployed";
   return { lifecycle, summary };
 }
