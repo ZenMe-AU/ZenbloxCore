@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import JSZip from "jszip";
 import { deployZipToFunctionApp, findFunctionAppGroup, updateFunctionAppSettings } from "./azureArm";
-import { ensureStaticSiteDataReadAccess, ensureStaticSiteWriteRole, recordDeployedSite, uploadStaticSite } from "./azureBlob";
+import { ensureStaticSiteWriteRole, recordDeployedSite, uploadStaticSite } from "./azureBlob";
 import type { ApiProvider } from "./github";
 import { BACKEND_VERSION_KEYS } from "../../config/azureConfig";
 import type { CardResourceAccessV2 } from "./useAzureCardAccessV2";
@@ -139,9 +139,7 @@ export async function deployWeb(input: DeployInput & { storageAccountName: strin
   updateStep("role", "running");
   try {
     const role = await ensureStaticSiteWriteRole(azureAccount, subscriptionId, storageAccountName, tenantId);
-    if (role === "created") updateStep("role", "running", "Azure can take a few minutes to apply it");
-    await ensureStaticSiteDataReadAccess(azureAccount, storageAccountName, tenantId);
-    updateStep("role", "done", role === "exists" ? "Already assigned" : undefined);
+    updateStep("role", "done", role === "exists" ? "Already assigned" : "Azure can take a few minutes to apply it");
   } catch (error) {
     reportAccessFailure(error);
     throw error;

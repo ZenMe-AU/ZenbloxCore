@@ -6,7 +6,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { AzureAccount } from "../../../types";
 import { deployZipToFunctionApp, fetchDeployedBackend, findFunctionAppGroup, formatAzureAccessError, updateFunctionAppSettings } from "../azureArm";
-import { ensureStaticSiteDataReadAccess, ensureStaticSiteWriteRole, readDeployedSite, recordDeployedSite, uploadStaticSite } from "../azureBlob";
+import { ensureStaticSiteWriteRole, readDeployedSite, recordDeployedSite, uploadStaticSite } from "../azureBlob";
 
 vi.mock("../../../auth/msal", () => ({ getToken: vi.fn().mockResolvedValue("token") }));
 
@@ -145,29 +145,34 @@ it.each([
 
 const refused = (code: string) => new Response(`<?xml version="1.0" encoding="utf-8"?><Error><Code>${code}</Code></Error>`, { status: 403 });
 
-it("waits for a new role to reach the storage account", async () => {
+const upload = () => uploadStaticSite(account, "storage", [{ path: "index.html", body: new Blob(["html"]) }], "tenant");
+
+it("waits for a new role to reach the storage account, without a separate blob access check", async () => {
   vi.useFakeTimers();
   const fetchMock = vi.fn()
     .mockResolvedValueOnce(refused("AuthorizationPermissionMismatch"))
-    .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    .mockResolvedValueOnce(new Response(null, { status: 201 }));
   vi.stubGlobal("fetch", fetchMock);
-  const reading = ensureStaticSiteDataReadAccess(account, "storage", "tenant");
+  const uploading = upload();
   await vi.advanceTimersByTimeAsync(10_000);
-  await expect(reading).resolves.toBeUndefined();
-  expect(fetchMock).toHaveBeenCalledTimes(2);
+  await expect(uploading).resolves.toBeUndefined();
+  expect(fetchMock.mock.calls.map(([url, init]) => [init.method, url])).toEqual([
+    ["PUT", "https://storage.blob.core.windows.net/$web/index.html"],
+    ["PUT", "https://storage.blob.core.windows.net/$web/index.html"],
+  ]);
 });
 
 it("stops waiting for a role that never applies", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", vi.fn(async () => refused("AuthorizationPermissionMismatch")));
-  const reading = expect(ensureStaticSiteDataReadAccess(account, "storage", "tenant")).rejects.toThrow("Could not read the $web container");
+  const uploading = expect(upload()).rejects.toThrow("AuthorizationPermissionMismatch");
   await vi.advanceTimersByTimeAsync(600_000);
-  await reading;
+  await uploading;
 });
 
 it("does not wait when the network is refused", async () => {
   const fetchMock = vi.fn(async () => refused("AuthorizationFailure"));
   vi.stubGlobal("fetch", fetchMock);
-  await expect(ensureStaticSiteDataReadAccess(account, "storage", "tenant")).rejects.toThrow("AuthorizationFailure");
+  await expect(upload()).rejects.toThrow("AuthorizationFailure");
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
