@@ -18,7 +18,7 @@ import { useDnsVerifyV2, type UseDnsVerifyV2 } from "./useDnsVerifyV2";
 import ExternalLink from "../../components/ExternalLink";
 
 
-// Blocked, the domain isn't known yet.
+// The blocked card uses this introduction before the domain name is available.
 function Intro({ dnsName = "" }: { dnsName?: string }) {
   return (
     <Typography variant="body1" color="text.secondary">
