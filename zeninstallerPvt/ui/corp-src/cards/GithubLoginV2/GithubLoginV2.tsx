@@ -71,6 +71,7 @@ export function CardContentMain({ privateContext }: UseGithubLoginV2) {
   };
 
   const handleModeChange = (_: unknown, next: "backend" | "direct" | "signup" | null) => {
+    // An exclusive toggle can emit null when the selected option is clicked again.
     if (!next) return;
     setSelection(next);
   };
