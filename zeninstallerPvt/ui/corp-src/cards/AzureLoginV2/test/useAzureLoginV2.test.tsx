@@ -181,6 +181,51 @@ describe("useAzureLoginV2", () => {
     expect(JSON.stringify(diagnostic)).not.toContain("sensitive store failure");
   });
 
+  it("opens after restoring a sign-in that needs tenant confirmation and respects manual collapse", async () => {
+    const redirect = deferred();
+    const msal = createMsal([homeAccount]);
+    msal.handleRedirectPromise.mockReturnValue(redirect.promise);
+    msalMocks.getMsal.mockResolvedValue(msal);
+    const store = createAppContext();
+    const container = document.createElement("div");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    root = createRoot(container);
+    const render = () => root!.render(<StrictMode><QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><AzureLoginV2 appCtx={store} /></ThemeProvider></QueryClientProvider></StrictMode>);
+
+    await act(async () => render());
+    const title = () => container.querySelector<HTMLButtonElement>("#card-title-azure_login_v2 button")!;
+    expect(title().getAttribute("aria-expanded")).toBe("false");
+    await act(async () => {
+      redirect.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.textContent).toContain("Select a tenant");
+    expect(title().getAttribute("aria-expanded")).toBe("true");
+    expect(container.textContent).toContain("Confirm tenant");
+
+    await act(async () => title().click());
+    await act(async () => render());
+    expect(title().getAttribute("aria-expanded")).toBe("false");
+    await act(async () => root!.unmount());
+    root = undefined;
+    queryClient.clear();
+  });
+
+  it.each(["signed out", "tenant already confirmed"] as const)("keeps the card collapsed when %s", async (scenario) => {
+    if (scenario === "tenant already confirmed") sessionStorage.setItem(V2_TENANT_KEY, "tenant-1");
+    msalMocks.getMsal.mockResolvedValue(createMsal(scenario === "signed out" ? [] : [homeAccount]));
+    const container = document.createElement("div");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    root = createRoot(container);
+    await act(async () => root!.render(<QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><AzureLoginV2 appCtx={createAppContext()} /></ThemeProvider></QueryClientProvider>));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.querySelector("#card-title-azure_login_v2 button")?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => root!.unmount());
+    root = undefined;
+    queryClient.clear();
+  });
+
   it("shows its private context in card info without duplicating other contexts", async () => {
     msalMocks.getMsal.mockResolvedValue(createMsal([homeAccount]));
     const container = document.createElement("div");
