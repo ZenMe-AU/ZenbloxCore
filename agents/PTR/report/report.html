@@ -1,41 +1,8 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>PTR Review Report</title>
-<section id="ptr-report" data-generated="2026-12-29T03:57:55.496Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="15">
+<section id="ptr-report" data-generated="2026-12-30T03:16:50.109Z" data-source="agents/PTR/reviewManifest.jsonl" data-count="20">
 <h1>PTR Review Report</h1>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/AzureSubscriptionV2/AzureSubscriptionV2.tsx" data-name="AzureSubscriptionV2" data-group="cards" data-git-hash="9686aeec2c704426862c5bd8a56fb0dacd6838e5" data-reviewed="2026-12-21T05:45:21.0148649Z" data-max-severity="critical" data-critical="1" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="8">
-<h2>AzureSubscriptionV2</h2>
-<dl data-role="meta">
-<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AzureSubscriptionV2/AzureSubscriptionV2.tsx</dd>
-<dt>Git hash</dt><dd>9686aeec2c704426862c5bd8a56fb0dacd6838e5</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:45:21.0148649Z</dd>
-<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
-</dl>
-<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AzureSubscriptionV2.spec.mts" data-git-hash="cdb436b0a547071c21c6c3cf5e40987a643e1d6f">
-<h3>Integration tests</h3>
-<ul>
-<li data-severity="info">Integration test expects link text &#39;Change on Azure login 2 →&#39; (line 65) but the component implementation renders &#39;Change on Azure login →&#39; - will cause test failure on this assertion</li>
-<li data-severity="info">Integration test does not explicitly verify AzureSubscriptionV2 card is unlocked and visible before happy-path execution; openExistingAzureSubscription() completes prerequisites but provides no visible-state assertion for subscription controls before testing</li>
-</ul>
-</section>
-<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AzureSubscriptionV2.spec.mts" data-git-hash="faaf038859a4f82992d76bed77a0c0115a38a7dd">
-<h3>Mock tests</h3>
-<ul>
-<li data-severity="info">Mock test does not explicitly verify that AzureSubscriptionV2 card is unlocked and visible (subscription combobox/controls visible) before exercising mocked behavior; prepareMockAzureSubscription() expands the card and waits for loading to complete but does not assert the card&#39;s unlock state</li>
-<li data-severity="info">Mock test does not seed prerequisite card completion states via mock completion evidence; it mocks Azure auth and GitHub API responses but does not establish persisted completion state data for azure_login_v2 or repo_v2 that satisfy their actual completion predicates before testing subscription selection</li>
-</ul>
-</section>
-<section data-suite="general">
-<h3>General findings</h3>
-<ul>
-<li data-severity="critical">Mismatch between integration test expected link text and component implementation - integration test line 65 expects &#39;Change on Azure login 2 →&#39; but AzureSubscriptionV2.tsx line 54 renders &#39;Change on Azure login →&#39;; this will cause integration test failure</li>
-<li data-severity="info">ExternalLink component correctly implements aria-label with &#39;(opens in new tab)&#39; suffix for screen readers; no accessibility regression</li>
-<li data-severity="info">CopyRow and CopyButton components export correctly without breaking changes; CopyButton is not used elsewhere</li>
-<li data-severity="info">StepRow component correctly uses ExternalLink for PIM activation guidance with proper aria-label; no breaking changes detected</li>
-<li data-severity="info">ViewLink component uses aria-label format matching ExternalLink; both shared components maintain consistent accessibility patterns</li>
-</ul>
-</section>
-</article>
 <article data-component="General" data-name="General" data-group="." data-git-hash="" data-reviewed="2026-10-25T15:49:43.029Z" data-max-severity="high" data-critical="0" data-high="1" data-medium="4" data-low="0" data-gap="0" data-info="0">
 <h2>General</h2>
 <dl data-role="meta">
@@ -65,439 +32,734 @@
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/AccessPassV2/AccessPassV2.tsx" data-name="AccessPassV2" data-group="cards" data-git-hash="2a45c74c4a8081d4f3e93171d41b17026df18e56" data-reviewed="2026-12-29T03:56:57.382564Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="4">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AccessPassV2/AccessPassV2.tsx" data-name="AccessPassV2" data-group="cards" data-git-hash="2a45c74c4a8081d4f3e93171d41b17026df18e56" data-reviewed="2026-12-30T03:08:49.1717326Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="1">
 <h2>AccessPassV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AccessPassV2/AccessPassV2.tsx</dd>
 <dt>Git hash</dt><dd>2a45c74c4a8081d4f3e93171d41b17026df18e56</dd>
-<dt>Reviewed</dt><dd>2026-12-29T03:56:57.382564Z</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:08:49.1717326Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AccessPassV2.spec.mts" data-git-hash="ba5d226a053a1e380f77960ac8b44193198f6d1e">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">- Missing test for CopyRow&#39;s copy button functionality when temporary access pass is displayed after user confirms identity; test only validates label text presence</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AccessPassV2.spec.mts" data-git-hash="dae8dca40b83f16d3928d42b7b5ccc8e821d4779">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">- Missing test for CopyRow&#39;s copy button functionality when temporary access pass is displayed; snapshots only validate label text visibility but do not test copy button behavior or masked display rendering</li>
-<li data-severity="info">- Missing test to verify that the masked temporary access pass value displays asterisks rather than the actual value</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">- CopyRow component has changed; SetAccessPass.tsx uses CopyRow with masked=true for sensitive pass data, but tests do not verify masked rendering or copy button interaction</li>
+<li data-severity="info">- AccessPassV2 card&#39;s api.ts functions do not accept correlationId parameter, unlike other cards such as CoreInfraV2; this prevents distributed tracing correlation IDs from being passed to Microsoft Graph API calls, breaking observability consistency across the application</li>
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/AvdGalleryV2/AvdGalleryV2.tsx" data-name="AvdGalleryV2" data-group="cards" data-git-hash="8562ec3d20d2f81393f4477510f2cae237914701" data-reviewed="2026-12-21T05:41:46.9653518Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="5">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AvdGalleryV2/AvdGalleryV2.tsx" data-name="AvdGalleryV2" data-group="cards" data-git-hash="e19c5c1d8348442f4c60882b45bac0a991407614" data-reviewed="2026-12-30T03:08:21.1220979Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="14">
 <h2>AvdGalleryV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AvdGalleryV2/AvdGalleryV2.tsx</dd>
-<dt>Git hash</dt><dd>8562ec3d20d2f81393f4477510f2cae237914701</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:41:46.9653518Z</dd>
+<dt>Git hash</dt><dd>e19c5c1d8348442f4c60882b45bac0a991407614</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:08:21.1220979Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AvdGalleryV2.spec.mts" data-git-hash="c3fc2e0fc4c61e6282af32b3a1256c075b852159">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">Integration test skip condition and long timeout (11.4M ms) may hide deployment-time rendering issues with ExternalLink components in error states</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AvdGalleryV2.spec.mts" data-git-hash="0614c1bd3ea683311eeb2dc2ea7b0bf0e17366c9">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">Mock test does not explicitly verify that ExternalLink components in AzureAccessCheck prerequisites render with correct aria-labels; relying solely on snapshot tests for HTML structure validation</li>
+<li data-severity="info">- Mock test does not explicitly verify all prerequisite cards (GitHub login 2, Repository 2, CoreInfra 2) reach completion state before AvdGalleryV2 card is unlocked; prepareInstallerCards setup may mask incomplete prerequisite lifecycle checks</li>
+<li data-severity="info">- Happy path test does not assert Deploy button is enabled and visible immediately after expandCard before triggering deployment; only verifies button state after mock setup completes</li>
+<li data-severity="info">- Mock test does not validate RefreshButton disabled state correctly reflects all conditions: !selectedEnv || variables.loading || variables.refreshing</li>
+<li data-severity="info">- Mock test does not verify locationMismatch warning scenario where existing gallery resource group is in different Azure region than configured; no validation that deployment respects region mismatch</li>
+<li data-severity="info">- Empty location edge case test does not verify Deploy button transitions from enabled to disabled state after clearing and saving TF_VAR_PAW_LOCATION</li>
+<li data-severity="info">- Mock test does not assert terminal.clear() is invoked in refresh button onClick handler; only verifies terminal visibility during deployment</li>
+<li data-severity="info">- Results panel (CollapsiblePanel with CloudVariableDetailV2) behavior not tested; no assertion of panel visibility, open/close state, or saved variable display</li>
+<li data-severity="info">- Mock test does not cover suggest-location flow failure when Azure service location offerings empty or mismatched against available regions</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">ExternalLink aria-label pattern change (now explicitly includes &#39;opens in new tab&#39;) could affect snapshot tests if card renders external links in prerequisite warnings or deploy result views</li>
-<li data-severity="info">StepRow uses ExternalLink conditionally in step.detail text; this rendering path is not explicitly tested in AvdGalleryV2 specs - only triggered when Azure PIM activation URL is present in details</li>
-<li data-severity="info">No test selectors target ExternalLink components by aria-label; changing aria-label format is safe for Playwright tests but snapshot baselines may require updates if external links appear in captured card states</li>
+<li data-severity="info">- Changed API files (azureFetch.ts, backend.ts, github.ts) are not directly imported by AvdGalleryV2; card uses abstracted hooks that internally depend on API changes; test suites do not validate integration of modified API layer behavior</li>
+<li data-severity="info">- Component uses PrivAvdDeployContent and passes refreshResourcesRef callback but test does not verify refreshResourcesRef is properly connected or invoked during refresh</li>
+<li data-severity="info">- useRefreshIndicator hook behavior not tested in relation to variables.error state transitions or refreshing state changes</li>
+<li data-severity="info">- Action component (ViewLink) generates URL using DEPLOY_WORKFLOW constant and privateContext.variables.target but no test validates Action visibility or URL correctness under different card states</li>
+<li data-severity="info">- Unit test useAvdGalleryV2.test.tsx does not test locationMismatch derivation or suggestedLocation behavior; location.test.ts only covers utility functions not card-level location logic</li>
+<li data-severity="info">- Mock setup in InstallerCardsV2.mock.mts does not expose error scenarios for location lookup failures, group location fetch failures, or Azure subscription data retrieval errors specific to AvdGalleryV2</li>
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/AwsSsoStackV2/AwsSsoStackV2.tsx" data-name="AwsSsoStackV2" data-group="cards" data-git-hash="862df907231d433eb0a005a90d56f2dadccec17a" data-reviewed="2026-12-21T05:42:06.0653308Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="3">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AwsSsoStackV2/AwsSsoStackV2.tsx" data-name="AwsSsoStackV2" data-group="cards" data-git-hash="881a7d8707f4f1bd145e5652673e3c39af43ea28" data-reviewed="2026-12-30T03:08:09.341431Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="21">
 <h2>AwsSsoStackV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AwsSsoStackV2/AwsSsoStackV2.tsx</dd>
-<dt>Git hash</dt><dd>862df907231d433eb0a005a90d56f2dadccec17a</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:42:06.0653308Z</dd>
+<dt>Git hash</dt><dd>881a7d8707f4f1bd145e5652673e3c39af43ea28</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:08:09.341431Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AwsSsoStackV2.spec.mts" data-git-hash="cc600942a5e3f41a2935546ac9bd3889e4523440">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">Integration test line 59 expects getByRole(&#39;link&#39;, { name: &#39;Open CloudFormation&#39; }) - verify that ViewLink&#39;s Button component with href prop renders with role=&#39;link&#39; in MUI and that aria-label &#39;(opens in new tab)&#39; suffix does not prevent name matching</li>
+<li data-severity="info">+ Integration test correctly requires actual CloudFormation stack existence (RUN_INSTALLER_CLOUD_INTEGRATION environment variable)</li>
+<li data-severity="info">+ Test validates all upstream prerequisites are complete before interacting with card</li>
+<li data-severity="info">+ Card state progression from rendering to completion is verified with expectCardComplete</li>
+<li data-severity="info">+ Template regeneration is tested</li>
+<li data-severity="info">+ Role ARN save and variable persistence to GitHub is verified</li>
+<li data-severity="info">- Integration test is skipped by default; test coverage depends on external AWS stack availability which may not be maintained across runs</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AwsSsoStackV2.spec.mts" data-git-hash="7759a2239d3fd4ebeb71bd22401d75e8f313ad81">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">Missing assertion for &#39;Open CloudFormation&#39; link visibility in happy path - component renders via OpenCloudFormationButton when template exists, but mock test never verifies its presence</li>
-<li data-severity="info">Mock test does not explicitly verify aws_sso_stack_v2 card is unlocked before happy path starts - only checks that prerequisite aws_sso_v2 card is complete</li>
+<li data-severity="info">+ Correct use of viewportFixture for coverage collection (imports from .playwright/viewportFixture.mts)</li>
+<li data-severity="info">+ Happy path test establishes prerequisite completion (prepares Azure login, AWS SSO card, repo) before navigation</li>
+<li data-severity="info">+ Card prerequisites are properly validated before allowing template generation</li>
+<li data-severity="info">+ Template content is verified with containsText check for key CloudFormation resources</li>
+<li data-severity="info">+ Role ARN validation test covers cross-account scenario and correctly asserts card incompleteness</li>
+<li data-severity="info">+ Snapshots captured for key states: start, template, end</li>
+<li data-severity="info">- Mock test setup relies on options.awsReady flag in prepareInstallerCards which modifies mock certificate state but should explicitly verify certificate query is seeded before card rendering</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">+ Card correctly uses azureGraph API functions (findAwsSsoApp, getAwsSsoSigningCertificate) for certificate lookup</li>
+<li data-severity="info">+ useAwsSsoStackV2 hook properly manages React Query for certificate fetching with appropriate staleTime and retry settings</li>
+<li data-severity="info">+ Component properly renders conditional UI: certificate missing state, template block, download/copy buttons, regenerate functionality</li>
+<li data-severity="info">+ samlStackTemplate.test.ts validates CloudFormation template structure including SAML roles and GitHub OIDC role configuration</li>
+<li data-severity="info">+ Card completion logic correctly validates saved AWS_ROLE_ARN matches expected value derived from AWS_ACCOUNT_ID</li>
+<li data-severity="info">- Quality review document identifies gaps: raw error messages without diagnostics, missing correlation IDs, no error boundaries, component structure should use PrerequisitesPanel/ResultsPanel pattern</li>
+<li data-severity="info">- Card does not implement error boundary around hook; if certificate lookup or variable loading fails catastrophically, entire card could fail to render</li>
+<li data-severity="info">- Mock test setup does not explicitly verify that aws_sso_v2 card prerequisite state is seeded in mock before AwsSsoStackV2 interactions</li>
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/AwsSsoV2/AwsSsoV2.tsx" data-name="AwsSsoV2" data-group="cards" data-git-hash="f97c5c24dec2c4c80dc725591bec6b28144256b8" data-reviewed="2026-12-21T05:43:12.2780427Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="9">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AwsSsoV2/AwsSsoV2.tsx" data-name="AwsSsoV2" data-group="cards" data-git-hash="da740fcae67e5fd4556552c6fcf29131bf8fd4cb" data-reviewed="2026-12-30T03:09:35.2115707Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="12">
 <h2>AwsSsoV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AwsSsoV2/AwsSsoV2.tsx</dd>
-<dt>Git hash</dt><dd>f97c5c24dec2c4c80dc725591bec6b28144256b8</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:43:12.2780427Z</dd>
+<dt>Git hash</dt><dd>da740fcae67e5fd4556552c6fcf29131bf8fd4cb</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:09:35.2115707Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AwsSsoV2.spec.mts" data-git-hash="644d068e2bbcaa69b96c7736b8a93413ae299744">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">Integration test correctly skips when RUN_INSTALLER_CLOUD_INTEGRATION is not set, preventing unintended cloud modifications</li>
+<li data-severity="info">- Integration test skipped when RUN_INSTALLER_CLOUD_INTEGRATION environment variable is not set; test does not validate that PW_TEST_AWS_ACCOUNT_ID is from an approved account list before making Entra and GitHub changes</li>
+<li data-severity="info">- Integration test only verifies happy path; does not test &#39;needs-consent&#39; or &#39;needs-group&#39; states in live environment</li>
 </ul>
 </section>
-<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AwsSsoV2.spec.mts" data-git-hash="bdc04ccfb92b6da19a1fcb6eeaa46b41f4ea583b">
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AwsSsoV2.spec.mts" data-git-hash="ee5b6574af7a127626a5ab9aa7e97a4692a2c44b">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">Mock test does not cover the &#39;needs-consent&#39; precheck state (grant permissions flow) which is accessible in the UI via WarningNotice</li>
-<li data-severity="info">Mock test does not cover the &#39;needs-group&#39; precheck state (missing admin groups) which is a prerequisite error path</li>
-<li data-severity="info">Mock test does not verify the step-by-step progress of the setup workflow (create app, configure SAML, add certificate, assign groups, set claims) beyond final state</li>
-<li data-severity="info">Mock test does not assert visibility or interaction with StatusText (&#39;Running...&#39;) or ProcessRetryNotice during active workflow execution</li>
-<li data-severity="info">Mock test lacks coverage for error recovery paths: precheckError state and runError state handling are not tested</li>
+<li data-severity="info">- Mock test does not verify &#39;needs-consent&#39; precheck state; happy path skips consent flow entirely</li>
+<li data-severity="info">- Mock test does not verify &#39;needs-group&#39; precheck state when AWS_SSO_ADMIN_GROUPS are missing</li>
+<li data-severity="info">- Mock test does not verify error handling and recovery in run() workflow when API calls fail</li>
+<li data-severity="info">- Mock fixture does not seed appRoleAssignedTo response with existing assignments to properly test &#39;skipped&#39; status</li>
+<li data-severity="info">- Mock test does not verify rechecking or rerunning after precheck state changes</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">Card declares dependency on create_admin_users_v2 (prerequisite) but mock tests do not explicitly validate this dependency completion before testing aws_sso_v2 readiness</li>
-<li data-severity="info">StepRow component is used to display multi-step progress but mock test does not verify individual step label visibility or status icon transitions (pending→running→done/error/skipped)</li>
-<li data-severity="info">CopyRow and ExternalLink components are not used in AwsSsoV2 card implementation; no impact from their recent changes</li>
+<li data-severity="info">- useAwsSsoV2 useCallback dependency on precheckQuery object; precheckQuery changes on every render, potentially invalidating callback memoization</li>
+<li data-severity="info">- AwsSsoV2.tsx onClick handlers use &#39;void&#39; operator without debouncing; rapid clicks during async operations (grant, recheck) may queue concurrent API calls</li>
+<li data-severity="info">- CloudVariableDetailV2 key uses JSON.stringify of nested target object; unnecessary remounts possible if target reference changes without value changes</li>
+<li data-severity="info">- Mock fixture state variables (awsExists, hasCert, claims) are mutated during test execution; shared fixture may cause test isolation issues if tests run concurrently</li>
+<li data-severity="info">- useAwsSsoV2 does not validate AWS_SSO_ADMIN_GROUPS array length matches expected config at setup time; configuration changes could break tests silently</li>
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/AzureAppRegistrationV2/AzureAppRegistrationCardV2.tsx" data-name="AzureAppRegistrationCardV2" data-group="cards" data-git-hash="644c30251066ae0d569a82a592687017d466b3d6" data-reviewed="2026-12-21T05:43:53.1339787Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="15">
-<h2>AzureAppRegistrationCardV2</h2>
-<dl data-role="meta">
-<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AzureAppRegistrationV2/AzureAppRegistrationCardV2.tsx</dd>
-<dt>Git hash</dt><dd>644c30251066ae0d569a82a592687017d466b3d6</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:43:53.1339787Z</dd>
-<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
-</dl>
-<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AzureAppRegistrationV2.spec.mts" data-git-hash="206d194c42de8ff1c8aafcf9a96b8a9373f9ec11">
-<h3>Integration tests</h3>
-<ul>
-<li data-severity="info">Integration test uses real Azure and GitHub session storage restore helpers (restoreAzureV2SessionStorage, restoreGithubV2SessionStorage).</li>
-<li data-severity="info">Happy path completes prerequisites and runs app registration end-to-end with 600_000ms timeout properly set for resource provisioning.</li>
-<li data-severity="info">Provisioning steps are verified via visually-hidden Status assertions checking /Status: (Done|Skipped)/ pattern for each step.</li>
-<li data-severity="info">Both integration test cases (Happy path and Reuses existing app) verify provisioning completion but do not test step.detail rendering or ExternalLink visibility.</li>
-<li data-severity="info">No integration test scenario triggers step.detail content; PIM activation link rendering within steps is untested.</li>
-</ul>
-</section>
-<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AzureAppRegistrationV2.spec.mts" data-git-hash="daa9a2a54a43c56e2af97062394b7dce0c1f8f9d">
-<h3>Mock tests</h3>
-<ul>
-<li data-severity="info">Mock test prerequisites properly seed GitHub and Azure session state before navigation; Azure login is mocked to bypass authentication.</li>
-<li data-severity="info">Happy path test verifies card is unlocked and asserts all provisioning steps (Confirm Microsoft permissions, Create app registration, Create service principal, Link Azure sign-in, Add federated credentials, Assign RBAC roles) complete successfully.</li>
-<li data-severity="info">prepareMockAppRegistrationCard helper properly initializes mock GitHub and Azure APIs with required variables and session state.</li>
-<li data-severity="info">Snapshots are captured at key stages (app-prefilled, app-created, end, persisted-after-reload) providing visual regression coverage.</li>
-<li data-severity="info">StepRow component&#39;s step.detail field containing ExternalLink rendering for PIM activation URLs is not covered by any mock test scenario.</li>
-</ul>
-</section>
-<section data-suite="general">
-<h3>General findings</h3>
-<ul>
-<li data-severity="info">StepRow component imports and uses ExternalLink to render PIM activation links within step.detail field, but this code path is not exercised by existing tests.</li>
-<li data-severity="info">CloudVariableDetailV2 (used by AzureAppRegistrationV2) imports ExternalLink for GitHub environment management link, which is covered by snapshot tests.</li>
-<li data-severity="info">CopyRow component is not used by AzureAppRegistrationV2; changes to CopyRow do not affect this card.</li>
-<li data-severity="info">ExternalLink component properly implements aria-label with &#39;(opens in new tab)&#39; suffix and rel=&#39;noopener noreferrer&#39; for security and accessibility.</li>
-<li data-severity="info">Fragment-based rendering of split step.detail text with embedded ExternalLink in StepRow is syntactically correct but untested with actual PIM URLs.</li>
-</ul>
-</section>
-</article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/AzureLoginV2/AzureLoginV2.tsx" data-name="AzureLoginV2" data-group="cards" data-git-hash="e644c573cc6bca0e7cc1cb52cfcc6d48960a90b6" data-reviewed="2026-12-21T07:14:54.1584986Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="11">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AzureLoginV2/AzureLoginV2.tsx" data-name="AzureLoginV2" data-group="cards" data-git-hash="b2687f6a84a1f4657cf8b0c90a50e7b73ec78408" data-reviewed="2026-12-30T03:10:19.6696827Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="15">
 <h2>AzureLoginV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AzureLoginV2/AzureLoginV2.tsx</dd>
-<dt>Git hash</dt><dd>e644c573cc6bca0e7cc1cb52cfcc6d48960a90b6</dd>
-<dt>Reviewed</dt><dd>2026-12-21T07:14:54.1584986Z</dd>
+<dt>Git hash</dt><dd>b2687f6a84a1f4657cf8b0c90a50e7b73ec78408</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:10:19.6696827Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AzureLoginV2.spec.mts" data-git-hash="d3da258ded9b8015466bfbd0bb9c10ba69280e48">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">- Import path uses incorrect extension: imports from &#39;.playwright/viewportFixture.mjs&#39; but file is &#39;.playwright/viewportFixture.mts&#39;, causing module resolution failure</li>
-<li data-severity="info">- Import path uses incorrect extension: imports from &#39;.playwright/testHelper.js&#39; but file is &#39;.playwright/testHelper.ts&#39;, causing module resolution failure</li>
-<li data-severity="info">- Component renders &#39;Sign in to Azure&#39; button but tests expect &#39;Sign in with Azure&#39; (exact match), causing test failures across multiple test cases</li>
-<li data-severity="info">- Happy path test does not assert that the AzureLoginV2 card reaches &#39;Complete&#39; state before validating downstream subscription card prerequisites</li>
+<li data-severity="info">- Import path uses incorrect file extension: imports from &#39;.playwright/viewportFixture.mjs&#39; but actual file is &#39;.playwright/viewportFixture.mts&#39;, will cause module resolution failure at runtime</li>
+<li data-severity="info">- Import path uses incorrect file extension: imports from &#39;.playwright/testHelper.js&#39; but actual file is &#39;.playwright/testHelper.ts&#39;, will cause module resolution failure at runtime</li>
+<li data-severity="info">- Component renders button with text &#39;Sign in to Azure&#39; (AzureLoginV2.tsx line 114) but test assertions expect &#39;Sign in with Azure&#39; using exact matching, causing test failures across multiple test cases</li>
+<li data-severity="info">- Prerequisite button text in AzureSubscriptionV2 card is &#39;Azure login 2 (azure_login_v2)&#39; but mock test expects &#39;Azure Login (azure_login_v2)&#39;, indicating cross-test maintenance drift</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AzureLoginV2.spec.mts" data-git-hash="c9277b63e3a72618f293c613be89024e49385752">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">- Import path uses incorrect extension: imports from &#39;.playwright/viewportFixture.mjs&#39; but file is &#39;.playwright/viewportFixture.mts&#39;, causing module resolution failure</li>
-<li data-severity="info">- Import path uses incorrect extension: imports from &#39;.playwright/testHelper.js&#39; but file is &#39;.playwright/testHelper.ts&#39;, causing module resolution failure</li>
-<li data-severity="info">- Component renders &#39;Sign in to Azure&#39; button but tests expect &#39;Sign in with Azure&#39; (exact match), causing test failures across multiple test cases</li>
-<li data-severity="info">- Happy path test does not explicitly verify the card&#39;s initial locked/unlocked state or that unlock controls are visible before conducting sign-in operations</li>
+<li data-severity="info">- Import path uses incorrect file extension: imports from &#39;.playwright/viewportFixture.mjs&#39; but actual file is &#39;.playwright/viewportFixture.mts&#39;, will cause module resolution failure at runtime</li>
+<li data-severity="info">- Import path uses incorrect file extension: imports from &#39;.playwright/testHelper.js&#39; but actual file is &#39;.playwright/testHelper.ts&#39;, will cause module resolution failure at runtime</li>
+<li data-severity="info">- Component renders button with text &#39;Sign in to Azure&#39; (AzureLoginV2.tsx line 114) but test assertions expect &#39;Sign in with Azure&#39; using exact matching, causing test failures across multiple test cases</li>
+<li data-severity="info">- Happy path test does not explicitly verify the card&#39;s initial unlocked state or that card controls are visible and accessible before conducting sign-in operations</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">- Button text mismatch: component (AzureLoginV2.tsx line ~100) renders &#39;Sign in to Azure&#39; but tests expect &#39;Sign in with Azure&#39;, requiring component update or test correction</li>
-<li data-severity="info">- Inconsistent prerequisite button naming between mock test (&#39;Azure Login (azure_login_v2)&#39;) and integration test (&#39;Azure login 2 (azure_login_v2)&#39;) indicates test maintenance drift</li>
-<li data-severity="info">- Module resolution will fail at runtime due to file extension mismatches (.mjs vs .mts for viewportFixture, .js vs .ts for testHelper), preventing test execution entirely</li>
+<li data-severity="info">- Module resolution will fail at runtime: test imports use .mjs/.js extensions but actual files are .mts/.ts respectively (viewportFixture and testHelper)</li>
+<li data-severity="info">- Button text mismatch: AzureLoginV2.tsx line 114 renders &#39;Sign in to Azure&#39; but all tests expect &#39;Sign in with Azure&#39; with exact name matching</li>
+<li data-severity="info">- Prerequisite button text inconsistency: mock-test expects &#39;Azure Login (azure_login_v2)&#39; but integration-test expects &#39;Azure login 2 (azure_login_v2)&#39; for same downstream card</li>
+<li data-severity="info">+ Happy path tests (both mock and integration) verify card reaches &#39;Complete&#39; state via waitForConfirmedAzureTenantV2</li>
+<li data-severity="info">+ Component implements error boundary (CardBoundary) wrapper for section-level error handling</li>
+<li data-severity="info">+ Consent lifecycle properly separated in stateMachine.ts with clear state transitions</li>
+<li data-severity="info">+ useAzureLoginV2 hook implements comprehensive error logging for debugging</li>
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/CoreInfraV2/CoreInfraV2.tsx" data-name="CoreInfraV2" data-group="cards" data-git-hash="a9b4c44b6b08b56c4e34c5edc57fda7e0eea5af5" data-reviewed="2026-12-21T05:45:12.7935412Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="4">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AzureSubscriptionV2/AzureSubscriptionV2.tsx" data-name="AzureSubscriptionV2" data-group="cards" data-git-hash="9686aeec2c704426862c5bd8a56fb0dacd6838e5" data-reviewed="2026-12-30T03:10:48.6348514Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="17">
+<h2>AzureSubscriptionV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AzureSubscriptionV2/AzureSubscriptionV2.tsx</dd>
+<dt>Git hash</dt><dd>9686aeec2c704426862c5bd8a56fb0dacd6838e5</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:10:48.6348514Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AzureSubscriptionV2.spec.mts" data-git-hash="cdb436b0a547071c21c6c3cf5e40987a643e1d6f">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">+ Happy path verifies card unlock state after prerequisites completion</li>
+<li data-severity="info">+ Azure login card prerequisite established before subscription card interaction</li>
+<li data-severity="info">+ Repository card prerequisite and environment setup verified before subscription selection</li>
+<li data-severity="info">+ Session storage restoration ensures stateful prerequisites met before navigation</li>
+<li data-severity="info">+ Existing repository with saved variables workflow tested</li>
+<li data-severity="info">+ Variable modification and revert workflows with real GitHub API integration tested</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AzureSubscriptionV2.spec.mts" data-git-hash="faaf038859a4f82992d76bed77a0c0115a38a7dd">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">+ Happy path verifies card is unlocked before exercising API-mocked behavior via subscription selector visibility checks</li>
+<li data-severity="info">+ Prerequisites properly seeded with mock installation helpers (installMockGitHubV2, installMockAzure)</li>
+<li data-severity="info">+ Variable modification, removal, tenant switching, and refresh workflows tested</li>
+<li data-severity="info">+ Variable persistence across page reload verified</li>
+<li data-severity="info">+ Proper viewport fixture usage for coverage collection</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">- Pre-existing code issue: Failed GitHub variable read shows &#39;Doesn&#39;t match&#39; message instead of distinguishing failed read from successful read with different values (useAzureSubscriptionV2.ts:144-160)</li>
+<li data-severity="info">- Pre-existing code issue: console.error logging during render via friendlySubsError called during lifecycle derivation (useAzureSubscriptionV2.ts:60-62, 103-109)</li>
+<li data-severity="info">- Pre-existing code issue: No error boundaries around Intro, PrerequisitesPanel, SubscriptionSelection, ResultsPanel, or hook; unhandled exceptions would break card</li>
+<li data-severity="info">- Pre-existing code issue: Hook types (UseAzureSubscriptionV2, PrivateContext) defined in hook file not types.ts; uses // comments instead of JSDoc</li>
+<li data-severity="info">- Pre-existing code issue: No correlation IDs for subscription refresh, selection, or variable save operations</li>
+<li data-severity="info">- Shared code dependencies: useGithubVariablesV2, CloudVariableDetailV2, logic/search used by multiple cards</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/ConditionalAccessV2/ConditionalAccessV2.tsx" data-name="ConditionalAccessV2" data-group="cards" data-git-hash="642a31b4f2bf45c44ee163ef98c60f224ce6bb08" data-reviewed="2026-12-30T03:11:07.8402152Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="13">
+<h2>ConditionalAccessV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/ConditionalAccessV2/ConditionalAccessV2.tsx</dd>
+<dt>Git hash</dt><dd>642a31b4f2bf45c44ee163ef98c60f224ce6bb08</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:11:07.8402152Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="" data-git-hash="">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Missing integration Playwright spec for zeninstallerPvt/ui/corp-src/cards/ConditionalAccessV2; no integration spec was reviewed.</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="" data-git-hash="">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Missing mock Playwright spec for zeninstallerPvt/ui/corp-src/cards/ConditionalAccessV2; no mock spec was reviewed.</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">- Mock spec file is missing: zeninstallerPvt/ui/pwtests/corp-src/mock-tests/ConditionalAccessV2.spec.mts expected but not found.</li>
+<li data-severity="info">- Integration spec file is missing: zeninstallerPvt/ui/pwtests/corp-src/integration-tests/ConditionalAccessV2.spec.mts expected but not found.</li>
+<li data-severity="info">- Card implementation uses Vitest unit tests only; Playwright UI tests are needed to verify happy path, device selection workflows, policy creation, and state transitions.</li>
+<li data-severity="info">- Hook contract UseConditionalAccessV2 is defined in useConditionalAccessV2.ts rather than types.ts; type exports should be centralized.</li>
+<li data-severity="info">- Error handling logs raw error objects with console.error() before filtering; errorText() does not redact sensitive error details uniformly across Graph API failures.</li>
+<li data-severity="info">- Failed dependency reads (group members, directory names) silently become empty collections in steps.ts (lines 24, 27); failures should be surfaced to prevent incomplete exclusion lists.</li>
+<li data-severity="info">- Access denial during policy verification completes the card if policies already exist; change-access failure handling differs from read-access failure.</li>
+<li data-severity="info">- Styling uses inline sx={{fontWeight: 700}} for section headers, group names, and policy names; use theme variants for consistency.</li>
+<li data-severity="info">- No error boundaries around Intro, PrerequisitesPanel, policy rows, or the useConditionalAccessV2 hook; component errors may crash the entire card.</li>
+<li data-severity="info">- Card applies policies but has no results panel to display which policies were created or updated; only DeploymentDetails shows task progress.</li>
+<li data-severity="info">- Policy lookup uses case-insensitive display name matching; verify no Entra policy name collisions with similar capitalization exist.</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/CoreInfraV2/CoreInfraV2.tsx" data-name="CoreInfraV2" data-group="cards" data-git-hash="7960dc35e4ce2443745cc693177c90cfedb6b444" data-reviewed="2026-12-30T03:11:38.1067065Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="16">
 <h2>CoreInfraV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/CoreInfraV2/CoreInfraV2.tsx</dd>
-<dt>Git hash</dt><dd>a9b4c44b6b08b56c4e34c5edc57fda7e0eea5af5</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:45:12.7935412Z</dd>
+<dt>Git hash</dt><dd>7960dc35e4ce2443745cc693177c90cfedb6b444</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:11:38.1067065Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/CoreInfraV2.spec.mts" data-git-hash="f609b77cc623533fddce6e3d0d64bc5765b76993">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">Integration test does not verify that ExternalLink component renders with correct accessibility attributes and link behavior when CloudVariableDetailV2 displays GitHub environment settings in ResultsPanel</li>
+<li data-severity="info">+ Uses correct coverage fixture from viewportFixture.mjs with Monocart integration</li>
+<li data-severity="info">+ Properly completes all prerequisite cards before testing CoreInfraV2</li>
+<li data-severity="info">+ Serial test mode with no retries appropriate for state-changing operations</li>
+<li data-severity="info">+ Happy path verifies provisioning completion and persistence across reload</li>
+<li data-severity="info">+ Properly restores Azure and GitHub session storage for authenticated operations</li>
 </ul>
 </section>
-<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/CoreInfraV2.spec.mts" data-git-hash="b9c311cabbd03594b31620a694679863b77c4a8e">
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/CoreInfraV2.spec.mts" data-git-hash="479c646a1a77c0dee57cd7ec470273f0dfd457d4">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">Mock test does not verify that ExternalLink component (changed in this review) renders correctly when CloudVariableDetailV2 displays the GitHub environment management link in ResultsPanel</li>
+<li data-severity="info">+ Uses correct coverage fixture from viewportFixture.mjs with Monocart integration</li>
+<li data-severity="info">+ Properly seeds prerequisite state before navigation with mock authentication and API responses</li>
+<li data-severity="info">+ Happy path test verifies card is unlocked and controls visible before exercising API-mocked behavior</li>
+<li data-severity="info">+ Edge cases properly separated: region lookup failure, storage name validation, resource drift detection, access recovery</li>
+<li data-severity="info">+ Mock test helpers correctly establish GitHub variables and Azure resource state</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">ExternalLink component (changed) is used by CloudVariableDetailV2 which CoreInfraV2 indirectly uses in PrerequisitesPanel and ResultsPanel; component correctly implements aria-label indicating &#39;opens in new tab&#39; and rel=&#39;noopener noreferrer&#39;</li>
-<li data-severity="info">StepRow and CopyRow changed files are not imported by CoreInfraV2 or its tests; changes do not affect CoreInfraV2 card behavior or test execution</li>
+<li data-severity="info">+ All changed API files maintain existing function signatures used by CoreInfraV2</li>
+<li data-severity="info">+ No breaking changes detected in azureFetch, azureGraph, github, azureArm, or azureArmHelper APIs</li>
+<li data-severity="info">+ Component imports are stable; all mocked and imported functions resolve correctly</li>
+<li data-severity="info">+ Test utility helpers (cardHelperV2, mockTestHelperV2, setupHelperV2) are properly defined and imported</li>
+<li data-severity="info">⚠ Snapshot-based test assertions require regeneration if CardContentMain layout or text changes</li>
+<li data-severity="info">⚠ Integration tests have 1800s timeout for serial operations - monitor if infrastructure provisioning becomes slower</li>
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/CreateAdminUsersV2/CreateAdminUsersV2.tsx" data-name="CreateAdminUsersV2" data-group="cards" data-git-hash="d1c87bc82b7965536cbdc56d28af94fe9a117643" data-reviewed="2026-12-21T05:45:12.1687824Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="6">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/CreateAdminUsersV2/CreateAdminUsersV2.tsx" data-name="CreateAdminUsersV2" data-group="cards" data-git-hash="d1c87bc82b7965536cbdc56d28af94fe9a117643" data-reviewed="2026-12-30T03:12:15.9178617Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="30">
 <h2>CreateAdminUsersV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/CreateAdminUsersV2/CreateAdminUsersV2.tsx</dd>
 <dt>Git hash</dt><dd>d1c87bc82b7965536cbdc56d28af94fe9a117643</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:45:12.1687824Z</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:12:15.9178617Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/CreateAdminUsersV2.spec.mts" data-git-hash="73729560c759a7f1836b3b04609347f98404b111">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">Integration test happy path adds and removes user rows without creating accounts, leaving full end-to-end account creation scenario unverified in integration test coverage</li>
-<li data-severity="info">Integration test does not explicitly verify CreateAdminUsersV2 card is unlocked and visible before exercising workflow; completion depends implicitly on upstream prerequisite status checks</li>
+<li data-severity="info">- Happy path test does not interact with any form fields despite using real Azure/GitHub session state</li>
+<li data-severity="info">- Happy path test does not verify domain select functionality or default behavior</li>
+<li data-severity="info">- Happy path test does not interact with ManagerPicker despite it being required for user account setup</li>
+<li data-severity="info">- Happy path test does not interact with BreakGlassUsers member picker</li>
+<li data-severity="info">- Happy path test does not verify security groups section rendering or member summary display</li>
+<li data-severity="info">- Happy path test does not verify existing admin rows display when present in Entra</li>
+<li data-severity="info">- Happy path test does not verify LicenceOption checkbox or PIM variable behavior</li>
+<li data-severity="info">- Integration test &#39;Happy path&#39; name is misleading: test adds and removes rows but does not submit the card</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/CreateAdminUsersV2.spec.mts" data-git-hash="2ec95c127537810727d426c3b8c111ab8042f604">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">Mock test Happy path waits for upstream prerequisites (azure_login_v2, azure_subscription_v2) to complete naturally instead of seeding their completion state via mocks, violating PTR requirement to establish all prerequisite card completion evidence before navigation</li>
+<li data-severity="info">- Happy path test does not verify MemberPicker for BreakGlassUsers is visible and interactive before run</li>
+<li data-severity="info">- Happy path test does not interact with or verify domain selection (DomainSelect) UI control</li>
+<li data-severity="info">- Happy path test does not verify ManagerPicker is visible and functional for user account manager selection</li>
+<li data-severity="info">- Happy path test completes only 4 form fields; does not verify domain, manager, or breakglass member selection required to unlock card fully</li>
+<li data-severity="info">- Test does not verify security groups section visibility and expandability before run</li>
+<li data-severity="info">- Test does not verify LicenceOption (PIM checkbox) is visible and toggleable before run</li>
+<li data-severity="info">- Test does not verify Prerequisites panel reopens when access status changes</li>
+<li data-severity="info">- Test &#39;Removes an extra row&#39; does not verify row removal UI feedback and state cleanup</li>
+<li data-severity="info">- Test &#39;Keeps admin actions blocked&#39; does not verify that all form controls remain disabled when prerequisites fail</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">ExternalLink component now implements proper accessibility with aria-label for screen readers and rel=&#39;noopener noreferrer&#39; for security; used by StepRow which renders during account creation workflow</li>
-<li data-severity="info">StepRow renders step details with ExternalLink for PIM activation URL in step.detail text; snapshots at &#39;accounts-created&#39; will reflect updated ExternalLink markup and accessibility attributes</li>
-<li data-severity="info">Component correctly imports and uses StepRow for progress tracking; no breaking compatibility issues with changed shared components (StepRow, ExternalLink, CopyRow)</li>
+<li data-severity="info">+ Both test suites import from correct viewportFixture.mjs for Playwright coverage tracking</li>
+<li data-severity="info">+ Mock test establishes proper mocked authentication with configurable authenticated parameter</li>
+<li data-severity="info">+ Mock test seeds prerequisite states via installMockGitHubV2 and installMockAzure helpers</li>
+<li data-severity="info">+ Integration test verifies prerequisite card completion before running target card</li>
+<li data-severity="info">+ Mock test covers API assertions for user creation, group creation, and role assignments</li>
+<li data-severity="info">- Happy path test does not verify target card is unlocked (all relevant controls visible and enabled) before exercising behavior, violating PTR criterion 2</li>
+<li data-severity="info">- Missing test for: manager picker interaction, existing manager display, manager loop detection</li>
+<li data-severity="info">- Missing test for: domain selection workflow, existing vs primary domain selection, DNS variable override</li>
+<li data-severity="info">- Missing test for: break glass member selection and its effect on group membership</li>
+<li data-severity="info">- Missing test for: PIM checkbox effect on role eligibility display and ARM actions</li>
+<li data-severity="info">- Missing test for: security groups expandable sections and role indicators</li>
+<li data-severity="info">- Missing test for: existing admin and waiting admin status transitions, recheck flow</li>
+<li data-severity="info">- Missing test for: licence error handling and consent flow display</li>
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/DnsVerifyV2/DnsVerifyV2.tsx" data-name="DnsVerifyV2" data-group="cards" data-git-hash="94e5940a031061597c456ca8dc36b48188926db7" data-reviewed="2026-12-29T03:57:52.4731551Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="24">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/DnsVerifyV2/DnsVerifyV2.tsx" data-name="DnsVerifyV2" data-group="cards" data-git-hash="b421556d5b232ffeb73faf48508ac2df2645289c" data-reviewed="2026-12-30T03:12:50.2766151Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="26">
 <h2>DnsVerifyV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/DnsVerifyV2/DnsVerifyV2.tsx</dd>
-<dt>Git hash</dt><dd>94e5940a031061597c456ca8dc36b48188926db7</dd>
-<dt>Reviewed</dt><dd>2026-12-29T03:57:52.4731551Z</dd>
+<dt>Git hash</dt><dd>b421556d5b232ffeb73faf48508ac2df2645289c</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:12:50.2766151Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/DnsVerifyV2.spec.mts" data-git-hash="062392a2dd1f1edce0936f8a2f9c7e66d4a3cde8">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">- Missing test: CopyButton &#39;Copy all name servers&#39; interaction not tested</li>
-<li data-severity="info">- Missing test: Individual name server CopyButton icon-only interactions not tested</li>
-<li data-severity="info">- Missing test: Explicit &#39;Set as primary domain&#39; button action test (only conditionally checked if enabled)</li>
-<li data-severity="info">- Missing test: Domain verify failure scenario</li>
-<li data-severity="info">- Missing test: Set primary domain failure scenario</li>
-<li data-severity="info">- Missing test: Domain verification retry after propagation delay</li>
-<li data-severity="info">- Partial coverage: Card locked state appears only in snapshot; blocked intro and button visibility not explicitly asserted</li>
-<li data-severity="info">+ Integration test captures locked card baseline before prerequisites complete</li>
-<li data-severity="info">+ Integration test verifies card state transitions correctly after prerequisites</li>
+<li data-severity="info">+ Integration test captures locked card state before prerequisites are met, validating blocked lifecycle behavior</li>
+<li data-severity="info">+ Test properly completes all prerequisite cards in sequence (GitHub login, repo, Azure login, subscription, app registration, core infrastructure)</li>
+<li data-severity="info">+ Card transitions correctly from blocked to ready/complete lifecycle as prerequisites complete</li>
+<li data-severity="info">+ Test exercises both verify and optional set-primary actions in real Azure/GitHub environment</li>
+<li data-severity="info">+ Proper timeout handling (900,000ms for infrastructure deployment) reflects realistic async operations</li>
+<li data-severity="info">- Integration test does not capture DNS verification failure scenarios or retry behavior after propagation delay</li>
+<li data-severity="info">- Missing snapshots for intermediate states: ready (after prerequisites complete), verifying, and error states</li>
+<li data-severity="info">- No validation of error message text displayed when verification fails</li>
 </ul>
 </section>
-<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/DnsVerifyV2.spec.mts" data-git-hash="5576e4d78c25c69856ffe3f482b3802715bd6024">
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/DnsVerifyV2.spec.mts" data-git-hash="07e6fc518a2dd8d01a0a0c7991763e5913d0f5fc">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">- Missing test: CopyButton &#39;Copy all name servers&#39; interaction not tested (name servers panel header button)</li>
-<li data-severity="info">- Missing test: Individual name server CopyButton icon-only interactions not tested</li>
-<li data-severity="info">- Missing test: &#39;Set as primary domain&#39; button action after domain is verified</li>
-<li data-severity="info">- Missing test: Domain verify error scenario (failure after clicking verify)</li>
-<li data-severity="info">- Missing test: Set primary domain error scenario</li>
-<li data-severity="info">+ Mock test correctly asserts &#39;Set as primary domain&#39; button disabled until domain verified</li>
-<li data-severity="info">+ Mock test correctly validates domain verification success message displays</li>
-<li data-severity="info">+ Mock test properly seeds prerequisite cards&#39; completion states via GitHub and Azure mocks</li>
+<li data-severity="info">+ Happy path test verifies domain successfully and enables optional primary domain button after verification</li>
+<li data-severity="info">+ Mock test properly seeds all prerequisite card completion states before navigation using mock authentication and mocked Azure/GitHub APIs</li>
+<li data-severity="info">+ Test validates that &quot;Set as primary domain&quot; button remains disabled until domain is verified, confirming locked-state prerequisite enforcement</li>
+<li data-severity="info">+ Mock test uses network relay guard to catch unexpected requests and validates correct API writes (POST /v1.0/domains/{dnsName}/verify and PATCH for primary domain)</li>
+<li data-severity="info">+ Test captures both Desktop and Mobile viewports with separate snapshots via getViewportName and expectSnapshot</li>
+<li data-severity="info">- Mock test does not cover awaitingPropagation state when DNS record hasn&#39;t propagated yet; verify fails and retry is required</li>
+<li data-severity="info">- Missing test scenario for verification failure and retry behavior when DNS propagation is incomplete</li>
+<li data-severity="info">- No coverage for domain status check failure (checkStatusError path) or consent-denied read scenarios</li>
+<li data-severity="info">- Test does not validate detailed error messages (e.g., &quot;Verification failed — make sure your registrar&#39;s NS records point to the Azure DNS name servers&quot;)</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">+ CopyButton is correctly imported as named export from CopyRow.tsx in DnsVerifyV2.tsx</li>
-<li data-severity="info">+ CopyButton usage in DnsVerifyV2: &#39;Copy all&#39; button at name servers panel header with proper label, plus icon-only buttons per row with correct labels</li>
-<li data-severity="info">+ CopyButton accessibility attributes correct: aria-label for button identification, aria-live for status updates in text variant</li>
-<li data-severity="info">+ CopyRow.tsx refactoring maintains backward compatibility: default export is CopyRow (full row component), named export provides CopyButton (button-only variant)</li>
-<li data-severity="info">+ Card state machine properly implements verify state machine (idle/verifying/awaitingPropagation/verified/failed) and primary state (blocked/optional/setting/primary/failed)</li>
-<li data-severity="info">+ Mock test correctly mocks Microsoft Graph domain endpoints (/v1.0/domains, /v1.0/domains/{dnsName}/verify) and validates API calls</li>
-<li data-severity="info">+ Mock test validates network activity with relay guard to prevent unexpected requests</li>
+<li data-severity="info">+ Card correctly imports and uses mocked API functions: getEntraDomain, listVerifiedDomains, verifyEntraDomain, setPrimaryEntraDomain from azureGraph; findDnsZone from azureArm</li>
+<li data-severity="info">+ React Query implementation uses proper query keys and stale-time infinity for domain and name server queries</li>
+<li data-severity="info">+ Accessibility attributes present: role=&quot;alert&quot;/role=&quot;status&quot; for action status, aria-hidden on icons, aria-label on name servers list</li>
+<li data-severity="info">+ Component structure separates concerns: Intro, ActionRow with tone-based status display (success/processing/warning/error), CardContentMain</li>
+<li data-severity="info">+ State machine properly validates lifecycle transitions with dev-time warning for off-graph transitions</li>
+<li data-severity="info">+ Hook exports UseDnsVerifyV2 interface with baseCardContext and privateContext</li>
+<li data-severity="info">- Styling uses inline fontWeight in sx objects (dnsPanelHeadingSx, toneMessageSx) instead of theme typography variants</li>
+<li data-severity="info">- Raw error messages exposed in UI via messageOf(error.message) without i18n or message normalization</li>
+<li data-severity="info">- No error boundaries wrapping Intro, CardContentMain, or ActionRow components</li>
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/PawDeployV2/PawDeployV2.tsx" data-name="PawDeployV2" data-group="cards" data-git-hash="d77be43f441864cd9800dd44dcd9936e5cd52c7f" data-reviewed="2026-12-21T05:46:56.2526065Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="7">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/GaCloudFront/GaCloudFront.tsx" data-name="GaCloudFront" data-group="cards" data-git-hash="1a694df4832ce810b37ef060a99ada623d062c84" data-reviewed="2026-12-30T03:13:08.7130043Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="13">
+<h2>GaCloudFront</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/GaCloudFront/GaCloudFront.tsx</dd>
+<dt>Git hash</dt><dd>1a694df4832ce810b37ef060a99ada623d062c84</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:13:08.7130043Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/GaCloudFront.spec.mts" data-git-hash="2efd2ccc02f5e7425f09b4e0ac63ad15089dbdbd">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">- Missing UI component header comment in first comment block identifying tested component</li>
+<li data-severity="info">+ Happy path verifies card is unlocked by asserting &#39;Get Updated Plan&#39; button enabled with 120s timeout before exercising behavior</li>
+<li data-severity="info">+ Properly skips test when RUN_INSTALLER_CLOUD_INTEGRATION environment variable not set</li>
+<li data-severity="info">+ Restores Azure and GitHub session storage before navigation</li>
+<li data-severity="info">+ Uses proper coverage fixture imported from viewportFixture.mjs</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/GaCloudFront.spec.mts" data-git-hash="32d0442864d21efb1a5a29e8e947bbb47eb050c8">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">- Missing UI component header comment in first comment block; should identify &#39;../../../corp-src/cards/GaCloudFront/GaCloudFront.tsx&#39; per PTR guidance</li>
+<li data-severity="info">+ Happy path correctly asserts &#39;Get Updated Plan&#39; button is enabled before exercising card behavior</li>
+<li data-severity="info">+ Prerequisite card completion states properly seeded via prepareInstallerCards with AWS SSO stack verification when awsReady=true</li>
+<li data-severity="info">+ Separate edge case test validates locked state when AWS prerequisite missing</li>
+<li data-severity="info">+ Uses proper coverage fixture imported from viewportFixture.mjs</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">- GaCloudFront component is minimal wrapper (3 lines) delegating entirely to BaseGithubActions; meaningful testing requires coverage comparison of shared component (data not available in this scripted review)</li>
+<li data-severity="info">- Unit test does not verify appConsent arrays in planAccess and deployAccess; only checks graphPermissions and armRoles despite config importing APP_SCOPES, GRANT_CONSENT_SCOPES, ROLE_READ_SCOPES from azureConfig</li>
+<li data-severity="info">- None of changed files in scope (api/*.ts files) are directly imported by card or test; card&#39;s azureConfig imports not in changed-files list</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/GaSubscriptionBudget/GaSubscriptionBudget.tsx" data-name="GaSubscriptionBudget" data-group="cards" data-git-hash="b0dc33d507b8c77270968308ab967236ec5e8959" data-reviewed="2026-12-30T03:14:13.1274346Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="19">
+<h2>GaSubscriptionBudget</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/GaSubscriptionBudget/GaSubscriptionBudget.tsx</dd>
+<dt>Git hash</dt><dd>b0dc33d507b8c77270968308ab967236ec5e8959</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:14:13.1274346Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/GaSubscriptionBudget.spec.mts" data-git-hash="faa94489aec4c248fc2c753fa0ca5bfb32d6fa0b">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">+ Integration test correctly uses the .playwright/viewportFixture.mjs for coverage collection</li>
+<li data-severity="info">+ Integration test has opt-in guard with RUN_GA_SUBSCRIPTION_BUDGET_INTEGRATION environment variable and 20-minute timeout</li>
+<li data-severity="info">+ Integration test verifies all prerequisites complete before attempting card interaction</li>
+<li data-severity="info">+ Happy path waits for real Azure and GitHub environments to be established with extended timeout</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/GaSubscriptionBudget.spec.mts" data-git-hash="1e7a6da314745b44fc9ff7da29ba64d908c798e1">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">+ Mock test correctly uses the .playwright/viewportFixture.mjs for coverage collection</li>
+<li data-severity="info">+ Mock test verifies all 4 prerequisite cards complete before card becomes available: repo_v2, azure_subscription_v2, azure_app_registration_v2, core_infra_v2</li>
+<li data-severity="info">+ Happy path asserts card is unlocked (plan button enabled) before exercising mocked GitHub API behavior</li>
+<li data-severity="info">+ Happy path covers updating CONTACT_EMAILS variable and triggering plan workflow dispatch with correct mocked responses</li>
+<li data-severity="info">+ Edge case test validates empty CONTACT_EMAILS prerequisite state with separate test &#39;Shows a missing contact in prerequisites&#39;</li>
+<li data-severity="info">+ Mock test properly mocks GitHub API responses including deployments, artifacts, and variable updates</li>
+<li data-severity="info">+ Uses snapshots (expectSnapshot) with proper viewport naming for regression testing</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">+ Card implementation properly delegates to BaseGithubActions with correct GaCardDefinition</li>
+<li data-severity="info">+ Config correctly declares all 4 required prerequisiteIds matching the test setup and card dependencies</li>
+<li data-severity="info">+ Config prerequisites include varGroup (AZURE_VARIABLE_KEYS) and cardVar (CONTACT_EMAILS) with proper descriptions</li>
+<li data-severity="info">+ Unit test (GaSubscriptionBudget.test.ts) validates card contract, config structure, access declarations, and entrypoint</li>
+<li data-severity="info">+ No TypeScript errors, TODO comments, or @ts-ignore pragmas detected in card files or tests</li>
+<li data-severity="info">+ Card&#39;s planAccess specifies Microsoft.Consumption/read permissions as expected</li>
+<li data-severity="info">+ Card&#39;s deployAccess specifies subscription-level budget management permissions including budgets/delete</li>
+<li data-severity="info">+ BaseGithubActions component used by card depends on changed files (api/azureArm.ts, api/azureGraph.ts) through useAzureCardAccess hook; changed APIs affect access checking and permission scopes</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/GithubLoginV2/GithubLoginV2.tsx" data-name="GithubLoginV2" data-group="cards" data-git-hash="91d1352a39e7a99c63d7029fce57b11a666a17d5" data-reviewed="2026-12-30T03:14:22.2995861Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="21">
+<h2>GithubLoginV2</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/GithubLoginV2/GithubLoginV2.tsx</dd>
+<dt>Git hash</dt><dd>91d1352a39e7a99c63d7029fce57b11a666a17d5</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:14:22.2995861Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/GithubLoginV2.spec.mts" data-git-hash="f0db4f113c99b258cb9346c5e91d514e7f7740b6">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">- Integration test does not verify prerequisite card completion state or conditions under which GitHub card becomes unlocked</li>
+<li data-severity="info">- PAT validation error message matching uses regex and does not assert exact error text, masking potential changes to error diagnostics</li>
+<li data-severity="info">- Snapshot assertions do not verify absence of sensitive tokens, correlation IDs, or other PII in rendered output</li>
+<li data-severity="info">- Backend mode conditional skip does not assert that unavailable Backend mode and its disabled/hidden state are tested under actual configuration conditions</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/GithubLoginV2.spec.mts" data-git-hash="2f1d251a9298135a352cef614ba4ddf57dbcb0fc">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">- Mock test does not verify card is unlocked before exercising happy path; PAT submission and login flow not asserted against prerequisite completion state</li>
+<li data-severity="info">- Mock test does not validate exact shape of hook return object including baseCardContext and privateContext properties</li>
+<li data-severity="info">- Mock test does not verify privateContext.appContext references match baseCardContext.appContext</li>
+<li data-severity="info">- Error scenarios not tested: verifyAuth API failures, token-exchange exceptions, backend unavailability; only PAT validation and expired-token edge cases covered</li>
+<li data-severity="info">- Console error diagnostics not verified as sanitised; unstructured &#39;GitHub token exchange failed&#39;, &#39;Missing PAT&#39;, &#39;Backend sign-in needs VITE_API_URL&#39;, &#39;Login failed&#39; messages logged without correlation IDs or error codes</li>
+<li data-severity="info">- Session restoration snapshots not verified to exclude sensitive tokens from DOM or JSON output</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">- API changes to github.ts fetchGithubUser and createGithubApi().verifyAuth throw generic &#39;Unauthorized&#39; errors; backend.ts verifyAuthWithToken throws generic Error; useGithubLoginV2 catches but logs unstructured messages without error details or correlation IDs</li>
+<li data-severity="info">- githubError.ts exported but not used by useGithubLoginV2; error sanitisation logic not applied to diagnostics</li>
+<li data-severity="info">- useGithubLoginV2 contains unresolved TODOs: &#39;TODO: check if sessionExpired is still needed&#39; and &#39;TODO: PATerror&#39; indicate incomplete error handling design</li>
+<li data-severity="info">- Six unstructured console.error calls in useGithubLoginV2 lack correlation IDs, operation context, and safe error classification</li>
+<li data-severity="info">- GithubLoginV2.tsx exports CardContentMain and defines unused GithubSignupButton; test imports named export instead of CardEntrypoint</li>
+<li data-severity="info">- CardEntrypoint is arrow function not typed function declaration; violates card standard entrypoint style requirement</li>
+<li data-severity="info">- No types.ts contract; UseGithubLoginV2 exposed only via ReturnType; privateContext properties lack JSDoc or formal schema</li>
+<li data-severity="info">- GithubLoginV2.tsx uses sx={{ lineHeight: 1.7, fontWeight: 600 }} instead of theme typography variants; two eslint theme violations</li>
+<li data-severity="info">- No error boundary or section-level error isolation; CardContentMain or Intro render failure could collapse entire card</li>
+<li data-severity="info">- Correlation ID decision not implemented for OAuth flow, PAT sign-in, session restoration, or refresh operations</li>
+<li data-severity="info">- Test coverage does not assert exact hook return shape, verify CardEntrypoint sole export, or validate that named-export refactoring is complete</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/PawDeployV2/PawDeployV2.tsx" data-name="PawDeployV2" data-group="cards" data-git-hash="14bbc419a9e59524bbf7a073ca63dd5a9bebd2ea" data-reviewed="2026-12-30T03:14:32.1865799Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="15">
 <h2>PawDeployV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/PawDeployV2/PawDeployV2.tsx</dd>
-<dt>Git hash</dt><dd>d77be43f441864cd9800dd44dcd9936e5cd52c7f</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:46:56.2526065Z</dd>
+<dt>Git hash</dt><dd>14bbc419a9e59524bbf7a073ca63dd5a9bebd2ea</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:14:32.1865799Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/PawDeployV2.spec.mts" data-git-hash="83d8bc69a9e27a4cc5238301c3ffc128943f965a">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">No snapshot baselines exist: corp-src/snapshots/integration-tests/PawDeployV2/ directory missing. Happy path test expects snapshots at &#39;start&#39;, &#39;started&#39;, and &#39;end&#39; stages but cannot validate visual regressions without baseline images.</li>
+<li data-severity="info">- Integration test severely limited: only one happy path test exists; no failure, retry, or prerequisite-incomplete scenarios covered</li>
+<li data-severity="info">- Integration test has no alternative mock-based edge-case tests to cover deployment failure, Azure access issues, or resource verification failure</li>
+<li data-severity="info">- Test files import from .mjs/.js extensions but source files are .mts/.ts; import path inconsistency may mask module resolution issues</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/PawDeployV2.spec.mts" data-git-hash="0acb818f915bca69b6e342583df6adbbae167d99">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">No snapshot baselines exist: corp-src/snapshots/mock-tests/PawDeployV2/ directory missing. Happy path test expects snapshots at &#39;start&#39;, &#39;started&#39;, and &#39;end&#39; stages but cannot validate visual regressions without baseline images.</li>
+<li data-severity="info">- Mock test missing edge case coverage: no tests for Azure access missing, verification incomplete, or deployment failure scenarios</li>
+<li data-severity="info">- Mock test does not verify card shows error state when Azure resource access check fails</li>
+<li data-severity="info">- Mock test does not validate card behavior when deployment.refresh() or variables.onRefresh() methods encounter errors</li>
+<li data-severity="info">- Mock test does not verify error handling for failed GitHub API calls in fetchDeployReports</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">PawDeployV2 component dependencies are sound: ViewLink, PrivAvdDeployCard, and ExternalLink imports are correct and functional.</li>
-<li data-severity="info">ExternalLink component properly implements aria-label for accessibility: &#39;${label} (opens in new tab)&#39; pattern consistent with ViewLink.</li>
-<li data-severity="info">Changed files (CopyRow.tsx, StepRow.tsx) are not used by PawDeployV2 card or its test suites, so their modifications do not affect this card&#39;s functionality or test coverage.</li>
-<li data-severity="info">Mock test properly seeds all prerequisite card completion states (8 dependencies awaited to &#39;Complete&#39; status) before attempting deploy, confirming prerequisites validation follows PTR criteria.</li>
-<li data-severity="info">Integration test requires environment variables (PW_TEST_GITHUB_ACCOUNT, PW_TEST_AZURE_TENANT_ID, PW_TEST_AZURE_SUBSCRIPTION_ID) and is correctly skipped when RUN_INSTALLER_CLOUD_INTEGRATION !== &#39;true&#39;.</li>
+<li data-severity="info">- Lifecycle derivation waits on Azure access check that should only gate Deploy button, not card completion state</li>
+<li data-severity="info">- No error boundaries around card sections (Intro, Action, CardContentMain) or the hook; render failures are uncontained</li>
+<li data-severity="info">- Intro component uses inline sx={{ lineHeight: 1.7 }} instead of theme Typography variant for styling</li>
+<li data-severity="info">- No diagnostics or correlation IDs in card; no console calls for logging, making deployment failure troubleshooting difficult</li>
+<li data-severity="info">- UsePawDeployV2 interface defined in usePawDeployV2.ts not types.ts, with no JSDoc documentation</li>
+<li data-severity="info">- Vitest: test &#39;links its header action to the deploy workflow&#39; fails to find header link; shared issue in AvdGalleryV2 and PawImageV2</li>
+<li data-severity="info">- Shared dependencies (PrivAvdDeployContent, usePrivAvdDeployV2, usePrivAvdDone, useCardResourceAccessV2, AzureAccessCheck, CloudVariableDetailV2) used across PawDeployV2, PawImageV2, and AvdGalleryV2 lack design documentation</li>
+<li data-severity="info">- No test validates that failed Azure resource read cannot complete the card and surfaces as a read failure</li>
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/PawImageV2/PawImageV2.tsx" data-name="PawImageV2" data-group="cards" data-git-hash="de4c5e2de347c293fc10c82b8e6de557acaf2199" data-reviewed="2026-12-21T05:46:41.2914789Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="7">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/PawImageV2/PawImageV2.tsx" data-name="PawImageV2" data-group="cards" data-git-hash="cd7fa2e1129108f227c294e0c455d0388fcf3acc" data-reviewed="2026-12-30T03:15:18.4054223Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="8">
 <h2>PawImageV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/PawImageV2/PawImageV2.tsx</dd>
-<dt>Git hash</dt><dd>de4c5e2de347c293fc10c82b8e6de557acaf2199</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:46:41.2914789Z</dd>
+<dt>Git hash</dt><dd>cd7fa2e1129108f227c294e0c455d0388fcf3acc</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:15:18.4054223Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/PawImageV2.spec.mts" data-git-hash="f6d1156f5d3bad0c25b6edb5d047d6c3d1a1f9ec">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">Integration test is skipped by default when RUN_INSTALLER_CLOUD_INTEGRATION environment variable is not set to &#39;true&#39;; ensure CI/CD configuration sets this flag to enable the test.</li>
+<li data-severity="info">- Integration test skips entirely when environment variables are not set; test suite cannot verify production deployment behavior without cloud access configuration.</li>
+<li data-severity="info">- Integration test does not explicitly assert paw_image_v2 card is unlocked and ready before Deploy button interaction; uses timeout-based regex matching on button text instead of explicit state verification.</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/PawImageV2.spec.mts" data-git-hash="2cb126398fcd91c752a754fc8167ca3cae9acfbe">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">Mock test does not explicitly assert that paw_image_v2 card&#39;s Deploy button is enabled before the happy path exercises deployment, contrary to PTR requirement that happy path verify target card is unlocked and controls visible.</li>
+<li data-severity="info">- Mock test does not explicitly verify paw_image_v2 card is unlocked before exercising controls; only waits for prerequisite avd_gallery_v2 completion without checking target card&#39;s visible or enabled state prior to expandCard call.</li>
+<li data-severity="info">- Mock test assumes Deploy button will be enabled after avd_gallery_v2 completes without first asserting paw_image_v2 card transitioned from blocked state to ready state.</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">PawImageV2 component uses ExternalLink with proper aria-labels and rel=&#39;noopener noreferrer&#39; for resource group and VM size picker links.</li>
-<li data-severity="info">Mock test correctly seeds prerequisite completion state via prepareInstallerCards with { galleryReady: true }, verifying avd_gallery_v2 reaches Complete before PawImageV2 is tested.</li>
-<li data-severity="info">Integration test correctly verifies all prerequisite cards complete via expectCardComplete before attempting to interact with paw_image_v2.</li>
-<li data-severity="info">Both mock and integration tests import from viewportFixture.mjs for V8 coverage collection.</li>
-<li data-severity="info">StepRow and CopyRow components are not directly used by PawImageV2; they are used in prerequisite components (AzureAccessCheck, PrivAvdDeployCard) with proper accessibility attributes intact.</li>
+<li data-severity="info">- Lifecycle derivation includes access check status &#39;checking&#39; in loading condition, blocking transition to ready until write-access verification completes; verification should proceed independently of change access check per quality review.</li>
+<li data-severity="info">- Seven unit test cases documented as failing in pawimagev2-quality-review.md: gallery-location link test, three build VM size picker tests, empty setting save test, and header action link test require repair.</li>
+<li data-severity="info">- Raw error messages from vmSizesQuery.error and galleryLocationQuery.error exposed in UI and lifecycle error state without sanitization per quality review gap #1.</li>
+<li data-severity="info">- No console logging, correlation ID, or diagnostics in PawImageV2 card per quality review gap #3; failures cannot be correlated across system components.</li>
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/PrivateZeninstallerV2/PrivateZeninstallerV2.tsx" data-name="PrivateZeninstallerV2" data-group="cards" data-git-hash="f7235f2de94834ae1a94cd0cbd01d7814dbd434f" data-reviewed="2026-12-21T05:47:44.0710339Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="7">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/PrivateZeninstallerV2/PrivateZeninstallerV2.tsx" data-name="PrivateZeninstallerV2" data-group="cards" data-git-hash="ed5ba43212969d0d3e403fae076a931a025f37cb" data-reviewed="2026-12-30T03:16:35.987874Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="24">
 <h2>PrivateZeninstallerV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/PrivateZeninstallerV2/PrivateZeninstallerV2.tsx</dd>
-<dt>Git hash</dt><dd>f7235f2de94834ae1a94cd0cbd01d7814dbd434f</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:47:44.0710339Z</dd>
+<dt>Git hash</dt><dd>ed5ba43212969d0d3e403fae076a931a025f37cb</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:16:35.987874Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/PrivateZeninstallerV2.spec.mts" data-git-hash="21f93be28e8563dde03a6090cba77bfc766c7d10">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">Integration test correctly verifies both backend and frontend parts with explicit prerequisite card completion checks and control visibility assertions before exercising behavior.</li>
+<li data-severity="info">+ Uses proper Playwright test fixture from viewportFixture.mjs with coverage support</li>
+<li data-severity="info">+ Seeds all prerequisite cards (github_login_v2, repo_v2, azure_login_v2, azure_subscription_v2, azure_app_registration_v2, core_infra_v2) with real session state before PrivateZeninstallerV2 test</li>
+<li data-severity="info">+ Verifies card is unlocked: confirms both Build buttons (backend and frontend) are enabled after prerequisites complete</li>
+<li data-severity="info">+ Happy path test covers both backend and frontend build/deploy workflows with long timeouts appropriate for Azure operations</li>
+<li data-severity="info">+ Validates successful deployment completion messages for both backend (Function App) and frontend (static site)</li>
+<li data-severity="info">+ Properly skipped when RUN_INSTALLER_CLOUD_INTEGRATION environment variable is not &#39;true&#39;</li>
+<li data-severity="info">+ Snapshot tests at key transitions (start, backend-deployed, end) for regression detection</li>
+<li data-severity="info">+ Verifies card completes successfully after both backend and frontend deployments</li>
 </ul>
 </section>
-<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/PrivateZeninstallerV2.spec.mts" data-git-hash="14b034e935bbfdabea4224424c34d83a3ca999af">
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/PrivateZeninstallerV2.spec.mts" data-git-hash="196a302c7f8f8e80f0c39527501487e4ec0c8e28">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">Happy path test does not verify the PrivateZeninstallerV2 card&#39;s unlock state before exercising build/deploy behavior. Test checks prerequisite card completion but skips verifying target card status or control visibility before clicking buttons. Per PTR criteria, the card&#39;s relevant controls should be explicitly verified as visible/enabled before exercising API-mocked behavior.</li>
-<li data-severity="info">Mock test only exercises the frontend part (build and deploy), but the card has two parts: backend and frontend. The integration test covers both parts, but the mock test coverage is incomplete.</li>
+<li data-severity="info">+ Uses proper Playwright test fixture from viewportFixture.mjs with coverage support</li>
+<li data-severity="info">+ Seeds all prerequisite cards (github_login_v2, repo_v2, azure_login_v2, azure_subscription_v2, azure_app_registration_v2, core_infra_v2) with mock completion states before PrivateZeninstallerV2 test</li>
+<li data-severity="info">+ Verifies card is unlocked: confirms Build button is enabled and Deploy button is initially disabled before interactions</li>
+<li data-severity="info">+ Happy path test covers frontend build workflow dispatch and artifact deployment to blob storage</li>
+<li data-severity="info">+ Edge case test validates that missing OAuth client ID disables build/deploy buttons with appropriate warning message</li>
+<li data-severity="info">+ Proper validation of unexpected API calls via setup.unexpected array</li>
+<li data-severity="info">+ Snapshot tests at key transitions (start, built, end) for regression detection</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">ExternalLink component properly uses aria-label for accessibility and rel=&#39;noopener noreferrer&#39; for security.</li>
-<li data-severity="info">StepRow component correctly implements accessibility features including aria-hidden for icons, proper status labels, and aria-label for progress indicators.</li>
-<li data-severity="info">CopyRow and CopyButton components implement proper accessibility with aria-label, aria-live regions, and fallback copy mechanisms.</li>
-<li data-severity="info">All changed UI files (StepRow, CopyRow, ExternalLink) are properly imported and used in PrivateZeninstallerV2 card with no broken imports detected.</li>
+<li data-severity="info">+ PrivateZeninstallerV2.tsx uses proper BaseCard pattern with CardBoundary error boundaries for robust section rendering</li>
+<li data-severity="info">+ Component correctly imports from modified API files: azureFetch (azFetch, ARM, AzureHttpError) and azureGraph (ensureEntraActions), and all exports remain unchanged</li>
+<li data-severity="info">+ No breaking changes detected in modified API exports that PrivateZeninstallerV2 depends on: azFetch, ARM, AzureHttpError, ensureEntraActions all present and signatures unchanged</li>
+<li data-severity="info">+ Card includes CardBoundary components wrapping each major section (intro, prerequisites, actions, results) for error resilience</li>
+<li data-severity="info">+ Proper prerequisites panel showing access warnings for backend/frontend Azure resources when needed</li>
+<li data-severity="info">+ GitHub workflow dispatch integration mocked correctly in mock tests with proper request validation</li>
+<li data-severity="info">+ Azure Blob storage upload integration mocked correctly with file content verification</li>
+<li data-severity="info">+ Mock tests properly track and validate github dispatches and blob uploads via setup arrays</li>
+<li data-severity="info">- Code duplication: githubError.ts in card directory is identical to api/githubError.ts; consider consolidating to single shared source</li>
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/RepoV2/RepoV2.tsx" data-name="RepoV2" data-group="cards" data-git-hash="6549243c212d0bdc39ad387c12ecdcc20ef83b76" data-reviewed="2026-12-21T05:48:18.3557501Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="7">
+<article data-component="zeninstallerPvt/ui/corp-src/cards/ProtoCard/ProtoCard.tsx" data-name="ProtoCard" data-group="cards" data-git-hash="38b25595085feeb593d2515647db446e87384300" data-reviewed="2026-12-30T03:16:07.3334201Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="8">
+<h2>ProtoCard</h2>
+<dl data-role="meta">
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/ProtoCard/ProtoCard.tsx</dd>
+<dt>Git hash</dt><dd>38b25595085feeb593d2515647db446e87384300</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:16:07.3334201Z</dd>
+<dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
+</dl>
+<section data-suite="integration" data-path="" data-git-hash="">
+<h3>Integration tests</h3>
+<ul>
+<li data-severity="info">Missing integration Playwright spec for zeninstallerPvt/ui/corp-src/cards/ProtoCard; no integration spec was reviewed.</li>
+</ul>
+</section>
+<section data-suite="mock" data-path="" data-git-hash="">
+<h3>Mock tests</h3>
+<ul>
+<li data-severity="info">Missing mock Playwright spec for zeninstallerPvt/ui/corp-src/cards/ProtoCard; no mock spec was reviewed.</li>
+</ul>
+</section>
+<section data-suite="general">
+<h3>General findings</h3>
+<ul>
+<li data-severity="info">Mock spec missing: pwtests/corp-src/mock-tests/cards-ProtoCard.spec.ts not found. PTR requires mock specs for cards with prerequisites to seed prerequisite state via URL parameters or mock API responses.</li>
+<li data-severity="info">Integration spec missing: pwtests/corp-src/integration-tests/cards-ProtoCard.spec.ts not found. PTR requires integration specs to verify happy-path execution with unlocked card state.</li>
+<li data-severity="info">ProtoCard has no imports from changed API files (aws.ts, azure*.ts, github*.ts, backend.ts). Component is isolated from the 200+ changed files; no regression risk from API changes.</li>
+<li data-severity="info">ProtoCard depends only on internal dependencies (stateMachine, useProtoCard, CollapsiblePanel, ViewLink, baseCard, config) and shared infrastructure (appContext, useBaseCard, basecardlifecycle, serializeContext). None of these dependencies were modified in the change set.</li>
+<li data-severity="info">ProtoCard is a shared template component used by 18+ other cards via BaseCard pattern and shared component imports. Component architecture is stable; no breaking changes detected in implementation.</li>
+<li data-severity="info">Vitest browser tests exist (protoCardResults.browser.test.tsx) but are distinct from Playwright E2E specs. Browser test coverage exists but Playwright mock and integration specs remain missing per PTR standards.</li>
+</ul>
+</section>
+</article>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/RepoV2/RepoV2.tsx" data-name="RepoV2" data-group="cards" data-git-hash="6549243c212d0bdc39ad387c12ecdcc20ef83b76" data-reviewed="2026-12-30T03:16:45.2570575Z" data-max-severity="info" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="9">
 <h2>RepoV2</h2>
 <dl data-role="meta">
 <dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/RepoV2/RepoV2.tsx</dd>
 <dt>Git hash</dt><dd>6549243c212d0bdc39ad387c12ecdcc20ef83b76</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:48:18.3557501Z</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:16:45.2570575Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
 <section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/RepoV2.spec.mts" data-git-hash="09d71770c56bd72a7ba02e2c822dfe488f02e3d8">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">Integration test does not assert that the &#39;Manage on GitHub&#39; link rendered by ExternalLink is visible after environment selection</li>
-<li data-severity="info">Integration test does not verify the aria-label pattern of the action button matches expected format for external links</li>
+<li data-severity="info">- Missing explicit verification that GitHub login prerequisite reaches &#39;complete&#39; state after session restoration before running RepoV2 scenarios</li>
+<li data-severity="info">- No assertion that RepoV2 card is unlocked and in correct lifecycle state before accessing environment selection controls</li>
 </ul>
 </section>
 <section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/RepoV2.spec.mts" data-git-hash="88f1c94ebe2885f13f5343b7d4f46d083ab14580">
 <h3>Mock tests</h3>
 <ul>
-<li data-severity="info">Mock test does not assert that the &#39;Manage on GitHub&#39; link rendered by ExternalLink is visible after environment selection</li>
-<li data-severity="info">Mock test does not verify the aria-label pattern of the action button matches expected format for external links</li>
+<li data-severity="info">- Missing explicit assertion that GitHub login prerequisite card is in &#39;complete&#39; lifecycle state before RepoV2 tests begin; only textual username check exists</li>
+<li data-severity="info">- Happy path does not validate RepoV2 card transitions from &#39;blocked&#39; to &#39;ready&#39; state before exercising API-mocked behavior</li>
 </ul>
 </section>
 <section data-suite="general">
 <h3>General findings</h3>
 <ul>
-<li data-severity="info">ExternalLink component imported by EnvDetail (child of RepoV2) now includes &#39;(opens in new tab)&#39; in aria-label; this change affects RepoV2 rendering but neither spec asserts visibility or accessibility of the &#39;Manage on GitHub&#39; link</li>
-<li data-severity="info">File extension mismatch in imports: test files import from &#39;.playwright/viewportFixture.mjs&#39; and &#39;.playwright/testHelper.js&#39; but files are .mts and .ts respectively; resolution depends on build transpilation</li>
-<li data-severity="info">StepRow.tsx and CopyRow.tsx component changes do not affect RepoV2 card or its tests</li>
+<li data-severity="info">+ RepoV2 card has valid prerequisites declaration via githubLoginCardId in stateMachine.ts</li>
+<li data-severity="info">+ Mock test properly implements mock API routes satisfying application completion predicates</li>
+<li data-severity="info">+ Integration test correctly uses persistent authentication storage for GitHub login prerequisite</li>
+<li data-severity="info">- Both test suites rely on implicit prerequisite completion assumptions rather than explicit lifecycle state assertions</li>
+<li data-severity="info">- Mock test validates login status textually but not via card lifecycle &#39;complete&#39; state indicator</li>
 </ul>
 </section>
 </article>
-<article data-component="zeninstallerPvt/ui/corp-src/cards/AccessPassV2/AccessPassV2.tsx" data-name="AccessPassV2" data-group="cards" data-git-hash="2a45c74c4a8081d4f3e93171d41b17026df18e56" data-reviewed="2026-12-21T05:42:27.0431122Z" data-max-severity="none" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="0">
-<h2>AccessPassV2</h2>
+<article data-component="zeninstallerPvt/ui/corp-src/cards/AzureAppRegistrationV2/AzureAppRegistrationCardV2.tsx" data-name="AzureAppRegistrationCardV2" data-group="cards" data-git-hash="150c124695047ae486faf2cac8edffca950a46aa" data-reviewed="2026-12-30T03:10:01.5246842Z" data-max-severity="none" data-critical="0" data-high="0" data-medium="0" data-low="0" data-gap="0" data-info="0">
+<h2>AzureAppRegistrationCardV2</h2>
 <dl data-role="meta">
-<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AccessPassV2/AccessPassV2.tsx</dd>
-<dt>Git hash</dt><dd>2a45c74c4a8081d4f3e93171d41b17026df18e56</dd>
-<dt>Reviewed</dt><dd>2026-12-21T05:42:27.0431122Z</dd>
+<dt>Path</dt><dd>zeninstallerPvt/ui/corp-src/cards/AzureAppRegistrationV2/AzureAppRegistrationCardV2.tsx</dd>
+<dt>Git hash</dt><dd>150c124695047ae486faf2cac8edffca950a46aa</dd>
+<dt>Reviewed</dt><dd>2026-12-30T03:10:01.5246842Z</dd>
 <dt>Method</dt><dd>Scripted source review; manifest staleness checks and shell diagnostics were skipped.</dd>
 </dl>
-<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AccessPassV2.spec.mts" data-git-hash="ba5d226a053a1e380f77960ac8b44193198f6d1e">
+<section data-suite="integration" data-path="zeninstallerPvt/ui/pwtests/corp-src/integration-tests/AzureAppRegistrationV2.spec.mts" data-git-hash="206d194c42de8ff1c8aafcf9a96b8a9373f9ec11">
 <h3>Integration tests</h3>
 <ul>
-<li data-severity="info">Integration test does not verify that github_login_v2 prerequisite is met before attempting to expand RepoV2 card</li>
-<li data-severity="info">Integration test missing explicit assertion that RepoV2 card lifecycle is not &#39;blocked&#39; and that the card content (not blockedIntro) is visible in happy path</li>
-<li data-severity="info">Missing edge-case test for locked state when github_login_v2 is incomplete to verify blockedIntro is shown</li>
 </ul>
 </section>
-<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AccessPassV2.spec.mts" data-git-hash="dae8dca40b83f16d3928d42b7b5ccc8e821d4779">
+<section data-suite="mock" data-path="zeninstallerPvt/ui/pwtests/corp-src/mock-tests/AzureAppRegistrationV2.spec.mts" data-git-hash="daa9a2a54a43c56e2af97062394b7dce0c1f8f9d">
 <h3>Mock tests</h3>
 <ul>
 </ul>
