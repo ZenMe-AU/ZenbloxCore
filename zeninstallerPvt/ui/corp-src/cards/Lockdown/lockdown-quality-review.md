@@ -1,5 +1,7 @@
 # Lockdown Quality Review
 
+**Startup-gate design (application implementation pending):** Monitoring initialisation and telemetry connectivity are application startup checks, not card prerequisites. After the application gate is implemented, remove any card-local monitoring lock or bypass and update affected tests; until then, preserve existing monitoring protection. Preserve force-unlock for settled unmet card prerequisites. Do not implement the application gate in the card. See [application startup checks](../card_design_rules.md#application-ownership-boundary).
+
 Reviewed 2026-12-29 at `0be31c2b` (`luke-lockdown`) against the [root design decisions](../../../../../README.md#design-decisions), [card design rules](../card_design_rules.md), [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md) and [correlation ID decision](../../../../../Documentation/Decisions/correlation-id.md). AI-assisted.
 
 Items marked **reproduced** were confirmed with a temporary test against the card's hook, not kept in the repository. The others were confirmed by reading the code. Nothing was run against a live tenant.

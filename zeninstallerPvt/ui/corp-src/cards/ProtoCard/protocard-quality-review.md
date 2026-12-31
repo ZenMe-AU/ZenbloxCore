@@ -1,5 +1,7 @@
 # ProtoCard Quality Review
 
+**Startup-gate design (application implementation pending):** Monitoring initialisation and telemetry connectivity are application startup checks, not card prerequisites. After the application gate is implemented, remove any card-local monitoring lock or bypass and update affected tests; until then, preserve existing monitoring protection. Preserve force-unlock for settled unmet card prerequisites. Do not implement the application gate in the card. See [application startup checks](../card_design_rules.md#application-ownership-boundary).
+
 Reviewed against the [card design rules](../card_design_rules.md), [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md), [UI design decisions](../../../README.md#design-decisions), and [repository design decisions](../../../../../README.md#design-decisions). ProtoCard is a template for new cards, so unresolved examples can spread.
 
 ## Remaining gaps
