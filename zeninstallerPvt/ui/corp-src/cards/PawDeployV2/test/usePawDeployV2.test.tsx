@@ -47,6 +47,7 @@ const target = {
   repository: { id: 2, name: "repo", htmlUrl: "https://github.com/example/repo" },
   environment: { id: 3, name: "prod", settingsUrl: "https://github.com/example/repo/settings/environments/3" },
 };
+const savedSettings = { TF_VAR_VM_SIZE: "Standard_D4s_v4", TF_VAR_SESSION_IDLE_MINUTES: "60", TF_VAR_SESSION_DISCONNECTED_MINUTES: "5" };
 const variables = { values: {}, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null };
 
 function setImage(store: ReturnType<typeof createAppContext>, status: "ready" | "complete") {
@@ -149,7 +150,7 @@ describe("PawDeployV2", () => {
     expect(card.button("Deploy")!.disabled).toBe(true);
 
     mocks.access.mockReturnValue({ status: "ready" });
-    mocks.variables.mockReturnValue({ ...variables, values: { TF_VAR_VM_SIZE: "Standard_D4s_v4" } });
+    mocks.variables.mockReturnValue({ ...variables, values: savedSettings });
     await card.rerender();
     expect(card.button("Deploy")!.disabled).toBe(false);
 
@@ -204,7 +205,7 @@ describe("PawDeployV2", () => {
     await card.unmount();
   });
 
-  it("starts the session host size at Standard_D4s_v4 and saves the picked one before Deploy", async () => {
+  it("fills in the default settings and saves them with the picked session host size before Deploy", async () => {
     setGithubTarget(store);
     setAzureLogin(store);
     setImage(store, "complete");
@@ -227,10 +228,12 @@ describe("PawDeployV2", () => {
     await act(async () => document.querySelector<HTMLElement>('[role="option"]')!.click());
     await act(async () => card.button("Save")!.click());
     expect(api.createVariable).toHaveBeenCalledWith(target.account, "repo", "TF_VAR_VM_SIZE", "Standard_D2as_v6", "prod");
+    expect(api.createVariable).toHaveBeenCalledWith(target.account, "repo", "TF_VAR_SESSION_IDLE_MINUTES", "60", "prod");
+    expect(api.createVariable).toHaveBeenCalledWith(target.account, "repo", "TF_VAR_SESSION_DISCONNECTED_MINUTES", "5", "prod");
 
     // GitHub now has it, so Deploy runs without putting the default back.
     api.createVariable.mockClear();
-    mocks.variables.mockReturnValue({ ...variables, api, target, values: { ...values, TF_VAR_VM_SIZE: "Standard_D2as_v6" } });
+    mocks.variables.mockReturnValue({ ...variables, api, target, values: { ...values, ...savedSettings, TF_VAR_VM_SIZE: "Standard_D2as_v6" } });
     await card.rerender();
     expect(card.button("Deploy")!.disabled).toBe(false);
     await act(async () => card.button("Deploy")!.click());

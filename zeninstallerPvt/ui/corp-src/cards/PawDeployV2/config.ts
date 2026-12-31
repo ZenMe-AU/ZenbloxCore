@@ -32,6 +32,15 @@ export const PRIVAVD_PAW_DIR = "deployPaw";
 export const HOST_POOL_DEFAULT = "paw-hostpool";
 export const PRIVAVD_PAW_TITLE = "PAW Azure Virtual Desktop" as const;
 
+const MINUTE_OPTIONS: readonly SelectionOption[] = [
+  { value: "5", label: "5 minutes" },
+  { value: "15", label: "15 minutes" },
+  { value: "30", label: "30 minutes" },
+  { value: "60", label: "1 hour" },
+  { value: "120", label: "2 hours" },
+  { value: "180", label: "3 hours" },
+];
+
 type ValueOf = (key: string) => string;
 const named = (suffix: string) => (value: ValueOf) => `${value("TF_VAR_HOST_POOL_NAME")}${suffix}`;
 // Something else deployPaw creates in the host pool's group, named as its Terraform names it.
@@ -59,6 +68,22 @@ export const PRIVAVD_PAW_RESOURCES = [
     setting: true,
     defaultValue: "Standard_D4s_v4",
     options: [], // PawDeployV2 fills in the region's sizes.
+  },
+  {
+    key: "TF_VAR_SESSION_IDLE_MINUTES",
+    label: "Disconnect when idle for",
+    setting: true,
+    defaultValue: "60",
+    options: MINUTE_OPTIONS,
+    hint: "Apps stay open, and the user can reconnect to them.",
+  },
+  {
+    key: "TF_VAR_SESSION_DISCONNECTED_MINUTES",
+    label: "Sign out after disconnected for",
+    setting: true,
+    defaultValue: "5",
+    options: MINUTE_OPTIONS,
+    hint: "Unsaved work is lost. The PAW VM shuts down once no one is signed in.",
   },
   {
     key: "TF_VAR_HOST_POOL_NAME",
