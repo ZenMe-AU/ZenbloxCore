@@ -214,7 +214,7 @@ The card hook connects the pure state machine to React and AppContext:
 
 1. Subscribe to AppContext with `useSyncExternalStore`.
 2. Initialize the reducer so the first registered BaseCard lifecycle is `loading`.
-3. Distinguish pending prerequisites (not registered or still `loading`) from settled unmet prerequisites; pending prerequisites keep this card in `loading`.
+3. Distinguish pending prerequisites (not registered or still `loading`, listed in `pending` from `useCardAppContext`) from settled unmet prerequisites; pending prerequisites keep this card in `loading`. Check `pending` first, because `unmet` still includes those IDs.
 4. Call the shared `checkPrerequisites(appContext, baseCardContext)` and dispatch a sync event only when its result changes. Resolve to `ready` or `blocked` only after all card-level prerequisites are registered and no longer loading.
 5. If the workflow is loading, schedule the card's prerequisite-check event in an effect and cancel the timer on dependency changes or unmount.
 6. Publish the card's title, workflow status, and only the typed domain output required by other cards to AppContext in an effect.

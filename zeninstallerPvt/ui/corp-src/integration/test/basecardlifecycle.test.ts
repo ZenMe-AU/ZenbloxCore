@@ -9,7 +9,7 @@ import { ThemeProvider } from "@mui/material";
 import { expect, it } from "vitest";
 import { createAppContext, SensitiveToken, type SharedCard } from "../../appContext";
 import BaseCard from "../../components/baseCard";
-import { checkPrerequisites, type BaseCardContext } from "../../components/baseCard/useBaseCard";
+import { checkPrerequisites, useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { initialState as initialGithubState, reducer as githubReducer, toBaseCardLifecycle as githubToBaseCardLifecycle } from "../../cards/GithubLoginV2/stateMachine";
 import {
   canLifecycleTransition,
@@ -272,6 +272,28 @@ it("walks the published prerequisite tree, deepest unmet card first, and stops a
   // A cycle back to the checking card counts as unmet instead of looping.
   store.update("github_login_v2", { title: "GitHub", currentBaseCardStatus: "complete", currentStatus: "signed-in", githubAccount: null, githubToken: null, githubMode: null, prerequisiteIds: ["azure_app_registration_v2"] });
   expect(check()).toEqual(["azure_app_registration_v2"]);
+});
+
+it("reports unregistered and loading prerequisites as pending, even under force-unlock", async () => {
+  const root = createRoot(document.createElement("div"));
+  const store = createAppContext();
+  let pending: string[] = [];
+  function Probe() {
+    pending = useCardAppContext(store, { cardId: "proto_card", prerequisiteIds: ["repo_v2"] }, true).pending;
+    return null;
+  }
+  const publish = (currentBaseCardStatus: "loading" | "ready") => act(async () =>
+    store.update("repo_v2", { title: "Repository", currentBaseCardStatus, currentStatus: currentBaseCardStatus, githubRepository: null }));
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    expect(pending).toEqual(["repo_v2"]);
+    await publish("loading");
+    expect(pending).toEqual(["repo_v2"]);
+    await publish("ready");
+    expect(pending).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
 
 it("stores card-contributed data generically and compares plain snapshots structurally", () => {

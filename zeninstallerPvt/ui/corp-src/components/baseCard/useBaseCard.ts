@@ -20,6 +20,7 @@ type CardAppContextResult<Data> = {
   prerequisites: Data | null;
   unmet: AppContextCardId[];
   actualUnmet: AppContextCardId[];
+  pending: AppContextCardId[]; // Unregistered or loading: the card stays loading. Ignores force-unlock.
   blockedSummary: string;
 };
 
@@ -28,6 +29,10 @@ export function useCardAppContext<Id extends AppContextCardId>(appStore: AppCont
 export function useCardAppContext<Id extends AppContextCardId>(appStore: AppContext, prerequisiteContext: PrerequisiteContext<Id>, forceUnlocked = false) {
   const appContext = useSyncExternalStore(appStore.subscribe, appStore.getSnapshot, appStore.getSnapshot);
   const missing = checkPrerequisites(appContext, prerequisiteContext);
+  const pending = missing.filter((id) => {
+    const card = appContext.cards[id];
+    return id !== prerequisiteContext.cardId && (!card?.initialised || card.currentBaseCardStatus === "loading");
+  });
   const prerequisiteIds = prerequisiteContext.prerequisiteIds.filter((id): id is Id => !!id.trim());
   const actualUnmet = missing.length > 0 ? missing : prerequisiteIds.filter((id) => Object.values(appContext.cards[id]).includes(null));
   const unmet = forceUnlocked ? [] : actualUnmet;
@@ -39,7 +44,7 @@ export function useCardAppContext<Id extends AppContextCardId>(appStore: AppCont
   const prerequisites = unmet.length > 0 ? null : available;
   const first = actualUnmet[0] && appContext.cards[actualUnmet[0]];
   const blockedSummary = first?.initialised ? `${first.title} (${actualUnmet[0]})` : actualUnmet[0] ?? "";
-  return { appContext, prerequisites, unmet, actualUnmet, blockedSummary };
+  return { appContext, prerequisites, unmet, actualUnmet, pending, blockedSummary };
 }
 
 export function checkPrerequisites(
