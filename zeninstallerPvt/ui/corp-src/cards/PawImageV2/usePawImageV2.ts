@@ -15,7 +15,7 @@ import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } fr
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import type { Stage, StageReport } from "../../types";
 import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
-import { getAzureVmSizePickerUrl, getLatestGalleryImageVersion, listTrustedLaunchVmSizes, type AzureVmSize } from "./azure";
+import { getAzureVmSizePickerUrl, getLatestGalleryImageVersion, listBuildGroups, listTrustedLaunchVmSizes, type AzureVmSize } from "./azure";
 import { galleryImageVersion, /* packageStorageAccount, */ PRIVAVD_IMAGE_DIR, PRIVAVD_IMAGE_RESOURCES, /* packageStorageAccountName, */ pawImageAccess, type PrivAvdResource } from "./config";
 import { canTransition, cardId, getBaseCardContext, initialCardContext, initialState, reducer, type Lifecycle, azureLoginCardId, githubLoginCardId, repoCardId } from "./stateMachine";
 import { fetchActiveRun, fetchDeployReports, fetchFailedStepUrl } from "./api";
@@ -101,6 +101,7 @@ export interface UsePawImageV2 {
     vmSizesError: string | null;
     vmSizePickerUrl: string | null; // The portal's size picker for the same subscription and region; null until both are known.
     latestImageVersion: string | null; // The version the last build published; null before the first one.
+    leftoverBuildGroups: readonly { id: string; name: string }[]; // Temporary build groups still in Azure with no build running.
     // packageAccountName: string | null; // The storage account the build uploads its packages to; null until it is worked out.
     galleryLocationCheck: {
       status: "not-checked" | "checking" | "not-deployed" | "compliant" | "mismatch" | "error";
@@ -272,6 +273,15 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
     retry: false,
     queryFn: () => getLatestGalleryImageVersion(azureAccount!, subscriptionId, galleryGroup, imageName, tenantId),
   });
+  // Looked up again after each build; not during one, whose own group would show.
+  const lookForLeftovers = !!azureAccount && !!subscriptionId && !reportLoading && !deploying;
+  const leftoverGroupsQuery = useQuery({
+    queryKey: [cardId, "leftover_build_groups", azureAccount?.homeAccountId, tenantId, subscriptionId, report?.deployedAt],
+    enabled: lookForLeftovers,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => listBuildGroups(await getAzureToken(ARM_SCOPES), subscriptionId),
+  });
   // Check only after names are saved.
   const access = useCardResourceAccessV2(
     { azureAccount, subscriptionId: galleryGroup && imageName ? subscriptionId : "", tenantId },
@@ -343,11 +353,15 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
     && galleryLocationCheckStatus !== "checking" && galleryLocationCheckStatus !== "mismatch" && galleryLocationCheckStatus !== "error";
   return { baseCardContext, privateContext: { baseCardContext, appContext,
     deployment: { done, report, failedStepUrl: failedStepQuery.data ?? null, deploying, runningRunId: deploying ? waitingOn.runId : null, error: deployError, terminal, deploy, refresh: refreshDeployment },
-    foundResources: foundQuery.data ?? [], refreshResources: () => void foundQuery.refetch(),
+    foundResources: foundQuery.data ?? [], refreshResources: () => {
+      void foundQuery.refetch();
+      if (lookForLeftovers) void leftoverGroupsQuery.refetch();
+    },
     variables, selectedEnv, fetchLog, access, deployAllowed, tenantId,
     vmSizes: vmSizesQuery.data ?? [], vmSizesLoading: vmSizesQuery.isLoading, vmSizesError: vmSizesQuery.error?.message ?? null,
     vmSizePickerUrl: subscriptionId && location ? getAzureVmSizePickerUrl(tenantId, subscriptionId, location, values.TF_VAR_BUILD_VM_SIZE ?? "") : null,
     latestImageVersion: latestVersionQuery.data ?? null,
+    leftoverBuildGroups: lookForLeftovers ? leftoverGroupsQuery.data ?? [] : [],
     // packageAccountName: packageAccountQuery.data ?? null,
     galleryLocationCheck: {
       status: galleryLocationCheckStatus,

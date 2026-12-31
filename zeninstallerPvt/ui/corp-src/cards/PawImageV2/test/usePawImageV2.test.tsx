@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   access: vi.fn(),
   vmSizes: vi.fn(),
   latestVersion: vi.fn(),
+  buildGroups: vi.fn(),
   armResource: vi.fn(),
 }));
 vi.mock("../../../api/azureArm", async (importOriginal) => ({
@@ -40,6 +41,7 @@ vi.mock("../azure", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../azure")>()),
   listTrustedLaunchVmSizes: mocks.vmSizes,
   getLatestGalleryImageVersion: mocks.latestVersion,
+  listBuildGroups: mocks.buildGroups,
 }));
 // The deploy itself runs for real, over fake GitHub, Azure and terminal calls.
 vi.mock("../../../components/RemoteTerminal/useRemoteTerminal", () => ({ useRemoteTerminal: (input: unknown) => { mocks.terminalInput(input); return mocks.terminal; } }));
@@ -134,6 +136,7 @@ describe("PawImageV2", () => {
 
   beforeEach(() => {
     mocks.latestVersion.mockResolvedValue(null);
+    mocks.buildGroups.mockReset().mockResolvedValue([]);
     mocks.reports.mockReset().mockResolvedValue([]);
     mocks.activeRun.mockReset().mockResolvedValue(null);
     mocks.armExists.mockReset().mockResolvedValue(false);
@@ -340,6 +343,32 @@ describe("PawImageV2", () => {
     });
     expect(options()).toEqual(["D4s_v5 · 4 vCPU, 16 GiB (Standard_D4s_v5)"]);
     await card.unmount();
+  });
+
+  it("warns about build groups left in Azure, but not while a build is running", async () => {
+    setGithubTarget(store);
+    setAzureLogin(store);
+    setGallery(store, "complete");
+    mocks.variables.mockReturnValue({ ...variables, target, values: { AZURE_SUBSCRIPTION_ID: "sub", ...savedSettings } });
+    mocks.buildGroups.mockResolvedValue([{ id: "/subscriptions/sub/resourceGroups/pkr-paw-image-7-1", name: "pkr-paw-image-7-1" }]);
+    const card = await renderCard(store);
+    const link = () => card.container.querySelector<HTMLAnchorElement>('a[aria-label^="Open pkr-paw-image-7-1 in the Azure portal"]');
+    await vi.waitFor(() => expect(link()?.href).toContain("/resourceGroups/pkr-paw-image-7-1"));
+    expect(mocks.buildGroups).toHaveBeenCalledWith("arm-token", "sub");
+
+    // Deleted in Azure since: Refresh clears it.
+    mocks.buildGroups.mockResolvedValue([]);
+    await card.refresh();
+    await vi.waitFor(() => expect(link()).toBeNull());
+    await card.unmount();
+
+    mocks.buildGroups.mockClear();
+    mocks.activeRun.mockResolvedValue({ id: "8", createdAt: Date.now() });
+    const building = await renderCard(store);
+    await building.refresh();
+    expect(building.container.textContent).toContain("Building image...");
+    expect(mocks.buildGroups).not.toHaveBeenCalled();
+    await building.unmount();
   });
 
   it("lists the default region's VM sizes until PAW image gallery 2 saves the PAW location", async () => {
