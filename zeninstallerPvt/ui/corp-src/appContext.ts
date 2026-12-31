@@ -83,7 +83,7 @@ type CardEntryMap = { [Card in AppContextCardId]?: CardEntry<Card> };
 type SharedSnapshot = Readonly<{
   cards: Readonly<CardEntryMap>;
   urlParams: Readonly<Record<string, string>>;
-  monitoring: boolean; // Application Insights is configured; every card is locked without it.
+  monitoring: boolean; // Retained for card-local monitoring checks until those cards are refactored.
 }>;
 type CardEvent<Card extends AppContextCardId = AppContextCardId> = Readonly<{ type: "added" | "initialised" | "updated"; cardId: Card }>;
 type AppContextEvent = CardEvent | Readonly<{ type: "url-updated"; keys: readonly string[] }>;

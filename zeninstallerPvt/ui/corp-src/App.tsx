@@ -5,6 +5,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Box, Button, LinearProgress, Link, Typography } from "@mui/material";
+import WarningIcon from "@mui/icons-material/Warning";
 import { groupSx } from "./config/cardLayout";
 import ProtoCard from "./cards/ProtoCard/ProtoCard";
 import { useGithubVariablesCacheSession } from "./hooks/useGithubVariablesV2";
@@ -16,7 +17,6 @@ import Header from "./page/components/Header/Header";
 import Footer from "./page/components/Footer/Footer";
 import CardIntro from "./page/components/CardIntro/CardIntro";
 import ExternalLink from "./components/ExternalLink/ExternalLink";
-import WarningNotice from "./components/WarningNotice/WarningNotice";
 import GithubLoginV2 from "./cards/GithubLoginV2/GithubLoginV2";
 import RepoV2 from "./cards/RepoV2/RepoV2";
 import AzureLoginV2 from "./cards/AzureLoginV2/AzureLoginV2";
@@ -37,7 +37,7 @@ import Lockdown from "./cards/Lockdown/Lockdown";
 import { cardId as progressGoal } from "./cards/ConditionalAccessV2/stateMachine";
 
 import { withAITracking } from "@microsoft/applicationinsights-react-js";
-import { reactPlugin } from "./monitor/applicationInsights";
+import { reactPlugin, verifyTelemetryConnectivity } from "./monitor/applicationInsights";
 import { createAppContext } from "./appContext";
 import { getAppProgress } from "./appProgress";
 
@@ -129,14 +129,6 @@ function AppDashboard() {
             </CardIntro>
           </Box>
 
-          {!appContext.monitoring && (
-            <Box sx={{ mt: 3 }}>
-              <WarningNotice message="Unable to proceed: Environment Variables are not configured correctly.">
-                <Typography color="text.secondary">Check that these environment variables are correctly configured: VITE_APPINSIGHTS_CONNECTION_STRING</Typography>
-              </WarningNotice>
-            </Box>
-          )}
-
           <Box sx={groupSx}>
             <Box component="section" aria-label="Deployment setup progress" sx={{ ...groupSx, mt: 3 }}>
               <Box sx={{ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "1fr", alignItems: "center", gap: 0.5, mb: 1 }}>
@@ -215,4 +207,34 @@ function AppDashboard() {
   );
 }
 
-export default withAITracking(reactPlugin, AppDashboard, "corpInstaller");
+const TrackedAppDashboard = withAITracking(reactPlugin, AppDashboard, "corpInstaller");
+
+export default function App() {
+  const [startup, setStartup] = useState<"checking" | "ready" | "failed">("checking");
+  useEffect(() => {
+    let active = true;
+    verifyTelemetryConnectivity().then(
+      () => { if (active) setStartup("ready"); },
+      (error: unknown) => {
+        if (!active) return;
+        console.error("[startup] Application startup check failed:", error);
+        setStartup("failed");
+      },
+    );
+    return () => { active = false; };
+  }, []);
+
+  if (startup === "ready") return <TrackedAppDashboard />;
+  if (startup === "failed") return (
+    <Box component="main" sx={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", p: 3 }}>
+      <Box role="alert" sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, maxWidth: 480 }}>
+        <WarningIcon color="warning" aria-hidden="true" sx={{ width: (theme) => theme.spacing(10), height: (theme) => theme.spacing(10) }} />
+        <Typography component="h1" variant="h1" align="center">Unavailable</Typography>
+        <Typography variant="body1" align="center">
+          The page is unavailable because startup checks failed. <br />Check the browser console for details.
+        </Typography>
+      </Box>
+    </Box>
+  );
+  return <Typography role="status">Checking application startup...</Typography>;
+}
