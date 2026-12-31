@@ -8,11 +8,12 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import BlockIcon from "@mui/icons-material/Block";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import { useEffect, useId, useState, type ReactElement } from "react";
+import { useEffect, useId, useMemo, useState, type ReactElement } from "react";
 import AzureAccessCheck from "../../components/AzureAccessCheck/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
 import ErrorText from "../../components/ErrorText/ErrorText";
+import ExternalLink from "../../components/ExternalLink/ExternalLink";
 import FailureLog from "../../components/baseGithubActions/FailureLog";
 import RemoteTerminal from "../../components/RemoteTerminal/RemoteTerminal";
 import { ResourceGroupList, type ResourceGroupData } from "../../components/ResourceProvisioning/ResourceProvisioning";
@@ -23,7 +24,7 @@ import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
 import { getAzureResourceUrl } from "../../logic/consoleUrls";
 import { getWorkflowRunUrl, getWorkflowUrl } from "../../logic/github";
 import { PRIVAVD_PAW_RESOURCES, type PrivAvdResource } from "./config";
-import { createdResources, DEPLOY_WORKFLOW, hiddenVariableKeys, privAvdArmPath, privAvdValue, savedVariableKeys, usePawDeployV2, type UsePawDeployV2 } from "./usePawDeployV2";
+import { createdResources, DEPLOY_WORKFLOW, hiddenVariableKeys, privAvdArmPath, privAvdValue, savedVariableKeys, settingResources, usePawDeployV2, type UsePawDeployV2 } from "./usePawDeployV2";
 
 function Intro() {
   return (
@@ -59,8 +60,25 @@ const deployFailedStepText: Partial<Record<string, string>> = {
 };
 
 function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContext">) {
-  const { deployment, foundResources, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId } = privateContext;
-  const resources: readonly PrivAvdResource[] = PRIVAVD_PAW_RESOURCES;
+  const { deployment, foundResources, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, vmSizes, vmSizesLoading, vmSizesError, vmSizePickerUrl } = privateContext;
+  const vmSizeOptions = useMemo(
+    () => vmSizes.map((size) => ({ value: size.name, label: `${size.name.replace(/^Standard_/, "")} · ${size.vCpus} vCPU, ${size.memoryGb} GiB` })),
+    [vmSizes],
+  );
+  const resources: readonly PrivAvdResource[] = PRIVAVD_PAW_RESOURCES.map((resource) => resource.key === "TF_VAR_VM_SIZE"
+    ? {
+      ...resource,
+      options: vmSizeOptions,
+      optionsLoading: vmSizesLoading,
+      optionsError: vmSizesError ? "Couldn't load the VM size list — type the size name manually." : null,
+      hint: (
+        <>
+          The size of the PAW VM defines how much it will cost to run.{" "}
+          {vmSizePickerUrl && <ExternalLink href={vmSizePickerUrl} label="Compare prices and availability in Azure">Compare prices and availability in Azure</ExternalLink>}
+        </>
+      ),
+    }
+    : resource);
   const target = variables.target;
   const account = target?.account ?? null;
   const repoName = target?.repository.name ?? "";
@@ -68,7 +86,9 @@ function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContex
   const { report } = deployment;
   const [deployLog, setDeployLog] = useState<{ id: number; text: string | null } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [prerequisitesOpen, setPrerequisitesOpen] = useState(false);
+  const [prerequisitesToggled, setPrerequisitesToggled] = useState<boolean | null>(null); // null until the user opens or closes it.
+  // The defaults filled into the Prerequisites table, worked out once per GitHub environment.
+  const [settingDefaults, setSettingDefaults] = useState<{ scope: string; values: Record<string, string> } | null>(null);
   const [resultsOpen, setResultsOpen] = useState(false);
   const prerequisitesId = useId();
 
@@ -119,33 +139,71 @@ function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContex
   const groupResource = created.find((resource) => resource.group);
   const groups: ResourceGroupData[] = groupResource
     ? [{
-        id: groupResource.key,
-        name: valueOf(groupResource),
-        href: href(groupResource),
-        rows: created.filter((resource) => !resource.group).map((resource) => ({
-          key: resource.key,
-          type: resource.label,
-          name: valueOf(resource),
-          href: href(resource),
-          taskIds: [],
-          exists: exists(resource),
-        })),
-      }]
+      id: groupResource.key,
+      name: valueOf(groupResource),
+      href: href(groupResource),
+      rows: created.filter((resource) => !resource.group).map((resource) => ({
+        key: resource.key,
+        type: resource.label,
+        name: valueOf(resource),
+        href: href(resource),
+        taskIds: [],
+        exists: exists(resource),
+      })),
+    }]
     : [];
+  // The values the workflow deploys with.
+  const settings = settingResources(resources);
+  // Open while a setting isn't in GitHub yet, and Deploy waits for it; the user's own toggle wins.
+  const settingsUnsaved = !variables.loading && settings.some((resource) => !variables.values[resource.key]);
+  const prerequisitesOpen = prerequisitesToggled ?? settingsUnsaved;
+  // Fill defaults only on first load
+  const variablesScope = target ? JSON.stringify([target.account.id, target.repository.name, target.environment.name]) : null;
+  if (variablesScope && !variables.loading && settingDefaults?.scope !== variablesScope) {
+    setSettingDefaults({
+      scope: variablesScope,
+      values: Object.fromEntries(settings.filter((resource) => !variables.values[resource.key]).map((resource) => [resource.key, resource.defaultValue])),
+    });
+  }
+  const populateDefaults = settingDefaults?.scope === variablesScope && Object.keys(settingDefaults.values).length ? settingDefaults.values : undefined;
   return (
     <>
       <Intro />
-      {prerequisites && (
-        <CollapsiblePanel label="Prerequisites" id={prerequisitesId} open={prerequisitesOpen} onToggle={() => setPrerequisitesOpen((open) => !open)}>
+      {/* The settings the workflow runs with, saved to GitHub here, and anything else Deploy waits on. */}
+      <CollapsiblePanel label="Prerequisites" id={prerequisitesId} open={prerequisitesOpen} onToggle={() => setPrerequisitesToggled(!prerequisitesOpen)}>
+        <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+          {target && (
+            <CloudVariableDetailV2
+              key={variablesScope}
+              keys={settings.map((resource) => resource.key)}
+              keyLabels={Object.fromEntries(settings.map((resource) => [resource.key, resource.label]))}
+              variables={variables}
+              populate={populateDefaults}
+              title="Prerequisites"
+              showRefresh={false}
+              keyOptions={Object.fromEntries(
+                settings.filter((resource) => resource.options).map((resource) => [resource.key, { options: resource.options!, loading: resource.optionsLoading }]),
+              )}
+              keyHints={Object.fromEntries(
+                settings
+                  .filter((resource) => resource.optionsError || resource.hint)
+                  .map((resource) => [resource.key, (
+                    <Typography variant="body2" color="text.secondary">
+                      {resource.optionsError}{resource.optionsError && resource.hint && " "}{resource.hint}
+                    </Typography>
+                  )]),
+              )}
+            />
+          )}
           {prerequisites}
-        </CollapsiblePanel>
-      )}
+        </Box>
+      </CollapsiblePanel>
 
       <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
         <Button
           variant="contained"
           onClick={() => void deploy()}
-          disabled={deployment.deploying || variables.loading || !selectedEnv || !deployAllowed}
+          disabled={deployment.deploying || variables.loading || !selectedEnv || !deployAllowed || settingsUnsaved}
           sx={{ py: 0.85, px: 2.5 }}
         >
           {deployment.deploying ? "Deploying..." : deployment.done ? "Re-deploy" : "Deploy"}
@@ -153,10 +211,16 @@ function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContex
       </Box>
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.75 }}>
         <Box sx={{ typography: "body1", height: "1lh", display: "flex", alignItems: "center", flexShrink: 0 }}>
-          <InfoOutlinedIcon aria-hidden="true" sx={{ typography: "body2", color: "info.main", display: "block" }} />
+          {settingsUnsaved ? (
+            <WarningAmberIcon aria-hidden="true" sx={{ typography: "body2", color: "warning.main", display: "block" }} />
+          ) : (
+            <InfoOutlinedIcon aria-hidden="true" sx={{ typography: "body2", color: "info.main", display: "block" }} />
+          )}
         </Box>
-        <Typography color="text.secondary">
-          Runs with your own Azure permissions. Once the runner connects, open the sign-in link in the terminal below and enter its code.
+        <Typography color={settingsUnsaved ? "warning.dark" : "text.secondary"}>
+          {settingsUnsaved
+            ? "Save the Prerequisites to GitHub before deploying."
+            : "Runs with your own Azure permissions. Once the runner connects, open the sign-in link in the terminal below and enter its code."}
         </Typography>
       </Box>
       {(saveError ?? deployment.error) && <ErrorText>{saveError ?? deployment.error}</ErrorText>}

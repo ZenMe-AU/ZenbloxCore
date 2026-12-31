@@ -22,10 +22,12 @@ const mocks = vi.hoisted(() => ({
   terminalInput: vi.fn(),
   variables: vi.fn(),
   access: vi.fn(),
+  vmSizes: vi.fn(),
 }));
 // The deploy itself runs for real, over fake GitHub, Azure and terminal calls.
 vi.mock("../../../components/RemoteTerminal/useRemoteTerminal", () => ({ useRemoteTerminal: (input: unknown) => { mocks.terminalInput(input); return mocks.terminal; } }));
 vi.mock("../api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../api")>()), fetchDeployReports: mocks.reports, fetchActiveRun: mocks.activeRun }));
+vi.mock("../azure", async (importOriginal) => ({ ...(await importOriginal<typeof import("../azure")>()), listTrustedLaunchVmSizes: mocks.vmSizes }));
 vi.mock("../../../api/azureArm", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../api/azureArm")>()), armExists: mocks.armExists }));
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../auth/msal")>()), getToken: vi.fn(async () => "arm-token") }));
 vi.mock("../../../hooks/useGithubVariablesV2", async (importOriginal) => ({
@@ -104,6 +106,7 @@ describe("PawDeployV2", () => {
     mocks.armExists.mockReset().mockResolvedValue(false);
     mocks.terminal.start.mockReset().mockResolvedValue(true);
     mocks.terminal.clear.mockReset();
+    mocks.vmSizes.mockReset().mockResolvedValue([]);
     mocks.variables.mockReturnValue(variables);
     mocks.access.mockReturnValue({ status: "ready" });
     store = createAppContext();
@@ -146,6 +149,7 @@ describe("PawDeployV2", () => {
     expect(card.button("Deploy")!.disabled).toBe(true);
 
     mocks.access.mockReturnValue({ status: "ready" });
+    mocks.variables.mockReturnValue({ ...variables, values: { TF_VAR_VM_SIZE: "Standard_D4s_v4" } });
     await card.rerender();
     expect(card.button("Deploy")!.disabled).toBe(false);
 
@@ -197,6 +201,53 @@ describe("PawDeployV2", () => {
     mocks.activeRun.mockResolvedValue({ id: "43", createdAt: Date.now() });
     await card.refresh();
     expect(link()).toBe("https://github.com/example/repo/actions/runs/43");
+    await card.unmount();
+  });
+
+  it("starts the session host size at Standard_D4s_v4 and saves the picked one before Deploy", async () => {
+    setGithubTarget(store);
+    setAzureLogin(store);
+    setImage(store, "complete");
+    const api = { createVariable: vi.fn(async () => {}), updateVariable: vi.fn(async () => {}), deleteVariable: vi.fn(async () => {}) };
+    const values = { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_PAW_LOCATION: "eastasia" };
+    mocks.variables.mockReturnValue({ ...variables, api, target, values });
+    mocks.vmSizes.mockResolvedValue([{ name: "Standard_D2as_v6", vCpus: 2, memoryGb: 8 }, { name: "Standard_D4s_v4", vCpus: 4, memoryGb: 16 }]);
+    const card = await renderCard(store);
+    const input = () => card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_VM_SIZE")!;
+    await vi.waitFor(() => expect(input().value).toBe("D4s_v4 · 4 vCPU, 16 GiB"));
+    expect(mocks.vmSizes).toHaveBeenCalledWith(expect.objectContaining({ homeAccountId: "home" }), "sub", "eastasia", "tenant");
+    expect(card.container.textContent).toContain("Save the Prerequisites to GitHub before deploying.");
+    expect(card.button("Deploy")!.disabled).toBe(true);
+
+    await act(async () => {
+      input().focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), "D2as");
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => document.querySelector<HTMLElement>('[role="option"]')!.click());
+    await act(async () => card.button("Save")!.click());
+    expect(api.createVariable).toHaveBeenCalledWith(target.account, "repo", "TF_VAR_VM_SIZE", "Standard_D2as_v6", "prod");
+
+    // GitHub now has it, so Deploy runs without putting the default back.
+    api.createVariable.mockClear();
+    mocks.variables.mockReturnValue({ ...variables, api, target, values: { ...values, TF_VAR_VM_SIZE: "Standard_D2as_v6" } });
+    await card.rerender();
+    expect(card.button("Deploy")!.disabled).toBe(false);
+    await act(async () => card.button("Deploy")!.click());
+    expect([...api.createVariable.mock.calls, ...api.updateVariable.mock.calls].flat()).not.toContain("TF_VAR_VM_SIZE");
+    expect(mocks.terminal.start).toHaveBeenCalled();
+    await card.unmount();
+  });
+
+  it("falls back to typing the size when the list can't load", async () => {
+    setGithubTarget(store);
+    setAzureLogin(store);
+    setImage(store, "complete");
+    mocks.variables.mockReturnValue({ ...variables, target, values: { AZURE_SUBSCRIPTION_ID: "sub" } });
+    mocks.vmSizes.mockRejectedValue(new Error("403 Forbidden"));
+    const card = await renderCard(store);
+    await vi.waitFor(() => expect(card.container.textContent).toContain("Couldn't load the VM size list"));
+    expect(card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_VM_SIZE")?.value).toBe("Standard_D4s_v4");
     await card.unmount();
   });
 

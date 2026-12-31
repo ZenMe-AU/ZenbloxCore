@@ -14,6 +14,8 @@ import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
 import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import type { Stage, StageReport } from "../../types";
+import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
+import { getAzureVmSizePickerUrl, listTrustedLaunchVmSizes, type AzureVmSize } from "./azure";
 import { HOST_POOL_DEFAULT, PRIVAVD_PAW_DIR, PRIVAVD_PAW_RESOURCES, pawDeployAccess, type PrivAvdResource } from "./config";
 import { canTransition, cardId, getBaseCardContext, initialCardContext, initialState, reducer, type Lifecycle, azureLoginCardId, githubLoginCardId, repoCardId } from "./stateMachine";
 import { fetchActiveRun, fetchDeployReports, fetchFailedStepUrl } from "./api";
@@ -64,11 +66,14 @@ export function privAvdArmPath(resource: PrivAvdResource, value: (key: string) =
 
 // What the workflow creates, as Private hosting environment 2 lists it: one group and what goes in it.
 export const createdResources = (resources: readonly PrivAvdResource[]): PrivAvdResource[] =>
-  resources.filter((resource) => !resource.hidden);
+  resources.filter((resource) => !resource.hidden && !resource.setting);
 
-// The variables Deploy saves to GitHub: every resource except the names shown only for display.
+// The settings filled in from the Prerequisites table, before Deploy.
+export const settingResources = (resources: readonly PrivAvdResource[]): PrivAvdResource[] => resources.filter((resource) => resource.setting);
+
+// The variables Deploy saves to GitHub: every resource except the settings and the names shown only for display.
 export const savedVariableKeys = (resources: readonly PrivAvdResource[]): string[] =>
-  resources.filter((resource) => !resource.display).map((resource) => resource.key);
+  resources.filter((resource) => !resource.display && !resource.setting).map((resource) => resource.key);
 // Of those, the ones saved but never shown, e.g. an image definition's publisher.
 export const hiddenVariableKeys = (resources: readonly PrivAvdResource[]): string[] =>
   resources.filter((resource) => resource.hidden && !resource.display).map((resource) => resource.key);
@@ -97,6 +102,10 @@ export interface UsePawDeployV2 {
     access: CardResourceAccessV2;
     deployAllowed: boolean;
     tenantId: string | undefined; // Portal links open in this tenant.
+    vmSizes: AzureVmSize[]; // What the session host can be in the PAW region; empty means the size is typed.
+    vmSizesLoading: boolean;
+    vmSizesError: string | null;
+    vmSizePickerUrl: string | null; // The portal's size picker for the same subscription and region; null until both are known.
   };
 }
 
@@ -191,6 +200,14 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
   const tfState = { resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "" };
   const galleryGroup = values.TF_VAR_IMAGE_GALLERY_NAME ?? "";
   const imageName = values.TF_VAR_IMAGE_NAME ?? "";
+  const location = values.TF_VAR_PAW_LOCATION || DEFAULT_AZURE_LOCATION;
+  const vmSizesQuery = useQuery({
+    queryKey: [cardId, "vm_sizes", azureAccount?.homeAccountId, subscriptionId, location, tenantId],
+    enabled: !!azureAccount && !!subscriptionId,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => listTrustedLaunchVmSizes(azureAccount!, subscriptionId, location, tenantId),
+  });
   // Check only after names are saved.
   const namesIn = !!galleryGroup && !!imageName && !!tfState.resourceGroup && !!tfState.storageAccount;
   const access = useCardResourceAccessV2({ azureAccount, subscriptionId: namesIn ? subscriptionId : "", tenantId }, pawDeployAccess({
@@ -265,6 +282,8 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
       deployment: { done, report, failedStepUrl: failedStepQuery.data ?? null, deploying, runningRunId: deploying ? waitingOn.runId : null, error: deployError, terminal, deploy, refresh: refreshDeployment },
       foundResources: foundQuery.data ?? [], refreshResources: () => void foundQuery.refetch(),
       variables, selectedEnv, fetchLog, access, deployAllowed, tenantId,
+      vmSizes: vmSizesQuery.data ?? [], vmSizesLoading: vmSizesQuery.isLoading, vmSizesError: vmSizesQuery.error?.message ?? null,
+      vmSizePickerUrl: subscriptionId ? getAzureVmSizePickerUrl(tenantId, subscriptionId, location, values.TF_VAR_VM_SIZE ?? "") : null,
     },
   };
 }

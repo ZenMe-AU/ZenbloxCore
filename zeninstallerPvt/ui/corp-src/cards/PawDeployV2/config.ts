@@ -3,6 +3,8 @@
  * @license SPDX-License-Identifier: MIT
  */
 
+import type { ReactNode } from "react";
+import type { SelectionOption } from "../../components/ResourceRows/ResourceRows";
 import { readWrite } from "../../config/azureConfig";
 import type { ArmRole, CardResourceAccessRequest } from "../../types";
 
@@ -13,6 +15,11 @@ export type PrivAvdResource = {
   readonly key: string;
   readonly label: string;
   readonly defaultValue: string;
+  readonly hint?: ReactNode;
+  readonly options?: readonly SelectionOption[]; // Dropdown choices; empty falls back to typing.
+  readonly optionsLoading?: boolean;
+  readonly optionsError?: string | null; // Why the list couldn't load.
+  readonly setting?: boolean; // Workflow input saved in Prerequisites, not created.
   readonly group?: boolean; // The resource group; heads the table.
   readonly hidden?: boolean; // Not shown; always saved as defaultValue.
   // Derived from other variables; not saved.
@@ -45,6 +52,13 @@ export const PRIVAVD_PAW_RESOURCES = [
     // deployPaw names its group after the host pool.
     display: (value) => `${value("TF_VAR_HOST_POOL_NAME")}-rg`,
     arm: (value) => ({ resourceGroup: `${value("TF_VAR_HOST_POOL_NAME")}-rg`, apiVersion: "2021-04-01" }),
+  },
+  {
+    key: "TF_VAR_VM_SIZE",
+    label: "Session host size",
+    setting: true,
+    defaultValue: "Standard_D4s_v4",
+    options: [], // PawDeployV2 fills in the region's sizes.
   },
   {
     key: "TF_VAR_HOST_POOL_NAME",
