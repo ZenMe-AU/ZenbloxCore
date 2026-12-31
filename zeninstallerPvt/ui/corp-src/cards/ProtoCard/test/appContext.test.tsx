@@ -5,7 +5,7 @@
 
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { stringify } from "yaml";
 import { createAppContext, SensitiveToken } from "../../../appContext";
 import { checkPrerequisites } from "../../../components/baseCard/useBaseCard";
@@ -140,6 +140,57 @@ it("lets ProtoCard observe existing and later card data and status changes", asy
     }
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+it("stays loading while a prerequisite is unregistered or loading", async () => {
+  vi.useFakeTimers();
+  const store = createAppContext();
+  const root = createRoot(document.createElement("div"));
+  let latest: UseProtoCard | undefined;
+  function Harness() {
+    latest = useProtoCard(store);
+    return null;
+  }
+  const lifecycleAfterCheck = async (status?: "loading" | "ready" | "complete") => {
+    if (status) await act(async () => store.update("repo_v2", { title: "Repo", currentBaseCardStatus: status, currentStatus: status, githubRepository: status === "complete" ? {} as never : null }));
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    return latest?.baseCardContext.lifecycle;
+  };
+  try {
+    await act(async () => root.render(<Harness />));
+    await act(async () => latest?.dispatch({ type: "card-prerequisite", index: 0, cardId: "repo_v2", correlationId: "a".repeat(32) }));
+    expect(await lifecycleAfterCheck()).toBe("loading");
+    expect(await lifecycleAfterCheck("ready")).toBe("blocked");
+    expect(await lifecycleAfterCheck("loading")).toBe("loading");
+    expect(await lifecycleAfterCheck("complete")).toBe("ready");
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+  }
+});
+
+it("loads prerequisites from the URL and stores changes in it", async () => {
+  const originalUrl = window.location.href;
+  const store = createAppContext({ protoPrereq2: "repo_v2" });
+  const root = createRoot(document.createElement("div"));
+  let latest: UseProtoCard | undefined;
+  function Harness() {
+    latest = useProtoCard(store);
+    return null;
+  }
+  const select = (index: 0 | 1, cardId: "azure_login_v2" | "") =>
+    act(async () => latest?.dispatch({ type: "card-prerequisite", index, cardId, correlationId: "a".repeat(32) }));
+  try {
+    await act(async () => root.render(<Harness />));
+    expect(latest?.baseCardContext.prerequisiteIds).toEqual(["", "repo_v2"]);
+    await select(0, "azure_login_v2");
+    expect(store.getSnapshot().urlParams).toEqual({ protoPrereq1: "azure_login_v2", protoPrereq2: "repo_v2" });
+    await select(1, "");
+    expect(store.getSnapshot().urlParams).toEqual({ protoPrereq1: "azure_login_v2" });
+  } finally {
+    await act(async () => root.unmount());
+    window.history.replaceState({}, "", originalUrl);
   }
 });
 
