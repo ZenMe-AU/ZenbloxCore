@@ -92,7 +92,6 @@ export const PRIVAVD_PAW_RESOURCES = [
     setting: true,
     defaultValue: "60",
     ...minuteMenu,
-    hint: "Apps stay open, and the user can reconnect to them.",
   },
   {
     key: "TF_VAR_SESSION_DISCONNECTED_MINUTES",
@@ -100,7 +99,6 @@ export const PRIVAVD_PAW_RESOURCES = [
     setting: true,
     defaultValue: "5",
     ...minuteMenu,
-    hint: "Unsaved work is lost. The PAW VM shuts down once no one is signed in.",
   },
   {
     key: "TF_VAR_HOST_POOL_NAME",
