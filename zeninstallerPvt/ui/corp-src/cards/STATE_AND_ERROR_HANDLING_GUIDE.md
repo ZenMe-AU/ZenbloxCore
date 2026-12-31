@@ -68,11 +68,13 @@ Rebuilding a fact does not by itself make its source fresh. Query keys, invalida
 
 Each card defines its own lifecycle, completion criteria and ordered rules. The resolver selects the **first matching rule**; the order is the policy, including when completion competes with loading, running or failure. There is no universal rule that completion always wins or always loses.
 
-For illustration, Access Pass V2 resolves its lifecycle in this order:
+**Registration and prerequisite chaining:** A card's first registered BaseCard lifecycle is `loading`. While any card-level prerequisite is not registered or is still `loading`, the dependent card remains `loading`; do not classify a pending prerequisite as unmet and transition to `blocked`. Once all prerequisites are registered and no longer loading, resolve the card using its own ordered lifecycle rules. A prerequisite that has settled but is incomplete may then cause the dependent card to become `blocked`. This prerequisite-loading gate applies before the card-specific priority rules below.
+
+For illustration, Access Pass V2 resolves its lifecycle in this order after the prerequisite-loading gate:
 
 | Priority | Condition | Lifecycle |
 |---|---|---|
-| 1 | Azure sign-in prerequisite is unmet | `blocked` |
+| 1 | Azure sign-in prerequisite is registered, no longer loading, and unmet | `blocked` |
 | 2 | Internal privileged membership is verified | `complete` |
 | 3 | Any check is running | `loading` |
 | 4 | Any check failed | `error` |
