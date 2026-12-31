@@ -6,8 +6,8 @@
 import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
-import { expect, it } from "vitest";
-import { createAppContext, SensitiveToken, type SharedCard } from "../../appContext";
+import { expect, it, vi } from "vitest";
+import { createAppContext, SensitiveToken, type AppContextCardId, type SharedCard } from "../../appContext";
 import BaseCard from "../../components/baseCard";
 import { checkPrerequisites, useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { initialState as initialGithubState, reducer as githubReducer, toBaseCardLifecycle as githubToBaseCardLifecycle } from "../../cards/GithubLoginV2/stateMachine";
@@ -75,7 +75,7 @@ it("keeps the card-owned unlock and undo visible while the card loads", async ()
     const [forceUnlocked, setForceUnlocked] = useState(false);
     const baseCardContext = {
       ...getBaseCardContext(initialProtoState), lifecycle: forceUnlocked ? "loading" as const : "blocked" as const,
-      forceUnlocked, setForceUnlocked,
+      forceUnlocked, setForceUnlocked, unmetCardPrerequisites: ["azure-login-v2" as const],
     };
     return createElement(BaseCard, { baseCardContext, expanded: true, children: "Card content" });
   }
@@ -90,6 +90,26 @@ it("keeps the card-owned unlock and undo visible while the card loads", async ()
   } finally {
     await act(async () => root.unmount());
     container.remove();
+  }
+});
+
+it("clears a card-owned unlock only once its prerequisites are met", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const setForceUnlocked = vi.fn();
+  const render = (unmetCardPrerequisites: AppContextCardId[]) => act(async () => root.render(createElement(ThemeProvider, { theme },
+    createElement(BaseCard, {
+      baseCardContext: { ...getBaseCardContext(initialProtoState), lifecycle: "loading", unmetCardPrerequisites, forceUnlocked: true, setForceUnlocked },
+      expanded: true,
+      children: "Card content",
+    }))));
+  try {
+    await render(["azure-login-v2"]);
+    expect(setForceUnlocked).not.toHaveBeenCalled();
+    await render([]);
+    expect(setForceUnlocked).toHaveBeenCalledWith(false);
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 

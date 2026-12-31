@@ -137,6 +137,11 @@ export default function BaseCard<StateId extends string = Lifecycle>({
   }
   const controlled = !!baseCardContext.setForceUnlocked;
   const forceUnlocked = controlled ? !!baseCardContext.forceUnlocked : displayLifecycle.current === "forceUnlocked";
+  // A card-controlled override ends once prerequisites are met. Its lifecycle can't tell us: unlocking already leaves "blocked".
+  const prerequisitesMet = baseCardContext.unmetCardPrerequisites?.length === 0;
+  useEffect(() => {
+    if (monitoring && prerequisitesMet && baseCardContext.forceUnlocked) baseCardContext.setForceUnlocked?.(false);
+  }, [monitoring, prerequisitesMet, baseCardContext.forceUnlocked, baseCardContext.setForceUnlocked]);
   const lifecycle = controlled
     ? forceUnlocked && cardLifecycle === "blocked" ? "forceUnlocked" : monitoring || forceUnlocked ? cardLifecycle : "blocked"
     : monitoring || forceUnlocked ? displayLifecycle.current : "blocked";
