@@ -27,7 +27,6 @@ const { mocks, githubVariables } = vi.hoisted(() => ({
     updateFunctionAppSettings: vi.fn(),
     readDeployedSite: vi.fn(),
     ensureStaticSiteWriteRole: vi.fn(),
-    ensureStaticSiteDataReadAccess: vi.fn(),
     uploadStaticSite: vi.fn(),
     recordDeployedSite: vi.fn(),
     ensureCardResourceAccess: vi.fn(),
@@ -50,7 +49,6 @@ vi.mock("../azureBlob", async (importOriginal) => ({
   ...await importOriginal<object>(),
   readDeployedSite: mocks.readDeployedSite,
   ensureStaticSiteWriteRole: mocks.ensureStaticSiteWriteRole,
-  ensureStaticSiteDataReadAccess: mocks.ensureStaticSiteDataReadAccess,
   uploadStaticSite: mocks.uploadStaticSite,
   recordDeployedSite: mocks.recordDeployedSite,
 }));
@@ -101,7 +99,6 @@ beforeEach(() => {
   mocks.updateFunctionAppSettings.mockResolvedValue(undefined);
   mocks.readDeployedSite.mockResolvedValue({ version: "5", sha: "5sha000", builtAt: 500 });
   mocks.ensureStaticSiteWriteRole.mockResolvedValue("exists");
-  mocks.ensureStaticSiteDataReadAccess.mockResolvedValue(undefined);
   mocks.uploadStaticSite.mockResolvedValue(undefined);
 });
 afterEach(() => {
@@ -234,7 +231,7 @@ it("publishes completion only on the selected private site", async () => {
       expect(card().privateContext.onPrivateSite).toBe(expected);
       expect(card().baseCardContext.lifecycle).toBe(expected ? "complete" : "ready");
       expect(card().baseCardContext.stateMachine?.currentState).toBe(expected ? "complete" : "switch-site");
-      expect(card().baseCardContext.summary).toBe(expected ? "Deployed" : siteBaseUrl && siteStorageAccount === "testsite" ? "Open my private ZenInstaller site" : "Private site URL unavailable");
+      expect(card().baseCardContext.summary).toBe(expected ? "Deployed" : siteBaseUrl && siteStorageAccount === "testsite" ? "Switch to private ZenInstaller site to continue" : "Private site URL unavailable");
       expect(store.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: expected ? "complete" : "ready" });
       expect(checkPrerequisites(store.getSnapshot(), dependent).includes(cardId)).toBe(!expected);
     }
@@ -381,7 +378,7 @@ it("deploys the backend's new build, then prompts to switch sites", async () => 
     expect(mocks.fetchArtifactZip).toHaveBeenCalledWith(expect.objectContaining({ login: "org" }), "repo", 7, expect.any(Function));
     expect(mocks.updateFunctionAppSettings).toHaveBeenCalledWith(expect.anything(), "sub", "zp-corp-rg", expect.any(String), expect.objectContaining({ BACKEND_VERSION: "2" }), "tenant");
     expect(card().privateContext.backend.steps.map((step) => step.status)).toEqual(["done", "done", "done", "done"]);
-    await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "Open my private ZenInstaller site" }));
+    await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "Switch to private ZenInstaller site to continue" }));
     expect(store.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "ready", currentStatus: "switch-site" });
   } finally {
     await unmount();
@@ -522,7 +519,7 @@ it("deploys the frontend's new build, then reads the new version back as live", 
     expect(card().privateContext.web.steps.every((step) => step.status === "done")).toBe(true);
     expect(mocks.recordDeployedSite).toHaveBeenCalledWith(expect.anything(), expect.any(String), { version: "5", sha: "5sha000", builtAt: 500 }, "tenant");
     await vi.waitFor(() => expect(card().privateContext.web).toMatchObject({ done: true, deployed: { version: "5" } }));
-    expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "Open my private ZenInstaller site" });
+    expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "Switch to private ZenInstaller site to continue" });
   } finally {
     await unmount();
   }

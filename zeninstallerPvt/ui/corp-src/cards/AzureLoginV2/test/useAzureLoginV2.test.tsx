@@ -67,6 +67,8 @@ const CONSENT_CONTEXT_KEY = "zeninstaller_consent_context_v2";
 const CONSENT_SKIP_KEY = "zeninstaller_consent_skip_v2";
 const V1_TENANT_KEY = "zeninstaller_arm_tenant";
 
+const mfaClaims = JSON.stringify({ access_token: { acrs: { essential: true, values: ["p1"] } } });
+
 const homeAccount = {
   username: "org@example.com",
   homeAccountId: "home",
@@ -349,6 +351,7 @@ describe("useAzureLoginV2", () => {
         "https://graph.microsoft.com/Group.Read.All",
         "https://storage.azure.com/user_impersonation",
       ]),
+      claims: mfaClaims,
     }));
     expect(msal.loginRedirect.mock.calls[0][0]).not.toHaveProperty("prompt");
     expect(msal.loginRedirect.mock.calls[0][0].extraScopesToConsent).not.toContain("https://management.azure.com/user_impersonation");
@@ -374,6 +377,24 @@ describe("useAzureLoginV2", () => {
     expect(msal.loginRedirect).not.toHaveBeenCalled();
     expect(card.history).toContain("tenant-confirmed");
     expect(sessionStorage.getItem(V2_TENANT_KEY)).toBe("tenant-2");
+  });
+
+  it("asks for MFA when an already consented sign-in was made without it", async () => {
+    const msal = createMsal([homeAccount]);
+    msal.acquireTokenSilent.mockImplementation(async (request?: { claims?: string }) => {
+      if (request?.claims) throw new Error("interaction required");
+    });
+    msal.loginPopup.mockResolvedValue({ account: homeAccount });
+    msalMocks.getMsal.mockResolvedValue(msal);
+    const card = await renderCard(createAppContext());
+    root = card.root;
+
+    await act(async () => card.latest.privateContext.selectTenant("tenant-2", true));
+    expect(msal.acquireTokenSilent).toHaveBeenCalledWith(expect.objectContaining({ scopes: ["arm.scope"], claims: mfaClaims }));
+    expect(msal.loginPopup).toHaveBeenCalledWith(expect.objectContaining({
+      authority: "https://login.microsoftonline.com/tenant-2", claims: mfaClaims,
+    }));
+    expect(card.history).toContain("tenant-confirmed");
   });
 
   it("signs in and consents through pop-ups without leaving the page", async () => {

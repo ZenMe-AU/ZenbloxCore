@@ -11,7 +11,7 @@ import BusinessIcon from "@mui/icons-material/Business";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import ExternalLink from "../../components/ExternalLink/ExternalLink";
 import PersonIcon from "@mui/icons-material/Person";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import type { Account, Repo, RepoOption } from "../../types";
@@ -261,21 +261,9 @@ export default function RepoDetail({
           {templateName && (
             <>
               <Typography color="text.muted">origin template:</Typography>
-              <Link
-                href={`https://github.com/${templateName}`}
-                sx={{
-                  px: 1,
-                  py: 0.25,
-                  borderRadius: "4px",
-                  backgroundColor: "background.default",
-                  border: "1px solid",
-                  borderColor: "divider",
-                  typography: "technicalBody",
-                }}
-              >
+              <ExternalLink href={`https://github.com/${templateName}`} label={templateName}>
                 {templateName}
-                <OpenInNewIcon fontSize="inherit" />
-              </Link>
+              </ExternalLink>
             </>
           )}
         </Box>
@@ -301,10 +289,9 @@ export default function RepoDetail({
           <Typography color="warning.light">
             This repo is not a clone of the template. Only repos cloned from{" "}
             <Box component="span" sx={{ typography: "technicalBody", fontWeight: 600 }}>
-              <Link href={`https://github.com/${defaultTemplateRepo}`} target="_blank" rel="noopener noreferrer">
+              <ExternalLink href={`https://github.com/${defaultTemplateRepo}`} label={defaultTemplateRepo}>
                 {defaultTemplateRepo}
-                <OpenInNewIcon fontSize="inherit" />
-              </Link>
+              </ExternalLink>
             </Box>{" "}
             can be used. Select a different repo or type in a new name to clone one.
           </Typography>
@@ -324,10 +311,9 @@ export default function RepoDetail({
               <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 1, rowGap: 0.5 }}>
                 <Typography color="text.muted">Clone from template</Typography>
                 <Typography color="primary.main" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
-                  <Link href={`https://github.com/${defaultTemplateRepo}`} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink href={`https://github.com/${defaultTemplateRepo}`} label={defaultTemplateRepo}>
                     {defaultTemplateRepo}
-                    <OpenInNewIcon fontSize="inherit" />
-                  </Link>
+                  </ExternalLink>
                 </Typography>
               </Box>
               <Box sx={{ display: "flex", flexWrap: "wrap", columnGap: 4, rowGap: 0.5 }}>

@@ -42,17 +42,19 @@ it("adds missing installer redirects in one update and preserves existing URLs",
 });
 
 it("checks the saved sign-in app for each required redirect while allowing extras", async () => {
-  const app = (redirectUris: string[]) => ({ value: [{ displayName: "Zeninstaller Private", spa: { redirectUris } }] });
-  answer(app(["https://private.example/core/", "https://other.example/"]));
-  await expect(verifyInstallerRedirects(account, "t", "client", "https://private.example/core/")).resolves.toBe(true);
-  answer(app(["https://private.example/"]));
-  await expect(verifyInstallerRedirects(account, "t", "client", "https://private.example/core/")).resolves.toBe(false);
-  answer(app(["https://private.example/core/"]));
-  await expect(verifyInstallerRedirects(account, "t", "client", "https://private.example/other/")).resolves.toBe(false);
-  answer(app(["https://private.example/core/", "https://private.example/other/"]));
-  await expect(verifyInstallerRedirects(account, "t", "client", "https://private.example/other/")).resolves.toBe(true);
-  answer({ value: [{ displayName: "Other", spa: { redirectUris: ["https://private.example/core/"] } }] });
-  await expect(verifyInstallerRedirects(account, "t", "client", "https://private.example/core/")).resolves.toBe(false);
+  vi.stubEnv("BASE_URL", "/core/");
+  const required = ["https://private.example", "https://private.example/core/", "https://private.example/core/redirect.html"];
+  const check = (redirectUris: string[], displayName = "Zeninstaller Private") => {
+    answer({ value: [{ displayName, spa: { redirectUris } }] });
+    return verifyInstallerRedirects(account, "t", "client", "https://private.example/core/");
+  };
+  try {
+    await expect(check([...required, "https://other.example/"])).resolves.toBe(true);
+    for (const missing of required) await expect(check(required.filter((uri) => uri !== missing))).resolves.toBe(false);
+    await expect(check(required, "Other")).resolves.toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it("surfaces app registration read failures rather than accepting an unknown configuration", async () => {
