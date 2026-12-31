@@ -62,6 +62,7 @@ it.each([
   "InstrumentationKey=mock",
   "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=not-a-url",
 ])("disables telemetry for the malformed connection string %s", async (connectionString) => {
+  vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
   vi.spyOn(console, "error").mockImplementation(() => {});
   const { initMonitor, getAppInsights } = await import("../applicationInsights");
   expect(initMonitor({ page: "corp", connectionString })).toBe(false);
@@ -89,7 +90,84 @@ it("waits for the startup event to be accepted by the ingestion endpoint", async
   await Promise.all([verifyTelemetryConnectivity(), verifyTelemetryConnectivity()]);
   expect(fetch).toHaveBeenCalledOnce();
   expect(fetch.mock.calls[0][0]).toBe("https://example.in.applicationinsights.azure.com/v2/track");
-  expect(JSON.parse(fetch.mock.calls[0][1].body).data.baseData.name).toBe("applicationStartupCheck");
+  expect(JSON.parse(fetch.mock.calls[0][1].body).data.baseData.name).toBe("applicationStartup");
+});
+
+it.each([
+  ["seconds", "2"],
+  ["HTTP date", "Thu, 01 Jan 2026 00:00:02 GMT"],
+])("retries a transient response after Retry-After in %s, using the same startup event", async (_format, retryAfter) => {
+  vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503, headers: { "Retry-After": retryAfter } }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ itemsReceived: 1, itemsAccepted: 1 }), { status: 200 }));
+  vi.stubGlobal("fetch", fetch);
+  const { initMonitor, verifyTelemetryConnectivity } = await import("../applicationInsights");
+  initMonitor({ page: "corp", connectionString: VALID });
+  const first = verifyTelemetryConnectivity();
+  const second = verifyTelemetryConnectivity();
+  await vi.advanceTimersByTimeAsync(1999);
+  expect(fetch).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(1);
+  await expect(Promise.all([first, second])).resolves.toEqual([undefined, undefined]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls[0][1].body).toBe(fetch.mock.calls[1][1].body);
+  expect(warn).toHaveBeenCalledWith("[monitor] Telemetry ingestion returned HTTP 503; retrying in 2000ms.");
+});
+
+it("does not retry before a Retry-After beyond the startup deadline", async () => {
+  vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
+  vi.useFakeTimers();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "60" } }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ itemsReceived: 1, itemsAccepted: 1 }), { status: 200 }));
+  vi.stubGlobal("fetch", fetch);
+  const { initMonitor, verifyTelemetryConnectivity } = await import("../applicationInsights");
+  initMonitor({ page: "corp", connectionString: VALID });
+  await expect(verifyTelemetryConnectivity()).rejects.toMatchObject({
+    cause: expect.objectContaining({ message: expect.stringContaining("retry exceeds the startup timeout") }),
+  });
+  expect(fetch).toHaveBeenCalledOnce();
+  await expect(verifyTelemetryConnectivity()).rejects.toMatchObject({
+    cause: expect.objectContaining({ message: "Telemetry ingestion requested a retry after 60 seconds." }),
+  });
+  expect(fetch).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(60000);
+  await expect(verifyTelemetryConnectivity()).resolves.toBeUndefined();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("stops after three rejected transient responses", async () => {
+  vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
+  vi.useFakeTimers();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 500 }));
+  vi.stubGlobal("fetch", fetch);
+  const { initMonitor, verifyTelemetryConnectivity } = await import("../applicationInsights");
+  initMonitor({ page: "corp", connectionString: VALID });
+  const result = expect(verifyTelemetryConnectivity()).rejects.toThrow("Monitoring startup check failed.");
+  await vi.advanceTimersByTimeAsync(3000);
+  await result;
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("allows a later check after a failed request without retrying an ambiguous network failure", async () => {
+  vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const fetch = vi.fn().mockRejectedValueOnce(new TypeError("Network request failed"))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ itemsReceived: 1, itemsAccepted: 1 }), { status: 200 }));
+  vi.stubGlobal("fetch", fetch);
+  const { initMonitor, verifyTelemetryConnectivity } = await import("../applicationInsights");
+  initMonitor({ page: "corp", connectionString: VALID });
+  await expect(verifyTelemetryConnectivity()).rejects.toThrow("Monitoring startup check failed.");
+  expect(fetch).toHaveBeenCalledOnce();
+  await expect(verifyTelemetryConnectivity()).resolves.toBeUndefined();
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 it("fails startup when monitoring is not initialised", async () => {
@@ -139,4 +217,6 @@ it("times out and aborts a startup request", async () => {
   await vi.advanceTimersByTimeAsync(10000);
   await result;
   expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+  fetch.mockResolvedValueOnce(new Response(JSON.stringify({ itemsReceived: 1, itemsAccepted: 1 }), { status: 200 }));
+  await expect(verifyTelemetryConnectivity()).resolves.toBeUndefined();
 });

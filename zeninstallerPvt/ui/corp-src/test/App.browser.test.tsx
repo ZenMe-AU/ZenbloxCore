@@ -56,13 +56,42 @@ describe("App - Home Page", () => {
       await act(async () => root.render(
         <QueryClientProvider client={new QueryClient()}><ThemeProvider theme={theme}><App /></ThemeProvider></QueryClientProvider>
       ));
-      await expect.poll(() => container.textContent).toContain("The application is unavailable");
-      expect(container.querySelector("main h1")?.textContent).toBe("App Unavailable");
+      await expect.poll(() => container.textContent).toContain("The page is unavailable");
+      expect(container.querySelector("main h1")?.textContent).toBe("Unavailable");
       expect(container.querySelector('[role="alert"]')?.textContent).toContain("Check the browser console for details.");
       expect(container.querySelector('[id^="card-"]')).toBeNull();
       expect(container.textContent).not.toContain("force unlock");
       expect(createAppContext).not.toHaveBeenCalled();
       expect(log).toHaveBeenCalledWith("[startup] Application startup check failed:", error);
+    } finally {
+      log.mockRestore();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("rechecks startup without opening the dashboard until telemetry is accepted", async () => {
+    const error = new Error("Startup failure");
+    const verify = vi.mocked(verifyTelemetryConnectivity);
+    verify.mockClear().mockRejectedValueOnce(error).mockRejectedValueOnce(error).mockResolvedValueOnce(undefined);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(createAppContext).mockClear();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(
+        <QueryClientProvider client={new QueryClient()}><ThemeProvider theme={theme}><App /></ThemeProvider></QueryClientProvider>
+      ));
+      await expect.poll(() => container.textContent).toContain("The page is unavailable");
+      const retry = () => [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Retry startup"))!;
+      await act(async () => retry().click());
+      await expect.poll(() => verify).toHaveBeenCalledTimes(2);
+      await expect.poll(() => container.textContent).toContain("The page is unavailable");
+      expect(createAppContext).not.toHaveBeenCalled();
+      await act(async () => retry().click());
+      await expect.poll(() => container.querySelector("#card-github_login_v2")).not.toBeNull();
+      expect(verify).toHaveBeenCalledTimes(3);
     } finally {
       log.mockRestore();
       await act(async () => root.unmount());

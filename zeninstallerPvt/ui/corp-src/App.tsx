@@ -211,6 +211,7 @@ const TrackedAppDashboard = withAITracking(reactPlugin, AppDashboard, "corpInsta
 
 export default function App() {
   const [startup, setStartup] = useState<"checking" | "ready" | "failed">("checking");
+  const [startupAttempt, setStartupAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     verifyTelemetryConnectivity().then(
@@ -222,7 +223,7 @@ export default function App() {
       },
     );
     return () => { active = false; };
-  }, []);
+  }, [startupAttempt]);
 
   if (startup === "ready") return <TrackedAppDashboard />;
   if (startup === "failed") return (
@@ -233,6 +234,12 @@ export default function App() {
         <Typography variant="body1" align="center">
           The page is unavailable because startup checks failed. <br />Check the browser console for details.
         </Typography>
+        <Button variant="contained" onClick={() => {
+          setStartup("checking");
+          setStartupAttempt((attempt) => attempt + 1);
+        }}>
+          Retry startup
+        </Button>
       </Box>
     </Box>
   );
