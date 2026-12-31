@@ -202,6 +202,13 @@ it("uses the configured frontend path for both the private link and OAuth instru
     expect(instructions[0].querySelector('a[aria-label^="Create a GitHub OAuth app"]')?.getAttribute("href"))
       .toBe("https://github.com/settings/applications/new");
     expect(instructions[2].querySelector("code")?.textContent).toBe("https://private.example/core/");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } }); // jsdom has none.
+    for (const [label, value] of [["OAuth app name", "ZenInstaller Private site"], ["private site URL", "https://private.example/core/"]]) {
+      await act(async () => container.querySelector<HTMLButtonElement>(`button[aria-label="Copy ${label}"]`)!.click());
+      expect(writeText).toHaveBeenLastCalledWith(value);
+    }
+    Reflect.deleteProperty(navigator, "clipboard");
     const heading = [...container.querySelectorAll("*")].find((element) => element.textContent === "Build settings");
     const field = container.querySelector("#variable-VITE_GITHUB_CLIENT_ID");
     expect(heading).toBeDefined();
@@ -213,6 +220,7 @@ it("uses the configured frontend path for both the private link and OAuth instru
     context.privateContext.siteBaseUrl = undefined;
     await act(async () => root.render(<ThemeProvider theme={theme}><PrivateZeninstallerV2 appCtx={null!} /></ThemeProvider>));
     expect(container.textContent).toContain("Frontend deployment requires the site URL");
+    expect(container.querySelector('button[aria-label="Copy private site URL"]')).toBeNull();
     expect(container.querySelector('a[aria-label^="ZenInstaller Private site"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());

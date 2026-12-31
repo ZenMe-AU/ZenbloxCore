@@ -93,7 +93,7 @@ export function Intro() {
   return (
     <Box>
       <Typography variant="body1" color="text.secondary">
-        ZenInstaller uses GitHub to store the all environment code and private settings. Select your GitHub account and either:
+        ZenInstaller uses GitHub to store all the environment code and private settings. Select your GitHub account and either:
       </Typography>
       <Box component="ul" sx={{ typography: "body1", color: "text.secondary", mt: 0.5, mb: 1, pl: 5 }}>
         <li>Clone a new repo from the template by entering a name like "ZenInstaller" in the text field.</li>
