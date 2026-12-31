@@ -875,10 +875,10 @@ describe("useAzureLoginV2", () => {
     expect(store.getSnapshot().cards.azure_login_v2).toMatchObject({ azureAccount: { homeAccountId: "home" }, azureTenantId: "tenant-1" });
   });
 
-  it("restores and confirms the tenant from the initial URL params", async () => {
+  it("silently confirms a matching tenant from the initial URL params", async () => {
     const msal = createMsal([homeAccount]);
     msalMocks.getMsal.mockResolvedValue(msal);
-    const store = createAppContext({ tenant: "tenant-2" });
+    const store = createAppContext({ tenant: "TENANT-2" });
     const card = await renderCard(store);
     root = card.root;
 
@@ -887,11 +887,74 @@ describe("useAzureLoginV2", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("selecting-tenant");
+    expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("tenant-confirmed");
     expect(card.latest.privateContext.manualTenantId).toBe("tenant-2");
-    expect(msal.acquireTokenSilent).not.toHaveBeenCalled();
+    expect(msal.acquireTokenSilent).toHaveBeenCalledWith(expect.objectContaining({
+      authority: "https://login.microsoftonline.com/tenant-2",
+    }));
     expect(msal.acquireTokenRedirect).not.toHaveBeenCalled();
+    expect(msal.loginRedirect).not.toHaveBeenCalled();
+    expect(msal.loginPopup).not.toHaveBeenCalled();
     expect(store.getSnapshot().urlParams.tenant).toBe("tenant-2");
+  });
+
+  it("does not prompt or confirm a URL tenant when silent verification fails", async () => {
+    const msal = createMsal([homeAccount]);
+    msal.acquireTokenSilent.mockRejectedValue(new Error("interaction required"));
+    msalMocks.getMsal.mockResolvedValue(msal);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const card = await renderCard(createAppContext({ tenant: "tenant-2" }));
+    root = card.root;
+
+    expect(msal.acquireTokenSilent).toHaveBeenCalled();
+    expect(card.latest.privateContext.manualTenantId).toBe("tenant-2");
+    expect(card.latest.privateContext.tenantIdError).toBeTruthy();
+    expect(card.latest.privateContext.appContext.cards.azure_login_v2).toMatchObject({ azureTenantId: null });
+    expect(msal.loginPopup).not.toHaveBeenCalled();
+    expect(msal.loginRedirect).not.toHaveBeenCalled();
+    expect(msal.acquireTokenRedirect).not.toHaveBeenCalled();
+  });
+
+  it("completes URL restoration when all required consent is silently available", async () => {
+    const msal = createMsal([homeAccount]);
+    msalMocks.getMsal.mockResolvedValue(msal);
+    msalMocks.checkConsent.mockImplementation(async (_account: AccountInfo, _tenant: string, scopes: ConsentScope[]) =>
+      scopes.map((scope) => ({ scope, user: "available" })),
+    );
+    const store = createAppContext({ tenant: "tenant-2" });
+    const card = await renderCard(store);
+    root = card.root;
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    expect(card.latest.baseCardContext.lifecycle).toBe("complete");
+    expect(store.getSnapshot().cards.azure_login_v2).toMatchObject({ azureTenantId: "tenant-2" });
+    expect(msal.loginPopup).not.toHaveBeenCalled();
+    expect(msal.loginRedirect).not.toHaveBeenCalled();
+  });
+
+  it("does not use a different signed-in identity to confirm a URL tenant", async () => {
+    const otherAccount = { ...homeAccount, homeAccountId: "other", tenantId: "tenant-2" };
+    const msal = createMsal([homeAccount, otherAccount]);
+    msalMocks.getMsal.mockResolvedValue(msal);
+    const card = await renderCard(createAppContext({ tenant: "tenant-2" }));
+    root = card.root;
+
+    expect(msal.acquireTokenSilent).toHaveBeenCalledWith(expect.objectContaining({ account: homeAccount }));
+  });
+
+  it("does not let a late URL confirmation override a newer tenant choice", async () => {
+    const msal = createMsal([homeAccount]);
+    const pending = deferred();
+    msal.acquireTokenSilent.mockReturnValueOnce(pending.promise);
+    msalMocks.getMsal.mockResolvedValue(msal);
+    const card = await renderCard(createAppContext({ tenant: "tenant-2" }));
+    root = card.root;
+    expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("confirming-tenant");
+    await act(async () => card.latest.privateContext.selectTenant("tenant-1"));
+    await act(async () => pending.resolve());
+
+    expect(card.latest.privateContext.manualTenantId).toBe("tenant-1");
+    expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("tenant-confirmed");
   });
 
   it("redirects to Microsoft on login and shows a failed redirect as an error", async () => {
