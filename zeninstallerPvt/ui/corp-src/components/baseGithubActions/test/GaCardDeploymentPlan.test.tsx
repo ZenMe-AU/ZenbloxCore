@@ -42,6 +42,7 @@ describe("GA card deployment plan", () => {
     vi.clearAllMocks();
     queryClient.clear();
     apiMocks.fetchGaReport.mockResolvedValue(null);
+    apiMocks.getPlanEnv.mockReset();
     apiMocks.triggerWorkflow.mockResolvedValue(undefined);
     fetchActiveRun.mockResolvedValue(null);
   });
@@ -69,6 +70,7 @@ describe("GA card deployment plan", () => {
         envReady: true,
         githubSession: SESSION,
       });
+
       return null;
     }
 
@@ -82,6 +84,53 @@ describe("GA card deployment plan", () => {
       "SubscriptionBudget:deploy",
       "SubscriptionBudget:plan",
     ]);
+  });
+
+  it("surfaces report read failures and recovers after a recheck", async () => {
+    apiMocks.fetchGaReport.mockImplementation(async (_account, _repo, _env, dir, kind) => {
+      if (kind === "deploy") throw new Error("report unavailable");
+      return { createdAt: 1, stage: { stage: dir, status: "deployed" } };
+    });
+    let plan!: UseDeploymentPlan;
+    root = createRoot(document.createElement("div"));
+    function Harness() {
+      const current = useDeploymentPlan({
+        account: ACCOUNT, repoName: "repo-one", cardDefinitions: [GA_SUBSCRIPTION_BUDGET_DEFINITION],
+        selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: true, githubSession: SESSION,
+      });
+      useLayoutEffect(() => { plan = current; }, [current]);
+      return null;
+    }
+    await act(async () => root!.render(<TestProviders><Harness /></TestProviders>));
+    await expect.poll(() => plan.reportsError).toBe(true);
+    apiMocks.fetchGaReport.mockImplementation(async (_account, _repo, _env, dir, kind) =>
+      kind === "plan" ? { createdAt: 1, stage: { stage: dir, status: "deployed" } } : null);
+    await act(async () => plan.retryReports());
+    await expect.poll(() => plan.reportsError).toBe(false);
+    expect(plan.reports[0].status).toBe("deployed");
+  });
+
+  it("distinguishes missing and failed plan-input artifacts and recovers", async () => {
+    apiMocks.fetchGaReport.mockImplementation(async (_account, _repo, _env, dir, kind) =>
+      kind === "plan" ? { createdAt: 1, stage: { stage: dir, status: "success", envId: 42 } } : null);
+    apiMocks.getPlanEnv.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("download failed")).mockResolvedValueOnce({ KEY: "value" });
+    let plan!: UseDeploymentPlan;
+    root = createRoot(document.createElement("div"));
+    function Harness() {
+      const current = useDeploymentPlan({
+        account: ACCOUNT, repoName: "repo-one", cardDefinitions: [GA_SUBSCRIPTION_BUDGET_DEFINITION],
+        selectedEnv: ENV, branches: [{ name: "PROD" }] as Branch[], branchMatchError: null, envReady: true, githubSession: SESSION,
+      });
+      useLayoutEffect(() => { plan = current; }, [current]);
+      return null;
+    }
+    await act(async () => root!.render(<TestProviders><Harness /></TestProviders>));
+    await expect.poll(() => plan.planEnvironmentStatus).toBe("missing");
+    await act(async () => plan.retryPlanEnvironment());
+    await expect.poll(() => plan.planEnvironmentStatus).toBe("error");
+    await act(async () => plan.retryPlanEnvironment());
+    await expect.poll(() => plan.planEnvironmentStatus).toBe("ready");
+    expect(plan.deployedEnv).toEqual({ KEY: "value" });
   });
 
   it("forces real plan transitions independently and ignores late dispatches", async () => {

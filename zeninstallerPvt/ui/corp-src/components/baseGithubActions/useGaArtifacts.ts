@@ -32,9 +32,14 @@ export function useGaArtifacts({
     staleTime: Infinity,
     retry: false,
     queryFn: async (): Promise<{ items: PlanItem[]; summary: PlanSummary }> => {
-      const data = await fetchPlan(report.planJsonId!, account!, repoName, githubSession);
-      const items: PlanItem[] = data.resource_changes || [];
-      return { items, summary: computePlanSummary(items) };
+      try {
+        const data = await fetchPlan(report.planJsonId!, account!, repoName, githubSession);
+        const items: PlanItem[] = data.resource_changes || [];
+        return { items, summary: computePlanSummary(items) };
+      } catch (error) {
+        console.error(`[BaseGithubActions ${report.stage}] Failed to read plan details`, { error: { name: "UnexpectedError" } });
+        throw error;
+      }
     },
   });
 
@@ -57,7 +62,7 @@ export function useGaArtifacts({
   return {
     readPlan: readPlanQuery.data,
     readPlanPending: readPlanQuery.isPending,
-    readPlanError: readPlanQuery.error instanceof Error ? readPlanQuery.error.message : null,
+    readPlanError: readPlanQuery.isError ? "Couldn't read the plan details. Update the plan and try again." : null,
     readPlanLog: readPlanLogQuery.data ?? null,
     readPlanLogPending: readPlanLogQuery.isPending,
     readDeployLog: readDeployLogQuery.data ?? null,

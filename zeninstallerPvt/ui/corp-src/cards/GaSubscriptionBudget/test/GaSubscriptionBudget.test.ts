@@ -17,8 +17,8 @@ describe("GaSubscriptionBudget", () => {
       workflowId: "plan.yml",
       deployWorkflowId: "deploy.yml",
     });
-    expect(GA_SUBSCRIPTION_BUDGET_DEFINITION.prerequisiteIds).toEqual(["repo_v2", "core_infra_v2", "azure_subscription_v2", "azure_app_registration_v2"]);
-    expect(GA_SUBSCRIPTION_BUDGET_DEFINITION.prerequisites).toEqual(expect.arrayContaining([
+    expect(GA_SUBSCRIPTION_BUDGET_DEFINITION.cardPrereqIds).toEqual(["repo_v2", "core_infra_v2", "azure_subscription_v2", "azure_app_registration_v2"]);
+    expect(GA_SUBSCRIPTION_BUDGET_DEFINITION.actionPrereqDefs).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: "varGroup", label: "Azure variables configured", keys: ["AZURE_CLIENT_ID", "AZURE_PLAN_CLIENT_ID", "AZURE_SUBSCRIPTION_ID", "AZURE_TENANT_ID"] }),
       expect.objectContaining({ type: "cardVar", keys: expect.arrayContaining(["CONTACT_EMAILS"]) }),
     ]));

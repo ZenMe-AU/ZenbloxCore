@@ -13,10 +13,10 @@ import { useGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { useAzurePermissions, type UseAzurePermissions } from "../../hooks/util/useAzurePermissions";
 import type { Account, AzureAccount, GhEnv, PlanSummary, GaReport, GaCardDefinition } from "./types";
 import type { GithubSession } from "./api";
-import type { PrerequisiteAssessment } from "./assessPrerequisites";
+import type { ActionPrereqAssessment } from "./assessPrerequisites";
 import { createGaCardModel } from "./createGaCardModel";
 import { useBaseGithubActionsAccess, type BaseGithubActionsAccessContext } from "./useBaseGithubActionsAccess";
-import { useDeploymentPlan, type GaOperation, type StartDeployment } from "./useDeploymentPlan";
+import { useDeploymentPlan, type GaOperation, type StartDeployment, type UseDeploymentPlan } from "./useDeploymentPlan";
 import { createInitialState, getBaseCardContext, reducer } from "./stateMachine";
 
 export interface UseBaseGithubActions {
@@ -27,7 +27,7 @@ export interface UseBaseGithubActions {
     cardDef: GaCardDefinition;
     report: GaReport;
     latestSha?: string;
-    actionPrerequisites: PrerequisiteAssessment;
+    actionPrereqAssessment: ActionPrereqAssessment;
     planPermissions: UseAzurePermissions;
     deployDisabled: boolean;
     deployedEnv: Record<string, string> | null;
@@ -45,6 +45,10 @@ export interface UseBaseGithubActions {
     runError: string | null;
     branchError: boolean;
     retryBranches: () => void;
+    reportsError: boolean;
+    retryReports: () => void;
+    planEnvironmentStatus: UseDeploymentPlan["planEnvironmentStatus"];
+    retryPlanEnvironment: () => void;
     azureAccount: AzureAccount | null;
     operation: GaOperation;
     githubSession: GithubSession | null;
@@ -54,12 +58,12 @@ export interface UseBaseGithubActions {
 
 function initialState(cardDef: GaCardDefinition) {
   const state = createInitialState(cardDef.cardId, cardDef.label);
-  return { ...state, baseCardContext: { ...state.baseCardContext, prerequisiteIds: cardDef.prerequisiteIds, deploymentDir: cardDef.dir } };
+  return { ...state, baseCardContext: { ...state.baseCardContext, cardPrereqIds: cardDef.cardPrereqIds, deploymentDir: cardDef.dir } };
 }
 
 export function useBaseGithubActionsMachine(appCtx: AppContext, cardDef: GaCardDefinition): UseBaseGithubActions {
   const [state, dispatch] = useReducer(reducer, cardDef, initialState);
-  const { appContext, unmet, blockedSummary } = useCardAppContext(appCtx, cardDef);
+  const { appContext, unmetCardPrerequisites, pendingCardPrereqIds, blockedCardPrereqSummary } = useCardAppContext(appCtx, cardDef);
 
   const login = appContext.cards.github_login_v2;
   const githubToken = login?.initialised ? login.githubToken : null;
@@ -101,7 +105,7 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, cardDef: GaCardD
   const {
     report,
     effectiveStatus,
-    actionPrerequisites,
+    actionPrereqAssessment,
     run,
     running,
     runError,
@@ -113,11 +117,14 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, cardDef: GaCardD
     cardDef,
     plan,
     variableValues: variables.values,
-    unmet,
-    blockedSummary,
+    unmet: unmetCardPrerequisites,
+    pendingCardPrereqIds,
+    blockedSummary: blockedCardPrereqSummary,
     loading: variables.loading || branchQuery.isLoading || plan.reportsLoading,
     accessError: access.managementAccess?.status === "error",
     branchError: branchQuery.isError,
+    reportsError: plan.reportsError,
+    planEnvironmentStatus: plan.planEnvironmentStatus,
   });
   const planPermissions = useAzurePermissions({
     azureAccount,
@@ -128,13 +135,20 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, cardDef: GaCardD
   const statusUpdateDisabled = modelStatusUpdateDisabled || variables.loading || plan.reportsLoading || !branchQuery.isSuccess
     || !planPermissions.ready || access.planAccess?.status !== "ready" || !!access.planAppError || access.providers?.status !== "ready";
 
-  if (state.lifecycle !== lifecycle) dispatch({ type: "transition", lifecycle });
-  const baseCardContext = { ...getBaseCardContext(state), summary, unmetCardPrerequisites: unmet };
+  useEffect(() => {
+    if (state.lifecycle !== lifecycle) dispatch({ type: "transition", lifecycle });
+  }, [state.lifecycle, lifecycle]);
+  const baseCardContext = {
+    ...getBaseCardContext(state),
+    ...(pendingCardPrereqIds.length > 0 ? { lifecycle: "loading" as const, done: false } : {}),
+    summary,
+    unmetCardPrerequisites,
+  };
 
   useEffect(() => {
     appCtx.update(cardDef.cardId, {
       title: baseCardContext.title,
-      prerequisiteIds: baseCardContext.prerequisiteIds,
+      cardPrereqIds: baseCardContext.cardPrereqIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
       permissions: { status: "partial", azure: {
@@ -143,7 +157,7 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, cardDef: GaCardD
         planApplicationGraphPermissions: cardDef.planAccess.graphPermissions,
       } },
     });
-  }, [appCtx, cardDef, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle, variables.values]);
+  }, [appCtx, cardDef, baseCardContext.title, baseCardContext.cardPrereqIds, baseCardContext.lifecycle, state.lifecycle, variables.values]);
 
   const trackDeploy = !deployDisabled && effectiveStatus === "success" && report.runId && selectedEnv
     ? async (start: StartDeployment) => { await plan.deployCard(cardDef.dir, start); }
@@ -158,7 +172,7 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, cardDef: GaCardD
       cardDef,
       report,
       latestSha: plan.latestSha,
-      actionPrerequisites,
+      actionPrereqAssessment,
       planPermissions,
       deployDisabled,
       deployedEnv: plan.deployedEnv,
@@ -178,6 +192,10 @@ export function useBaseGithubActionsMachine(appCtx: AppContext, cardDef: GaCardD
       runError,
       branchError: branchQuery.isError,
       retryBranches: () => void branchQuery.refetch(),
+      reportsError: plan.reportsError,
+      retryReports: plan.retryReports,
+      planEnvironmentStatus: plan.planEnvironmentStatus,
+      retryPlanEnvironment: plan.retryPlanEnvironment,
       azureAccount,
       operation: run ?? { state: "idle" },
       githubSession,

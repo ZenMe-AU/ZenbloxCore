@@ -19,7 +19,7 @@ declare module "../../appContext" {
 
 export const GA_SUBSCRIPTION_BUDGET_DEFINITION = {
   cardId: GA_SUBSCRIPTION_BUDGET_CARD_ID,
-  prerequisiteIds: ["repo_v2", "core_infra_v2", "azure_subscription_v2", "azure_app_registration_v2"],
+  cardPrereqIds: ["repo_v2", "core_infra_v2", "azure_subscription_v2", "azure_app_registration_v2"],
   dir: "SubscriptionBudget",
   label: "Azure Subscription Budget GA",
   description: "Sets a spending budget on the Azure subscription and emails the contacts you list when costs approach it.",
@@ -37,7 +37,7 @@ export const GA_SUBSCRIPTION_BUDGET_DEFINITION = {
     ],
     entraRoles: [],
   }),
-  prerequisites: [
+  actionPrereqDefs: [
     { type: "varGroup", keys: AZURE_VARIABLE_KEYS, label: "Azure variables configured" },
     {
       type: "cardVar",

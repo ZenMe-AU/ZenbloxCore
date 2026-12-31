@@ -53,7 +53,7 @@ export function createInitialState(cardId: AppContextCardId, cardTitle: string):
     baseCardContext: {
       cardId,
       title: cardTitle,
-      prerequisiteIds: [],
+      cardPrereqIds: [],
       deploymentDir: "",
     },
     privateContext: {},
@@ -65,9 +65,9 @@ export function createInitialState(cardId: AppContextCardId, cardTitle: string):
 const placeholderInitialState: State = {
   lifecycle: "loading",
   baseCardContext: {
-    cardId: "proto_card" as any,
+    cardId: "proto_card",
     title: "Placeholder",
-    prerequisiteIds: [],
+    cardPrereqIds: [],
     deploymentDir: "",
   },
   privateContext: {},

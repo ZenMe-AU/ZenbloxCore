@@ -26,25 +26,25 @@ export type GhEnv = {
   url: string;
 };
 
-export type PrerequisiteVar = { type: "var"; key: string };
-export type PrerequisiteVarGroup = { type: "varGroup"; keys: readonly string[]; label: string };
-export type PrerequisiteCardVar = {
+export type ActionPrereqVar = { type: "var"; key: string };
+export type ActionPrereqVarGroup = { type: "varGroup"; keys: readonly string[]; label: string };
+export type ActionPrereqCardVar = {
   type: "cardVar";
   keys: readonly string[];
   label: string;
   descriptions?: Partial<Record<string, string>>;
 };
-export type Prerequisite = PrerequisiteVar | PrerequisiteVarGroup | PrerequisiteCardVar;
+export type ActionPrereqDefinition = ActionPrereqVar | ActionPrereqVarGroup | ActionPrereqCardVar;
 
 export type GaCardDefinition = {
   cardId: AppContextCardId;
-  prerequisiteIds: readonly AppContextCardId[];
+  cardPrereqIds: readonly AppContextCardId[];
   dir: string;
   label: string;
   description?: string;
   workflowId: string;
   deployWorkflowId: string;
-  prerequisites: readonly Prerequisite[];
+  actionPrereqDefs: readonly ActionPrereqDefinition[];
   optional?: boolean;
   planAccess: GaPlanAccess;
   deployAccess: (variables: Readonly<Record<string, string>>) => CardResourceAccessRequest;

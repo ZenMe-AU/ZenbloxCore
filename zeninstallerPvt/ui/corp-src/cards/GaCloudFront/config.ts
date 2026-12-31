@@ -19,7 +19,7 @@ declare module "../../appContext" {
 
 export const GA_CLOUDFRONT_DEFINITION = {
   cardId: GA_CLOUDFRONT_CARD_ID,
-  prerequisiteIds: ["repo_v2", "core_infra_v2", "azure_subscription_v2", "azure_app_registration_v2", "aws_sso_stack_v2"],
+  cardPrereqIds: ["repo_v2", "core_infra_v2", "azure_subscription_v2", "azure_app_registration_v2", "aws_sso_stack_v2"],
   dir: "CloudFront",
   label: "AWS CloudFront GA",
   description: "Builds and hosts the corporate login app in S3, then serves it through CloudFront with DNS and HTTPS. Lambda@Edge functions protect requests using Entra sign-in.",
@@ -38,7 +38,7 @@ export const GA_CLOUDFRONT_DEFINITION = {
       : [],
     entraRoles: ["microsoft.directory/applications/create"],
   }),
-  prerequisites: [
+  actionPrereqDefs: [
     { type: "varGroup", keys: AZURE_VARIABLE_KEYS, label: "Azure variables configured" },
     { type: "varGroup", keys: AWS_VARIABLE_KEYS, label: "AWS variables configured" },
   ],

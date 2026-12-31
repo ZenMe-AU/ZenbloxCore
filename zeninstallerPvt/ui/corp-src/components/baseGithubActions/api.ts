@@ -172,15 +172,11 @@ export async function fetchGaReport(
 
 export async function getPlanEnv(account: Account, repo: string, envId: number, session?: GithubSession | null): Promise<Record<string, string> | null> {
   const token = getDirectToken(session);
-  try {
-    const zip = token
-      ? await downloadGithubZip(token, account, repo, envId)
-      : await downloadBackendZip(account, repo, envId, session);
-    const file = zip.file("corp.env");
-    return file ? parse(await file.async("string")) : null;
-  } catch {
-    return null;
-  }
+  const zip = token
+    ? await downloadGithubZip(token, account, repo, envId)
+    : await downloadBackendZip(account, repo, envId, session);
+  const file = zip.file("corp.env");
+  return file ? parse(await file.async("string")) : null;
 }
 
 export async function fetchLogArtifact(account: Account, repo: string, logId: number, session?: GithubSession | null): Promise<string | null> {

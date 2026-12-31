@@ -33,20 +33,31 @@ function model(overrides: Partial<Parameters<typeof createGaCardModel>[0]> = {})
     plan: plan(),
     variableValues: variables,
     unmet: [],
+    pendingCardPrereqIds: [],
     blockedSummary: "",
     loading: false,
     accessError: false,
     branchError: false,
+    reportsError: false,
+    planEnvironmentStatus: "ready",
     ...overrides,
   });
 }
 
 describe("deriveLifecycle", () => {
-  const ready = { unmet: [], loading: false, error: false, inputsMissing: false, running: false, effectiveStatus: "pending" } as const;
+  const ready = { unmet: [], pendingCardPrereqIds: [], loading: false, error: false, inputsMissing: false, running: false, effectiveStatus: "pending" } as const;
 
   it("blocks only on unmet card prerequisites", () => {
     expect(deriveLifecycle({ ...ready, unmet: ["repo_v2"] })).toBe("blocked");
     expect(deriveLifecycle({ ...ready, inputsMissing: true })).toBe("ready");
+  });
+
+  it("waits for pending prerequisites before resolving settled failures, even with no unmet IDs", () => {
+    expect(deriveLifecycle({ ...ready, unmet: ["repo_v2"], pendingCardPrereqIds: ["repo_v2"] })).toBe("loading");
+    expect(deriveLifecycle({ ...ready, pendingCardPrereqIds: ["repo_v2"] })).toBe("loading");
+    expect(model({ pendingCardPrereqIds: ["repo_v2"] })).toMatchObject({
+      lifecycle: "loading", deployDisabled: true, statusUpdateDisabled: true,
+    });
   });
 
   it("unblocks as soon as prerequisites complete", () => {
@@ -90,7 +101,7 @@ describe("createGaCardModel", () => {
       plan: plan({ status: "success", runId: "plan-1" }, { deployedEnv: { ...variables, CONTACT_EMAILS: "old@example.com" } }),
     });
 
-    expect(result.actionPrerequisites.changed).toContain("CONTACT_EMAILS");
+    expect(result.actionPrereqAssessment.changed).toContain("CONTACT_EMAILS");
     expect(result.statusUpdateDisabled).toBe(false);
     expect(result.deployDisabled).toBe(true);
   });
@@ -100,6 +111,16 @@ describe("createGaCardModel", () => {
 
     expect(result.lifecycle).toBe("action");
     expect(result.deployDisabled).toBe(false);
+  });
+
+  it.each(["pending", "missing", "error"] as const)("prevents deployment when plan inputs are %s", (status) => {
+    expect(model({ plan: plan({ status: "success" }), planEnvironmentStatus: status }).deployDisabled).toBe(true);
+  });
+
+  it("does not claim completion when report reads fail", () => {
+    expect(model({ plan: plan({ status: "deployed" }), reportsError: true })).toMatchObject({
+      lifecycle: "error", statusUpdateDisabled: true, deployDisabled: true,
+    });
   });
 
   it("reports active runs and run errors", () => {
