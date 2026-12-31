@@ -4,6 +4,7 @@ Reviewed against the [card design rules](../card_design_rules.md) and [state and
 
 ## Gaps and roadmap
 
+- **Atomic implementation unit:** BaseGithubActions plus both consumers, GaCloudFront and GaSubscriptionBudget, must change together for shared naming, lifecycle and prerequisite-contract updates. Migrate the whole unit in one implementation step, with no backwards-compatibility layer.
 - **Card-chaining lifecycle:** The specialized BaseGithubActions model already starts loading, but the shared resolver still classifies unregistered/loading card prerequisites as unmet and the GA model currently derives `blocked` before a pending/loading gate. This card needs no separate state-machine implementation; apply the shared gate in `useBaseGithubActionsMachine`.
 - **Scope-explicit names:** The atomic shared migration must change `prerequisiteIds` to `cardPrereqIds` for card-level IDs and `prerequisites` to `actionPrereqDefs` with assessments named `actionPrereqAssessment`/`assessActionPrereqs`. This card's `GaCardDefinition` and tests must consume those names; there must be no old-name compatibility layer.
 - **Force-unlock:** This card has no extra local lifecycle implementation beyond the specialized shared behavior. Force-unlock may bypass settled unmet card prerequisites only while the actual lifecycle is blocked, must not bypass pending/unregistered/loading prerequisites, and must clear as soon as the actual lifecycle leaves blocked.

@@ -92,6 +92,8 @@ Add BaseCard tests for both controlled and local force-unlock state: force-unloc
 
 `GaCloudFront` and `GaSubscriptionBudget` use the specialized BaseGithubActions model rather than the standard card entrypoint flow. Review and apply the pending-prerequisite gate in [`useBaseGithubActionsMachine.ts`](../components/baseGithubActions/useBaseGithubActionsMachine.ts) and its lifecycle model. Test that both cards start registered as loading, stay loading while a dependency is pending, and resolve under their existing card-specific policies afterward.
 
+Treat the shared BaseGithubActions contract and both consumers (`GaCloudFront` and `GaSubscriptionBudget`) as one implementation unit for naming, lifecycle, and prerequisite-contract changes. Update the shared BaseGithubActions types/hooks/model/UI and both cards' definitions/configurations/tests together; do not add an old-name compatibility layer.
+
 ### 6. Verify AppContext publication and card UI
 
 No AppContext registry change is currently planned. Verify each card's first `appCtx.update(...)` publishes `currentBaseCardStatus: "loading"` and that BaseCard displays its loading state until dependencies settle. Confirm the transition to blocked occurs only after a prerequisite settles incomplete.
