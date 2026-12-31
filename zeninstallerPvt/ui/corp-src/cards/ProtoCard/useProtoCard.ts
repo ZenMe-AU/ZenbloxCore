@@ -19,8 +19,8 @@ export function useProtoCard(appCtx: AppContext): UseProtoCard {
     const prerequisiteIds = prerequisiteUrlKeys.map((key) => (urlParams[key] ?? "") as AppContextCardId | "");
     return { ...initialState, baseCardContext: { ...initialState.baseCardContext, prerequisiteIds } };
   });
-  const { appContext, unmet, pending } = useCardAppContext(appCtx, getBaseCardContext(state));
-  const waiting = pending.length > 0;
+  const { appContext, unmet, pendingCardPrereqIds } = useCardAppContext(appCtx, getBaseCardContext(state));
+  const waiting = pendingCardPrereqIds.length > 0;
   const { prerequisiteIds, unmetCardPrerequisites } = state.baseCardContext;
   const { pendingCheck } = state.privateContext;
   useLayoutEffect(() => {

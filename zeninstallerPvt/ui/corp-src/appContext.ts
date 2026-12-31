@@ -74,7 +74,8 @@ export type SharedCard<Card extends AppContextCardId> = Readonly<{
   currentBaseCardStatus: Lifecycle;
   currentStatus: string;
   permissions?: CardPermissions;
-  prerequisiteIds?: readonly (AppContextCardId | "")[]; // Direct prerequisites; publish [] for a known leaf.
+  cardPrereqIds?: readonly (AppContextCardId | "")[]; // Direct prerequisites; publish [] for a known leaf.
+  prerequisiteIds?: readonly (AppContextCardId | "")[]; // COMPAT(prereq-names): old name of cardPrereqIds.
 } & SharedData<Card>>;
 
 type CardEntry<Card extends AppContextCardId> = Readonly<{ initialised: false }> | (Readonly<{ initialised: true; permissions: CardPermissions }> & SharedCard<Card>);
@@ -152,9 +153,16 @@ export function createAppContext(urlParams: Readonly<Record<string, string>> = {
     // Called after the card hook returns and React commits; initialised is not lifecycle ready.
     update: <Card extends AppContextCardId>(cardId: Card, shared: SharedCard<Card>) => {
       const current = snapshot.cards[cardId];
+      // COMPAT(prereq-names): store both names so migrated and unmigrated cards can read each other.
+      // A publisher that copies a stored entry carries both, so the changed one wins.
+      const previous = current?.initialised ? current.cardPrereqIds : undefined;
+      const ids = shared.cardPrereqIds === previous
+        ? shared.prerequisiteIds ?? previous
+        : shared.cardPrereqIds ?? shared.prerequisiteIds;
       const entry: CardEntry<Card> = {
         initialised: true,
         ...shared,
+        ...(ids && { cardPrereqIds: ids, prerequisiteIds: ids }),
         permissions: shared.permissions ?? { status: "not-declared" },
       };
       if (!current) {

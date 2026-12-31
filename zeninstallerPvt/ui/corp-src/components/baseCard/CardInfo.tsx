@@ -10,7 +10,7 @@ import { lightTheme } from "@uiw/react-json-view/light";
 import { Box, Typography } from "@mui/material";
 import { useColorScheme } from "@mui/material/styles";
 import type { AppContext } from "../../appContext";
-import type { BaseCardContext, StateGraph } from "./basecardlifecycle";
+import { cardPrereqIdsOf, type BaseCardContext, type StateGraph } from "./basecardlifecycle";
 import { serializeContext } from "./serializeContext";
 import CollapsiblePanel from "../CollapsiblePanel/CollapsiblePanel";
 import StateDiagram, { type StateDiagramLayout } from "./StateDiagram/StateDiagram";
@@ -43,7 +43,7 @@ function StateDiagramPanel<StateId extends string>({ baseCardContext, forceUnloc
 }
 
 function DependencyDiagramPanel<StateId extends string>({ baseCardContext, appContext }: Props<StateId>) {
-  if (!baseCardContext.prerequisiteIds.some((id) => id.trim())) {
+  if (!cardPrereqIdsOf(baseCardContext).some((id) => id.trim())) {
     return <Typography>No prerequisites.</Typography>;
   }
   const prerequisites = prerequisiteTree(appContext, baseCardContext);
@@ -131,8 +131,10 @@ export default function CardInfo<StateId extends string>(props: Props<StateId>) 
 // a card's column is its longest chain of prerequisites. A card's lifecycle shows on hover.
 function prerequisiteTree(
   appContext: ReturnType<AppContext["getSnapshot"]> | undefined,
-  { cardId, title, lifecycle, prerequisiteIds }: BaseCardContext<string>,
+  baseCardContext: BaseCardContext<string>,
 ) {
+  const { cardId, title, lifecycle } = baseCardContext;
+  const prerequisiteIds = cardPrereqIdsOf(baseCardContext);
   const cards = new Map<string, { label: string; status: string; needs: string[] }>();
   const visit = (id: string, label: string, status: string, prerequisites: readonly string[]) => {
     if (cards.has(id)) return; // Already drawn, or a cycle back to it.
@@ -140,7 +142,7 @@ function prerequisiteTree(
     cards.set(id, { label, status, needs });
     for (const prerequisite of needs) {
       const entry = appContext?.cards[prerequisite as keyof typeof appContext.cards];
-      if (entry?.initialised) visit(prerequisite, entry.title, entry.currentBaseCardStatus, entry.prerequisiteIds ?? []);
+      if (entry?.initialised) visit(prerequisite, entry.title, entry.currentBaseCardStatus, cardPrereqIdsOf(entry));
       else visit(prerequisite, prerequisite, "not registered", []);
     }
   };

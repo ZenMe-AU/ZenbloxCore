@@ -299,7 +299,7 @@ it("reports unregistered and loading prerequisites as pending, even under force-
   const store = createAppContext();
   let pending: string[] = [];
   function Probe() {
-    pending = useCardAppContext(store, { cardId: "proto_card", prerequisiteIds: ["repo_v2"] }, true).pending;
+    pending = useCardAppContext(store, { cardId: "proto_card", cardPrereqIds: ["repo_v2"] }, true).pendingCardPrereqIds;
     return null;
   }
   const publish = (currentBaseCardStatus: "loading" | "ready") => act(async () =>
@@ -314,6 +314,20 @@ it("reports unregistered and loading prerequisites as pending, even under force-
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+// COMPAT(prereq-names): delete with the old name.
+it("stores published prerequisite ids under both names, preferring the changed one", () => {
+  const store = createAppContext();
+  const repo = { title: "Repository", currentBaseCardStatus: "ready", currentStatus: "ready", githubRepository: null } as const;
+  const stored = () => store.getSnapshot().cards.repo_v2 as SharedCard<"repo_v2">;
+  const publish = (shared: SharedCard<"repo_v2">, ids: readonly string[]) => {
+    store.update("repo_v2", shared);
+    expect([stored().cardPrereqIds, stored().prerequisiteIds]).toEqual([ids, ids]);
+  };
+  publish({ ...repo, prerequisiteIds: ["github_login_v2"] }, ["github_login_v2"]);
+  publish({ ...stored(), prerequisiteIds: ["proto_card"] }, ["proto_card"]);
+  publish({ ...stored(), cardPrereqIds: [] }, []);
 });
 
 it("stores card-contributed data generically and compares plain snapshots structurally", () => {

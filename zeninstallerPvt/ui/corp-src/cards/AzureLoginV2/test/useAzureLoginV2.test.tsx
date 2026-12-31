@@ -656,7 +656,7 @@ describe("useAzureLoginV2", () => {
     expect(card.latest.baseCardContext).not.toHaveProperty("tenants");
     expect(msalMocks.listTenants).toHaveBeenCalledTimes(1);
     expect(store.getSnapshot().cards.azure_login_v2).toEqual({
-      initialised: true, title: "Azure Login", prerequisiteIds: [], currentBaseCardStatus: "action", currentStatus: "selecting-tenant", azureTenantId: null,
+      initialised: true, title: "Azure Login", cardPrereqIds: [], prerequisiteIds: [], currentBaseCardStatus: "action", currentStatus: "selecting-tenant", azureTenantId: null,
       azureAccount: null,
       permissions: { status: "partial", azure: { tokenScopes: ["login.scope", "arm.scope"] } },
     });
