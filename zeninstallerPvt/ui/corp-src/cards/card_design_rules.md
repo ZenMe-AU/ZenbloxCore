@@ -30,7 +30,7 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 
 The application owns composition and application-wide integration. Playwright functional UI tests that exercise multiple cards together belong to the application boundary; tests focused on one card or component belong to that owner.
 
-**Application startup checks:** Before loading the dashboard or cards, the application must successfully initialise monitoring and verify telemetry connectivity. If a startup check fails, show an application-unavailable error and log caught exception to the console. Do not offer a bypass. Additional startup checks may be added over time.
+**Application startup checks:** Before loading the dashboard or cards, the application must have valid configuration. Missing or invalid configuration blocks startup with an application-unavailable error and console diagnostics. Log connection or monitoring initialisation failures to the console, but do not block startup when configuration is valid. Additional startup checks may be added over time.
 
 #### AppContext
 
