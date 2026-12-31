@@ -6,7 +6,7 @@ Static review against the [card design rules](../card_design_rules.md) and [stat
 
 1. **Initial lifecycle and card-chaining gate are missing**
    - `initialState` starts at `blocked` ([stateMachine.ts:100](./stateMachine.ts#L100)), contrary to the approved rule. Change it to `loading` and ensure every transition graph permits loading/settled resolution.
-   - After the shared atomic naming/resolver migration, use `cardPrereqIds`, `unmetCardPrereqIds`, `cardPrereqData`, `checkCardPrereqs`, and card/action scope-explicit names such as `actionPrereqDefs` and `actionPrereqAssessment`. Do not retain old names or compatibility aliases.
+   - Use `cardPrereqIds`, `unmetCardPrerequisites`, `cardPrereqData`, `checkCardPrereqs`, and card/action scope-explicit names such as `actionPrereqDefs` and `actionPrereqAssessment`. Leave no old names in this card.
    - Apply the pending gate before `deriveLifecycle`: unregistered/loading Azure login, repository or Create Admin Users prerequisites keep this card loading; once settled, preserve this card's existing priority order and mark it blocked only for settled incompleteness.
    - Tests: first AppContext publication is `loading`; unregistered/loading upstream cards stay loading; settling incomplete moves to blocked; settling complete restores the existing configure/consent/group/complete policy. Keep a separate settled-incomplete test for downstream cards.
    - Force-unlock is not a lifecycle completion and cannot bypass pending prerequisites. It may override a settled unmet prerequisite only while the actual lifecycle is blocked, and must clear when the lifecycle leaves blocked.

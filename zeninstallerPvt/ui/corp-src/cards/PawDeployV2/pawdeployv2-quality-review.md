@@ -6,8 +6,8 @@ Reviewed 2026-12-29 against the [card design rules](../card_design_rules.md), [s
 
 1. **Card-chaining lifecycle is not implemented locally**
    - The state machine already starts as `loading` and has loading transitions ([stateMachine.ts](./stateMachine.ts)). The remaining gap is the shared resolver contract: `checkPrerequisites` currently conflates unregistered/loading cards with settled unmet cards.
-   - After the one-time atomic shared naming/resolver migration, use `cardPrereqIds`, `unmetCardPrereqIds`, `cardPrereqData`, and the matching test names in this card; do not add compatibility aliases.
-   - Keep card/action scopes separate using `cardPrereqIds`/`unmetCardPrereqIds` for card dependencies and `actionPrereqDefs`, `actionPrereqAssessment` and `assessActionPrereqs` for action requirements. No old-name compatibility alias is to be retained.
+   - Use `cardPrereqIds`, `unmetCardPrerequisites`, `cardPrereqData`, and the matching test names in this card; leave no old names in this card.
+   - Keep card/action scopes separate using `cardPrereqIds`/`unmetCardPrerequisites` for card dependencies and `actionPrereqDefs`, `actionPrereqAssessment` and `assessActionPrereqs` for action requirements.
    - Keep `paw_deploy_v2` loading while its PAW image prerequisite is unregistered or loading. Resolve to this card's existing `blocked`/`ready`/`action`/`complete` policy only after it settles, and add unregistered/loading/settled-incomplete/settled-complete tests plus a chain test.
    - Revalidate upstream rechecks: when `paw_image_v2` or another upstream card leaves `complete` during verification, this card must remain loading only for the pending prerequisite and must not lose its GitHub target or close a running terminal.
    - Force-unlock may bypass only settled unmet card prerequisites while the actual lifecycle is blocked. It must not release pending prerequisites and must clear when the actual lifecycle leaves blocked.

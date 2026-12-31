@@ -6,7 +6,7 @@ Static review against the [card design rules](../card_design_rules.md) and [stat
 
 1. **Initial lifecycle and card-chaining gate are missing**
    - `initialState` starts at `blocked` ([stateMachine.ts:83](./stateMachine.ts#L83)). Change it to `loading` and permit loading in the state graph.
-   - After the shared atomic naming/resolver migration, use `cardPrereqIds`, `unmetCardPrereqIds`, `cardPrereqData`, and `checkCardPrereqs`; do not keep old names or compatibility aliases.
+   - Use `cardPrereqIds`, `unmetCardPrerequisites`, `cardPrereqData`, and `checkCardPrereqs`; leave no old names in this card.
    - Keep the card loading while AWS SSO or Repository & environment is unregistered/loading. Only after both settle should certificate, variable and output resolution apply, with a settled incomplete prerequisite producing `blocked`.
    - Tests: first publication `loading`; unregistered/loading upstream remains loading; settled incomplete becomes blocked; settled complete reaches certificate/output resolution. No local lifecycle work is needed for `StepRow` or other non-BaseCard components.
    - Force-unlock may bypass only settled unmet card prerequisites while the actual lifecycle is blocked. It cannot release pending/loading prerequisites and must clear when the actual lifecycle leaves blocked.

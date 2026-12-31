@@ -5,9 +5,9 @@ Static review against the [card design rules](../card_design_rules.md) and [stat
 ## Confirmed gaps
 
 1. **Card-chaining lifecycle**: the hook currently calls `!!prerequisites` and derives `blocked` from it ([useAzureAppRegistrationCardV2.ts:238-244](./useAzureAppRegistrationCardV2.ts#L238-L244), [stateMachine.ts:129](./stateMachine.ts#L129)), so unregistered/loading Azure Login, Repo or Subscription prerequisites become blocked before they settle.
-   - Local task: after the shared atomic migration, keep BaseCard `loading` while `pendingCardPrereqIds` is non-empty; publish `unmetCardPrereqIds` and the existing blocked summary only after card prerequisites settle. Preserve existing running/checking/error/unsaved/verified priorities and add/loading transitions where the graph requires them.
+   - Local task: keep BaseCard `loading` while `pendingCardPrereqIds` is non-empty; publish `unmetCardPrerequisites` and the existing blocked summary only after card prerequisites settle. Preserve existing running/checking/error/unsaved/verified priorities and add/loading transitions where the graph requires them.
    - Test: first registration loading; each direct prerequisite unregistered/loading/settled incomplete/complete; transitive chain downstream remains loading until upstream settle; a settled blocker becomes blocked.
-2. **Scope-explicit identifiers**: replace `prerequisites`, `unmet`, `blockedSummary` and `unmetCardPrerequisites` with `cardPrereqData`, `pendingCardPrereqIds`, `unmetCardPrereqIds`/`actualUnmetCardPrereqIds`, and the shared blocked-summary name. Keep action-level RBAC/consent in card-local `actionPrereqAssessment` data. No compatibility aliases.
+2. **Scope-explicit identifiers**: replace `prerequisites`, `unmet` and `blockedSummary` with `cardPrereqData`, `pendingCardPrereqIds`, `unmetCardPrerequisites`/`actualUnmetCardPrereqIds`, and the shared blocked-summary name. Keep action-level RBAC/consent in card-local `actionPrereqAssessment` data.
 3. **Force-unlock**: this card has no controlled force-unlock state. BaseCard may override only settled unmet card prerequisites; it must not reveal or run app registration while card prerequisites are pending or upstream data is unavailable.
 4. **Read versus change access**
    - `verified` requires `managementAccess.status === "ready"` ([useAzureAppRegistrationCardV2.ts:375](./useAzureAppRegistrationCardV2.ts#L375)), so a correct registration with matching saved client IDs and the Reader role cannot complete without role-assignment access.
@@ -35,4 +35,4 @@ Static review against the [card design rules](../card_design_rules.md) and [stat
 - `CardContentMain` ([AzureAppRegistrationCardV2.tsx:223](./AzureAppRegistrationCardV2.tsx#L223)) renders `Intro`, `PrerequisitesPanel`, `ActionContent`, then `ResultsPanel`; default export only; `cardId` and `cardTitle` in [stateMachine.ts](./stateMachine.ts).
 - A run's result counts only for the scope it was made for ([useAzureAppRegistrationCardV2.ts:305](./useAzureAppRegistrationCardV2.ts#L305)).
 
-**Shared precondition:** These card-local tasks assume the shared card naming/resolver contract is migrated once atomically across all AppContext, BaseCard and card publishers/consumers, with no old-name compatibility aliases or backwards-compatibility layer.
+**Shared precondition:** Met. These card-local tasks can proceed independently; the shared `COMPAT(prereq-names)` layer stays until every card has moved (see [CARD_CHAINING_PLAN.md](../CARD_CHAINING_PLAN.md)).

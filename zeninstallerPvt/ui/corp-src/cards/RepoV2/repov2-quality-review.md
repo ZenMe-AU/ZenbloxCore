@@ -4,10 +4,10 @@ Static review against the [card design rules](../card_design_rules.md) and [stat
 
 ## Confirmed gaps
 
-1. **Card-chaining lifecycle**: `useCardAppContext` currently exposes the old `prerequisites`/`unmet` contract and Repo treats `!prerequisites` as `blocked` ([useRepoV2.ts:37](./useRepoV2.ts#L37), [useRepoV2.ts:91-95](./useRepoV2.ts#L91-L95)). This conflates an unregistered/loading GitHub prerequisite with a settled unmet prerequisite. After the shared migration, use `cardPrereqData`, `pendingCardPrereqIds` and `unmetCardPrereqIds` (plus `actualUnmetCardPrereqIds` where force-unlock is relevant); keep Repo in BaseCard `loading` until GitHub is registered and settled, then apply its existing card-specific priorities and `blocked` only for settled incompletion.
+1. **Card-chaining lifecycle**: Repo still reads the old `prerequisites`/`unmet` names from `useCardAppContext` and treats `!prerequisites` as `blocked` ([useRepoV2.ts:37](./useRepoV2.ts#L37), [useRepoV2.ts:91-95](./useRepoV2.ts#L91-L95)). This conflates an unregistered/loading GitHub prerequisite with a settled unmet prerequisite. Use `cardPrereqData`, `pendingCardPrereqIds` and `unmetCardPrerequisites` (plus `actualUnmetCardPrereqIds` where force-unlock is relevant); keep Repo in BaseCard `loading` until GitHub is registered and settled, then apply its existing card-specific priorities and `blocked` only for settled incompletion.
    - Local task: in [useRepoV2.ts](./useRepoV2.ts), gate lifecycle publication before `deriveLifecycle`; keep the Repo graph able to move loading↔blocked/ready/action/complete/error and publish `loading` on the first AppContext update.
    - Test: cover first registration as loading, unregistered GitHub, GitHub `loading`, settled GitHub incomplete, complete GitHub with Repo data/branch state, and a settled prerequisite that later regains or loses readiness.
-2. **Scope-explicit identifiers**: migrate Repo's local `unmetCardPrerequisites` state field to `unmetCardPrereqIds` after the shared atomic rename; do not add compatibility aliases.
+2. **Scope-explicit identifiers**: Repo's state field is already `unmetCardPrerequisites`. Replace the `prerequisites`/`unmet` destructure from `useCardAppContext` with `cardPrereqData`/`unmetCardPrerequisites`, and publish `cardPrereqIds` instead of `prerequisiteIds`.
 3. **No `permissions` publication**: the AppContext update publishes title, lifecycle and repository but no `permissions` declaration ([useRepoV2.ts:130-136](./useRepoV2.ts#L130-L136)); every initialised card must publish one (`partial` or `not-declared`).
 4. **Raw errors in UI**
    - `Clone failed: ${error.message}` ([useGithubRepo.ts:155](./useGithubRepo.ts#L155)), `Failed to create branch: ${…}` ([useGithubRepo.ts:192](./useGithubRepo.ts#L192)) and `Could not verify repository template: ${…}` ([useGithubRepo.ts:203](./useGithubRepo.ts#L203)) show the raw message.
@@ -28,7 +28,7 @@ Static review against the [card design rules](../card_design_rules.md) and [stat
 
 - `isEnvReady` ([useRepoV2.ts:56](./useRepoV2.ts#L56)) accepts an environment list kept from a previous load when a refresh fails (`envRefreshFailed`, [useGithubEnvironment.ts:72-73](./useGithubEnvironment.ts#L72-L73)); confirm a failed refresh cannot keep or establish completion from cached data.
 
-**Shared precondition:** The card-local tasks above depend on the shared naming/resolver migration being completed once atomically across AppContext, BaseCard, all publishers/consumers and tests; implement no old-name compatibility or backwards-compatibility layer.
+**Shared precondition:** Met. The card-local tasks above can proceed independently; the shared `COMPAT(prereq-names)` layer stays until every card has moved (see [CARD_CHAINING_PLAN.md](../CARD_CHAINING_PLAN.md)).
 
 ## Confirmed alignment
 
