@@ -10,6 +10,7 @@ import { ClickAnalyticsPlugin } from "@microsoft/applicationinsights-clickanalyt
 export const reactPlugin = new ReactPlugin();
 let appInsights: ApplicationInsights | null = null;
 let debugEnabled = false;
+let startupCheck: Promise<void> | undefined;
 
 export interface MonitorOptions {
   page: string; // Page identity attached to every telemetry item (ai.cloud.roleInstance + appPage property)
@@ -19,6 +20,8 @@ export interface MonitorOptions {
 }
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+class MonitoringStartupError extends Error {}
 
 // Same rules as the Playwright environment smoke test: a GUID key, and every endpoint an HTTP(S) URL.
 function isValidConnectionString(connectionString: string): boolean {
@@ -35,7 +38,7 @@ export function initMonitor({ page, connectionString, role = "ZenInstallerFronte
   if (appInsights) return true;
   const conn = connectionString || import.meta.env.VITE_APPINSIGHTS_CONNECTION_STRING || "";
   if (!conn) {
-    if (debugEnabled) console.info("[monitor] no connection string — telemetry disabled");
+    console.error("[monitor] Application Insights connection string is missing.");
     return false;
   }
   if (!isValidConnectionString(conn)) {
@@ -70,9 +73,66 @@ export function initMonitor({ page, connectionString, role = "ZenInstallerFronte
     if (debugEnabled) console.info(`[monitor] initialized — page="${page}" role="${role}"`);
     return true;
   } catch (error) {
-    console.error("[monitor] Application Insights has an invalid connection string — telemetry disabled:", error);
+    console.error("[monitor] Application Insights SDK initialisation failed:", error);
     return false;
   }
+}
+
+export function verifyTelemetryConnectivity(): Promise<void> {
+  if (startupCheck) return startupCheck;
+  startupCheck = (async () => {
+    const instance = getAppInsights();
+    if (!instance) throw new MonitoringStartupError("Application Insights is not initialised.");
+
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new MonitoringStartupError("Telemetry startup check timed out."));
+      }, 10000);
+    });
+    try {
+      await Promise.race([timeout, (async () => {
+        const [endpoint, key] = await Promise.all([instance.config.endpointUrl, instance.config.instrumentationKey]);
+        if (typeof endpoint !== "string" || typeof key !== "string" || !endpoint || !GUID.test(key)) {
+          throw new MonitoringStartupError("Telemetry ingestion configuration is unavailable.");
+        }
+        let response: Response;
+        try {
+          response = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: "Microsoft.ApplicationInsights.Event",
+              time: new Date().toISOString(),
+              iKey: key,
+              data: { baseType: "EventData", baseData: { ver: 2, name: "applicationStartupCheck" } },
+            }),
+            signal: controller.signal,
+          });
+        } catch (error) {
+          throw new MonitoringStartupError("Telemetry ingestion request failed.", { cause: error });
+        }
+        if (response.status !== 200) throw new MonitoringStartupError(`Telemetry ingestion returned HTTP ${response.status}.`);
+        let result: unknown;
+        try {
+          result = await response.json();
+        } catch (error) {
+          throw new MonitoringStartupError("Telemetry ingestion returned an invalid response.", { cause: error });
+        }
+        if (!result || typeof result !== "object" || !("itemsReceived" in result) || !("itemsAccepted" in result)
+          || result.itemsReceived !== 1 || result.itemsAccepted !== 1) {
+          throw new MonitoringStartupError("Telemetry startup event was not accepted.");
+        }
+      })()]);
+    } catch (error) {
+      throw new MonitoringStartupError("Monitoring startup check failed.", { cause: error });
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  return startupCheck;
 }
 
 export function getAppInsights(): ApplicationInsights | null {

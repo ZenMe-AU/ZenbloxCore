@@ -12,7 +12,7 @@ import App from "../App";
 import { createAppContext } from "../appContext";
 import { getAppProgress } from "../appProgress";
 import theme from "../theme";
-import { getAppInsights } from "../monitor/applicationInsights";
+import { verifyTelemetryConnectivity } from "../monitor/applicationInsights";
 
 vi.mock("../appContext", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../appContext")>();
@@ -20,8 +20,35 @@ vi.mock("../appContext", async (importOriginal) => {
 });
 
 describe("App - Home Page", () => {
-  it("locks every card with an error when Application Insights is not configured", async () => {
-    vi.mocked(getAppInsights).mockReturnValue(null);
+  it("waits for telemetry acceptance before mounting the dashboard", async () => {
+    let accept = () => {};
+    vi.mocked(verifyTelemetryConnectivity).mockImplementationOnce(() => new Promise<void>((resolve) => { accept = resolve; }));
+    vi.mocked(createAppContext).mockClear();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const queryClient = new QueryClient();
+    try {
+      await act(async () => root.render(
+        <QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><App /></ThemeProvider></QueryClientProvider>
+      ));
+      expect(container.textContent).toContain("Checking application startup");
+      expect(createAppContext).not.toHaveBeenCalled();
+      await act(async () => accept());
+      await expect.poll(() => container.querySelector("#card-github_login_v2")).not.toBeNull();
+      expect(createAppContext).toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      queryClient.clear();
+      container.remove();
+    }
+  });
+
+  it("does not mount the dashboard when startup checks fail", async () => {
+    const error = new Error("Startup failure");
+    vi.mocked(verifyTelemetryConnectivity).mockRejectedValueOnce(error);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(createAppContext).mockClear();
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -29,17 +56,15 @@ describe("App - Home Page", () => {
       await act(async () => root.render(
         <QueryClientProvider client={new QueryClient()}><ThemeProvider theme={theme}><App /></ThemeProvider></QueryClientProvider>
       ));
-      expect(container.textContent).toContain("Application Insights is not configured correctly, so all the cards are locked.");
-      const titleButtons = [...container.querySelectorAll<HTMLButtonElement>('[id^="card-"] h3 button')];
-      expect(titleButtons.length).toBeGreaterThan(10);
-      await act(async () => titleButtons[0].click());
-      const card = container.querySelector<HTMLElement>("#card-github_login_v2")!;
-      const unlock = [...card.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "click here to force unlock this card.");
-      expect(unlock).toBeDefined();
-      await act(async () => unlock!.click());
-      expect(card.textContent).toContain("This card is force-unlocked");
+      await expect.poll(() => container.textContent).toContain("The application is unavailable");
+      expect(container.querySelector("main h1")?.textContent).toBe("App Unavailable");
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain("Check the browser console for details.");
+      expect(container.querySelector('[id^="card-"]')).toBeNull();
+      expect(container.textContent).not.toContain("force unlock");
+      expect(createAppContext).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith("[startup] Application startup check failed:", error);
     } finally {
-      vi.mocked(getAppInsights).mockReturnValue({} as ReturnType<typeof getAppInsights>);
+      log.mockRestore();
       await act(async () => root.unmount());
       container.remove();
     }

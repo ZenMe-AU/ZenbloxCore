@@ -13,6 +13,7 @@ vi.mock("@microsoft/applicationinsights-web", () => ({
   ApplicationInsights: class {
     addTelemetryInitializer = mocks.initialize;
     loadAppInsights = mocks.load;
+    config = { endpointUrl: "https://example.in.applicationinsights.azure.com/v2/track", instrumentationKey: "00000000-0000-0000-0000-000000000000" };
   },
 }));
 vi.unmock("../applicationInsights");
@@ -26,6 +27,8 @@ const VALID = "InstrumentationKey=00000000-0000-0000-0000-000000000000;Ingestion
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
   vi.resetModules();
   vi.clearAllMocks();
 });
@@ -64,4 +67,76 @@ it.each([
   expect(initMonitor({ page: "corp", connectionString })).toBe(false);
   expect(getAppInsights()).toBeNull();
   expect(mocks.load).not.toHaveBeenCalled();
+});
+
+it("logs the caught SDK initialisation error", async () => {
+  vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const error = new Error("SDK initialisation failed");
+  mocks.load.mockImplementationOnce(() => { throw error; });
+  const { initMonitor } = await import("../applicationInsights");
+  expect(initMonitor({ page: "corp", connectionString: VALID })).toBe(false);
+  expect(log).toHaveBeenCalledWith("[monitor] Application Insights SDK initialisation failed:", error);
+});
+
+it("waits for the startup event to be accepted by the ingestion endpoint", async () => {
+  vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const fetch = vi.fn().mockResolvedValue({ status: 200, json: async () => ({ itemsReceived: 1, itemsAccepted: 1 }) });
+  vi.stubGlobal("fetch", fetch);
+  const { initMonitor, verifyTelemetryConnectivity } = await import("../applicationInsights");
+  initMonitor({ page: "corp", connectionString: VALID });
+  await Promise.all([verifyTelemetryConnectivity(), verifyTelemetryConnectivity()]);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls[0][0]).toBe("https://example.in.applicationinsights.azure.com/v2/track");
+  expect(JSON.parse(fetch.mock.calls[0][1].body).data.baseData.name).toBe("applicationStartupCheck");
+});
+
+it("fails startup when monitoring is not initialised", async () => {
+  vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const { verifyTelemetryConnectivity } = await import("../applicationInsights");
+  await expect(verifyTelemetryConnectivity()).rejects.toThrow("Application Insights is not initialised.");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("preserves the original error from a failed ingestion request", async () => {
+  vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const cause = new TypeError("Network request failed");
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(cause));
+  const { initMonitor, verifyTelemetryConnectivity } = await import("../applicationInsights");
+  initMonitor({ page: "corp", connectionString: VALID });
+  await expect(verifyTelemetryConnectivity()).rejects.toMatchObject({
+    message: "Monitoring startup check failed.",
+    cause: expect.objectContaining({ message: "Telemetry ingestion request failed.", cause }),
+  });
+});
+
+it.each([
+  { status: 206, body: { itemsReceived: 1, itemsAccepted: 0 } },
+  { status: 200, body: { itemsReceived: 1, itemsAccepted: 0 } },
+])("rejects an unaccepted startup event", async ({ status, body }) => {
+  vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status, json: async () => body }));
+  const { initMonitor, verifyTelemetryConnectivity } = await import("../applicationInsights");
+  initMonitor({ page: "corp", connectionString: VALID });
+  await expect(verifyTelemetryConnectivity()).rejects.toThrow("Monitoring startup check failed.");
+});
+
+it("times out and aborts a startup request", async () => {
+  vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
+  vi.useFakeTimers();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const fetch = vi.fn().mockReturnValue(new Promise(() => {}));
+  vi.stubGlobal("fetch", fetch);
+  const { initMonitor, verifyTelemetryConnectivity } = await import("../applicationInsights");
+  initMonitor({ page: "corp", connectionString: VALID });
+  const result = expect(verifyTelemetryConnectivity()).rejects.toThrow("Monitoring startup check failed.");
+  await vi.advanceTimersByTimeAsync(10000);
+  await result;
+  expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
 });
