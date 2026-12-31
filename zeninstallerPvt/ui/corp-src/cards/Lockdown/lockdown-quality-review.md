@@ -12,7 +12,12 @@ Items marked **reproduced** were confirmed with a temporary test against the car
    - A batch keeps its finished changes until its last item ends ([steps.ts:127](./steps.ts#L127)). Every read adds them ([useLockdown.ts:131](./useLockdown.ts#L131)), whichever target it was for. Only blocking the card starts a new batch ([useLockdown.ts:175](./useLockdown.ts#L175)), and the subscription is not a card prerequisite.
    - When the subscription changes while an item still runs, the new subscription's frontend shows as privately connected although Azure says it isn't. That also releases "Turn off public access", which could cut the PAW off.
    - Failures in `state.runs` have the same problem: they are kept by item key only. Tie the batch and runs to the target.
-2. **Alert recipients survive a tenant change** (reproduced)
+**Card-chaining gate**
+   - The hook mixes card-specific `stillReading` checks with `useCardAppContext`; the shared resolver now needs to distinguish pending and settled prerequisites.
+   - Keep Lockdown first registered as `loading`. Migrate card-level names to `cardPrereqIds`, `unmetCardPrereqIds`, `cardPrereqData`, `pendingCardPrereqIds` and `actualUnmetCardPrereqIds` atomically. Action-level names, if used locally, become `actionPrereqDefs`, `ActionPrereqDefinition`, `actionPrereqAssessment`, `ActionPrereqAssessment`, and `assessActionPrereqs`; keep card and action scopes distinct. Remove the old names; do not add a backwards-compatibility layer.
+   - Gate `deriveStatus` on shared pending prerequisites: Azure Login and Repo remain loading while unregistered/loading. Only settled incomplete prerequisites make the card blocked. Force-unlock may clear a settled unmet gate but cannot bypass pending prerequisites.
+   - Card-local tasks: remove duplicate card-specific pending logic where the shared result owns it; preserve settled Azure/Repo priorities and item guards. Add hook tests for unregistered/loading versus settled-incomplete Azure/Repo and force-unlock; verify force-unlock clears after leaving `blocked` and does not restore on a later blocked return; cover downstream loading in a chain.
+3. **Alert recipients survive a tenant change** (reproduced)
    - `pickedRecipients` ([useLockdown.ts:120](./useLockdown.ts#L120)) is never reset, not even when the card is blocked. Addresses picked for one tenant are offered, and would be saved, for the next.
    - They also hide later changes made in Azure, because they take priority over the saved recipients ([useLockdown.ts:135](./useLockdown.ts#L135)).
 3. **Updating the alert drops other receivers**

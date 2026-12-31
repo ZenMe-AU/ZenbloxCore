@@ -4,10 +4,14 @@ Static review against the root UI decisions in [UI_UX.md](../../../UI_UX.md), th
 
 ## Confirmed gaps
 
-1. **Correlation ID**
+1. **Card-chaining lifecycle**: Azure Login is a leaf and starts its state machine as `loading`, but its hook publication and tests must explicitly establish the shared first-registered lifecycle rule. There are no upstream card-level prerequisites to wait for.
+   - Local task: preserve first AppContext publication as `loading`; ensure the hook resolves the existing state-machine lifecycle only after initialization/session restoration, and add loading/selected/confirming/consent transitions as needed rather than `blocked`.
+   - Test: assert first registration is loading and that subsequent signed-out, tenant-selection, confirmation, consent and complete/error outcomes publish in dependency order.
+2. **Scope-explicit identifiers**: Azure Login publishes `prerequisiteIds`, but its downstream contract must migrate to `cardPrereqIds`; it has no action-prerequisite field on BaseCard. The shared AppContext/name migration is atomic and has no compatibility aliases.
+3. **Correlation ID**
    - Only the tenant-listing query creates one ([useAzureLoginV2.ts:167-171](./useAzureLoginV2.ts#L167-L171)), and the section boundary creates a fresh ID per render failure ([AzureLoginV2.tsx:31-32](./AzureLoginV2.tsx#L31-L32)).
    - Sign-in, tenant confirmation ([useAzureLoginV2.ts:305](./useAzureLoginV2.ts#L305)), consent request ([useAzureLoginV2.ts:507](./useAzureLoginV2.ts#L507)), consent skip, sign-out ([useAzureLoginV2.ts:422](./useAzureLoginV2.ts#L422)) and sign-in again ([useAzureLoginV2.ts:594](./useAzureLoginV2.ts#L594)) do not create or propagate an ID to MSAL requests or Graph calls.
-2. **Correlation propagation**
+4. **Correlation propagation**
    - User sign-in now accepts a correlation ID and sanitised sign-in failures include it, but tenant confirmation, consent requests, refresh, logout and sign-in-again still do not create and propagate one consistently.
    - Propagate the same ID through MSAL, tenant APIs, Graph calls and every log/telemetry event for one action; retries need a new ID with the failed action as parent.
 
@@ -41,3 +45,5 @@ Static review against the root UI decisions in [UI_UX.md](../../../UI_UX.md), th
 - Each card owns and declares the read and write consent scopes required by its own operations, when it chooses to publish those requirements.
 - Azure Login combines all card-published read scopes, all card-published write scopes, and existing consent requirements that have not been differentiated by read/write, removes duplicates, and requests the combined scope set once.
 - [consent.ts:18](./consent.ts#L18) implements the combined consent collection under the card's documented consent request standard ([README.md:7](./README.md#L7)).
+
+**Shared precondition:** The card tasks above can proceed independently after the shared card-level naming/resolver migration is completed once atomically across AppContext, BaseCard and all publishers/consumers, with no old-name compatibility layer. Azure Login is a leaf and has no card-local force-unlock override; verify shared BaseCard clearing only where force-unlock is exercised on a downstream card.

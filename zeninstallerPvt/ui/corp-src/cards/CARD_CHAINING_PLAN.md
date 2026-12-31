@@ -51,6 +51,8 @@ Apply the naming convention in [card_design_rules.md](./card_design_rules.md) wh
 
 Update all AppContext/BaseCard contracts, card state machines and hooks, BaseGithubActions definitions/configurations/UI, and their tests at the same time. Keep action prerequisite definitions and assessments local to the relevant card/action; BaseCard does not gain an action-prerequisite field.
 
+Because these identifiers are part of the shared AppContext/BaseCard contracts, perform the rename as one atomic migration across all publishers and consumers, with no old-name compatibility aliases. Independent card-specific lifecycle updates can then proceed separately against the settled shared contract and resolver.
+
 ### 3. Gate card lifecycle resolution on prerequisite readiness
 
 Update each affected hook to retain/publish BaseCard `loading` while the shared result reports pending prerequisites. Only call the card's normal lifecycle resolution after pending prerequisites clear. Preserve each card's existing settled lifecycle priorities and transition guards; add transitions to/from loading where its graph does not allow the required move.

@@ -4,7 +4,12 @@ Reviewed 2026-12-29 against the [card design rules](../card_design_rules.md), [s
 
 ## Confirmed gaps
 
-1. **A region mismatch can't be cleared from the card** (reproduced)
+**Card-chaining gate**
+   - This card already starts in `loading`, but `deriveLifecycle(unmet, ...)` treats the shared `unmet` result as immediately blocked/settled and mixes prerequisite waiting with its own loading/recheck work.
+   - Migrate to `cardPrereqIds`, `unmetCardPrereqIds`, `cardPrereqData`, `pendingCardPrereqIds` and `actualUnmetCardPrereqIds` atomically. Action-level names, if used locally, become `actionPrereqDefs`, `ActionPrereqDefinition`, `actionPrereqAssessment`, `ActionPrereqAssessment`, and `assessActionPrereqs`; keep card and action scopes distinct. Remove old identifiers; do not add a backwards-compatibility layer.
+   - Apply the shared pending gate before card-specific region/version/access resolution: unregistered or loading PAW Gallery keeps PAW Image loading; settled incomplete Gallery makes it blocked. Force-unlock may override only the settled card prerequisite.
+   - Card-local tasks: use the pending gate in `deriveLifecycle`; keep card-local complete/build checks behind it; publish first registration as loading. Update the region test and add loading/prerequisite matrix coverage, force-unlock pending/settled tests and clearing after the lifecycle leaves `blocked`, and cleanup for stale page state.
+2. **A region mismatch can't be cleared from the card** (reproduced)
    - On a mismatch, the card tells the user to delete the gallery group and "return here" ([PawImageV2.tsx:149-163](./PawImageV2.tsx#L149-L163)), but nothing there checks again. Refresh leaves the region out ([PawImageV2.tsx:281-287](./PawImageV2.tsx#L281-L287)), and "Retry check" shows only after a failed check ([PawImageV2.tsx:164-172](./PawImageV2.tsx#L164-L172)). Deploy stays disabled until the page is reloaded or the location changes.
    - AvdGalleryV2 reads its group's region again on Refresh ([AvdGalleryV2.tsx:300](../AvdGalleryV2/AvdGalleryV2.tsx#L300)); do the same here.
 2. **The card can complete without an image** (reproduced)

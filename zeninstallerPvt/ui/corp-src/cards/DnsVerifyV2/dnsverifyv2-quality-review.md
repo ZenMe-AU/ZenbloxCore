@@ -4,8 +4,13 @@ Static review against the [card design rules](../card_design_rules.md) and [stat
 
 ## Confirmed gaps
 
-1. **Read versus change access**: the domain status read (`getEntraDomain`, [api/azureGraph.ts:356](../../api/azureGraph.ts#L356)) and the verified-domain list ([api/azureGraph.ts:324-325](../../api/azureGraph.ts#L324-L325)) use `DOMAIN_SCOPES` (`Domain.ReadWrite.All`, [config/azureConfig.ts:21](../../config/azureConfig.ts#L21)). Without that write consent the card cannot read whether the domain is verified.
-2. **Failed reads not distinguished**
+1. **Card-chaining lifecycle**: [useDnsVerifyV2.ts](./useDnsVerifyV2.ts) sets `prerequisitesMet = !!prerequisites` and [deriveStatus](./stateMachine.ts) converts that fact to `blocked`, conflating pending with settled incompleteness.
+   - Local task: after the shared atomic resolver migration, gate lifecycle with `pendingCardPrereqIds` before DNS-specific blocked/checking/unverified/complete/error resolution; publish `loading` on first registration and retain loading while Azure Login, Repo, Subscription or Core Infra is unregistered/loading.
+   - Test: first registration/loading; each direct prerequisite unregistered/loading/settled incomplete/complete; transitive pending chain; then the existing domain-verification lifecycle.
+2. **Scope-explicit identifiers**: consume `cardPrereqData` and `unmetCardPrereqIds` rather than `prerequisites`/`unmet`; keep action-level domain consent separately scoped. The shared rename is one atomic migration with no old-name compatibility layer.
+3. **Force-unlock**: this card has no local controlled override. BaseCard may override settled unmet card prerequisites only; pending/unregistered prerequisites and unavailable upstream data remain blocked and cannot enable Verify or Make primary.
+4. **Read versus change access**: the domain status read (`getEntraDomain`, [api/azureGraph.ts:356](../../api/azureGraph.ts#L356)) and the verified-domain list ([api/azureGraph.ts:324-325](../../api/azureGraph.ts#L324-L325)) use `DOMAIN_SCOPES` (`Domain.ReadWrite.All`, [config/azureConfig.ts:21](../../config/azureConfig.ts#L21)). Without that write consent the card cannot read whether the domain is verified.
+5. **Failed reads not distinguished**
    - Only `domainVerified` reaches `deriveStatus` ([useDnsVerifyV2.ts:92](./useDnsVerifyV2.ts#L92), [useDnsVerifyV2.ts:127](./useDnsVerifyV2.ts#L127)); a failed or consent-denied domain read gives `verified: false`, so the card shows `unverified` rather than a read failure.
    - Non-consent failures add `checkStatusError` text ([useDnsVerifyV2.ts:117-118](./useDnsVerifyV2.ts#L117-L118)); a consent failure is hidden entirely.
    - The verified-domain list returns `[]` on failure ([useDnsVerifyV2.ts:111-112](./useDnsVerifyV2.ts#L111-L112)). Keep failed and unknown reads distinct from "not verified".
@@ -25,3 +30,5 @@ Static review against the [card design rules](../card_design_rules.md) and [stat
 
 - Completion is what Graph reports for the domain (`isVerified`, [useDnsVerifyV2.ts:88-89](./useDnsVerifyV2.ts#L88-L89)), never stored; the optional primary-domain action does not change the lifecycle.
 - `cardId` and `cardTitle` in [stateMachine.ts:13-14](./stateMachine.ts#L13-L14); `permissions` published as `partial` ([useDnsVerifyV2.ts:191](./useDnsVerifyV2.ts#L191)).
+
+**Shared precondition:** DNS Verify tasks can proceed independently after the shared card naming/resolver contract is migrated once atomically across AppContext, BaseCard and all consumers, with no compatibility aliases or backwards-compatibility layer.

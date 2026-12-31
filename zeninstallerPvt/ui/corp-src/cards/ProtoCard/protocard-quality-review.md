@@ -4,7 +4,12 @@ Reviewed against the [card design rules](../card_design_rules.md), [state and er
 
 ## Remaining gaps
 
-1. **Render recovery and error guidance.** [ProtoCard.tsx](./ProtoCard.tsx) isolates the intro, prerequisites, action content, results and card entrypoint, and reports failures without exposing unknown error details. Its render fallbacks have no retry or recovery action, and action and prerequisite failures use generic text rather than contextual guidance. Agree on user-facing copy and safe recovery behavior before adding controls; a render retry must not silently restart work or imply rollback.
+1. **Card-chaining gate**
+   - ProtoCard is already first registered with `loading`, and its tests cover custom dependency state. It still derives `unmetCardPrerequisites` from the current `checkPrerequisites` result and converts that result directly to loading/blocked without the approved pending-versus-settled distinction.
+   - Migrate the template to `cardPrereqIds`, `unmetCardPrereqIds`, `cardPrereqData`, `pendingCardPrereqIds` and `actualUnmetCardPrereqIds` atomically with the shared resolver/naming migration. Action-level names become `actionPrereqDefs`, `ActionPrereqDefinition`, `actionPrereqAssessment`, `ActionPrereqAssessment`, and `assessActionPrereqs`; keep card and action scopes distinct. No old names or backwards-compatibility layer should remain.
+   - Keep loading while selected prerequisite cards are unregistered/loading. Only after pending clears may settled incomplete prerequisites make the template blocked. Force-unlock must not bypass pending prerequisites.
+   - Card-local tasks: use the shared pending/settled result in template sync/check events, add unregistered/loading versus settled-incomplete tests, and add force-unlock clearing tests that cover leaving `blocked` and not restoring an override on a later blocked return. No additional card-specific product behavior is needed beyond this template behavior.
+2. **Render recovery and error guidance.** [ProtoCard.tsx](./ProtoCard.tsx) isolates the intro, prerequisites, action content, results and card entrypoint, and reports failures without exposing unknown error details. Its render fallbacks have no retry or recovery action, and action and prerequisite failures use generic text rather than contextual guidance. Agree on user-facing copy and safe recovery behavior before adding controls; a render retry must not silently restart work or imply rollback.
 
 2. **Misleading lifecycle summary.** [summaryFor](./stateMachine.ts) returns “Ready to proceed” for `action`, `commit`, `complete` and `error`. Agree on state-appropriate user-facing text before changing it.
 
