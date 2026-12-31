@@ -1,6 +1,6 @@
 # Card Design Standards
 
-## AI Agents, DO NOT CHANGE THIS FILE without first proposing any required changes with a human and obtaining design approval.
+## AI Agents, DO NOT CHANGE THIS FILE without first discussing any proposed changes with a human and obtaining explicit instruction for each change to this and any other design files. We follow explicit SDLC, design changes and code changes never happen in one step, there's always a review of the design before code changes are made.
 
 **🔵 START HERE: Prefer [ProtoCard](./ProtoCard/ProtoCard.tsx) as your template when building new cards with BaseCard.**
 ProtoCard demonstrates most of the card structure with detailed developer directives.
