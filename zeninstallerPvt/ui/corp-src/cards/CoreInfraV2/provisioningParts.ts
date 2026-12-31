@@ -497,8 +497,7 @@ export function frontendPart(input: FrontendInput): ProvisionTaskDef[] {
         const siteUrl = await getStaticWebsiteUrl(need(), subscriptionId, webStorageAccountName, tenantId);
         if (!siteUrl) throw new Error("The site's web endpoint is not available yet");
         // TODO: Decide whether the custom domain should be the entry point, currently using the hosting static website URL.
-        // redirect.html serves sign-in pop-ups and silent renewal. Not verified, so earlier installs stay valid without it.
-        const redirectUris = [...installerRedirectUris(siteUrl), new URL(`${import.meta.env.BASE_URL}redirect.html`, siteUrl).href];
+        const redirectUris = installerRedirectUris(siteUrl);
         const existingInstaller = await getExistingApp(need(), getPrivateInstallerAppName(), tenantId);
         const installerApp =
           existingInstaller ?? (await createSpaAppRegistration(need(), getPrivateInstallerAppName(), redirectUris, PRIVATE_INSTALLER_DELEGATED, tenantId));

@@ -48,7 +48,9 @@ function systemAssignedIdentity(resource: JsonObject): boolean {
 }
 
 export function installerRedirectUris(siteUrl: string): string[] {
-  return [...new Set([siteUrl, new URL(import.meta.env.BASE_URL, siteUrl).href, `${siteUrl}/core/`])];
+  const base = new URL(import.meta.env.BASE_URL, siteUrl);
+  // redirect.html serves sign-in pop-ups and silent renewal.
+  return [...new Set([siteUrl, base.href, new URL("redirect.html", base).href])];
 }
 
 // The static website origin is for the private Zeninstaller; the current origin allows deployment from this site.
