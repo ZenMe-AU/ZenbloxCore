@@ -12,9 +12,13 @@
  */
 
 import { execFileSync } from "child_process";
+import net from "net";
 import pty from "node-pty";
 import { WebSocket } from "ws";
 import { DeviceCodeDetector } from "./device-code.js";
+
+// Node gives each address 250 ms by default, too short for a distant region.
+net.setDefaultAutoSelectFamilyAttemptTimeout(2000);
 
 const SESSION_ID = process.env.SESSION_ID;
 const CLIENT_URL = process.env.WEBPUBSUB_CLIENT_URL;

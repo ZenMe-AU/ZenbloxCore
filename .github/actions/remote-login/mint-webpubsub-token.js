@@ -17,8 +17,12 @@
 
 import crypto from "crypto";
 import { appendFileSync } from "fs";
+import net from "net";
 import { AzureCliCredential } from "@azure/identity";
 import { WebPubSubServiceClient } from "@azure/web-pubsub";
+
+// Node gives each address 250 ms by default, too short for a distant region.
+net.setDefaultAutoSelectFamilyAttemptTimeout(2000);
 
 const SESSION_ID = process.env.SESSION_ID;
 // The SDK wants a bare host, so any scheme or trailing slash is stripped rather than concatenated.
