@@ -9,6 +9,7 @@ import { ClickAnalyticsPlugin } from "@microsoft/applicationinsights-clickanalyt
 
 export const reactPlugin = new ReactPlugin();
 let appInsights: ApplicationInsights | null = null;
+let monitorConfigured = false;
 let debugEnabled = false;
 let startupCheck: Promise<void> | undefined;
 let retryNotBefore = 0;
@@ -74,6 +75,7 @@ export function initMonitor({ page, connectionString, role = "ZenInstallerFronte
     console.error("[monitor] Application Insights connection string needs a GUID InstrumentationKey and HTTP(S) endpoints — telemetry disabled");
     return false;
   }
+  monitorConfigured = true;
   try {
     const clickPluginInstance = new ClickAnalyticsPlugin();
     const clickPluginConfig = { autoCapture: true };
@@ -197,6 +199,10 @@ export function verifyTelemetryConnectivity(): Promise<void> {
 
 export function getAppInsights(): ApplicationInsights | null {
   return appInsights;
+}
+
+export function isMonitorConfigured(): boolean {
+  return monitorConfigured;
 }
 
 export function isDebugEnabled(): boolean {

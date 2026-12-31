@@ -12,7 +12,7 @@ import App from "../App";
 import { createAppContext } from "../appContext";
 import { getAppProgress } from "../appProgress";
 import theme from "../theme";
-import { verifyTelemetryConnectivity } from "../monitor/applicationInsights";
+import { isMonitorConfigured, verifyTelemetryConnectivity } from "../monitor/applicationInsights";
 
 vi.mock("../appContext", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../appContext")>();
@@ -20,7 +20,7 @@ vi.mock("../appContext", async (importOriginal) => {
 });
 
 describe("App - Home Page", () => {
-  it("waits for telemetry acceptance before mounting the dashboard", async () => {
+  it("mounts the dashboard without waiting for telemetry acceptance", async () => {
     let accept = () => {};
     vi.mocked(verifyTelemetryConnectivity).mockImplementationOnce(() => new Promise<void>((resolve) => { accept = resolve; }));
     vi.mocked(createAppContext).mockClear();
@@ -32,11 +32,10 @@ describe("App - Home Page", () => {
       await act(async () => root.render(
         <QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><App /></ThemeProvider></QueryClientProvider>
       ));
-      expect(container.textContent).toContain("Checking application startup");
-      expect(createAppContext).not.toHaveBeenCalled();
-      await act(async () => accept());
       await expect.poll(() => container.querySelector("#card-github_login_v2")).not.toBeNull();
       expect(createAppContext).toHaveBeenCalled();
+      expect(container.textContent).not.toContain("The page is unavailable");
+      await act(async () => accept());
     } finally {
       await act(async () => root.unmount());
       queryClient.clear();
@@ -44,9 +43,9 @@ describe("App - Home Page", () => {
     }
   });
 
-  it("does not mount the dashboard when startup checks fail", async () => {
-    const error = new Error("Startup failure");
-    vi.mocked(verifyTelemetryConnectivity).mockRejectedValueOnce(error);
+  it("does not mount the dashboard when monitoring configuration is missing or invalid", async () => {
+    const configured = vi.mocked(isMonitorConfigured).mockReturnValue(false);
+    vi.mocked(verifyTelemetryConnectivity).mockClear();
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(createAppContext).mockClear();
     const container = document.createElement("div");
@@ -59,21 +58,24 @@ describe("App - Home Page", () => {
       await expect.poll(() => container.textContent).toContain("The page is unavailable");
       expect(container.querySelector("main h1")?.textContent).toBe("Unavailable");
       expect(container.querySelector('[role="alert"]')?.textContent).toContain("Check the browser console for details.");
+      expect(container.textContent).toContain("monitoring configuration is missing or invalid");
       expect(container.querySelector('[id^="card-"]')).toBeNull();
       expect(container.textContent).not.toContain("force unlock");
       expect(createAppContext).not.toHaveBeenCalled();
-      expect(log).toHaveBeenCalledWith("[startup] Application startup check failed:", error);
+      expect(verifyTelemetryConnectivity).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith("[startup] Monitoring configuration is missing or invalid.");
     } finally {
+      configured.mockReturnValue(true);
       log.mockRestore();
       await act(async () => root.unmount());
       container.remove();
     }
   });
 
-  it("rechecks startup without opening the dashboard until telemetry is accepted", async () => {
-    const error = new Error("Startup failure");
+  it("logs telemetry connection failures without blocking the dashboard", async () => {
+    const error = new TypeError("Failed to fetch");
     const verify = vi.mocked(verifyTelemetryConnectivity);
-    verify.mockClear().mockRejectedValueOnce(error).mockRejectedValueOnce(error).mockResolvedValueOnce(undefined);
+    verify.mockClear().mockRejectedValueOnce(error);
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(createAppContext).mockClear();
     const container = document.createElement("div");
@@ -83,15 +85,11 @@ describe("App - Home Page", () => {
       await act(async () => root.render(
         <QueryClientProvider client={new QueryClient()}><ThemeProvider theme={theme}><App /></ThemeProvider></QueryClientProvider>
       ));
-      await expect.poll(() => container.textContent).toContain("The page is unavailable");
-      const retry = () => [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Retry startup"))!;
-      await act(async () => retry().click());
-      await expect.poll(() => verify).toHaveBeenCalledTimes(2);
-      await expect.poll(() => container.textContent).toContain("The page is unavailable");
-      expect(createAppContext).not.toHaveBeenCalled();
-      await act(async () => retry().click());
       await expect.poll(() => container.querySelector("#card-github_login_v2")).not.toBeNull();
-      expect(verify).toHaveBeenCalledTimes(3);
+      expect(createAppContext).toHaveBeenCalled();
+      expect(container.textContent).not.toContain("The page is unavailable");
+      expect(verify).toHaveBeenCalledOnce();
+      expect(log).toHaveBeenCalledWith("[startup] Telemetry connection failed; application startup is not blocked:", error);
     } finally {
       log.mockRestore();
       await act(async () => root.unmount());

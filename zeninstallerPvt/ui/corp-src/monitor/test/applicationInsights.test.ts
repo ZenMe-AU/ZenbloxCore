@@ -64,10 +64,21 @@ it.each([
 ])("disables telemetry for the malformed connection string %s", async (connectionString) => {
   vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const { initMonitor, getAppInsights } = await import("../applicationInsights");
+  const { initMonitor, getAppInsights, isMonitorConfigured } = await import("../applicationInsights");
   expect(initMonitor({ page: "corp", connectionString })).toBe(false);
   expect(getAppInsights()).toBeNull();
+  expect(isMonitorConfigured()).toBe(false);
   expect(mocks.load).not.toHaveBeenCalled();
+});
+
+it("reports missing configuration without initialising the SDK", async () => {
+  vi.stubEnv("VITE_APPINSIGHTS_CONNECTION_STRING", "");
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { isMonitorConfigured, getAppInsights } = await import("../applicationInsights");
+  expect(isMonitorConfigured()).toBe(false);
+  expect(getAppInsights()).toBeNull();
+  expect(mocks.load).not.toHaveBeenCalled();
+  expect(log).toHaveBeenCalledWith("[monitor] Application Insights connection string is missing.");
 });
 
 it("logs the caught SDK initialisation error", async () => {
@@ -75,8 +86,9 @@ it("logs the caught SDK initialisation error", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   const error = new Error("SDK initialisation failed");
   mocks.load.mockImplementationOnce(() => { throw error; });
-  const { initMonitor } = await import("../applicationInsights");
+  const { initMonitor, isMonitorConfigured } = await import("../applicationInsights");
   expect(initMonitor({ page: "corp", connectionString: VALID })).toBe(false);
+  expect(isMonitorConfigured()).toBe(true);
   expect(log).toHaveBeenCalledWith("[monitor] Application Insights SDK initialisation failed:", error);
 });
 
@@ -85,12 +97,13 @@ it("waits for the startup event to be accepted by the ingestion endpoint", async
   vi.spyOn(console, "error").mockImplementation(() => {});
   const fetch = vi.fn().mockResolvedValue({ status: 200, json: async () => ({ itemsReceived: 1, itemsAccepted: 1 }) });
   vi.stubGlobal("fetch", fetch);
-  const { initMonitor, verifyTelemetryConnectivity } = await import("../applicationInsights");
+  const { initMonitor, verifyTelemetryConnectivity, isMonitorConfigured } = await import("../applicationInsights");
   initMonitor({ page: "corp", connectionString: VALID });
   await Promise.all([verifyTelemetryConnectivity(), verifyTelemetryConnectivity()]);
   expect(fetch).toHaveBeenCalledOnce();
   expect(fetch.mock.calls[0][0]).toBe("https://example.in.applicationinsights.azure.com/v2/track");
   expect(JSON.parse(fetch.mock.calls[0][1].body).data.baseData.name).toBe("applicationStartup");
+  expect(isMonitorConfigured()).toBe(true);
 });
 
 it.each([
