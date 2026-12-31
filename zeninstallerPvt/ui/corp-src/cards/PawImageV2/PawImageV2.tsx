@@ -71,7 +71,12 @@ function CardContentMain({ privateContext }: Pick<UsePawImageV2, "privateContext
       options: vmSizeOptions,
       optionsLoading: vmSizesLoading,
       optionsError: vmSizesError ? "Couldn't load the VM size list — type the size name manually." : null,
-      hint: vmSizePickerUrl && <ExternalLink href={vmSizePickerUrl} label="Available SKUs can be found here">Available SKUs can be found here</ExternalLink>,
+      hint: (
+        <>
+          Select a size available in your region. This VM is used to build images, and will be deleted once done.{" "}
+          {vmSizePickerUrl && <ExternalLink href={vmSizePickerUrl} label="Compare prices and availability in Azure">Compare prices and availability in Azure</ExternalLink>}
+        </>
+      ),
     }
     : resource);
   const resources = [...configured, galleryImageVersion(latestImageVersion) /* , ...(packageAccountName ? [packageStorageAccount(packageAccountName)] : []) */];
