@@ -242,6 +242,44 @@ describe("PawDeployV2", () => {
     await card.unmount();
   });
 
+  it("takes typed minutes, and refuses anything but a whole number from 0 to 10080", async () => {
+    setGithubTarget(store);
+    setAzureLogin(store);
+    setImage(store, "complete");
+    const api = { createVariable: vi.fn(async () => {}), updateVariable: vi.fn(async () => {}), deleteVariable: vi.fn(async () => {}) };
+    // The size is left unsaved so Prerequisites starts open.
+    mocks.variables.mockReturnValue({ ...variables, api, target, values: { ...savedSettings, AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_VM_SIZE: "" } });
+    const card = await renderCard(store);
+    const input = () => card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_SESSION_IDLE_MINUTES")!;
+    const type = (text: string) => act(async () => {
+      input().focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), text);
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(input().value).toBe("1 hour");
+
+    for (const refused of ["7.5", "-5", "abc", "10081"]) {
+      await type(refused);
+      expect(document.body.textContent).toContain("Enter a whole number of minutes from 0 to 10080.");
+      await act(async () => input().blur());
+      expect(input().value).toBe("1 hour");
+    }
+
+    // Leaving the field is enough; 2 is minutes, not the listed "2 hours".
+    await type("2");
+    expect(document.querySelector('[role="option"]')!.textContent).toContain("2 minutes");
+    await act(async () => input().blur());
+    expect(input().value).toBe("2 minutes");
+    await act(async () => card.button("Save")!.click());
+    expect(api.updateVariable).toHaveBeenCalledWith(target.account, "repo", "TF_VAR_SESSION_IDLE_MINUTES", "2", "prod");
+
+    await type("60");
+    expect(document.querySelector('[role="option"]')!.textContent).toContain("1 hour");
+    await type("0");
+    expect(document.querySelector('[role="option"]')!.textContent).toContain("No limit, the VM may keep running");
+    await card.unmount();
+  });
+
   it("falls back to typing the size when the list can't load", async () => {
     setGithubTarget(store);
     setAzureLogin(store);

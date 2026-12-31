@@ -182,7 +182,7 @@ function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContex
               title="Prerequisites"
               showRefresh={false}
               keyOptions={Object.fromEntries(
-                settings.filter((resource) => resource.options).map((resource) => [resource.key, { options: resource.options!, loading: resource.optionsLoading }]),
+                settings.filter((resource) => resource.options).map((resource) => [resource.key, { options: resource.options!, loading: resource.optionsLoading, parseTyped: resource.parseTyped, noMatchText: resource.noMatchText }]),
               )}
               keyHints={Object.fromEntries(
                 settings

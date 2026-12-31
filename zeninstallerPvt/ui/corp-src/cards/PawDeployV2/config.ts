@@ -18,6 +18,8 @@ export type PrivAvdResource = {
   readonly hint?: ReactNode;
   readonly options?: readonly SelectionOption[]; // Dropdown choices; empty falls back to typing.
   readonly optionsLoading?: boolean;
+  readonly parseTyped?: (input: string) => SelectionOption | null; // Also takes typed values; null refuses one.
+  readonly noMatchText?: string; // Shown when what was typed fits nothing.
   readonly optionsError?: string | null; // Why the list couldn't load.
   readonly setting?: boolean; // Workflow input saved in Prerequisites, not created.
   readonly group?: boolean; // The resource group; heads the table.
@@ -40,6 +42,21 @@ const MINUTE_OPTIONS: readonly SelectionOption[] = [
   { value: "120", label: "2 hours" },
   { value: "180", label: "3 hours" },
 ];
+
+// Same range as deployPaw's variables.tf.
+function parseMinutes(input: string): SelectionOption | null {
+  const digits = /^(\d+)(\s*minutes?)?$/i.exec(input.trim())?.[1];
+  if (!digits || Number(digits) > 10080) return null;
+  const minutes = Number(digits);
+  if (minutes === 0) return { value: "0", label: "No limit, the VM may keep running" };
+  return { value: String(minutes), label: `${minutes} ${minutes === 1 ? "minute" : "minutes"}` };
+}
+
+const minuteMenu = {
+  options: MINUTE_OPTIONS,
+  parseTyped: parseMinutes,
+  noMatchText: "Enter a whole number of minutes from 0 to 10080.",
+};
 
 type ValueOf = (key: string) => string;
 const named = (suffix: string) => (value: ValueOf) => `${value("TF_VAR_HOST_POOL_NAME")}${suffix}`;
@@ -74,7 +91,7 @@ export const PRIVAVD_PAW_RESOURCES = [
     label: "Disconnect when idle for",
     setting: true,
     defaultValue: "60",
-    options: MINUTE_OPTIONS,
+    ...minuteMenu,
     hint: "Apps stay open, and the user can reconnect to them.",
   },
   {
@@ -82,7 +99,7 @@ export const PRIVAVD_PAW_RESOURCES = [
     label: "Sign out after disconnected for",
     setting: true,
     defaultValue: "5",
-    options: MINUTE_OPTIONS,
+    ...minuteMenu,
     hint: "Unsaved work is lost. The PAW VM shuts down once no one is signed in.",
   },
   {

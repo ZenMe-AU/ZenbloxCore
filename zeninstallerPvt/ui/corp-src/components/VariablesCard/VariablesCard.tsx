@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useId, useMemo, type ReactNode } from "react";
+import { useId, useMemo, useRef, type ReactNode } from "react";
 import { Autocomplete, Box, CircularProgress, IconButton, InputAdornment, TextField, Tooltip, Typography, createFilterOptions } from "@mui/material";
 import ClearIcon from "@mui/icons-material/Clear";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
@@ -19,7 +19,12 @@ import { getVariableDisplayName } from "../../logic/variables";
 import type { SelectionOption } from "../ResourceRows/ResourceRows";
 
 // A value picked from a list, e.g. a region's VM sizes; an empty list falls back to typing it.
-export type VariableOptions = { options: readonly SelectionOption[]; loading?: boolean };
+export type VariableOptions = {
+  options: readonly SelectionOption[];
+  loading?: boolean;
+  parseTyped?: (input: string) => SelectionOption | null; // Also takes typed values; null refuses one.
+  noMatchText?: string; // Shown when what was typed fits nothing.
+};
 
 // Typing matches the label or the value, e.g. "4 vCPU" or "D4s".
 const filterOptions = createFilterOptions<SelectionOption>({ stringify: (option) => `${option.label} ${option.value}` });
@@ -48,11 +53,13 @@ function RevertButton({ varKey, label, onRevert }: Pick<VariableInputProps, "var
 }
 
 // Picks the value from a list; typing filters it.
-function VariableDropdown({ varKey, label, value, isDirty, isError, describedBy, onChange, onRevert, listed }: VariableInputProps & { listed: readonly SelectionOption[] }) {
+function VariableDropdown({ varKey, label, value, isDirty, isError, describedBy, onChange, onRevert, choices }: VariableInputProps & { choices: VariableOptions }) {
+  const { options: listed, parseTyped, noMatchText } = choices;
+  const typedInput = useRef("");
   // A value the list doesn't have (saved before, or typed while it couldn't load) stays in the list.
   const options = useMemo(
-    () => (!value || listed.some((option) => option.value === value) ? listed : [{ value, label: value }, ...listed]),
-    [listed, value],
+    () => (!value || listed.some((option) => option.value === value) ? listed : [{ value, label: parseTyped?.(value)?.label ?? value }, ...listed]),
+    [listed, parseTyped, value],
   );
   return (
     <Autocomplete
@@ -64,7 +71,19 @@ function VariableDropdown({ varKey, label, value, isDirty, isError, describedBy,
       onChange={(_, option) => onChange(varKey, option?.value ?? "")}
       getOptionLabel={(option) => option.label}
       isOptionEqualToValue={(option, selected) => option.value === selected.value}
-      filterOptions={filterOptions}
+      filterOptions={(all, state) => {
+        const matches = filterOptions(all, state);
+        const typed = parseTyped?.(state.inputValue);
+        if (!typed) return matches;
+        return [all.find((option) => option.value === typed.value) ?? typed, ...matches.filter((option) => option.value !== typed.value)];
+      }}
+      noOptionsText={noMatchText}
+      onInputChange={(_, input, reason) => {
+        // Leaving the field keeps a valid typed value.
+        const typed = reason === "blur" ? parseTyped?.(typedInput.current) : null;
+        if (typed) onChange(varKey, typed.value);
+        typedInput.current = reason === "input" ? input : "";
+      }}
       renderOption={({ key, ...props }, option) => (
         <li key={key} {...props}>
           {option.label}{" "}
@@ -208,7 +227,7 @@ function VariableRow({
         </Box>
 
         {choices?.options.length ? (
-          <VariableDropdown {...input} listed={choices.options} />
+          <VariableDropdown {...input} choices={choices} />
         ) : (
           <VariableTextInput {...input} />
         )}
