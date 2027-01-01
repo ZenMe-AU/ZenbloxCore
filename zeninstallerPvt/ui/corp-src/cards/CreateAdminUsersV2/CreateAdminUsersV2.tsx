@@ -18,7 +18,7 @@ import WarningNotice from "../../components/WarningNotice/WarningNotice";
 import { warningMessageIconSx } from "../../config/styles";
 import StepRow from "../StepRow/StepRow";
 import AdminUserRow from "./AdminUserRow";
-import { ADMIN_GROUPS, BREAK_GLASS_GROUP, PIM_OPTION } from "./config";
+import { ADMIN_GROUPS, BREAK_GLASS_GROUP, PIM_OPTION, PRIVILEGED_GROUP } from "./config";
 import ExistingAdminRow from "./ExistingAdminRow";
 import LicenceOption from "./LicenceOption";
 import { MemberPicker } from "./ManagerPicker";
@@ -53,7 +53,7 @@ function Intro() {
 }
 
 function CardContentMain({ privateContext }: UseCreateAdminUsersV2) {
-  const { admins, rowErrors, rowIssues, addAdmin, missingGroups, existingAdmins, waitingAdmins, checking, recheck, entraLicence, roleTarget, usePim, setUsePim, pimSaveError, breakGlassUsers, breakGlassChanges, setBreakGlassUsers, searchUsers, signedInUser, access, steps, running, canRun, run, reset, error } = privateContext;
+  const { admins, rowErrors, rowIssues, addAdmin, missingGroups, stateRoleMissing, existingAdmins, waitingAdmins, checking, recheck, entraLicence, roleTarget, usePim, setUsePim, pimSaveError, breakGlassUsers, breakGlassChanges, setBreakGlassUsers, searchUsers, signedInUser, access, steps, running, canRun, run, reset, error } = privateContext;
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(() => admins[0]?.key ?? null);
   const [editKey, setEditKey] = useState<string | null>(null);
@@ -75,9 +75,10 @@ function CardContentMain({ privateContext }: UseCreateAdminUsersV2) {
   const noMembers = !!missingGroups && breakGlassUsers.length === 0;
   const memberSummary = [...(noMembers ? [] : [`${breakGlassUsers.length} member${breakGlassUsers.length === 1 ? "" : "s"}`]), ...memberChanges.map((change) => change.short)].join(" · ");
   const toUpdate = !!missingGroups && !missingGroups.includes(BREAK_GLASS_GROUP) && memberChanges.length > 0;
+  const updates = Number(toUpdate) + Number(stateRoleMissing);
   const accessGap = access.status === "warning";
   const groupSummary = error ? (accessGap ? "Needs access" : "Couldn't read Entra") : !missingGroups ? "Checking..."
-    : `${missingGroups.length} to create · ${toUpdate ? "1 to update · " : ""}${ADMIN_GROUPS.length - missingGroups.length - Number(toUpdate)} existing`;
+    : `${missingGroups.length} to create · ${updates ? `${updates} to update · ` : ""}${ADMIN_GROUPS.length - missingGroups.length - updates} existing`;
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -114,8 +115,8 @@ function CardContentMain({ privateContext }: UseCreateAdminUsersV2) {
             open={openGroup === group.name}
             onToggle={() => setOpenGroup(openGroup === group.name ? null : group.name)}
             memberSummary={group.name === BREAK_GLASS_GROUP && missingGroups ? memberSummary : undefined}
-            toUpdate={group.name === BREAK_GLASS_GROUP && toUpdate}
-            warning={group.name === BREAK_GLASS_GROUP && noMembers ? "No members" : undefined}
+            toUpdate={(group.name === BREAK_GLASS_GROUP && toUpdate) || (group.name === PRIVILEGED_GROUP && stateRoleMissing)}
+            warning={group.name === BREAK_GLASS_GROUP && noMembers ? "No members" : group.name === PRIVILEGED_GROUP && stateRoleMissing ? "No access to the Terraform state" : undefined}
           >
             {group.name === BREAK_GLASS_GROUP && (
               <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>

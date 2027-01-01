@@ -440,7 +440,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   const variables = useGithubVariablesV2({ target: githubRepository, api: githubApi });
   const variableValues = variables.values;
   const corpName = variableValues.NAME ?? "";
-  const dnsName = variableValues.DNS ?? "";
+  const dnsName = (variableValues.DNS ?? "").toLowerCase(); // Certificates come back in lowercase.
   const privateResourceGroup = corpName ? getPrivateResourceGroupName(corpName) : "";
 
   const [state, dispatch] = useReducer(reducer, initialState);

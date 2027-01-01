@@ -37,6 +37,7 @@ type Props = {
   keyHints?: Partial<Record<string, ReactNode>>; // Note under one variable's row, e.g. where its value comes from.
   keyOptions?: Partial<Record<string, VariableOptions>>; // Rows picked from a list rather than typed, e.g. a region's VM sizes.
   keyErrors?: Partial<Record<string, string>>; // Per-key external validation error, shown as a row-level error icon.
+  keyFormats?: Partial<Record<string, (value: string) => string>>; // Applied to what is typed and saved, e.g. a domain in lowercase.
   populateCounter?: number; // Increment to apply populate values into the draft again, even unchanged (not saved).
   autoSaveCounter?: number; // Increment to auto-apply populate values and immediately save them to GitHub.
   onAutoSaveResult?: (result: "saved" | "no-changes" | "error") => void; // Called when auto-save (triggered by autoSaveCounter) completes.
@@ -62,6 +63,7 @@ export default function CloudVariableDetailV2({
   keyHints,
   keyOptions,
   keyErrors,
+  keyFormats,
   populateCounter,
   autoSaveCounter,
   onAutoSaveResult,
@@ -92,6 +94,7 @@ export default function CloudVariableDetailV2({
     onSavedKey: variables.onConfirmed,
     populate,
     preserveDirtyOnSync,
+    keyFormats,
     populateCounter,
     autoSaveCounter,
     onAutoSaveResult,

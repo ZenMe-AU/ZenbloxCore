@@ -24,6 +24,7 @@ type Params = {
   populateCounter?: number; // Increment to apply `populate` into the draft again even if it hasn't changed (not saved).
   // When enabled, accept external updates for clean keys without discarding local edits on dirty keys.
   preserveDirtyOnSync?: boolean;
+  keyFormats?: Partial<Record<string, (value: string) => string>>; // Applied to what is typed and saved.
   autoSaveCounter?: number; // Increment to apply `populate` and immediately save it.
   onAutoSaveResult?: (result: SaveResult["result"]) => void; // Called when auto-save (triggered by autoSaveCounter) completes.
 };
@@ -32,7 +33,8 @@ type Params = {
  * useVariableEditor for the V2 cards: the same editing core, but every save goes through the API the
  * card passes in rather than the shared provider in api/index.ts.
  */
-export function useVariableEditorV2({ keys, savedValues, account, repo, envName, api, onSavedKey, populate, populateCounter, preserveDirtyOnSync, autoSaveCounter, onAutoSaveResult }: Params) {
+export function useVariableEditorV2({ keys, savedValues, account, repo, envName, api, onSavedKey, populate, populateCounter, preserveDirtyOnSync, keyFormats, autoSaveCounter, onAutoSaveResult }: Params) {
+  const format = (key: string, value: string) => keyFormats?.[key]?.(value) ?? value;
   const [localValues, setLocalValues] = useState<Record<string, string>>(savedValues);
   const [upsertStatuses, setUpsertStatuses] = useState<UpsertStatus[]>([]);
   const [updating, setUpdating] = useState(false);
@@ -63,7 +65,7 @@ export function useVariableEditorV2({ keys, savedValues, account, repo, envName,
   const dirtyKeys = keys.filter((k) => (localValues[k] ?? "") !== (savedValues[k] ?? ""));
 
   const onChange = (key: string, value: string) => {
-    setLocalValues((prev) => ({ ...prev, [key]: value }));
+    setLocalValues((prev) => ({ ...prev, [key]: format(key, value) }));
     setUpsertStatuses((prev) => prev.filter((s) => s.key !== key));
   };
 
@@ -73,7 +75,8 @@ export function useVariableEditorV2({ keys, savedValues, account, repo, envName,
   };
 
   const onSave = async (overrideValues?: Record<string, string>): Promise<SaveResult> => {
-    const vals = overrideValues ? { ...savedValues, ...overrideValues } : localValues;
+    const draft = overrideValues ? { ...savedValues, ...overrideValues } : localValues;
+    const vals = Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, format(key, value)]));
     const newlySaved = { ...savedValues };
     if (!isDependenciesReady) return { result: "error", savedKeys: [], newlySaved };
     const dirty = keys.filter((k) => (vals[k] ?? "") !== (savedValues[k] ?? ""));

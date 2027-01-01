@@ -23,11 +23,12 @@ const mocks = vi.hoisted(() => ({
   variables: vi.fn(),
   access: vi.fn(),
   vmSizes: vi.fn(),
+  tenantCountry: vi.fn(),
 }));
 // The deploy itself runs for real, over fake GitHub, Azure and terminal calls.
 vi.mock("../../../components/RemoteTerminal/useRemoteTerminal", () => ({ useRemoteTerminal: (input: unknown) => { mocks.terminalInput(input); return mocks.terminal; } }));
 vi.mock("../api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../api")>()), fetchDeployReports: mocks.reports, fetchActiveRun: mocks.activeRun }));
-vi.mock("../azure", async (importOriginal) => ({ ...(await importOriginal<typeof import("../azure")>()), listTrustedLaunchVmSizes: mocks.vmSizes }));
+vi.mock("../azure", async (importOriginal) => ({ ...(await importOriginal<typeof import("../azure")>()), listTrustedLaunchVmSizes: mocks.vmSizes, getTenantCountry: mocks.tenantCountry }));
 vi.mock("../../../api/azureArm", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../api/azureArm")>()), armExists: mocks.armExists }));
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../auth/msal")>()), getToken: vi.fn(async () => "arm-token") }));
 vi.mock("../../../hooks/useGithubVariablesV2", async (importOriginal) => ({
@@ -112,6 +113,7 @@ describe("PawDeployV2", () => {
     mocks.terminal.clear.mockReset();
     Object.assign(mocks.terminal, { status: "idle", stage: null, runnerJoined: false, loggedIn: [], error: null, outcome: null, hasOutput: false, canStop: false });
     mocks.vmSizes.mockReset().mockResolvedValue([]);
+    mocks.tenantCountry.mockReset().mockResolvedValue("TW");
     mocks.variables.mockReturnValue(variables);
     mocks.access.mockReturnValue({ status: "ready" });
     store = createAppContext();
@@ -290,8 +292,36 @@ describe("PawDeployV2", () => {
     expect(card.button("Deploy")!.disabled).toBe(false);
     await act(async () => card.button("Deploy")!.click());
     expect([...api.createVariable.mock.calls, ...api.updateVariable.mock.calls].flat()).not.toContain("TF_VAR_VM_SIZE");
+    // Worked out from the tenant's country, saved without asking, and shown in Results.
+    expect(api.createVariable).toHaveBeenCalledWith(target.account, "repo", "TF_VAR_TIMEZONE", "Taipei Standard Time", "prod");
+    expect(card.container.querySelector("#paw-deploy-v2-results #variable-TF_VAR_TIMEZONE")).not.toBeNull();
+    expect(card.container.textContent).not.toContain("Time zone");
     expect(mocks.terminal.start).toHaveBeenCalled();
     await card.unmount();
+  });
+
+  it("keeps a saved time zone, and works one out when the tenant's country can't be read", async () => {
+    setGithubTarget(store);
+    setAzureLogin(store);
+    setImage(store, "complete");
+    mocks.tenantCountry.mockRejectedValue(new Error("403 Forbidden"));
+    const api = { createVariable: vi.fn<(...saved: unknown[]) => Promise<void>>(async () => {}), updateVariable: vi.fn(async () => {}), deleteVariable: vi.fn(async () => {}) };
+    const saves = () => api.createVariable.mock.calls.filter((call) => call[2] === "TF_VAR_TIMEZONE").map((call) => call[3]);
+    const values = { ...savedSettings, AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_TIMEZONE: "Tokyo Standard Time" };
+    mocks.variables.mockReturnValue({ ...variables, api, target, values });
+    const card = await renderCard(store);
+    await vi.waitFor(() => expect(card.button("Deploy")!.disabled).toBe(false));
+    await act(async () => card.button("Deploy")!.click());
+    expect(saves()).toEqual([]);
+    expect(api.updateVariable).not.toHaveBeenCalled();
+
+    mocks.variables.mockReturnValue({ ...variables, api, target, values: { ...values, TF_VAR_TIMEZONE: "" } });
+    await card.unmount();
+    const fresh = await renderCard(store);
+    await vi.waitFor(() => expect(fresh.button("Deploy")!.disabled).toBe(false));
+    await act(async () => fresh.button("Deploy")!.click());
+    expect(saves()).toEqual([expect.stringMatching(/./)]);
+    await fresh.unmount();
   });
 
   it("takes typed minutes, and refuses anything but a whole number from 0 to 10080", async () => {
