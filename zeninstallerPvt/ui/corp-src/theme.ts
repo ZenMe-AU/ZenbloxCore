@@ -356,6 +356,10 @@ const theme = createTheme({
           borderRadius: 6,
           ...theme.typography.button,
           lineHeight: 1.25,
+          ".remote-terminal &:focus-visible": {
+            outline: `2px solid ${theme.vars.palette.primary.main}`,
+            outlineOffset: 2,
+          },
           "&.refresh-button": { flexShrink: 0 },
           "& .refresh-button__icon": { stroke: "currentColor", strokeWidth: 0.7, strokeLinejoin: "round" },
         }),
