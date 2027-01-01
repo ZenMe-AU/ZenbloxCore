@@ -39,6 +39,10 @@ jobs:
       PACKER_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       PKR_VAR_TEMP_RESOURCE_GROUP: pkr-paw-image-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
+      # The name is how ZenInstaller reads the session id back through the GitHub API.
+      - name: "Terminal session #${{ inputs.session_id }}"
+        run: "true"
+
       - uses: actions/checkout@v5
 
       # The stage scripts read corpSetup/PrivAVD/.env. Subscription goes last so it always wins:

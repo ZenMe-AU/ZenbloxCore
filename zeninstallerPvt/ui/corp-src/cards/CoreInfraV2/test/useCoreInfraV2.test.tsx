@@ -9,7 +9,7 @@ import { ThemeProvider } from "@mui/material";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import {
-  armExists, ensureBlobServiceProperties, findDnsZone, findFunctionAppGroup, findStorageAccountGroup, findWebPubSubGroup, getFunctionAppPrincipalId, getStaticWebsiteUrl, listLocations, resourceGroupExists, storageAccountNameAvailable,
+  armExists, ensureBlobServiceProperties, ensureFlexFunctionApp, findDnsZone, findFunctionAppGroup, findStorageAccountGroup, findWebPubSubGroup, getFunctionAppPrincipalId, getStaticWebsiteUrl, listLocations, resourceGroupExists, storageAccountNameAvailable,
 } from "../azureArm";
 import { getAppNameByAppId, getEntraDomain } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
@@ -34,6 +34,7 @@ vi.mock("../azureArm", async (importOriginal) => ({
   getFunctionAppPrincipalId: vi.fn(async () => null),
   getStaticWebsiteUrl: vi.fn(async () => "https://private.example"),
   ensureBlobServiceProperties: vi.fn(async () => {}),
+  ensureFlexFunctionApp: vi.fn(async () => ({ result: "exists", principalId: "function-principal" })),
   armExists: vi.fn(async () => false),
   // Every name is free unless a test takes one.
   storageAccountNameAvailable: vi.fn(async () => true),
@@ -146,6 +147,7 @@ afterEach(() => {
   vi.mocked(getFunctionAppPrincipalId).mockResolvedValue(null);
   vi.mocked(getStaticWebsiteUrl).mockReset().mockResolvedValue("https://private.example");
   vi.mocked(ensureBlobServiceProperties).mockClear();
+  vi.mocked(ensureFlexFunctionApp).mockClear();
   vi.unstubAllEnvs();
   vi.mocked(armExists).mockResolvedValue(false);
   vi.mocked(storageAccountNameAvailable).mockResolvedValue(true);
@@ -245,6 +247,60 @@ it("publishes the private site URL after a failed lookup is retried", async () =
   }
 });
 
+it("publishes the saved backend URL after reload and clears it when removed or blocked", async () => {
+  githubValues.current = { NAME: "acme", VITE_API_URL: "https://custom-api.azurewebsites.net" };
+  vi.stubEnv("VITE_API_URL", "https://wrong.example");
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { rerender, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ apiUrl: "https://custom-api.azurewebsites.net" }));
+    githubValues.current = { NAME: "acme" };
+    await rerender();
+    await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ apiUrl: undefined }));
+    githubValues.current = { NAME: "acme", VITE_API_URL: "https://replacement.azurewebsites.net" };
+    await rerender();
+    await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ apiUrl: "https://replacement.azurewebsites.net" }));
+    await act(async () => store.update("repo_v2", { currentBaseCardStatus: "ready", currentStatus: "ready" }));
+    await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ apiUrl: undefined }));
+  } finally {
+    await unmount();
+  }
+});
+
+it("publishes a newly provisioned backend URL without leaking its result to another environment", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().privateContext.backend.functionApp.name).not.toBe(""));
+    const expectedUrl = `https://${card().privateContext.backend.functionApp.name}.azurewebsites.net`;
+    const outputs: Record<string, unknown> = {
+      storage: { group: "zp-acme-rg" },
+      wps: { group: "zp-acme-rg" },
+      plan: { group: "zp-acme-rg" },
+      pipelineApp: { appId: "pipeline-client" },
+      appins: "connection-string",
+    };
+    await act(async () => card().privateContext.backend.provisioning.onComplete!(<T,>(key: string) => outputs[key] as T));
+    await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ apiUrl: expectedUrl }));
+    expect(githubValues.current.VITE_API_URL).toBeUndefined();
+
+    const repo = store.getSnapshot().cards.repo_v2;
+    if (!repo?.initialised || !repo.githubRepository) throw new Error("Repository prerequisite is unavailable");
+    const nextTarget = { ...repo.githubRepository, environment: { ...repo.githubRepository.environment, id: 4, name: "prod" } };
+    githubValues.current = { ...githubValues.current, VITE_API_URL: "https://production-api.azurewebsites.net" };
+    await act(async () => store.update("repo_v2", {
+      title: repo.title, currentBaseCardStatus: "complete", currentStatus: "complete", githubRepository: nextTarget,
+    }));
+    await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ apiUrl: "https://production-api.azurewebsites.net" }));
+    expect(card().privateContext.backend.result).toBeNull();
+  } finally {
+    await unmount();
+  }
+});
+
 it("asks for the prerequisite variables before the resource names", async () => {
   githubValues.current = { NAME: "acme" };
   const store = createAppContext();
@@ -276,7 +332,7 @@ it("waits for the company code before looking up the private resource group", as
 });
 
 it("reads its target from the prerequisites and is ready to create", async () => {
-  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  githubValues.current = { NAME: "acme", DNS: "Acme.Example", AZURE_LOCATION: "australiaeast" };
   const store = createAppContext();
   completePrerequisites(store);
   const { card, unmount } = await render(store);
@@ -673,6 +729,29 @@ it("retains the actual site URL from a successful update when subsequent Azure r
     await vi.waitFor(() => expect(card().privateContext.frontend.siteBaseUrl).toBe("https://private.example/core/"));
     expect(card().privateContext.frontend.done).toBe(false);
     expect(store.getSnapshot().cards[cardId]).toMatchObject({ siteBaseUrl: "https://private.example/core/" });
+  } finally {
+    await unmount();
+  }
+});
+
+it("configures terminal CORS for the current browser origin and the private site's origin", async () => {
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    const task = card().privateContext.backend.provisioning.tasks.find((task) => task.key === "app");
+    if (!task) throw new Error("Backend Function App task is unavailable");
+    await task.run({ output: <T,>() => ({ group: "zp-acme-rg" }) as T });
+    expect(ensureFlexFunctionApp).toHaveBeenCalledWith(
+      expect.anything(), "sub", "zp-acme-rg", card().privateContext.backend.functionApp.name,
+      "australiaeast", expect.any(String), expect.any(String),
+      expect.objectContaining({
+        ALLOWED_ORIGINS: [window.location.origin, "https://www.acme.example", "https://acme.example", "https://private.example"].join(","),
+      }),
+      [window.location.origin, "https://www.acme.example", "https://acme.example", "https://private.example"],
+      "tenant",
+    );
   } finally {
     await unmount();
   }

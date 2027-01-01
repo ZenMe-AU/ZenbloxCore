@@ -440,7 +440,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
   const variables = useGithubVariablesV2({ target: githubRepository, api: githubApi });
   const variableValues = variables.values;
   const corpName = variableValues.NAME ?? "";
-  const dnsName = variableValues.DNS ?? "";
+  const dnsName = (variableValues.DNS ?? "").toLowerCase(); // Certificates come back in lowercase.
   const privateResourceGroup = corpName ? getPrivateResourceGroupName(corpName) : "";
 
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -507,6 +507,7 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     siteStorageTaskId: `${frontend.provisioning.id}:webStorage`,
     // TODO: Decide whether the custom domain should be allowed, or remove these hardcoded fallback origins.
     allowedOrigins: [...new Set([
+      window.location.origin, //TODO: This should be removed for production since it will allow public Zeninstaller to connect to the backend if the private network is not enabled.
       ...(dnsName ? [`https://www.${dnsName.toLowerCase()}`, `https://${dnsName.toLowerCase()}`] : []),
       ...(frontend.siteBaseUrl ? [new URL(frontend.siteBaseUrl).origin] : []),
     ])],
@@ -704,6 +705,10 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
     void queryClient.invalidateQueries({ queryKey: [queryRoot, "installer-redirects"] });
   };
 
+  const apiUrl = actualUnmet.length === 0 && !variables.loading && !variables.error
+    ? (backend.resultMatches ? backend.result?.apiUrl : variableValues.VITE_API_URL)?.trim() || undefined
+    : undefined;
+
   useEffect(() => {
     appStore.update(cardId, {
       title: baseCardContext.title,
@@ -716,8 +721,9 @@ export function useCoreInfraV2(appStore: AppContext): UseCoreInfraV2 {
       location: location || null,
       siteBaseUrl: frontend.siteBaseUrl,
       siteStorageAccount: frontend.siteBaseUrl ? frontend.siteStorage.name : undefined,
+      apiUrl,
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, corpName, dnsName, location, creationRequirements, frontend.siteBaseUrl, frontend.siteStorage.name]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, lifecycle, corpName, dnsName, location, creationRequirements, frontend.siteBaseUrl, frontend.siteStorage.name, apiUrl]);
 
   return {
     baseCardContext,

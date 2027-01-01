@@ -24,10 +24,11 @@ import type { AppContext, SharedCard } from "../../appContext";
 import { useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { AZURE_CLIENT_ID } from "../../config/azureConfig";
 import { useCardResourceAccessV2, useRetryWhenAccessPasses, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
+import { hasRbacRoleAtScope } from "../../api/azureArm";
 import { useGithubVariablesV2 } from "../../hooks/useGithubVariablesV2";
 import { isConsentError } from "../../logic/consent";
 import type { SetupStep } from "../../types";
-import { ADMIN_GROUPS, BREAK_GLASS_GROUP, PIM_OPTION, PIM_VARIABLE, PRIVILEGED_ACCOUNT_GROUPS, USER_ACCOUNT_GROUPS, createAdminUsersAccess, licenceAllows, type LicenceState, type RoleTarget } from "./config";
+import { ADMIN_GROUPS, BREAK_GLASS_GROUP, PIM_OPTION, PIM_VARIABLE, PRIVILEGED_ACCOUNT_GROUPS, PRIVILEGED_GROUP, TF_STATE_ROLE, USER_ACCOUNT_GROUPS, createAdminUsersAccess, licenceAllows, tfStateScope, type LicenceState, type RoleTarget } from "./config";
 import { adminRowErrors, adminRowIssues, adminRowWarnings, duplicateUpns, errorText, isUntouched, newAdmin, rowUpns, withoutCreated, type AdminRow, type FoundAccount, type RowIssue, type WaitingAdmin } from "./logic";
 import { adminUsersSteps, runAdminUsers } from "./steps";
 import { type RowId } from "./rowId";
@@ -70,6 +71,7 @@ type PrivateContext = {
   domains: VerifiedDomain[] | null; // The tenant's verified domains; null until read.
   defaultDomain: string; // The corp domain once verified, otherwise the tenant's primary; empty until the domains are read.
   missingGroups: string[] | null; // Null until Entra was read.
+  stateRoleMissing: boolean; // PrivilegedAccounts exists without its role on the Terraform state.
   existingAdmins: AdminPair[] | null; // Admins already in Entra; null until read.
   waitingAdmins: WaitingAdmin[]; // A run finished them, but Entra doesn't list them as existing yet.
   existingAndWaitingAdmins: AdminPair[]; // The manager picker and the employee ID check treat both as existing.
@@ -232,6 +234,19 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
   const roleTarget: RoleTarget = licenceAllows("p1", entraLicence) ? "group" : "users";
   const usePim = licenceAllows(PIM_OPTION.needs, entraLicence) && (pimChoice ?? savedPim !== "false");
   const access = useCardResourceAccessV2({ azureAccount, subscriptionId, tenantId: tid }, createAdminUsersAccess(usePim));
+  const { TF_STATE_RESOURCE_GROUP: resourceGroup, TF_STATE_STORAGE_ACCOUNT: storageAccount } = variables.values;
+  const tfState = resourceGroup && storageAccount ? { resourceGroup, storageAccount } : null;
+  const stateRoleQuery = useQuery({
+    queryKey: [...entraKey, "state-role", subscriptionId, resourceGroup, storageAccount],
+    enabled: !!azureAccount && !!subscriptionId && !!tfState,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      const group = await getGroupByName(azureAccount!, PRIVILEGED_GROUP, tid);
+      return !!group && hasRbacRoleAtScope(azureAccount!, tfStateScope(subscriptionId, tfState!), group.id, TF_STATE_ROLE, tid);
+    },
+  });
+  const stateRoleMissing = stateRoleQuery.data === false && !!missingGroups && !missingGroups.includes(PRIVILEGED_GROUP);
   // Their accounts exist, so they count as existing while Entra doesn't list them yet.
   const waitingAdmins = state.created.filter((createdAdmin) => !existingAdmins?.some((pair) => pair.user.id === createdAdmin.user.id));
   const existingAndWaitingAdmins = [...(existingAdmins ?? []), ...waitingAdmins];
@@ -252,11 +267,12 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
     prerequisitesMet,
     blockedSummary,
     configured: !!AZURE_CLIENT_ID,
-    checking: directoryQuery.isPending || tenantQuery.isPending || access.status === "checking" || access.status === "idle",
+    checking: directoryQuery.isPending || tenantQuery.isPending || variables.loading || stateRoleQuery.isLoading || access.status === "checking" || access.status === "idle",
     accessFailed: access.status === "error",
     accessGap: access.status === "warning",
     readError: error,
     missingGroups,
+    stateRoleMissing,
     adminsToAdd: admins.filter((admin) => !isUntouched(admin)).length,
   });
   const { lifecycle, firstCheckDone } = status;
@@ -283,7 +299,7 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
   // steps.ts does the work; the reducer keeps the checklist and the consent flag.
   const run = async () => {
     if (!canRun || !azureAccount || !tenantId || !signedInUser) return;
-    const input = { azureAccount, tenantId, subscriptionId, admins, defaultDomain, signedInUser, breakGlass: breakGlassChanges, roleTarget, usePim, takenUpns };
+    const input = { azureAccount, tenantId, subscriptionId, tfState, admins, defaultDomain, signedInUser, breakGlass: breakGlassChanges, roleTarget, usePim, takenUpns };
     savePim(usePim);
     dispatch({ type: "run-started", steps: adminUsersSteps(input).map((step) => ({ ...step, status: "pending" as const })) });
     const updateStep = (stepId: string, stepStatus: SetupStep["status"], detail?: string) => dispatch({ type: "step-updated", stepId, status: stepStatus, detail });
@@ -349,6 +365,7 @@ export function useCreateAdminUsersV2(appStore: AppContext): UseCreateAdminUsers
       domains,
       defaultDomain,
       missingGroups,
+      stateRoleMissing,
       existingAdmins,
       waitingAdmins,
       existingAndWaitingAdmins,

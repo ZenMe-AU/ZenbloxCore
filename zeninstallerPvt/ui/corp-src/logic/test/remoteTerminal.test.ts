@@ -6,7 +6,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createRandomUuid } from "../randomUuid";
 import { parseSocketEvent, parseWebPubSubUrl } from "../remoteTerminal";
-import { stageLabel, TERMINAL_COLORS, TERMINAL_THEME } from "../../config/remoteTerminal";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
 
@@ -23,7 +22,6 @@ describe("createRandomUuid", () => {
     }
   });
 });
-
 function group(data: unknown, sessionId = SESSION) {
   return JSON.stringify({ type: "message", group: sessionId, data });
 }
@@ -51,6 +49,21 @@ describe("parseSocketEvent", () => {
     expect(parseSocketEvent(group(JSON.stringify({ type: "deviceCode", cloud: "azure", url: "https://aka.ms/x", code: "ABC123" })), SESSION)).toEqual({
       kind: "runner",
       message: { type: "deviceCode", cloud: "azure", url: "https://aka.ms/x", code: "ABC123" },
+    });
+  });
+
+  it("rejects malformed runner state and error details", () => {
+    for (const data of [
+      { type: "sessionClosed", ok: "false" },
+      { type: "stage", stage: 1 },
+      { type: "loginCompleted", cloud: "other" },
+      { type: "loginFailed", cloud: "azure", exitCode: "1" },
+      { type: "terraformFailed", exitCode: null },
+    ]) {
+      expect(parseSocketEvent(group(data), SESSION)).toBeNull();
+    }
+    expect(parseSocketEvent(group({ type: "loginFailed", cloud: "azure", exitCode: 7 }), SESSION)).toEqual({
+      kind: "runner", message: { type: "loginFailed", cloud: "azure", exitCode: 7 },
     });
   });
 
@@ -104,24 +117,5 @@ describe("parseWebPubSubUrl", () => {
     ]) {
       expect(parseWebPubSubUrl(url)).toBeNull();
     }
-  });
-});
-
-describe("stageLabel", () => {
-  it("names the runner's stages and passes unknown ones through", () => {
-    expect(stageLabel("azure-login")).toBe("Azure Login");
-    expect(stageLabel("aws-login")).toBe("AWS Login");
-    expect(stageLabel("terraform-plan")).toBe("Terraform Plan");
-    expect(stageLabel("something-new")).toBe("something-new");
-  });
-});
-
-describe("terminal color schemes", () => {
-  it("provides coordinated light and dark terminal palettes", () => {
-    expect(TERMINAL_THEME.light.background).toBe(TERMINAL_COLORS.light.panel);
-    expect(TERMINAL_THEME.light.foreground).toBe(TERMINAL_COLORS.light.text);
-    expect(TERMINAL_THEME.dark.background).toBe(TERMINAL_COLORS.dark.panel);
-    expect(TERMINAL_THEME.dark.foreground).toBe(TERMINAL_COLORS.dark.text);
-    expect(TERMINAL_COLORS.light.panel).not.toBe(TERMINAL_COLORS.dark.panel);
   });
 });

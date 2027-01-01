@@ -6,7 +6,7 @@
 import type { ReactNode } from "react";
 import type { SelectionOption } from "../../components/ResourceRows/ResourceRows";
 import { readWrite } from "../../config/azureConfig";
-import type { ArmRole, CardResourceAccessRequest } from "../../types";
+import type { CardResourceAccessRequest } from "../../types";
 import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
 
 // Where the workflow puts a resource in Azure: its group, and its ARM type (e.g. "Microsoft.Compute/galleries") and name unless it is the group itself.
@@ -76,19 +76,12 @@ export const PRIVAVD_GALLERY_RESOURCES = [
 
 export const AVD_GALLERY_V2_TITLE = "PAW Image Gallery" as const;
 
-// Terraform's azurerm backend, without use_azuread_auth, reads the state storage account's key.
-const tfStateKeyAccess = (resourceGroup: string, storageAccount: string): ArmRole => ({
-  scope: { resourceGroup, resource: `Microsoft.Storage/storageAccounts/${storageAccount}`, mustExist: true },
-  actions: ["Microsoft.Storage/storageAccounts/listKeys/action"],
-});
-
-// What initImageGallery runs as: the gallery's group, the gallery (named after the group) and its image definition, with Terraform state in Core infra 2's storage.
-export const avdGalleryAccess = (galleryGroup: string, state: { resourceGroup: string; storageAccount: string }): CardResourceAccessRequest => ({
+// What initImageGallery runs as: the gallery's group, the gallery (named after the group) and its image definition.
+export const avdGalleryAccess = (galleryGroup: string): CardResourceAccessRequest => ({
   // Winget-Repo was removed; nothing uses the package storage account.
   resourceProviders: ["Microsoft.Compute" /* , "Microsoft.Storage" */] as const,
   appConsent: [] as const,
   armRoles: [
-    tfStateKeyAccess(state.resourceGroup, state.storageAccount),
     {
       scope: { resourceGroup: galleryGroup },
       actions: [

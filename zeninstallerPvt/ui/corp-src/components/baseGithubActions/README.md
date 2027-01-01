@@ -104,6 +104,8 @@ The shared layer holds no card-specific access rules: it must not branch on a ca
 
 ## Error Handling
 
+Remote terminals use the API URL published by Core Infra in AppContext, not `VITE_API_URL` or `VITE_TERMINAL_API_URL` from the UI build environment. Each session keeps its original endpoint for registration, reconnects and cleanup. If Core Infra has no current API URL, deployment reports an error before dispatching the workflow.
+
 BaseGithubActions logs operation errors to the console with a `[BaseGithubActions <dir>]` prefix, so two GA cards running at once stay distinguishable, and shows user-friendly messages in the UI. Error formatters follow the same pattern as BaseCard cards: map exceptions to contextual, non-technical text.
 
 ## Differences from BaseCard

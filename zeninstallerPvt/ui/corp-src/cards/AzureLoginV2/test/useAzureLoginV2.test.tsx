@@ -18,7 +18,7 @@ import { collectConsentScopes, type ConsentResult, type ConsentScope } from "../
 import theme from "../../../theme";
 
 const { msalMocks, configMocks, boundaryMocks } = vi.hoisted(() => ({
-  msalMocks: { getMsal: vi.fn(), getToken: vi.fn(), listTenants: vi.fn(), checkConsent: vi.fn() },
+  msalMocks: { getMsal: vi.fn(), getToken: vi.fn(), listTenants: vi.fn(), checkConsent: vi.fn(), stripMsalRedirectHash: vi.fn() },
   configMocks: { clientId: "client-id" as string | undefined },
   boundaryMocks: { failWarning: false },
 }));
@@ -36,6 +36,7 @@ vi.mock("../../../components/WarningNotice/WarningNotice", async (importOriginal
 vi.mock("../../../auth/msal", () => ({
   getMsal: msalMocks.getMsal,
   getToken: msalMocks.getToken,
+  stripMsalRedirectHash: msalMocks.stripMsalRedirectHash,
   MSA_TENANT: "msa-tenant",
   bridgeRedirectUri: () => "http://localhost/redirect.html",
   acquireSilent: (msal: { acquireTokenSilent: (request: object) => unknown }, request: object) =>
@@ -152,6 +153,7 @@ describe("useAzureLoginV2", () => {
     expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("error");
     expect(card.latest.privateContext.consent.lifecycle).toBe("error");
     expect(msalMocks.checkConsent).not.toHaveBeenCalled();
+    expect(msalMocks.stripMsalRedirectHash).toHaveBeenCalled();
   });
 
   it("reports an unavailable authentication client instead of treating it as a signed-out session", async () => {
@@ -163,6 +165,7 @@ describe("useAzureLoginV2", () => {
 
     expect(card.latest.baseCardContext.lifecycle).toBe("error");
     expect(card.latest.privateContext.loginError).toContain("Azure authentication configuration");
+    expect(msalMocks.stripMsalRedirectHash).toHaveBeenCalled();
   });
 
   it("does not run a consent recheck without a verified tenant", async () => {

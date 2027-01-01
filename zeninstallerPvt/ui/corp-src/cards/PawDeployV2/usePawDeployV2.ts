@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useCallback, useEffect, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { armExists, armResourceId, resourceGroupScope } from "../../api/azureArm";
 import type { AppContext } from "../../appContext";
@@ -15,8 +15,9 @@ import { useGithubTargetV2, useGithubVariablesV2, type UseGithubVariablesV2 } fr
 import { useCardResourceAccessV2, type CardResourceAccessV2 } from "../../hooks/util/useAzureCardAccessV2";
 import type { Stage, StageReport } from "../../types";
 import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
-import { getAzureVmSizePickerUrl, listTrustedLaunchVmSizes, type AzureVmSize } from "./azure";
+import { getAzureVmSizePickerUrl, getTenantCountry, listTrustedLaunchVmSizes, type AzureVmSize } from "./azure";
 import { HOST_POOL_DEFAULT, PRIVAVD_PAW_DIR, PRIVAVD_PAW_RESOURCES, pawDeployAccess, type PrivAvdResource } from "./config";
+import { suggestTimeZone } from "./timeZones";
 import { canTransition, cardId, getBaseCardContext, initialCardContext, initialState, reducer, type Lifecycle, azureLoginCardId, githubLoginCardId, repoCardId } from "./stateMachine";
 import { fetchActiveRun, fetchDeployReports, fetchFailedStepUrl } from "./api";
 
@@ -66,7 +67,7 @@ export function privAvdArmPath(resource: PrivAvdResource, value: (key: string) =
 
 // What the workflow creates, as Private hosting environment 2 lists it: one group and what goes in it.
 export const createdResources = (resources: readonly PrivAvdResource[]): PrivAvdResource[] =>
-  resources.filter((resource) => !resource.hidden && !resource.setting);
+  resources.filter((resource) => !resource.hidden && !resource.setting && !resource.resultOnly);
 
 // The settings filled in from the Prerequisites table, before Deploy.
 export const settingResources = (resources: readonly PrivAvdResource[]): PrivAvdResource[] => resources.filter((resource) => resource.setting);
@@ -106,6 +107,7 @@ export interface UsePawDeployV2 {
     vmSizesLoading: boolean;
     vmSizesError: string | null;
     vmSizePickerUrl: string | null; // The portal's size picker for the same subscription and region; null until both are known.
+    suggestedTimeZone: string | null; // Null while the tenant's country is being read.
   };
 }
 
@@ -127,8 +129,7 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
   const repoName = target?.repository.name ?? "";
   const envName = selectedEnv?.name;
   const readable = !!githubSession && !!account && !!repoName && !!envName;
-  const terminal = useRemoteTerminal({ account, repoName, workflowId: DEPLOY_WORKFLOW, dir: PRIVAVD_PAW_DIR, planRunId: undefined, selectedEnv, githubSession, getAzureToken });
-  const startTerminal = terminal.start;
+  const coreInfra = appContext.cards.core_infra_v2;
   const targetKey = JSON.stringify([account?.id, repoName, envName]);
   const [started, setStarted] = useState<{ targetKey: string; at: number; runId: string | null } | null>(null);
   const startedHere = started?.targetKey === targetKey ? started : null;
@@ -144,6 +145,8 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
     }),
   });
   const activeRun = activeRunQuery.data;
+  const terminal = useRemoteTerminal({ apiUrl: coreInfra?.initialised ? coreInfra.apiUrl : undefined, account, repoName, workflowId: DEPLOY_WORKFLOW, dir: PRIVAVD_PAW_DIR, planRunId: undefined, selectedEnv, activeRunId: activeRun?.id, githubSession, getAzureToken });
+  const startTerminal = terminal.start;
   const waitingOn = activeRun && (!startedHere || activeRun.createdAt > startedHere.at)
     ? { at: activeRun.createdAt, runId: activeRun.id }
     : startedHere;
@@ -197,7 +200,6 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
   const { values } = variables;
   // Checked as Azure login 2's account against the subscription and names the workflow reads from the environment, once they are in.
   const subscriptionId = variables.loading ? "" : values.AZURE_SUBSCRIPTION_ID ?? "";
-  const tfState = { resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "" };
   const galleryGroup = values.TF_VAR_IMAGE_GALLERY_NAME ?? "";
   const imageName = values.TF_VAR_IMAGE_NAME ?? "";
   const location = values.TF_VAR_PAW_LOCATION || DEFAULT_AZURE_LOCATION;
@@ -208,14 +210,25 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
     retry: false,
     queryFn: () => listTrustedLaunchVmSizes(azureAccount!, subscriptionId, location, tenantId),
   });
+  const countryQuery = useQuery({
+    queryKey: [cardId, "tenant_country", azureAccount?.homeAccountId, tenantId],
+    enabled: !!azureAccount,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => getTenantCountry(azureAccount!, tenantId).catch((error: unknown) => {
+      console.warn(`[${cardId}] couldn't read the tenant's country:`, error);
+      return null;
+    }),
+  });
+  const suggestedTimeZone = useMemo(() => (countryQuery.isLoading ? null : suggestTimeZone(countryQuery.data)), [countryQuery.isLoading, countryQuery.data]);
   // Check only after names are saved.
-  const namesIn = !!galleryGroup && !!imageName && !!tfState.resourceGroup && !!tfState.storageAccount;
+  const namesIn = !!galleryGroup && !!imageName && !!values.TF_STATE_RESOURCE_GROUP && !!values.TF_STATE_STORAGE_ACCOUNT;
   const access = useCardResourceAccessV2({ azureAccount, subscriptionId: namesIn ? subscriptionId : "", tenantId }, pawDeployAccess({
     hostPool: values.TF_VAR_HOST_POOL_NAME || HOST_POOL_DEFAULT,
     galleryGroup,
     imageName,
     enablePim: values.TF_VAR_ENABLE_PIM === "true",
-  }, tfState));
+  }));
   // The workflow doesn't report each resource, so they are looked up in Azure.
   const resourceValue = privAvdValue(PRIVAVD_PAW_RESOURCES, values);
   const resourcePaths = PRIVAVD_PAW_RESOURCES.map((resource) => privAvdArmPath(resource, resourceValue, subscriptionId)).filter((path): path is string => !!path);
@@ -267,10 +280,10 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
         galleryGroup,
         imageName,
         enablePim: values.TF_VAR_ENABLE_PIM === "true",
-      }, { resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "" }) } },
+      }) } },
     });
   }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle,
-    values.TF_VAR_HOST_POOL_NAME, values.TF_VAR_ENABLE_PIM, galleryGroup, imageName, values.TF_STATE_RESOURCE_GROUP, values.TF_STATE_STORAGE_ACCOUNT]);
+    values.TF_VAR_HOST_POOL_NAME, values.TF_VAR_ENABLE_PIM, galleryGroup, imageName]);
 
   // Deploy is offered only where the graph lets the card move to action, once its Azure access check passed.
   const deployAllowed = canTransition(state, "action") && access.status === "ready";
@@ -284,6 +297,7 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
       variables, selectedEnv, fetchLog, access, deployAllowed, tenantId,
       vmSizes: vmSizesQuery.data ?? [], vmSizesLoading: vmSizesQuery.isLoading, vmSizesError: vmSizesQuery.error?.message ?? null,
       vmSizePickerUrl: subscriptionId ? getAzureVmSizePickerUrl(tenantId, subscriptionId, location, values.TF_VAR_VM_SIZE ?? "") : null,
+      suggestedTimeZone,
     },
   };
 }

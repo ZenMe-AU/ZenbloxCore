@@ -83,7 +83,9 @@ export function useBackendPart({
   githubRepoId,
   githubEnvName,
 }: UseBackendPartParams): UseBackendPart {
-  const [result, setResult] = useState<RemoteTerminalInfraResult | null>(null);
+  const targetKey = JSON.stringify([azureAccount?.homeAccountId, subscriptionId, tenantId, resourceGroupName, githubAccount?.id, githubRepo, githubEnvName]);
+  const [finishedResult, setResult] = useState<{ targetKey: string; result: RemoteTerminalInfraResult } | null>(null);
+  const result = finishedResult?.targetKey === targetKey ? finishedResult.result : null;
   const [runNonce, setRunNonce] = useState(0);
 
   const lawName = corpName ? getPrivateLogAnalyticsName(corpName) : "";
@@ -100,7 +102,8 @@ export function useBackendPart({
   const planName = `${functionAppName}-plan`;
   const pipelineAppName = corpName ? getPrivatePipelineAppName(corpName) : "";
 
-  const resultMatches = !!result && result.subscriptionId === subscriptionId && result.resourceGroupName === resourceGroupName;
+  const resultMatches = !!result && result.subscriptionId === subscriptionId && result.resourceGroupName === resourceGroupName
+    && result.apiUrl === `https://${functionAppName}.azurewebsites.net`;
   const done = DEPLOYMENT_TERMINAL_KEYS.every((key) => !!variableValues[key]);
 
   const provisioning = useMemo<ProvisionModule>(() => ({
@@ -122,7 +125,7 @@ export function useBackendPart({
         webPubSubGroup: groupOf("wps"),
         functionAppGroup: groupOf("plan"),
       };
-      setResult(finished);
+      setResult({ targetKey, result: finished });
       setRunNonce((n) => n + 1);
     },
     tasks: backendPart({
@@ -131,7 +134,7 @@ export function useBackendPart({
     }),
   }), [
     allowedOrigins, appInsightsName, azureAccount, functionAppName, lawName, location, planName, resourceGroupName,
-    githubAccount, githubEnvName, githubRepo, githubRepoId, pipelineAppName, siteStorageAccountName, siteStorageTaskId, storageAccountName, subscriptionId, tenantId, webPubSubName,
+    githubAccount, githubEnvName, githubRepo, githubRepoId, pipelineAppName, siteStorageAccountName, siteStorageTaskId, storageAccountName, subscriptionId, tenantId, webPubSubName, targetKey,
   ]);
 
   const runProblem = backendRunProblem({ githubAccount, githubRepo, githubRepoId, githubEnvName, storageAccountName, functionAppName, webPubSubName });

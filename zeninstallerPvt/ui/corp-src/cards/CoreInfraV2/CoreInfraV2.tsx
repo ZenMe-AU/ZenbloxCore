@@ -88,6 +88,7 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
           <CloudVariableDetailV2
             key={JSON.stringify([githubRepository.account.id, githubRepository.repository.name, githubRepository.environment.name])}
             keys={CORE_ENVIRONMENT_KEYS}
+            keyFormats={{ DNS: (domain) => domain.toLowerCase() }}
             hiddenKeys={CORE_ENVIRONMENT_HIDDEN_KEYS}
             variables={variables}
             populate={Object.keys(populate).length ? populate : undefined}

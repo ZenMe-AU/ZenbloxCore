@@ -28,6 +28,14 @@ export function getAzureVmSizePickerUrl(tenantId: string | undefined, subscripti
     + `/showQuotaRequests~/true`;
 }
 
+// The tenant's country code, null when unset.
+export async function getTenantCountry(account: AzureAccount, overrideTenantId?: string): Promise<string | null> {
+  const token = await getToken(account, ARM_SCOPES, overrideTenantId);
+  const data: { value?: { tenantId: string; countryCode?: string }[] } = await azFetch(token, ARM, "/tenants?api-version=2022-12-01");
+  const tenantId = overrideTenantId ?? account.tenantId;
+  return data.value?.find((tenant) => tenant.tenantId === tenantId)?.countryCode || null;
+}
+
 type ComputeSku = {
   resourceType: string;
   name: string;

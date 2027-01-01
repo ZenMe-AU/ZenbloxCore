@@ -30,6 +30,26 @@ export const bridgeRedirectUri = () => new URL("redirect.html", appUrl()).href;
 let _msal: PublicClientApplication | null = null;
 let _initialized = false;
 
+const MSAL_REDIRECT_HASH_KEYS = new Set([
+  "code", "error", "error_description", "client_info", "state", "session_state", "clientdata",
+  "id_token", "access_token", "token_type", "expires_in", "scope", "claims", "correlation_id",
+]);
+
+export function stripMsalRedirectHash(): boolean {
+  if (typeof window === "undefined" || !window.location.hash) return false;
+
+  const segments = window.location.hash.slice(1).split("&");
+  const remaining = segments.filter((segment) => {
+    const key = segment.split("=", 1)[0];
+    return !MSAL_REDIRECT_HASH_KEYS.has(key);
+  });
+  if (remaining.length === segments.length) return false;
+
+  const hash = remaining.length > 0 ? `#${remaining.join("&")}` : "";
+  window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${hash}`);
+  return true;
+}
+
 export async function getMsal(): Promise<PublicClientApplication | null> {
   if (!AZURE_CLIENT_ID) return null;
   if (!_msal) {

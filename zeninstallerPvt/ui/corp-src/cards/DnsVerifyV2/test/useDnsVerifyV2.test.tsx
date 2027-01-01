@@ -157,7 +157,7 @@ it("reads the domain from GitHub and keeps checking until the variables load", a
   } finally {
     await unmount();
     githubVariables.loading = false;
-    githubVariables.values = { DNS: "acme.example" };
+    githubVariables.values = { DNS: "Acme.Example" };
   }
 });
 

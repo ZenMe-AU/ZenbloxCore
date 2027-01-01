@@ -142,7 +142,7 @@ function main(corpEnvFile) {
       throw new Error("SUBSCRIPTION_ID is not set in corp.env.");
     }
     const bucketNameSuffix = subscriptionId.replace(/-/g, "").slice(0, 8).toLowerCase();
-    const dnsName = env.get("DNS");
+    const dnsName = env.get("DNS")?.toLowerCase(); // ACM returns lowercase names, and Terraform compares case.
     if (!dnsName) {
       throw new Error("DNS is not set in corp.env.");
     }

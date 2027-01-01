@@ -6,34 +6,42 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { triggerRemoteLogin } from "../baseGithubActions/api";
-import { deleteSession, negotiateSession, registerSession } from "./api";
+import { deleteSession, fetchRunSession, negotiateSession, reconnectSession, registerSession } from "./api";
 import type { GithubSession } from "../baseGithubActions/api";
 import type { AzureTokenGetter } from "../../auth/msal";
 import { TERMINAL_COLS, TERMINAL_ROWS } from "../../config/remoteTerminal";
 import { createSessionCredentials, parseSocketEvent, parseWebPubSubUrl } from "../../logic/remoteTerminal";
-import type { RunnerMessage, SessionCredentials } from "../../logic/remoteTerminal";
-import { hasEnded, initialState, reducer, type State } from "./stateMachine";
+import type { RunnerMessage } from "../../logic/remoteTerminal";
+import { hasEnded, initialState, reducer, type State, type TerminalError } from "./stateMachine";
 import type { Account, GhEnv } from "../baseGithubActions/types";
 
 const MAX_RECONNECT_ATTEMPTS = 10;
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 10000;
+const FIND_SESSION_MS = 10_000;
+
+// accessToken is null for a session this browser joined rather than started.
+type Session = { sessionId: string; accessToken: string | null; apiUrl: string; getAzureToken?: AzureTokenGetter };
 
 export interface UseRemoteTerminal extends State {
   terminal: Terminal | null;
+  canStop: boolean;
   start: (isCurrent?: () => boolean, onDispatched?: (runId: string | null) => void) => Promise<boolean>;
   stop: () => void;
   clear: () => void; // Removes an ended session's transcript; a session still starting or running is kept.
   resize: (cols: number, rows: number) => void;
+  sendInput: (text: string) => boolean;
 }
 
 export function useRemoteTerminal(opts: {
+  apiUrl: string | undefined;
   account: Account | null;
   repoName: string;
   workflowId: string;
   dir: string;
   planRunId: string | undefined;
   selectedEnv: GhEnv | null;
+  activeRunId?: string | null; // An unfinished deploy run; its terminal is joined when none is open here.
   githubSession?: GithubSession | null;
   getAzureToken?: AzureTokenGetter; // The relay checks the Microsoft identity; called per request, so reconnects hours later get a live token.
 }): UseRemoteTerminal {
@@ -46,10 +54,12 @@ export function useRemoteTerminal(opts: {
   const [state, dispatch] = useReducer(reducer, initialState);
 
   const termRef = useRef<Terminal | null>(null);
+  const outputSeenRef = useRef(false);
   const wsRef = useRef<WebSocket | null>(null);
-  const credsRef = useRef<SessionCredentials | null>(null);
+  const credsRef = useRef<Session | null>(null);
   const stoppedRef = useRef(true);
   const joinedRef = useRef(false);
+  const answeredRef = useRef(false); // The runner has sent something to this browser.
   const attemptsRef = useRef(0);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectRef = useRef<() => Promise<void>>(async () => {});
@@ -57,7 +67,7 @@ export function useRemoteTerminal(opts: {
   const sendToGroup = useCallback((payload: object) => {
     const ws = wsRef.current;
     const creds = credsRef.current;
-    if (!ws || !creds || ws.readyState !== WebSocket.OPEN || !joinedRef.current) return;
+    if (!ws || !creds || ws.readyState !== WebSocket.OPEN || !joinedRef.current) return false;
     ws.send(
       JSON.stringify({
         type: "sendToGroup",
@@ -67,9 +77,18 @@ export function useRemoteTerminal(opts: {
         data: JSON.stringify(payload),
       })
     );
+    return true;
   }, []);
 
   const resize = useCallback((cols: number, rows: number) => sendToGroup({ type: "resize", cols, rows }), [sendToGroup]);
+  const sendInput = useCallback((text: string) => {
+    if (state.status !== "connected" || !state.runnerJoined) return false;
+    try {
+      return sendToGroup({ type: "input", data: `${text}\r` });
+    } catch {
+      return false;
+    }
+  }, [sendToGroup, state.status, state.runnerJoined]);
 
   const closeSocket = useCallback((delayMs = 0) => {
     const ws = wsRef.current;
@@ -82,9 +101,9 @@ export function useRemoteTerminal(opts: {
     else ws.close();
   }, []);
 
-  // Shared by both exits: stop reconnecting, drop the socket, and forget the session server-side.
+  // Shared by every exit: stop reconnecting, drop the socket, and forget the session server-side unless it can still be joined.
   const disconnect = useCallback(
-    (closeDelayMs: number) => {
+    (closeDelayMs: number, forget = true) => {
       stoppedRef.current = true;
       joinedRef.current = false;
       attemptsRef.current = 0;
@@ -93,13 +112,12 @@ export function useRemoteTerminal(opts: {
       closeSocket(closeDelayMs);
       const creds = credsRef.current;
       credsRef.current = null;
-      if (creds) void deleteSession(creds.sessionId, optsRef.current.getAzureToken);
+      if (creds && forget) void deleteSession(creds.apiUrl, creds.sessionId, creds.getAzureToken);
     },
     [closeSocket]
   );
 
-  // A closed session's terminal is a transcript, not a prompt. Leaving the cursor blinking invites
-  // typing that has nowhere to go, since sendToGroup is a no-op once the socket is down.
+  // A closed session's terminal is a transcript, not a prompt.
   const freezeTerminal = () => {
     const term = termRef.current;
     if (!term) return;
@@ -107,30 +125,31 @@ export function useRemoteTerminal(opts: {
     term.options.disableStdin = true;
   };
 
-  // Any failure that ends the session: hang up and delete it, keeping the transcript and the reason on screen.
-  const fail = useCallback((message: string) => {
-    disconnect(0);
+  // Any failure that ends the session: hang up, keeping the transcript and the reason on screen.
+  const fail = useCallback((error: TerminalError) => {
+    console.error("Remote terminal session failed:", error);
+    disconnect(0, !!credsRef.current?.accessToken);
     freezeTerminal();
-    dispatch({ type: "fail", error: message });
+    dispatch({ type: "fail", error });
   }, [disconnect]);
 
   /*
    * Full teardown, including the xterm instance. Only for the two cases where this session is
    * genuinely being replaced or thrown away — a new start(), or the card unmounting — since
-   * leaving a Terminal behind either way would leak it.
+   * leaving a Terminal behind either way would leak it. Only the browser that started a session deletes it.
    */
-  const teardown = useCallback(() => {
-    disconnect(0);
+  const teardown = useCallback((forget = true) => {
+    disconnect(0, forget && !!credsRef.current?.accessToken);
     termRef.current?.dispose();
     termRef.current = null;
+    outputSeenRef.current = false;
     setTerminal(null);
     dispatch({ type: "reset" });
   }, [disconnect]);
 
   /*
    * The End session button. Hangs up but leaves the transcript on screen — the output is the record
-   * of what happened. The terminal stays mounted and effectively read-only: sendToGroup checks
-   * joinedRef, so keystrokes have nowhere to go once the socket is down.
+   * of what happened. The terminal stays mounted and read-only.
    */
   const stop = useCallback(() => {
     if (stoppedRef.current) return;
@@ -141,9 +160,11 @@ export function useRemoteTerminal(opts: {
     dispatch({ type: "stop" });
   }, [disconnect, sendToGroup]);
 
+  // A joined session is only left, since the browser that started it may still be using it.
   useEffect(() => {
-    stop();
-  }, [stop, opts.githubSession, opts.account?.id, opts.repoName, opts.selectedEnv?.id]);
+    if (credsRef.current && !credsRef.current.accessToken) teardown();
+    else stop();
+  }, [stop, teardown, opts.githubSession, opts.account?.id, opts.repoName, opts.selectedEnv?.id, opts.apiUrl]);
 
   const ended = hasEnded(state);
   // A session that has ended (closed or failed) is thrown away, so a refresh doesn't leave its transcript behind.
@@ -152,8 +173,29 @@ export function useRemoteTerminal(opts: {
   }, [ended, teardown]);
 
   const handleRunnerMessage = (message: RunnerMessage) => {
-    if (message.type === "terminal") termRef.current?.write(message.data);
-    if (message.type === "sessionClosed") {
+    const ending = message.type === "sessionClosed" || message.type === "endSession";
+    answeredRef.current = true;
+    if (message.type === "terminal" && message.data) {
+      const term = termRef.current;
+      term?.write(message.data, () => {
+        if (termRef.current !== term || outputSeenRef.current) return;
+        const buffer = term.buffer.active;
+        for (let index = 0; index < buffer.length; index++) {
+          if (buffer.getLine(index)?.translateToString(true).trim()) {
+            outputSeenRef.current = true;
+            dispatch({ type: "output" });
+            break;
+          }
+        }
+      });
+    }
+    if (message.type === "stage" && !["connecting", "azure-login", "aws-login", "terraform-init", "terraform-plan", "done", "error"].includes(message.stage)) {
+      console.warn("Unknown remote terminal stage received.");
+    }
+    if (message.type === "loginFailed" || message.type === "terraformFailed") {
+      console.error("Remote terminal runner failed:", { kind: message.type, exitCode: message.exitCode });
+    }
+    if (ending) {
       disconnect(0);
       freezeTerminal();
     }
@@ -163,7 +205,7 @@ export function useRemoteTerminal(opts: {
   const scheduleReconnect = () => {
     if (stoppedRef.current) return;
     if (attemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
-      fail("Lost the terminal connection. Deploy again to start a new session.");
+      fail({ kind: "connection-lost" });
       return;
     }
     attemptsRef.current += 1;
@@ -177,9 +219,12 @@ export function useRemoteTerminal(opts: {
     if (!creds || stoppedRef.current) return;
 
     dispatch({ type: "negotiate" });
-    let clientUrl: string;
+    const { sessionId, accessToken } = creds;
+    let clientUrl: string | null;
     try {
-      clientUrl = await negotiateSession(creds, optsRef.current.getAzureToken);
+      clientUrl = accessToken
+        ? await negotiateSession(creds.apiUrl, { sessionId, accessToken }, creds.getAzureToken)
+        : await reconnectSession(creds.apiUrl, sessionId, creds.getAzureToken);
     } catch (e) {
       console.error("Failed to negotiate the terminal session:", e);
       if (credsRef.current === creds) scheduleReconnect();
@@ -187,9 +232,13 @@ export function useRemoteTerminal(opts: {
     }
     if (stoppedRef.current || credsRef.current !== creds) return;
 
+    if (clientUrl === null) {
+      teardown();
+      return;
+    }
     const webPubSubUrl = parseWebPubSubUrl(clientUrl);
     if (!webPubSubUrl) {
-      fail("The terminal relay returned an invalid connection URL.");
+      fail({ kind: "invalid-relay-url" });
       return;
     }
 
@@ -207,7 +256,7 @@ export function useRemoteTerminal(opts: {
       }
       if (parsed.kind === "ack") {
         if (!parsed.success) {
-          fail("Could not join the terminal session");
+          fail({ kind: "join-failed" });
           return;
         }
         joinedRef.current = true;
@@ -220,7 +269,10 @@ export function useRemoteTerminal(opts: {
       handleRunnerMessage(parsed.message);
     };
 
-    ws.onerror = () => dispatch({ type: "connection-error", error: "Terminal connection error" });
+    ws.onerror = () => {
+      console.error("Terminal connection error");
+      dispatch({ type: "connection-error" });
+    };
     ws.onclose = () => {
       joinedRef.current = false;
       if (wsRef.current === ws) wsRef.current = null;
@@ -231,34 +283,71 @@ export function useRemoteTerminal(opts: {
     connectRef.current = connect;
   });
 
+  // Opens this browser's side of a session; the caller connects it.
+  const open = useCallback((session: Session) => {
+    termRef.current = new Terminal({
+      cols: TERMINAL_COLS,
+      rows: TERMINAL_ROWS,
+      cursorBlink: false,
+      disableStdin: true,
+      scrollback: 5000,
+    });
+    credsRef.current = session;
+    setTerminal(termRef.current);
+    stoppedRef.current = false;
+    answeredRef.current = false;
+  }, []);
+
+  const activeRunId = opts.activeRunId;
+  useEffect(() => {
+    const { apiUrl, account, repoName, selectedEnv, githubSession, getAzureToken } = optsRef.current;
+    if (!activeRunId || !apiUrl?.trim() || !account || !repoName || !selectedEnv || !githubSession) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A session already open here, or an ended one's transcript, is left alone.
+    const busy = () => cancelled || !stoppedRef.current || !!termRef.current;
+    const find = async () => {
+      if (busy()) return;
+      try {
+        const found = await fetchRunSession(githubSession.token.reveal(), account, repoName, activeRunId);
+        if (busy()) return;
+        if (found.status === "pending") timer = setTimeout(() => void find(), FIND_SESSION_MS);
+        if (found.status !== "found") return;
+        open({ sessionId: found.sessionId, accessToken: null, apiUrl, getAzureToken });
+        dispatch({ type: "rejoin", sessionId: found.sessionId });
+        await connectRef.current();
+      } catch (error) {
+        console.warn("Couldn't look for the running deploy's terminal:", error);
+      }
+    };
+    void find();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      if (!answeredRef.current && credsRef.current && !credsRef.current.accessToken) teardown();
+    };
+  }, [activeRunId, open, teardown, opts.githubSession, opts.account?.id, opts.repoName, opts.selectedEnv?.id, opts.apiUrl]);
+
   const start = useCallback(async (isCurrent: () => boolean = () => true, onDispatched?: (runId: string | null) => void): Promise<boolean> => {
-    const { account, repoName, workflowId, dir, planRunId, selectedEnv, githubSession } = optsRef.current;
+    const { apiUrl, account, repoName, workflowId, dir, planRunId, selectedEnv, githubSession, getAzureToken } = optsRef.current;
     if (!account || !repoName || !selectedEnv) return false;
 
     teardown();
-    const creds = createSessionCredentials();
+    if (!apiUrl?.trim()) {
+      console.error("Failed to start the remote login session: Core Infra API URL is unavailable.");
+      dispatch({ type: "fail", error: { kind: "api-url-unavailable" } });
+      return false;
+    }
+    const creds = { ...createSessionCredentials(), apiUrl, getAzureToken };
     dispatch({ type: "start", sessionId: creds.sessionId });
 
-    const term = new Terminal({
-      cols: TERMINAL_COLS,
-      rows: TERMINAL_ROWS,
-      fontFamily: "monospace",
-      fontSize: 12,
-      cursorBlink: true,
-      scrollback: 5000,
-    });
-    term.onData((data) => sendToGroup({ type: "input", data }));
-    termRef.current = term;
-    setTerminal(term);
-
-    credsRef.current = creds;
-    stoppedRef.current = false;
+    open(creds);
 
     try {
-      await registerSession(creds, optsRef.current.getAzureToken);
+      await registerSession(creds.apiUrl, creds, creds.getAzureToken);
       if (credsRef.current !== creds || stoppedRef.current || !isCurrent()) {
         if (credsRef.current === creds) stop();
-        else await deleteSession(creds.sessionId, optsRef.current.getAzureToken);
+        else await deleteSession(creds.apiUrl, creds.sessionId, creds.getAzureToken);
         return false;
       }
       dispatch({ type: "registered" });
@@ -274,16 +363,18 @@ export function useRemoteTerminal(opts: {
     } catch (e) {
       console.error("Failed to start the remote login session:", e);
       if (credsRef.current !== creds || stoppedRef.current) return false;
-      fail(e instanceof Error ? e.message : "Failed to start the remote login session");
+      fail({ kind: "start-failed" });
       return false;
     }
 
     if (credsRef.current !== creds || stoppedRef.current) return false;
     await connectRef.current();
     return true;
-  }, [fail, sendToGroup, stop, teardown]);
+  }, [fail, open, stop, teardown]);
 
-  useEffect(() => teardown, [teardown]);
+  // The session is kept, so its run can be joined again when the card comes back.
+  useEffect(() => () => teardown(false), [teardown]);
 
-  return { ...state, terminal, start, stop, clear, resize };
+  const canStop = !!terminal && state.status !== "idle" && state.status !== "closed" && state.status !== "error";
+  return { ...state, terminal, canStop, start, stop, clear, resize, sendInput };
 }

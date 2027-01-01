@@ -134,8 +134,7 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
   const repoName = target?.repository.name ?? "";
   const envName = selectedEnv?.name;
   const readable = !!githubSession && !!account && !!repoName && !!envName;
-  const terminal = useRemoteTerminal({ account, repoName, workflowId: DEPLOY_WORKFLOW, dir: PRIVAVD_IMAGE_DIR, planRunId: undefined, selectedEnv, githubSession, getAzureToken });
-  const startTerminal = terminal.start;
+  const coreInfra = appContext.cards.core_infra_v2;
   const targetKey = JSON.stringify([account?.id, repoName, envName]);
   const [started, setStarted] = useState<{ targetKey: string; at: number; runId: string | null } | null>(null);
   const startedHere = started?.targetKey === targetKey ? started : null;
@@ -151,6 +150,8 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
     }),
   });
   const activeRun = activeRunQuery.data;
+  const terminal = useRemoteTerminal({ apiUrl: coreInfra?.initialised ? coreInfra.apiUrl : undefined, account, repoName, workflowId: DEPLOY_WORKFLOW, dir: PRIVAVD_IMAGE_DIR, planRunId: undefined, selectedEnv, activeRunId: activeRun?.id, githubSession, getAzureToken });
+  const startTerminal = terminal.start;
   const waitingOn = activeRun && (!startedHere || activeRun.createdAt > startedHere.at)
     ? { at: activeRun.createdAt, runId: activeRun.id }
     : startedHere;

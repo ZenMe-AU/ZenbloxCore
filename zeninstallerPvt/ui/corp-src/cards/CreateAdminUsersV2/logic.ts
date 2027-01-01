@@ -46,7 +46,6 @@ export function resolveAdmin(a: AdminRow): ResolvedAdmin {
 }
 
 const USERNAME = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/i;
-const MOBILE = /^\+?[0-9][0-9 ()-]{5,19}$/;
 
 export const newAdmin = (): AdminRow => ({
   key: createRowId(),
@@ -142,7 +141,7 @@ export function adminRowErrors(admins: AdminRow[], existing: readonly AdminPair[
   //   const loop = managerLoop(admins, a);
   //   const owner = !!(a.domain ?? defaultDomain) && existing.find((x) => x.user.employeeId?.trim().toLowerCase() === employeeId && x.user.userPrincipalName.toLowerCase() !== upn);
   //   if (!a.givenName.trim() || !a.surname.trim()) errors[a.key] = "Enter the first name and surname.";
-  //   else if (!MOBILE.test(a.mobile.trim())) errors[a.key] = "Enter a mobile number, e.g. +61 400 000 000.";
+  //   else if (!a.mobile.trim()) errors[a.key] = "Enter a mobile number.";
   //   else if (!a.employeeId.trim()) errors[a.key] = "Enter the employee ID.";
   //   else if (employeeIds.has(a.employeeId.trim().toLowerCase())) errors[a.key] = "Each admin needs their own employee ID.";
   //   else if (owner) errors[a.key] = `Employee ID ${a.employeeId.trim()} belongs to ${owner.user.userPrincipalName}, an existing admin.`;
@@ -291,7 +290,7 @@ export function adminRowIssues(
 
     if (!admin.givenName.trim()) add({ field: "givenName", kind: "input", summary: "First name missing", message: "Enter the first name." });
     if (!admin.surname.trim()) add({ field: "surname", kind: "input", summary: "Surname missing", message: "Enter the surname." });
-    if (!MOBILE.test(admin.mobile.trim())) add({ field: "mobile", kind: "input", summary: admin.mobile.trim() ? "Mobile number invalid" : "Mobile number missing", message: "Enter a mobile number, e.g. +61 400 000 000." });
+    if (!admin.mobile.trim()) add({ field: "mobile", kind: "input", summary: "Mobile number missing", message: "Enter a mobile number." });
 
     const owner = !!domain && existing.find((pair) => pair.user.employeeId?.trim().toLowerCase() === employeeId.toLowerCase() && pair.user.userPrincipalName.toLowerCase() !== upn);
     const elsewhere = employeeId ? employeeIdElsewhere(admin, defaultDomain, existing, employeeIdAccounts) : null;
