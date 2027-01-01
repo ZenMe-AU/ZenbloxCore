@@ -22,6 +22,7 @@ export type PrivAvdResource = {
   readonly noMatchText?: string; // Shown when what was typed fits nothing.
   readonly optionsError?: string | null; // Why the list couldn't load.
   readonly setting?: boolean; // Workflow input saved in Prerequisites, not created.
+  readonly resultOnly?: boolean; // Saved on Deploy and shown in Results, not created.
   readonly group?: boolean; // The resource group; heads the table.
   readonly hidden?: boolean; // Not shown; always saved as defaultValue.
   // Derived from other variables; not saved.
@@ -99,6 +100,12 @@ export const PRIVAVD_PAW_RESOURCES = [
     setting: true,
     defaultValue: "5",
     ...minuteMenu,
+  },
+  {
+    key: "TF_VAR_TIMEZONE",
+    label: "Time zone",
+    resultOnly: true,
+    defaultValue: "", // PawDeployV2 works it out from the tenant's country.
   },
   {
     key: "TF_VAR_HOST_POOL_NAME",

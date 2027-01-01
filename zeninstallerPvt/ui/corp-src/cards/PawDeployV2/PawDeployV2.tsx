@@ -114,7 +114,7 @@ function TerminalFeedback({ session, loginComplete, workflowRunning }: { session
 }
 
 function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContext">) {
-  const { deployment, foundResources, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, vmSizes, vmSizesLoading, vmSizesError, vmSizePickerUrl } = privateContext;
+  const { deployment, foundResources, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, vmSizes, vmSizesLoading, vmSizesError, vmSizePickerUrl, suggestedTimeZone } = privateContext;
   const vmSizeOptions = useMemo(
     () => vmSizes.map((size) => ({ value: size.name, label: `${size.name.replace(/^Standard_/, "")} · ${size.vCpus} vCPU, ${size.memoryGb} GiB` })),
     [vmSizes],
@@ -132,7 +132,7 @@ function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContex
         </>
       ),
     }
-    : resource);
+    : resource.key === "TF_VAR_TIMEZONE" ? { ...resource, defaultValue: suggestedTimeZone ?? "" } : resource);
   const target = variables.target;
   const account = target?.account ?? null;
   const repoName = target?.repository.name ?? "";
@@ -259,7 +259,7 @@ function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContex
         <Button
           variant="contained"
           onClick={() => void deploy()}
-          disabled={deployment.deploying || variables.loading || !selectedEnv || !deployAllowed || settingsUnsaved}
+          disabled={deployment.deploying || variables.loading || !selectedEnv || !deployAllowed || settingsUnsaved || suggestedTimeZone === null}
           sx={{ py: 0.85, px: 2.5 }}
         >
           {deployment.deploying ? "Deploying..." : deployment.done ? "Re-deploy" : "Deploy"}
