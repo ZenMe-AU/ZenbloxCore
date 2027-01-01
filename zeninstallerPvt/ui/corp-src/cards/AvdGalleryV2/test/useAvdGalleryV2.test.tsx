@@ -21,7 +21,7 @@ const { fetchDeployReports, fetchActiveRun, armExists, terminal, terminalInput, 
   fetchDeployReports: vi.fn(),
   fetchActiveRun: vi.fn(),
   armExists: vi.fn(),
-  terminal: { start: vi.fn(), clear: vi.fn() },
+  terminal: { start: vi.fn(), stop: vi.fn(), clear: vi.fn(), status: "idle", stage: null, runnerJoined: false, loggedIn: [], error: null, outcome: null, terminal: null, canStop: false, hasOutput: true, deviceCode: null },
   terminalInput: vi.fn(),
   variablesHook: vi.fn(),
   accessHook: vi.fn(),
@@ -39,7 +39,10 @@ vi.mock("../../../hooks/util/useAzureCardAccessV2", () => ({
 // The deploy itself runs for real, over fake GitHub, Azure and terminal calls.
 vi.mock("../../../components/RemoteTerminal/useRemoteTerminal", () => ({ useRemoteTerminal: (input: unknown) => { terminalInput(input); return terminal; } }));
 
-vi.mock("../../../components/RemoteTerminal/RemoteTerminal", () => ({ default: () => null }));
+vi.mock("../../../components/RemoteTerminal/RemoteTerminal", () => ({
+  default: ({ session }: { session: { terminal: unknown; hasOutput: boolean; deviceCode: unknown } }) =>
+    session.terminal && (session.hasOutput || session.deviceCode) ? <div data-testid="remote-terminal" /> : null,
+}));
 
 // TanStack Query hands results to React on a timer.
 const settle = () => act(async () => {
@@ -122,7 +125,9 @@ describe("AvdGalleryV2", () => {
     fetchActiveRun.mockReset().mockResolvedValue(null);
     armExists.mockReset().mockResolvedValue(false);
     terminal.start.mockReset().mockResolvedValue(true);
+    terminal.stop.mockReset();
     terminal.clear.mockReset();
+    Object.assign(terminal, { status: "idle", stage: null, runnerJoined: false, loggedIn: [], error: null, outcome: null, terminal: null, canStop: false, hasOutput: true, deviceCode: null });
     variablesHook.mockReturnValue({
       values: { TF_VAR_PAW_LOCATION: "australiaeast" }, // Saved, so the card is past configure.
       loading: false,
@@ -179,7 +184,123 @@ describe("AvdGalleryV2", () => {
       initialised: true,
       currentBaseCardStatus: "ready",
     });
+
     await act(async () => root.unmount());
+  });
+
+  it("renders terminal feedback in the card, including a failure before a terminal exists", async () => {
+    Object.assign(terminal, { status: "connected", runnerJoined: true, stage: "azure-login" });
+    const card = await renderCard(appStore);
+    try {
+      await act(async () => card.container.querySelector<HTMLButtonElement>("h3 button")!.click());
+      expect(card.container.textContent).toContain("Azure Login");
+      Object.assign(terminal, { runnerJoined: false });
+      await card.rerender();
+      expect(card.container.textContent).toContain("Connected — waiting for the runner");
+      Object.assign(terminal, { runnerJoined: true });
+      Object.assign(terminal, { stage: "future-stage" });
+      await card.rerender();
+      expect(card.container.textContent).toContain("Connected");
+      expect(card.container.textContent).not.toContain("future-stage");
+      Object.assign(terminal, { stage: "done", loggedIn: ["azure"] });
+      await card.rerender();
+      expect(card.container.textContent).toContain("Azure sign-in completed.");
+      Object.assign(terminal, { loggedIn: ["azure", "aws"] });
+      await card.rerender();
+      expect(card.container.textContent).toContain("Azure and AWS sign-in completed.");
+      Object.assign(terminal, { status: "error", error: { kind: "login-failed", cloud: "azure", exitCode: 7 }, outcome: "failed" });
+      await card.rerender();
+      expect(card.container.querySelector('[role="alert"]')?.textContent).toContain("Azure login failed (exit 7)");
+      Object.assign(terminal, { error: null });
+      Object.assign(terminal, { status: "closed", outcome: "stopped" });
+      await card.rerender();
+      expect(card.container.textContent).not.toContain("Deploy succeeded");
+      Object.assign(terminal, { outcome: "completed" });
+      await card.rerender();
+      expect(card.container.textContent).not.toContain("Deploy succeeded");
+      Object.assign(terminal, { status: "error", error: { kind: "api-url-unavailable" }, terminal: null });
+      await card.rerender();
+      expect(card.container.querySelector('[role="alert"]')?.textContent).toContain("Core Infra API URL is unavailable.");
+    } finally {
+      await card.unmount();
+    }
+  });
+
+  it("hides the terminal after a successful login while the workflow continues", async () => {
+    fetchActiveRun.mockResolvedValue({ id: "43", createdAt: Date.now() });
+    Object.assign(terminal, { terminal: {}, status: "connected", runnerJoined: true, stage: "done", loggedIn: ["azure"] });
+    const card = await renderCard(appStore);
+    try {
+      await act(async () => card.container.querySelector<HTMLButtonElement>("h3 button")!.click());
+      const message = "Azure sign-in completed. The workflow will continue on its own.";
+      const instruction = "Runs with your own Azure permissions. Once the runner connects, open the sign-in link in the terminal below and enter its code.";
+      const instructionShown = () => [...card.container.querySelectorAll("p")].some((element) => element.textContent === instruction);
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).not.toBeNull();
+      expect(card.container.textContent).not.toContain(message);
+      expect(instructionShown()).toBe(true);
+
+      Object.assign(terminal, { status: "closed", outcome: "stopped" });
+      await card.rerender();
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).not.toBeNull();
+      expect(card.container.textContent).not.toContain(message);
+
+      Object.assign(terminal, { status: "error", outcome: "failed", error: { kind: "session-failed" } });
+      await card.rerender();
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).not.toBeNull();
+      expect(card.container.textContent).not.toContain(message);
+
+      Object.assign(terminal, { status: "closed", outcome: "completed", error: null, loggedIn: [] });
+      await card.rerender();
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).not.toBeNull();
+      expect(card.container.textContent).not.toContain(message);
+
+      Object.assign(terminal, { loggedIn: ["azure"], error: { kind: "connection-error" } });
+      await card.rerender();
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).not.toBeNull();
+      expect(card.container.textContent).not.toContain(message);
+
+      Object.assign(terminal, { status: "closed", outcome: "completed", error: null });
+      await card.rerender();
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).toBeNull();
+      expect(card.container.textContent).toContain(message);
+      expect(card.container.textContent).not.toContain("Deploy succeeded");
+      expect(instructionShown()).toBe(false);
+
+      fetchActiveRun.mockResolvedValue(null);
+      await card.refresh();
+      expect(card.container.textContent).not.toContain(message);
+      expect(card.container.textContent).toContain("Azure sign-in completed.");
+
+      Object.assign(terminal, { status: "registering", outcome: null, loggedIn: [] });
+      await card.rerender();
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).not.toBeNull();
+      expect(card.container.textContent).not.toContain(message);
+      expect(instructionShown()).toBe(true);
+    } finally {
+      await card.unmount();
+    }
+  });
+
+  it("offers End session outside the terminal before output arrives", async () => {
+    Object.assign(terminal, { terminal: {}, status: "connecting", canStop: true, hasOutput: false });
+    const card = await renderCard(appStore);
+    try {
+      await act(async () => card.container.querySelector<HTMLButtonElement>("h3 button")!.click());
+      const end = card.container.querySelector<HTMLButtonElement>('[aria-label="End terminal session"]')!;
+      expect(end).toBeTruthy();
+      expect(end.classList.contains("remote-terminal-end")).toBe(true);
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).toBeNull();
+      await act(async () => end.click());
+      expect(terminal.stop).toHaveBeenCalledOnce();
+      Object.assign(terminal, { hasOutput: true });
+      await card.rerender();
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')?.contains(end)).toBe(false);
+      Object.assign(terminal, { canStop: false, status: "closed" });
+      await card.rerender();
+      expect(card.container.querySelector('[aria-label="End terminal session"]')).toBeNull();
+    } finally {
+      await card.unmount();
+    }
   });
 
   it("publishes the declared resource requirements when settings change", async () => {

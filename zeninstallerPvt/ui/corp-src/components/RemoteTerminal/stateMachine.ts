@@ -7,14 +7,21 @@ import type { Cloud, RunnerMessage, TerminalStatus } from "../../logic/remoteTer
 
 export type DeviceCode = { cloud: Cloud; url: string; code?: string };
 
+export type TerminalError =
+  | { kind: "api-url-unavailable" | "connection-lost" | "invalid-relay-url" | "join-failed" | "connection-error" | "start-failed" | "session-failed" }
+  | { kind: "login-failed"; cloud: Cloud; exitCode: number }
+  | { kind: "terraform-failed"; exitCode: number };
+
 export type State = {
   status: TerminalStatus;
   sessionId: string | null;
   stage: string | null;
   deviceCode: DeviceCode | null;
+  hasOutput: boolean;
   loggedIn: Cloud[];
   runnerJoined: boolean;
-  error: string | null;
+  error: TerminalError | null;
+  outcome: "completed" | "failed" | "stopped" | null;
 };
 
 export type Event =
@@ -24,20 +31,23 @@ export type Event =
   | { type: "negotiate" }
   | { type: "connect" }
   | { type: "joined" }
-  | { type: "connection-error"; error: string }
+  | { type: "connection-error" }
   | { type: "connection-lost" }
+  | { type: "output" }
   | { type: "runner-message"; message: RunnerMessage }
   | { type: "stop" }
-  | { type: "fail"; error: string };
+  | { type: "fail"; error: TerminalError };
 
 export const initialState: State = {
   status: "idle",
   sessionId: null,
   stage: null,
   deviceCode: null,
+  hasOutput: false,
   loggedIn: [],
   runnerJoined: false,
   error: null,
+  outcome: null,
 };
 
 export const stateGraph: Record<TerminalStatus, readonly TerminalStatus[]> = {
@@ -78,15 +88,19 @@ function applyRunnerMessage(state: State, message: RunnerMessage): State {
         deviceCode: null,
       };
     case "loginFailed":
-      return { ...state, stage: "error", error: `${message.cloud === "aws" ? "AWS" : "Azure"} login failed (exit ${message.exitCode})` };
+      return { ...state, stage: "error", error: { kind: "login-failed", cloud: message.cloud, exitCode: message.exitCode } };
     case "stage":
       return { ...state, stage: message.stage };
     case "sessionClosed":
-      return transition(state, message.ok ? "closed" : "error", { deviceCode: null });
+      return transition(state, message.ok ? "closed" : "error", {
+        deviceCode: null,
+        outcome: message.ok ? "completed" : "failed",
+        error: message.ok ? state.error : state.error ?? { kind: "session-failed" },
+      });
     case "terraformCompleted":
       return { ...state, stage: "done" };
     case "terraformFailed":
-      return { ...state, stage: "error", error: `Terraform failed (exit ${message.exitCode})` };
+      return { ...state, stage: "error", error: { kind: "terraform-failed", exitCode: message.exitCode } };
   }
 }
 
@@ -105,14 +119,16 @@ export function reducer(state: State, event: Event): State {
     case "joined":
       return transition(state, "connected", { error: null });
     case "connection-error":
-      return { ...state, error: event.error };
+      return hasEnded(state) ? state : { ...state, error: { kind: "connection-error" } };
     case "connection-lost":
       return transition(state, "reconnecting");
+    case "output":
+      return state.hasOutput ? state : { ...state, hasOutput: true };
     case "runner-message":
-      return applyRunnerMessage(state.runnerJoined ? state : { ...state, runnerJoined: true }, event.message);
+      return hasEnded(state) ? state : applyRunnerMessage(state.runnerJoined ? state : { ...state, runnerJoined: true }, event.message);
     case "stop":
-      return transition(state, "closed", { deviceCode: null });
+      return transition(state, "closed", { deviceCode: null, outcome: "stopped" });
     case "fail":
-      return transition(state, "error", { error: event.error, deviceCode: null });
+      return transition(state, "error", { error: event.error, deviceCode: null, outcome: "failed" });
   }
 }

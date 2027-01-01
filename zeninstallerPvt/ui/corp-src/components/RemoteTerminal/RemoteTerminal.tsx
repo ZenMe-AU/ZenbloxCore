@@ -4,7 +4,7 @@
  */
 
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { Alert, Box, Button, IconButton, Menu, MenuItem, TextField, Typography } from "@mui/material";
+import { Box, Button, IconButton, Menu, MenuItem, TextField, Typography } from "@mui/material";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { FitAddon } from "@xterm/addon-fit";
@@ -13,87 +13,6 @@ import { useColorScheme, useTheme } from "@mui/material/styles";
 import type { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import type { UseRemoteTerminal } from "./useRemoteTerminal";
-import type { Cloud, TerminalStatus } from "../../logic/remoteTerminal";
-import { stageLabel } from "../../config/remoteTerminal";
-
-const STATUS_COLOR: Record<TerminalStatus, string> = {
-  idle: "text.secondary",
-  registering: "warning.main",
-  dispatching: "warning.main",
-  negotiating: "warning.main",
-  connecting: "warning.main",
-  connected: "success.main",
-  reconnecting: "warning.main",
-  closed: "text.secondary",
-  error: "error.main",
-};
-
-const IN_PROGRESS: TerminalStatus[] = ["registering", "dispatching", "negotiating", "connecting", "reconnecting"];
-
-const STATUS_TEXT: Record<TerminalStatus, string> = {
-  idle: "Idle",
-  registering: "Registering the session...",
-  dispatching: "Starting the GitHub workflow...",
-  negotiating: "Getting a relay token...",
-  connecting: "Connecting to the relay...",
-  connected: "Connected",
-  reconnecting: "Lost the relay — reconnecting...",
-  closed: "Session ended",
-  error: "Error",
-};
-
-function StatusBar({ session }: { session: UseRemoteTerminal }) {
-  const waitingForRunner = session.status === "connected" && !session.runnerJoined;
-  const text = waitingForRunner ? "Connected — waiting for the runner" : STATUS_TEXT[session.status];
-  const dotColor = waitingForRunner ? "warning.main" : STATUS_COLOR[session.status];
-  const pulsing = waitingForRunner || IN_PROGRESS.includes(session.status);
-  return (
-    <Box
-      bgcolor="background.default"
-      borderBottom={1}
-      borderColor="divider"
-      sx={{
-        display: "flex",
-        alignItems: "center",
-        flexWrap: "wrap",
-        gap: 1.25,
-        px: 1.5,
-        py: 0.875,
-      }}
-    >
-      <Box role="status" aria-live="polite" bgcolor="background.default" sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
-        <Box
-          aria-hidden="true"
-          bgcolor={dotColor}
-          sx={{
-            width: 8,
-            height: 8,
-            borderRadius: "50%",
-            flexShrink: 0,
-            animation: pulsing ? "pulse 1.5s infinite" : "none",
-            "@keyframes pulse": { "0%,100%": { opacity: 1 }, "50%": { opacity: 0.3 } },
-            "@media (prefers-reduced-motion: reduce)": { animation: "none" },
-          }}
-        />
-        <Typography variant="body2" color="text.primary">{text}</Typography>
-        {session.stage && (
-          <Typography variant="body2" color="text.secondary">
-            {stageLabel(session.stage)}
-          </Typography>
-        )}
-      </Box>
-      {session.sessionId && (
-        <Typography variant="technicalBody" color="text.secondary" sx={{ ml: "auto" }}>{session.sessionId.slice(0, 8)}</Typography>
-      )}
-      {/* Only while the session is live — after it closes or fails the panel stays, but there is nothing left to end. */}
-      {(session.status === "connected" || IN_PROGRESS.includes(session.status)) && (
-        <Button variant="outlined" aria-label="End terminal session" onClick={session.stop} size="small" sx={{ ml: session.sessionId ? 0 : "auto" }}>
-          End session
-        </Button>
-      )}
-    </Box>
-  );
-}
 
 function TerminalInput({ session }: { session: UseRemoteTerminal }) {
   const [text, setText] = useState("");
@@ -145,8 +64,6 @@ function TerminalInput({ session }: { session: UseRemoteTerminal }) {
     </Box>
   );
 }
-
-const CLOUD_NAME: Record<Cloud, string> = { azure: "Azure", aws: "AWS" };
 
 function SignInCode({ code }: { code?: string }) {
   const [copied, setCopied] = useState(false);
@@ -211,6 +128,7 @@ function AwsSignInPanel({ url, code }: { url: string; code?: string }) {
 
 export default function RemoteTerminal({ session }: { session: UseRemoteTerminal }) {
   const { terminal, resize } = session;
+  const hasContent = session.hasOutput || !!session.deviceCode;
   const theme = useTheme();
   const { mode, systemMode } = useColorScheme();
   const terminalMode = (mode === "system" ? systemMode : mode)
@@ -238,7 +156,7 @@ export default function RemoteTerminal({ session }: { session: UseRemoteTerminal
       observer.disconnect();
       window.removeEventListener("resize", refit);
     };
-  }, [terminal, resize]);
+  }, [terminal, resize, session.hasOutput]);
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -284,9 +202,9 @@ export default function RemoteTerminal({ session }: { session: UseRemoteTerminal
     refitRef.current = refit;
     refit();
     return () => { refitRef.current = null; };
-  }, [terminal, terminalMode, theme, resize]);
+  }, [terminal, terminalMode, theme, resize, session.hasOutput]);
 
-  if (!terminal) return null;
+  if (!terminal || !hasContent) return null;
 
   return (
     <Box
@@ -297,38 +215,23 @@ export default function RemoteTerminal({ session }: { session: UseRemoteTerminal
       bgcolor="background.paper"
       sx={{ overflow: "hidden", minWidth: 0 }}
     >
-      <StatusBar session={session} />
-      <Box bgcolor="background.default" borderBottom={1} borderColor="divider" sx={{ display: "flex", flexWrap: "wrap" }}>
-        {session.deviceCode?.cloud === "azure" && <AzureDeviceCodePanel url={session.deviceCode.url} code={session.deviceCode.code} />}
-        {session.deviceCode?.cloud === "aws" && <AwsSignInPanel url={session.deviceCode.url} code={session.deviceCode.code} />}
-        <Box component="section" aria-label="Terminal input" sx={{ flex: "1 1 300px", minWidth: 0, px: 1.5, py: 1.25 }}>
-          <Typography variant="sectionLabel" color="primary" sx={{ mb: 1 }}>Terminal Input</Typography>
-          <TerminalInput key={`${session.sessionId}:${session.status === "closed" || session.status === "error"}`} session={session} />
+      {session.deviceCode && (
+        <Box bgcolor="background.default" borderBottom={1} borderColor="divider" sx={{ display: "flex", flexWrap: "wrap" }}>
+          {session.deviceCode.cloud === "azure" && <AzureDeviceCodePanel url={session.deviceCode.url} code={session.deviceCode.code} />}
+          {session.deviceCode.cloud === "aws" && (
+            <>
+              <AwsSignInPanel url={session.deviceCode.url} code={session.deviceCode.code} />
+              <Box component="section" aria-label="Terminal input" sx={{ flex: "1 1 300px", minWidth: 0, px: 1.5, py: 1.25 }}>
+                <Typography variant="sectionLabel" color="primary" sx={{ mb: 1 }}>Terminal Input</Typography>
+                <TerminalInput key={`${session.sessionId}:${session.status === "closed" || session.status === "error"}`} session={session} />
+              </Box>
+            </>
+          )}
         </Box>
-      </Box>
-      {session.loggedIn.length > 0 && (
-        <Alert
-          severity="success"
-          icon={false}
-          role="status"
-          aria-live="polite"
-          sx={{ px: 1.5, py: 0.875, justifyContent: "center" }}
-        >
-          {session.loggedIn.map((c) => CLOUD_NAME[c]).join(" and ")} sign-in completed.
-        </Alert>
       )}
-      {session.error && (
-        <Alert
-          severity="error"
-          icon={false}
-          role="alert"
-          aria-live="assertive"
-          sx={{ px: 1.5, py: 0.75 }}
-        >
-          {session.error}
-        </Alert>
+      {session.hasOutput && (
+        <Typography component="div" variant="technicalBody" color="text.primary" ref={containerRef} sx={{ height: "18rem", p: 0.75 }} />
       )}
-      <Typography component="div" variant="technicalBody" color="text.primary" ref={containerRef} sx={{ height: "18rem", p: 0.75 }} />
     </Box>
   );
 }

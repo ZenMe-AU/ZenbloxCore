@@ -12,7 +12,7 @@ import type { AzureTokenGetter } from "../../auth/msal";
 import { TERMINAL_COLS, TERMINAL_ROWS } from "../../config/remoteTerminal";
 import { createSessionCredentials, parseSocketEvent, parseWebPubSubUrl } from "../../logic/remoteTerminal";
 import type { RunnerMessage, SessionCredentials } from "../../logic/remoteTerminal";
-import { hasEnded, initialState, reducer, type State } from "./stateMachine";
+import { hasEnded, initialState, reducer, type State, type TerminalError } from "./stateMachine";
 import type { Account, GhEnv } from "../baseGithubActions/types";
 
 const MAX_RECONNECT_ATTEMPTS = 10;
@@ -21,6 +21,7 @@ const RECONNECT_MAX_MS = 10000;
 
 export interface UseRemoteTerminal extends State {
   terminal: Terminal | null;
+  canStop: boolean;
   start: (isCurrent?: () => boolean, onDispatched?: (runId: string | null) => void) => Promise<boolean>;
   stop: () => void;
   clear: () => void; // Removes an ended session's transcript; a session still starting or running is kept.
@@ -48,6 +49,7 @@ export function useRemoteTerminal(opts: {
   const [state, dispatch] = useReducer(reducer, initialState);
 
   const termRef = useRef<Terminal | null>(null);
+  const outputSeenRef = useRef(false);
   const wsRef = useRef<WebSocket | null>(null);
   const credsRef = useRef<(SessionCredentials & { apiUrl: string; getAzureToken?: AzureTokenGetter }) | null>(null);
   const stoppedRef = useRef(true);
@@ -118,10 +120,11 @@ export function useRemoteTerminal(opts: {
   };
 
   // Any failure that ends the session: hang up and delete it, keeping the transcript and the reason on screen.
-  const fail = useCallback((message: string) => {
+  const fail = useCallback((error: TerminalError) => {
+    console.error("Remote terminal session failed:", error);
     disconnect(0);
     freezeTerminal();
-    dispatch({ type: "fail", error: message });
+    dispatch({ type: "fail", error });
   }, [disconnect]);
 
   /*
@@ -133,6 +136,7 @@ export function useRemoteTerminal(opts: {
     disconnect(0);
     termRef.current?.dispose();
     termRef.current = null;
+    outputSeenRef.current = false;
     setTerminal(null);
     dispatch({ type: "reset" });
   }, [disconnect]);
@@ -161,7 +165,26 @@ export function useRemoteTerminal(opts: {
   }, [ended, teardown]);
 
   const handleRunnerMessage = (message: RunnerMessage) => {
-    if (message.type === "terminal") termRef.current?.write(message.data);
+    if (message.type === "terminal" && message.data) {
+      const term = termRef.current;
+      term?.write(message.data, () => {
+        if (termRef.current !== term || outputSeenRef.current) return;
+        const buffer = term.buffer.active;
+        for (let index = 0; index < buffer.length; index++) {
+          if (buffer.getLine(index)?.translateToString(true).trim()) {
+            outputSeenRef.current = true;
+            dispatch({ type: "output" });
+            break;
+          }
+        }
+      });
+    }
+    if (message.type === "stage" && !["connecting", "azure-login", "aws-login", "terraform-init", "terraform-plan", "done", "error"].includes(message.stage)) {
+      console.warn("Unknown remote terminal stage received.");
+    }
+    if (message.type === "loginFailed" || message.type === "terraformFailed") {
+      console.error("Remote terminal runner failed:", { kind: message.type, exitCode: message.exitCode });
+    }
     if (message.type === "sessionClosed") {
       disconnect(0);
       freezeTerminal();
@@ -172,7 +195,7 @@ export function useRemoteTerminal(opts: {
   const scheduleReconnect = () => {
     if (stoppedRef.current) return;
     if (attemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
-      fail("Lost the terminal connection. Deploy again to start a new session.");
+      fail({ kind: "connection-lost" });
       return;
     }
     attemptsRef.current += 1;
@@ -198,7 +221,7 @@ export function useRemoteTerminal(opts: {
 
     const webPubSubUrl = parseWebPubSubUrl(clientUrl);
     if (!webPubSubUrl) {
-      fail("The terminal relay returned an invalid connection URL.");
+      fail({ kind: "invalid-relay-url" });
       return;
     }
 
@@ -216,7 +239,7 @@ export function useRemoteTerminal(opts: {
       }
       if (parsed.kind === "ack") {
         if (!parsed.success) {
-          fail("Could not join the terminal session");
+          fail({ kind: "join-failed" });
           return;
         }
         joinedRef.current = true;
@@ -229,7 +252,10 @@ export function useRemoteTerminal(opts: {
       handleRunnerMessage(parsed.message);
     };
 
-    ws.onerror = () => dispatch({ type: "connection-error", error: "Terminal connection error" });
+    ws.onerror = () => {
+      console.error("Terminal connection error");
+      dispatch({ type: "connection-error" });
+    };
     ws.onclose = () => {
       joinedRef.current = false;
       if (wsRef.current === ws) wsRef.current = null;
@@ -246,9 +272,8 @@ export function useRemoteTerminal(opts: {
 
     teardown();
     if (!apiUrl?.trim()) {
-      const message = "Core Infra API URL is unavailable. Recheck Private Zeninstaller Environment before deploying.";
-      console.error("Failed to start the remote login session:", message);
-      dispatch({ type: "fail", error: message });
+      console.error("Failed to start the remote login session: Core Infra API URL is unavailable.");
+      dispatch({ type: "fail", error: { kind: "api-url-unavailable" } });
       return false;
     }
     const creds = { ...createSessionCredentials(), apiUrl, getAzureToken };
@@ -287,7 +312,7 @@ export function useRemoteTerminal(opts: {
     } catch (e) {
       console.error("Failed to start the remote login session:", e);
       if (credsRef.current !== creds || stoppedRef.current) return false;
-      fail(e instanceof Error ? e.message : "Failed to start the remote login session");
+      fail({ kind: "start-failed" });
       return false;
     }
 
@@ -298,5 +323,6 @@ export function useRemoteTerminal(opts: {
 
   useEffect(() => teardown, [teardown]);
 
-  return { ...state, terminal, start, stop, clear, resize, sendInput };
+  const canStop = !!terminal && state.status !== "idle" && state.status !== "closed" && state.status !== "error";
+  return { ...state, terminal, canStop, start, stop, clear, resize, sendInput };
 }

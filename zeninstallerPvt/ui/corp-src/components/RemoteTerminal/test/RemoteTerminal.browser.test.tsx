@@ -18,7 +18,7 @@ import type { UseRemoteTerminal } from "../useRemoteTerminal";
 
 let fixtureId = 0;
 
-function mount(mode: "light" | "dark" | "system") {
+function mount(mode: "light" | "dark" | "system", hasOutput = true) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -26,7 +26,7 @@ function mount(mode: "light" | "dark" | "system") {
   const storageKey = `remote-terminal-test-${++fixtureId}`;
   let session: UseRemoteTerminal = {
     terminal, status: "connected", sessionId: "test-session", stage: "done", deviceCode: null,
-    loggedIn: ["azure"], runnerJoined: true, error: null,
+    loggedIn: ["azure"], runnerJoined: true, error: null, outcome: null, hasOutput, canStop: true,
     start: vi.fn(async () => true), stop: vi.fn(), clear: vi.fn(), resize: vi.fn(), sendInput: vi.fn(() => true),
   };
   let changeMode!: ReturnType<typeof useColorScheme>["setMode"];
@@ -34,6 +34,7 @@ function mount(mode: "light" | "dark" | "system") {
     changeMode = useColorScheme().setMode;
     return (
       <>
+        {session.canStop && <Button className="remote-terminal-end" variant="outlined" aria-label="End terminal session" onClick={session.stop}>End session</Button>}
         <RemoteTerminal session={session} />
         <Button variant="outlined" data-reference="outlined">Reference</Button>
         <Button variant="contained" href="https://example.test" data-reference="contained">Reference link</Button>
@@ -68,6 +69,36 @@ function mount(mode: "light" | "dark" | "system") {
 
 const write = (terminal: Terminal, text: string) => new Promise<void>((resolve) => terminal.write(text, resolve));
 
+it("opens only when output or a sign-in prompt is available", async () => {
+  const fixture = mount("light", false);
+  try {
+    expect(fixture.container.querySelector(".remote-terminal")).toBeNull();
+    expect(fixture.session().resize).not.toHaveBeenCalled();
+    await write(fixture.terminal, "\u001b[2J");
+    expect(fixture.terminal.buffer.active.getLine(0)?.translateToString(true).trim()).toBe("");
+    expect(fixture.container.querySelector(".remote-terminal")).toBeNull();
+    await write(fixture.terminal, "Early output\r\n");
+    fixture.update({ hasOutput: true });
+    await expect.poll(() => fixture.terminal.element?.querySelector(".xterm-rows")?.textContent).toContain("Early output");
+    expect(fixture.session().resize).toHaveBeenCalled();
+    expect(fixture.container.textContent).not.toContain("test-ses");
+    expect(fixture.container.querySelector('.remote-terminal [aria-label="End terminal session"]')).toBeNull();
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+  } finally {
+    fixture.cleanup();
+  }
+
+  const prompt = mount("light", false);
+  try {
+    prompt.update({ deviceCode: { cloud: "azure", url: "https://microsoft.com/devicelogin", code: "12345678" } });
+    expect(prompt.container.querySelector('section[aria-label="Azure device code login"]')).toBeTruthy();
+    expect(prompt.container.querySelector(".xterm")).toBeNull();
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+  } finally {
+    prompt.cleanup();
+  }
+});
+
 it("sends editable session history without changing the existing sign-in controls", async () => {
   const fixture = mount("light");
   try {
@@ -81,6 +112,10 @@ it("sends editable session history without changing the existing sign-in control
     expect(terminalInput).not.toHaveBeenCalled();
     subscription.dispose();
 
+    expect(fixture.container.querySelector('section[aria-label="Terminal input"]')).toBeNull();
+    fixture.update({ deviceCode: { cloud: "aws", url: "https://example.com/login" } });
+    expect(page.getByRole("link", { name: /Open AWS sign-in/ }).element()).toBeTruthy();
+    expect(fixture.container.textContent).toContain("into the terminal input.");
     const input = page.getByRole("textbox", { name: "Message to terminal" });
     const send = page.getByRole("button", { name: "Send", exact: true });
     const history = page.getByRole("button", { name: "Previous terminal inputs" });
@@ -116,28 +151,27 @@ it("sends editable session history without changing the existing sign-in control
     expect((page.getByRole("textbox", { name: "Message to terminal" }).element() as HTMLInputElement).value).toBe("");
     fixture.update({ status: "connected", sessionId: "new-session" });
     expect(page.getByRole("button", { name: "Previous terminal inputs" }).element().hasAttribute("disabled")).toBe(true);
-    fixture.update({ deviceCode: { cloud: "aws", url: "https://example.com/login" } });
-    expect(page.getByRole("link", { name: /Open AWS sign-in/ }).element()).toBeTruthy();
-    expect(fixture.container.textContent).toContain("into the terminal input.");
   } finally {
     fixture.cleanup();
   }
 });
 
-it("keeps sign-in and input in separate responsive sections without losing the draft", async () => {
+it("shows input only for AWS sign-in in a responsive section", async () => {
   await page.viewport(1100, 800);
   const fixture = mount("light");
   try {
     fixture.update({ deviceCode: { cloud: "azure", url: "https://microsoft.com/devicelogin", code: "12345678" } });
-    const signIn = page.getByRole("region", { name: "Azure device code login" }).element();
+    expect(page.getByRole("region", { name: "Azure device code login" }).element()).toBeTruthy();
+    expect(fixture.container.querySelector('section[aria-label="Terminal input"]')).toBeNull();
+    fixture.update({ deviceCode: null });
+    expect(fixture.container.querySelector('section[aria-label="Terminal input"]')).toBeNull();
+    fixture.update({ deviceCode: { cloud: "aws", url: "https://example.com/login" } });
+    const signIn = page.getByRole("region", { name: "AWS console sign-in" }).element();
     const inputSection = page.getByRole("region", { name: "Terminal input" }).element();
     const input = page.getByRole("textbox", { name: "Message to terminal" });
     expect(signIn.getBoundingClientRect().right).toBeLessThanOrEqual(inputSection.getBoundingClientRect().left);
     await input.fill("draft");
-    fixture.update({ deviceCode: null });
-    expect((input.element() as HTMLInputElement).value).toBe("draft");
     fixture.update({ deviceCode: { cloud: "aws", url: "https://example.com/login" } });
-    expect(page.getByRole("region", { name: "AWS console sign-in" }).element()).toBeTruthy();
     expect((input.element() as HTMLInputElement).value).toBe("draft");
     await page.viewport(390, 800);
     const aws = page.getByRole("region", { name: "AWS console sign-in" }).element();
@@ -163,11 +197,7 @@ it.each(["light", "dark"] as const)("matches the page theme and keeps coloured o
     });
     expect(getContrastRatio(palette.text.primary, palette.background.paper)).toBeGreaterThanOrEqual(4.5);
     expect(getContrastRatio(palette.primary.contrastText, palette.primary.main)).toBeGreaterThanOrEqual(4.5);
-    const status = container.querySelector('[role="status"]')!;
-    const dot = status.querySelector('[aria-hidden="true"]')!;
-    expect(getContrastRatio(getComputedStyle(dot).backgroundColor, getComputedStyle(status).backgroundColor)).toBeGreaterThanOrEqual(3);
-    const success = container.querySelector(".MuiAlert-standardSuccess")!;
-    expect(getContrastRatio(getComputedStyle(success).color, getComputedStyle(success).backgroundColor)).toBeGreaterThanOrEqual(4.5);
+    expect(container.textContent).not.toContain("Azure sign-in completed.");
 
     const codes = [...Array.from({ length: 8 }, (_, index) => 30 + index), ...Array.from({ length: 8 }, (_, index) => 90 + index)];
     await write(terminal, codes.map((code, index) => `\u001b[${code}m${String.fromCharCode(65 + index)}\u001b[0m `).join("") + "\r\n");
@@ -200,29 +230,28 @@ it.each(["light", "dark"] as const)("matches the page theme and keeps coloured o
       }
     };
     const reference = container.querySelector('[data-reference="outlined"]')!;
-    await userEvent.hover(status);
+    await userEvent.hover(container.querySelector(".remote-terminal")!);
     await expect.poll(() => {
-      matchesReference(container.querySelector('[aria-label="End terminal session"]')!, reference);
       matchesReference(container.querySelector('[aria-label="Copy sign-in code"]')!, reference);
       matchesReference(container.querySelector('a[aria-label^="Open Microsoft"]')!, container.querySelector('[data-reference="contained"]')!);
       return true;
     }).toBe(true);
     await page.elementLocator(reference).click();
-    container.querySelector<HTMLElement>('[aria-label="End terminal session"]')!.focus();
-    await userEvent.tab();
+    container.querySelector<HTMLElement>('a[aria-label^="Open Microsoft"]')!.focus();
+    await userEvent.tab({ shift: true });
     expect(document.activeElement).toBe(container.querySelector('[aria-label="Copy sign-in code"]'));
     expect(getComputedStyle(document.activeElement!).outlineStyle).toBe("solid");
-    fixture.update({ status: "connecting" });
-    expect(getComputedStyle(status.querySelector('[aria-hidden="true"]')!).animationName).not.toBe("none");
+    await userEvent.tab();
+    expect(document.activeElement).toBe(container.querySelector('a[aria-label^="Open Microsoft"]'));
+    await userEvent.tab({ shift: true });
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(container.querySelector('[aria-label="End terminal session"]'));
+    expect(getComputedStyle(document.activeElement!).outlineStyle).toBe("solid");
     await cdp().send("Emulation.setEmulatedMedia", {
       features: [{ name: "prefers-color-scheme", value: mode }, { name: "prefers-reduced-motion", value: "reduce" }],
     });
-    await expect.poll(() => getComputedStyle(status.querySelector('[aria-hidden="true"]')!).animationName).toBe("none");
-
-    fixture.update({ error: "Synthetic terminal failure" });
-    const error = container.querySelector('[role="alert"]')!;
-    expect(error.textContent).toContain("Synthetic terminal failure");
-    expect(getContrastRatio(getComputedStyle(error).color, getComputedStyle(error).backgroundColor)).toBeGreaterThanOrEqual(4.5);
+    fixture.update({ error: { kind: "connection-error" } });
+    expect(container.textContent).not.toContain("Terminal connection error");
     await page.viewport(390, 800);
     await expect.poll(() => terminal.cols).toBeLessThan(80);
     expect(container.scrollWidth).toBeLessThanOrEqual(container.clientWidth);

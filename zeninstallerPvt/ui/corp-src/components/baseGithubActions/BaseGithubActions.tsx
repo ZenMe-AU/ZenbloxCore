@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useId, useState } from "react";
-import { Box, Button, ButtonBase, CircularProgress, Collapse, IconButton, InputAdornment, TextField, Tooltip, Typography } from "@mui/material";
+import { Alert, Box, Button, ButtonBase, CircularProgress, Collapse, IconButton, InputAdornment, TextField, Tooltip, Typography } from "@mui/material";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
@@ -25,7 +25,7 @@ import { createVariable, updateVariable } from "./api";
 import type { GithubSession } from "./api";
 import WarningNotice from "../WarningNotice/WarningNotice";
 // import { getApiStorageAccountName, getWebPubSubName } from "../../logic/naming"; // Deprecated: the terminal backend now only needs a sign-in to its tenant; kept for reference.
-import { useRemoteTerminal } from "../RemoteTerminal/useRemoteTerminal";
+import { useRemoteTerminal, type UseRemoteTerminal } from "../RemoteTerminal/useRemoteTerminal";
 import { useAzureTokenV2 } from "../../hooks/useAzureTokenV2";
 import { useGaArtifacts } from "./useGaArtifacts";
 import { isPlanBehind } from "../../logic/stage";
@@ -51,6 +51,59 @@ export type { CardEntrypointProps } from "../baseCard";
 export interface BaseGithubActionsEntrypointProps {
   appCtx: AppContext;
   cardDef: GaCardDefinition;
+}
+
+function TerminalFeedback({ session, loginComplete, workflowRunning }: { session: UseRemoteTerminal; loginComplete: boolean; workflowRunning: boolean }) {
+  const { status, stage, runnerJoined, loggedIn, error } = session;
+  const activeStage = status === "connected" && runnerJoined ? stage : null;
+  const azure = loggedIn.includes("azure");
+  const aws = loggedIn.includes("aws");
+  const showStatus = status !== "idle" && status !== "closed" && status !== "error"
+    && !(activeStage === "error" && error);
+  return (
+    <>
+      {showStatus && <Typography variant="body2" role="status" aria-live="polite">
+        {status === "registering" && "Registering the session..."}
+        {status === "dispatching" && "Starting the GitHub workflow..."}
+        {status === "negotiating" && "Getting a relay token..."}
+        {status === "connecting" && "Connecting to the relay..."}
+        {status === "reconnecting" && "Lost the relay — reconnecting..."}
+        {status === "connected" && !runnerJoined && "Connected — waiting for the runner"}
+        {status === "connected" && runnerJoined && (!activeStage || activeStage === "done") && "Connected"}
+        {activeStage === "connecting" && "Connecting..."}
+        {activeStage === "azure-login" && "Azure Login"}
+        {activeStage === "aws-login" && "AWS Login"}
+        {activeStage === "terraform-init" && "Terraform Init"}
+        {activeStage === "terraform-plan" && "Terraform Plan"}
+        {activeStage === "error" && !error && "Error"}
+        {activeStage && !["connecting", "azure-login", "aws-login", "terraform-init", "terraform-plan", "done", "error"].includes(activeStage) && "Connected"}
+      </Typography>}
+      {(azure || aws) && (
+        <Alert severity="success" icon={false} role="status" aria-live="polite">
+          {loginComplete && workflowRunning
+            ? aws ? "Azure and AWS sign-in completed. The workflow will continue on its own." : "Azure sign-in completed. The workflow will continue on its own."
+            : azure && aws ? "Azure and AWS sign-in completed." : azure ? "Azure sign-in completed." : "AWS sign-in completed."}
+        </Alert>
+      )}
+      {error && (
+        <Alert severity="error" icon={false} role="alert" aria-live="assertive">
+          {error.kind === "api-url-unavailable" && "Core Infra API URL is unavailable. Recheck Private Zeninstaller Environment before deploying."}
+          {error.kind === "connection-lost" && "Lost the terminal connection. Deploy again to start a new session."}
+          {error.kind === "invalid-relay-url" && "The terminal relay returned an invalid connection URL."}
+          {error.kind === "join-failed" && "Could not join the terminal session"}
+          {error.kind === "connection-error" && "Terminal connection error"}
+          {error.kind === "start-failed" && "Failed to start the remote login session"}
+          {error.kind === "session-failed" && "Error"}
+          {error.kind === "login-failed" && (
+            <>{error.cloud === "azure" ? "Azure login failed" : "AWS login failed"} <Typography component="code" variant="technicalBody">(exit {error.exitCode})</Typography></>
+          )}
+          {error.kind === "terraform-failed" && (
+            <>Terraform failed <Typography component="code" variant="technicalBody">(exit {error.exitCode})</Typography></>
+          )}
+        </Alert>
+      )}
+    </>
+  );
 }
 
 function checkPrerequisite(prereq: ActionPrereqDefinition, variableValues: Record<string, string>): boolean {
@@ -403,13 +456,19 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   const prerequisitesMet = !baseCardContext.unmetCardPrerequisites?.length;
   const hasDetails = report.status === "success" && !!report.planJsonId && report.planJsonUrl !== "";
   const repoFullName = account && repoName ? `${account.login}/${repoName}` : null;
+  const loginComplete = remoteTerminal.status === "closed" && remoteTerminal.outcome === "completed"
+    && remoteTerminal.loggedIn.includes("azure") && !remoteTerminal.error;
 
   const renderOperationIntro = () => (
     <Box>
       <Typography variant="body1" color="text.secondary">
         {cardDef.description ?? "This card allows you to manage the deployment: " + cardDef.label}
       </Typography>
-      <RemoteTerminal session={remoteTerminal} />
+      <TerminalFeedback session={remoteTerminal} loginComplete={loginComplete} workflowRunning={operation.state === "active" && operation.kind === "deploy"} />
+      {remoteTerminal.canStop && <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+        <Button className="remote-terminal-end" variant="outlined" aria-label="End terminal session" onClick={remoteTerminal.stop} size="small">End session</Button>
+      </Box>}
+      {!loginComplete && <RemoteTerminal session={remoteTerminal} />}
     </Box>
   );
   const accessNotice = managementAccess && (managementAccess.status === "checking" || managementAccess.status === "warning" || accessError)

@@ -4,10 +4,10 @@ Review against the [card design rules](../../cards/card_design_rules.md#styling-
 
 ## Current implementation
 
-- [RemoteTerminal.tsx](./RemoteTerminal.tsx) owns the status bar, device-code controls, success/error messages and xterm mounting. [useRemoteTerminal.ts](./useRemoteTerminal.ts) owns the session, reconnects, workflow dispatch and cleanup; its typed `UseRemoteTerminal` interface is the UI contract.
+- [RemoteTerminal.tsx](./RemoteTerminal.tsx) owns device-code controls and xterm mounting; it appears once output or a sign-in prompt is available. [useRemoteTerminal.ts](./useRemoteTerminal.ts) returns session status, outcome and structured errors. Consumers render End session outside the terminal. AVD Gallery renders its own feedback; the other consumers have not yet been migrated and currently do not display terminal status or errors.
 - [api.ts](./api.ts) receives an explicit API URL. Each session keeps its endpoint and Azure token getter for negotiation and cleanup. Preserve this behaviour during styling work.
 - Light, Dark and System changes update the existing terminal's theme and computed `technicalBody` font metrics. FitAddon and ResizeObserver refit after presentation/container changes without reopening xterm. End session keeps the transcript and disables input; clear/new start/unmount own teardown.
-- The frame and feedback use page theme tokens and standard MUI Alerts. Copy/End session use outlined buttons; the sign-in link uses a contained button. A theme-owned focus-visible rule is scoped to terminal controls.
+- The frame and AVD Gallery feedback use page theme tokens and standard MUI Alerts. Copy/End session use outlined buttons; the sign-in link uses a contained button. A theme-owned focus-visible rule covers terminal controls and the external End session buttons.
 - Component-local API and reducer tests exist. Additional hook tests are in [GaStageRemoteTerminal.test.tsx](../baseGithubActions/test/GaStageRemoteTerminal.test.tsx), and parser tests are in [remoteTerminal.test.ts](../../logic/test/remoteTerminal.test.ts). The previous registration-only description is no longer accurate.
 
 ## Confirmed design gaps
@@ -60,9 +60,9 @@ Steps 1-6 are complete, keeping the terminal's current commands, visible wording
 These findings are not prerequisites for the formatting-only implementation and must not silently expand it:
 
 - **Ownership:** Resolve explicit sharing/design approval and place the public contract, configuration, protocol implementation and component-specific tests under their approved owner. Do not relocate shared code or another component's tests as an incidental styling change.
-- **Missing-URL error visibility:** The hook can report an API-URL error before creating xterm, but the UI returns `null` whenever `terminal` is absent. Provide an error-only presentation so that this failure remains visible without a terminal instance.
+- **Missing-URL error visibility:** AVD Gallery renders the hook's API-URL error even before xterm exists. Other consumers still need to render this and other terminal errors.
 - **Clipboard failures:** `DeviceCodePanel` silently ignores unavailable/rejected clipboard writes, and its copy-feedback timer is not cleared on unmount. Provide explicit failure feedback and timer cleanup in a separately scoped change; preserve user-facing wording until approved.
-- **Diagnostics:** Session/API logs lack the per-user-action correlation ID required by the design rules and expose preformatted error messages rather than structured presentation data. Address this as its own session/error-handling refactor, not as palette work.
+- **Diagnostics:** Terminal errors now expose structured data, but session/API logs still lack the per-user-action correlation ID required by the design rules.
 
 ## Verification
 
