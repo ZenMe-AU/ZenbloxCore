@@ -33,6 +33,10 @@ const CONSENT_REDIRECT_KEY = "zeninstaller_consent_redirect_v2";
 const CONSENT_CONTEXT_KEY = "zeninstaller_consent_context_v2";
 const CONSENT_SKIP_KEY = "zeninstaller_consent_skip_v2";
 
+// Azure refuses writes from a sign-in without MFA; p1 is the value its policy checks.
+// The ARM request also asks for MFA, because Azure refuses resource changes from a sign-in without it.
+const MFA_CLAIMS = JSON.stringify({ access_token: { acrs: { essential: true, values: ["p1"] } } });
+
 type ConsentRedirectContext = { homeAccountId: string; environment: string; tenantId: string; scopesKey: string };
 
 const POPUP_BLOCKED: readonly string[] = [BrowserAuthErrorCodes.popupWindowError, BrowserAuthErrorCodes.emptyWindowError];
@@ -336,7 +340,9 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       try {
         const msal = await getMsal();
         if (!msal) throw new Error("Microsoft authentication is not configured");
-        const tenantAccount = msal.getAllAccounts().find((candidate) => candidate.tenantId === tid) ?? account;
+        const isTenantAccount = (candidate: AccountInfo) => candidate.tenantId.toLowerCase() === tid.toLowerCase()
+          && candidate.homeAccountId === account.homeAccountId && candidate.environment === account.environment;
+        const tenantAccount = msal.getAllAccounts().find(isTenantAccount) ?? account;
         // Silent ARM acquire first (listTenants/listSubscriptions are ARM-only) — may create a new AAD tenant account in MSAL cache
         await acquireSilent(msal, {
           scopes: ARM_SCOPES,
@@ -344,7 +350,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
           authority: `https://login.microsoftonline.com/${tid}`,
         });
         // Re-query cache and keep the best account for this tenant
-        const bestAccount = msal.getAllAccounts().find((candidate) => candidate.tenantId === tid) ?? tenantAccount;
+        const bestAccount = msal.getAllAccounts().find(isTenantAccount) ?? tenantAccount;
         if (version === selectionVersion.current) dispatch({ type: "tenant-confirmed", tenantId: tid, account: bestAccount });
         return;
       } catch (err) {
@@ -397,13 +403,13 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
             const authority = `https://login.microsoftonline.com/${tid}`;
             const tenantAccount = msal.getAllAccounts().find((candidate) => candidate.tenantId === tid) ?? account;
             // Silent first. MSAL's hidden iframe is skipped: it is slow enough to get the pop-up below blocked.
-            const alreadyGranted = await Promise.all([ARM_SCOPES, ...currentScopes.map(({ scope }) => [scope])].map((scopes) =>
-              msal.acquireTokenSilent({ scopes, account: tenantAccount, authority, cacheLookupPolicy: CacheLookupPolicy.AccessTokenAndRefreshToken }),
+            const alreadyGranted = await Promise.all([{ scopes: ARM_SCOPES, claims: MFA_CLAIMS }, ...currentScopes.map(({ scope }) => ({ scopes: [scope] }))].map((request) =>
+              msal.acquireTokenSilent({ ...request, account: tenantAccount, authority, cacheLookupPolicy: CacheLookupPolicy.AccessTokenAndRefreshToken }),
             )).then(() => true, () => false);
             if (version !== selectionVersion.current) return;
             let confirmedAccount = tenantAccount;
             if (!alreadyGranted) {
-              const request = { account, authority, scopes: [...new Set([...ARM_SCOPES, ...armScopes])], extraScopesToConsent: extraScopes };
+              const request = { account, authority, scopes: [...new Set([...ARM_SCOPES, ...armScopes])], extraScopesToConsent: extraScopes, claims: MFA_CLAIMS };
               // Azure Login's consent standard omits authority prechecks; see TECHNICAL_DESIGN.md
               // for the advance notice and recovery required by the refactor.
               const result = await popupOrRedirect(
@@ -455,10 +461,14 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   useEffect(() => {
     if (initialTenantApplied.current || !initialTenantId || !account || !tenantsLoaded) return;
     initialTenantApplied.current = true;
+    if (selectionVersion.current || selectedTenantId || state.privateContext.consentFailed) return;
     const match = tenants.find((tenant) => tenant.tenantId.toLowerCase() === initialTenantId.toLowerCase())
       ?? findIgnoreCase(tenants, (tenant) => tenant.displayName, initialTenantId);
-    dispatch({ type: "manual-tenant-changed", tenantId: match?.tenantId ?? initialTenantId });
-  }, [initialTenantId, account, tenantsLoaded, tenants]);
+    if (PINNED_TENANT_ID && match?.tenantId.toLowerCase() !== PINNED_TENANT_ID.toLowerCase()) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- URL restoration starts external tenant verification.
+    if (match) void confirmTenantId(match.tenantId);
+    else dispatch({ type: "manual-tenant-changed", tenantId: initialTenantId });
+  }, [initialTenantId, account, tenantsLoaded, tenants, selectedTenantId, state.privateContext.consentFailed, confirmTenantId]);
 
   // One MSAL client serves both Azure login cards, so this clears the original card's cached tokens too.
   const logout = useCallback(async () => {

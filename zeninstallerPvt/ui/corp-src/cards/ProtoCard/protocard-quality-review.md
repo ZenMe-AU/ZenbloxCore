@@ -1,10 +1,14 @@
 # ProtoCard Quality Review
 
+**Startup-gate design (application implementation pending):** Monitoring initialisation and telemetry connectivity are application startup checks, not card prerequisites. After the application gate is implemented, remove any card-local monitoring lock or bypass and update affected tests; until then, preserve existing monitoring protection. Preserve force-unlock for settled unmet card prerequisites. Do not implement the application gate in the card. See [application startup checks](../card_design_rules.md#application-ownership-boundary).
+
 Reviewed against the [card design rules](../card_design_rules.md), [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md), [UI design decisions](../../../README.md#design-decisions), and [repository design decisions](../../../../../README.md#design-decisions). ProtoCard is a template for new cards, so unresolved examples can spread.
 
 ## Remaining gaps
 
-1. **Render recovery and error guidance.** [ProtoCard.tsx](./ProtoCard.tsx) isolates the intro, prerequisites, action content, results and card entrypoint, and reports failures without exposing unknown error details. Its render fallbacks have no retry or recovery action, and action and prerequisite failures use generic text rather than contextual guidance. Agree on user-facing copy and safe recovery behavior before adding controls; a render retry must not silently restart work or imply rollback.
+1. **Scope-explicit naming**
+   - Migrate the template to `cardPrereqIds`, `unmetCardPrerequisites`, `cardPrereqData`, `pendingCardPrereqIds` and `actualUnmetCardPrereqIds` once the shared code provides them. Action-level names become `actionPrereqDefs`, `ActionPrereqDefinition`, `actionPrereqAssessment`, `ActionPrereqAssessment`, and `assessActionPrereqs`; keep card and action scopes distinct. No old names should remain in this card.
+2. **Render recovery and error guidance.** [ProtoCard.tsx](./ProtoCard.tsx) isolates the intro, prerequisites, action content, results and card entrypoint, and reports failures without exposing unknown error details. Its render fallbacks have no retry or recovery action, and action and prerequisite failures use generic text rather than contextual guidance. Agree on user-facing copy and safe recovery behavior before adding controls; a render retry must not silently restart work or imply rollback.
 
 2. **Misleading lifecycle summary.** [summaryFor](./stateMachine.ts) returns “Ready to proceed” for `action`, `commit`, `complete` and `error`. Agree on state-appropriate user-facing text before changing it.
 
@@ -12,6 +16,7 @@ Reviewed against the [card design rules](../card_design_rules.md), [state and er
 
 ## Confirmed alignment
 
+- The card stays `loading` while any selected prerequisite card is unregistered or loading, and becomes `blocked` only once prerequisites settle incomplete ([useProtoCard.ts](./useProtoCard.ts), [test](./test/appContext.test.tsx)).
 - The hook returns the private context directly, including `baseCardContext`, `appContext` and `dispatch`; card-local state and the BaseCard projection are separated ([useProtoCard.ts](./useProtoCard.ts), [stateMachine.ts](./stateMachine.ts), [types.ts](./types.ts)).
 - Selected prerequisite IDs are published to AppContext and covered by a transitive prerequisite test. User actions and system checks use separate W3C-format correlation IDs; a user edit retains its ID for its follow-up check.
 - The reducer has a guarded transition graph and no logging side effects. Section and entrypoint failures are isolated, unknown errors are sanitised, and caught errors classified as safe are attached to diagnostics and telemetry.

@@ -60,7 +60,7 @@ const deployFailedStepText: Partial<Record<string, string>> = {
 };
 
 function CardContentMain({ privateContext }: Pick<UsePawImageV2, "privateContext">) {
-  const { deployment, foundResources, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, vmSizes, vmSizesLoading, vmSizesError, vmSizePickerUrl, latestImageVersion, /* packageAccountName, */ galleryLocationCheck } = privateContext;
+  const { deployment, foundResources, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, vmSizes, vmSizesLoading, vmSizesError, vmSizePickerUrl, latestImageVersion, leftoverBuildGroups, /* packageAccountName, */ galleryLocationCheck } = privateContext;
   const vmSizeOptions = useMemo(
     () => vmSizes.map((size) => ({ value: size.name, label: `${size.name.replace(/^Standard_/, "")} · ${size.vCpus} vCPU, ${size.memoryGb} GiB` })),
     [vmSizes],
@@ -71,7 +71,12 @@ function CardContentMain({ privateContext }: Pick<UsePawImageV2, "privateContext
       options: vmSizeOptions,
       optionsLoading: vmSizesLoading,
       optionsError: vmSizesError ? "Couldn't load the VM size list — type the size name manually." : null,
-      hint: vmSizePickerUrl && <ExternalLink href={vmSizePickerUrl} label="Available SKUs can be found here">Available SKUs can be found here</ExternalLink>,
+      hint: (
+        <>
+          Select a size available in your region. This VM is used to build images, and will be deleted once done.{" "}
+          {vmSizePickerUrl && <ExternalLink href={vmSizePickerUrl} label="Compare prices and availability in Azure">Compare prices and availability in Azure</ExternalLink>}
+        </>
+      ),
     }
     : resource);
   const resources = [...configured, galleryImageVersion(latestImageVersion) /* , ...(packageAccountName ? [packageStorageAccount(packageAccountName)] : []) */];
@@ -168,6 +173,20 @@ function CardContentMain({ privateContext }: Pick<UsePawImageV2, "privateContext
             Deploy is disabled until this check succeeds.
           </Typography>
           <Button size="small" onClick={() => void galleryLocationCheck.refresh()}>Retry check</Button>
+        </Alert>
+      )}
+      {leftoverBuildGroups.length > 0 && (
+        <Alert severity="warning">
+          <Typography variant="body2">
+            An incomplete image build may have left temporary resources in Azure, including a running VM.
+            <br />
+            To avoid unnecessary costs, delete these resource groups if no other image builds are running:
+          </Typography>
+          {leftoverBuildGroups.map((group) => (
+            <Box key={group.id} sx={{ mt: 1 }}>
+              <ExternalLink href={getAzureResourceUrl(tenantId, group.id)} label={`Open ${group.name} in the Azure portal`}>{group.name}</ExternalLink>
+            </Box>
+          ))}
         </Alert>
       )}
       {/* The values the workflow runs with, saved to GitHub here, and anything else Deploy waits on. */}

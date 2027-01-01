@@ -8,6 +8,8 @@
 
 `StepRow` is not a card; it is a shared presentation component stored in the cards folder. Reviewed against [card_design_rules.md](../card_design_rules.md). Static review only; lint/tests not run.
 
+The card-chaining lifecycle rule does not apply to `StepRow`: it has no standalone BaseCard lifecycle, AppContext registration or card prerequisites. No lifecycle, pending-prerequisite or force-unlock work belongs in this folder.
+
 ## Alignment
 
 - Uses theme palette/typography tokens (`theme.vars.palette.card.icon.*`, `typography: "body2"`).

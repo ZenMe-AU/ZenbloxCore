@@ -84,6 +84,8 @@ function publishProto(store: TestAppStore, currentBaseCardStatus: Lifecycle, cur
 
 describe("ProtoCard state machine", () => {
   const appStore = createAppContext();
+  // URL writes start Application Insights timers, which would break the timer counts below.
+  appStore.updateUrl = () => {};
   it("checks prerequisites before entering ready or blocked and guards operations", () => {
     expect(initialState.lifecycle).toBe("loading");
     expect(() => protoReducer(initialState, { type: "transition", lifecycle: "complete", correlationId })).toThrow();
@@ -198,6 +200,7 @@ describe("ProtoCard state machine", () => {
 
     try {
       await act(async () => root.render(<Harness />));
+      await act(async () => appStore.update("repo_v2", { title: "Repo", currentBaseCardStatus: "ready", currentStatus: "ready", githubRepository: null }));
       await act(async () => vi.advanceTimersByTime(1500));
       await act(async () => latest?.dispatch({ type: "card-prerequisite", index: 0, cardId: "repo_v2", correlationId }));
       await act(async () => vi.advanceTimersByTime(1999));

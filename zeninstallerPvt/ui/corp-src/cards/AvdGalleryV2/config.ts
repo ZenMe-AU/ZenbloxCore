@@ -66,7 +66,7 @@ export const PRIVAVD_GALLERY_RESOURCES = [
   { key: "TF_VAR_IMAGE_SKU", label: "SKU", defaultValue: "paw-win11-tl", hidden: true },
   {
     key: "TF_VAR_PAW_LOCATION",
-    label: "Location",
+    label: "Deployment Location",
     setting: true,
     defaultValue: DEFAULT_AZURE_LOCATION,
     options: [], // AvdGalleryV2 fills in the subscription's regions.

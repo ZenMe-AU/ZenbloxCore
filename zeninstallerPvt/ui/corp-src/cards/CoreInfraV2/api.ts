@@ -9,6 +9,7 @@ import { APP_SCOPES, ARM_SCOPES } from "./azureConfig";
 import { getPrivateInstallerAppName } from "../../logic/naming";
 import type { AzureAccount } from "../../types";
 import { USER_READ_SCOPES, type LocationService } from "./config";
+import { installerRedirectUris } from "./verification";
 
 export async function updateInstallerRedirects(account: AzureAccount, appObjectId: string, redirects: string[], tenantId?: string, correlationId?: string): Promise<string[]> {
   const token = await getToken(account, APP_SCOPES, tenantId);
@@ -58,9 +59,7 @@ export async function verifyInstallerRedirects(account: AzureAccount, tenantId: 
   if (!app || app.displayName !== getPrivateInstallerAppName()) return false;
   const redirectUris = app.spa?.redirectUris;
   if (!Array.isArray(redirectUris)) return false;
-  const site = new URL(siteBaseUrl);
-  const required = [site.href, new URL("/core/", site.origin).href];
-  return required.every((uri) => redirectUris.includes(uri));
+  return installerRedirectUris(new URL(siteBaseUrl).origin).every((uri) => redirectUris.includes(uri));
 }
 
 // Region names offering the service.

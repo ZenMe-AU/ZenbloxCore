@@ -195,7 +195,7 @@ variable "SESSION_IDLE_MINUTES" {
 variable "SESSION_DISCONNECTED_MINUTES" {
   description = "Minutes a disconnected session is kept before it is signed out (0 = never; anything unsaved in it is lost). Closing Windows App only disconnects, and the scaling plan never stops a session host that still holds a session, so this limit is what lets an unused PAW shut down. Applies after the session host's next restart."
   type        = number
-  default     = 60
+  default     = 5
 
   validation {
     condition     = var.SESSION_DISCONNECTED_MINUTES >= 0 && var.SESSION_DISCONNECTED_MINUTES <= 10080 && floor(var.SESSION_DISCONNECTED_MINUTES) == var.SESSION_DISCONNECTED_MINUTES

@@ -6,10 +6,10 @@
 import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
-import { expect, it } from "vitest";
-import { createAppContext, SensitiveToken, type SharedCard } from "../../appContext";
+import { expect, it, vi } from "vitest";
+import { createAppContext, SensitiveToken, type AppContextCardId, type SharedCard } from "../../appContext";
 import BaseCard from "../../components/baseCard";
-import { checkPrerequisites, type BaseCardContext } from "../../components/baseCard/useBaseCard";
+import { checkPrerequisites, useCardAppContext, type BaseCardContext } from "../../components/baseCard/useBaseCard";
 import { initialState as initialGithubState, reducer as githubReducer, toBaseCardLifecycle as githubToBaseCardLifecycle } from "../../cards/GithubLoginV2/stateMachine";
 import {
   canLifecycleTransition,
@@ -75,7 +75,7 @@ it("keeps the card-owned unlock and undo visible while the card loads", async ()
     const [forceUnlocked, setForceUnlocked] = useState(false);
     const baseCardContext = {
       ...getBaseCardContext(initialProtoState), lifecycle: forceUnlocked ? "loading" as const : "blocked" as const,
-      forceUnlocked, setForceUnlocked,
+      forceUnlocked, setForceUnlocked, unmetCardPrerequisites: ["azure-login-v2" as const],
     };
     return createElement(BaseCard, { baseCardContext, expanded: true, children: "Card content" });
   }
@@ -90,6 +90,26 @@ it("keeps the card-owned unlock and undo visible while the card loads", async ()
   } finally {
     await act(async () => root.unmount());
     container.remove();
+  }
+});
+
+it("clears a card-owned unlock only once its prerequisites are met", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const setForceUnlocked = vi.fn();
+  const render = (unmetCardPrerequisites: AppContextCardId[]) => act(async () => root.render(createElement(ThemeProvider, { theme },
+    createElement(BaseCard, {
+      baseCardContext: { ...getBaseCardContext(initialProtoState), lifecycle: "loading", unmetCardPrerequisites, forceUnlocked: true, setForceUnlocked },
+      expanded: true,
+      children: "Card content",
+    }))));
+  try {
+    await render(["azure-login-v2"]);
+    expect(setForceUnlocked).not.toHaveBeenCalled();
+    await render([]);
+    expect(setForceUnlocked).toHaveBeenCalledWith(false);
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 
@@ -272,6 +292,42 @@ it("walks the published prerequisite tree, deepest unmet card first, and stops a
   // A cycle back to the checking card counts as unmet instead of looping.
   store.update("github_login_v2", { title: "GitHub", currentBaseCardStatus: "complete", currentStatus: "signed-in", githubAccount: null, githubToken: null, githubMode: null, prerequisiteIds: ["azure_app_registration_v2"] });
   expect(check()).toEqual(["azure_app_registration_v2"]);
+});
+
+it("reports unregistered and loading prerequisites as pending, even under force-unlock", async () => {
+  const root = createRoot(document.createElement("div"));
+  const store = createAppContext();
+  let pending: string[] = [];
+  function Probe() {
+    pending = useCardAppContext(store, { cardId: "proto_card", cardPrereqIds: ["repo_v2"] }, true).pendingCardPrereqIds;
+    return null;
+  }
+  const publish = (currentBaseCardStatus: "loading" | "ready") => act(async () =>
+    store.update("repo_v2", { title: "Repository", currentBaseCardStatus, currentStatus: currentBaseCardStatus, githubRepository: null }));
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    expect(pending).toEqual(["repo_v2"]);
+    await publish("loading");
+    expect(pending).toEqual(["repo_v2"]);
+    await publish("ready");
+    expect(pending).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+// COMPAT(prereq-names): delete with the old name.
+it("stores published prerequisite ids under both names, preferring the changed one", () => {
+  const store = createAppContext();
+  const repo = { title: "Repository", currentBaseCardStatus: "ready", currentStatus: "ready", githubRepository: null } as const;
+  const stored = () => store.getSnapshot().cards.repo_v2 as SharedCard<"repo_v2">;
+  const publish = (shared: SharedCard<"repo_v2">, ids: readonly string[]) => {
+    store.update("repo_v2", shared);
+    expect([stored().cardPrereqIds, stored().prerequisiteIds]).toEqual([ids, ids]);
+  };
+  publish({ ...repo, prerequisiteIds: ["github_login_v2"] }, ["github_login_v2"]);
+  publish({ ...stored(), prerequisiteIds: ["proto_card"] }, ["proto_card"]);
+  publish({ ...stored(), cardPrereqIds: [] }, []);
 });
 
 it("stores card-contributed data generically and compares plain snapshots structurally", () => {

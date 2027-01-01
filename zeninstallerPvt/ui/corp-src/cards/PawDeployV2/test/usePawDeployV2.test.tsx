@@ -22,10 +22,12 @@ const mocks = vi.hoisted(() => ({
   terminalInput: vi.fn(),
   variables: vi.fn(),
   access: vi.fn(),
+  vmSizes: vi.fn(),
 }));
 // The deploy itself runs for real, over fake GitHub, Azure and terminal calls.
 vi.mock("../../../components/RemoteTerminal/useRemoteTerminal", () => ({ useRemoteTerminal: (input: unknown) => { mocks.terminalInput(input); return mocks.terminal; } }));
 vi.mock("../api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../api")>()), fetchDeployReports: mocks.reports, fetchActiveRun: mocks.activeRun }));
+vi.mock("../azure", async (importOriginal) => ({ ...(await importOriginal<typeof import("../azure")>()), listTrustedLaunchVmSizes: mocks.vmSizes }));
 vi.mock("../../../api/azureArm", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../api/azureArm")>()), armExists: mocks.armExists }));
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../auth/msal")>()), getToken: vi.fn(async () => "arm-token") }));
 vi.mock("../../../hooks/useGithubVariablesV2", async (importOriginal) => ({
@@ -45,6 +47,7 @@ const target = {
   repository: { id: 2, name: "repo", htmlUrl: "https://github.com/example/repo" },
   environment: { id: 3, name: "prod", settingsUrl: "https://github.com/example/repo/settings/environments/3" },
 };
+const savedSettings = { TF_VAR_VM_SIZE: "Standard_D4s_v4", TF_VAR_SESSION_IDLE_MINUTES: "60", TF_VAR_SESSION_DISCONNECTED_MINUTES: "5" };
 const variables = { values: {}, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: null };
 
 function setImage(store: ReturnType<typeof createAppContext>, status: "ready" | "complete") {
@@ -104,6 +107,7 @@ describe("PawDeployV2", () => {
     mocks.armExists.mockReset().mockResolvedValue(false);
     mocks.terminal.start.mockReset().mockResolvedValue(true);
     mocks.terminal.clear.mockReset();
+    mocks.vmSizes.mockReset().mockResolvedValue([]);
     mocks.variables.mockReturnValue(variables);
     mocks.access.mockReturnValue({ status: "ready" });
     store = createAppContext();
@@ -146,6 +150,7 @@ describe("PawDeployV2", () => {
     expect(card.button("Deploy")!.disabled).toBe(true);
 
     mocks.access.mockReturnValue({ status: "ready" });
+    mocks.variables.mockReturnValue({ ...variables, values: savedSettings });
     await card.rerender();
     expect(card.button("Deploy")!.disabled).toBe(false);
 
@@ -197,6 +202,93 @@ describe("PawDeployV2", () => {
     mocks.activeRun.mockResolvedValue({ id: "43", createdAt: Date.now() });
     await card.refresh();
     expect(link()).toBe("https://github.com/example/repo/actions/runs/43");
+    await card.unmount();
+  });
+
+  it("fills in the default settings and saves them with the picked session host size before Deploy", async () => {
+    setGithubTarget(store);
+    setAzureLogin(store);
+    setImage(store, "complete");
+    const api = { createVariable: vi.fn(async () => {}), updateVariable: vi.fn(async () => {}), deleteVariable: vi.fn(async () => {}) };
+    const values = { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_PAW_LOCATION: "eastasia" };
+    mocks.variables.mockReturnValue({ ...variables, api, target, values });
+    mocks.vmSizes.mockResolvedValue([{ name: "Standard_D2as_v6", vCpus: 2, memoryGb: 8 }, { name: "Standard_D4s_v4", vCpus: 4, memoryGb: 16 }]);
+    const card = await renderCard(store);
+    const input = () => card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_VM_SIZE")!;
+    await vi.waitFor(() => expect(input().value).toBe("D4s_v4 · 4 vCPU, 16 GiB"));
+    expect(mocks.vmSizes).toHaveBeenCalledWith(expect.objectContaining({ homeAccountId: "home" }), "sub", "eastasia", "tenant");
+    expect(card.container.textContent).toContain("Save the Prerequisites to GitHub before deploying.");
+    expect(card.button("Deploy")!.disabled).toBe(true);
+
+    await act(async () => {
+      input().focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), "D2as");
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => document.querySelector<HTMLElement>('[role="option"]')!.click());
+    await act(async () => card.button("Save")!.click());
+    expect(api.createVariable).toHaveBeenCalledWith(target.account, "repo", "TF_VAR_VM_SIZE", "Standard_D2as_v6", "prod");
+    expect(api.createVariable).toHaveBeenCalledWith(target.account, "repo", "TF_VAR_SESSION_IDLE_MINUTES", "60", "prod");
+    expect(api.createVariable).toHaveBeenCalledWith(target.account, "repo", "TF_VAR_SESSION_DISCONNECTED_MINUTES", "5", "prod");
+
+    // GitHub now has it, so Deploy runs without putting the default back.
+    api.createVariable.mockClear();
+    mocks.variables.mockReturnValue({ ...variables, api, target, values: { ...values, ...savedSettings, TF_VAR_VM_SIZE: "Standard_D2as_v6" } });
+    await card.rerender();
+    expect(card.button("Deploy")!.disabled).toBe(false);
+    await act(async () => card.button("Deploy")!.click());
+    expect([...api.createVariable.mock.calls, ...api.updateVariable.mock.calls].flat()).not.toContain("TF_VAR_VM_SIZE");
+    expect(mocks.terminal.start).toHaveBeenCalled();
+    await card.unmount();
+  });
+
+  it("takes typed minutes, and refuses anything but a whole number from 0 to 10080", async () => {
+    setGithubTarget(store);
+    setAzureLogin(store);
+    setImage(store, "complete");
+    const api = { createVariable: vi.fn(async () => {}), updateVariable: vi.fn(async () => {}), deleteVariable: vi.fn(async () => {}) };
+    // The size is left unsaved so Prerequisites starts open.
+    mocks.variables.mockReturnValue({ ...variables, api, target, values: { ...savedSettings, AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_VM_SIZE: "" } });
+    const card = await renderCard(store);
+    const input = () => card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_SESSION_IDLE_MINUTES")!;
+    const type = (text: string) => act(async () => {
+      input().focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), text);
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(input().value).toBe("1 hour");
+
+    for (const refused of ["7.5", "-5", "abc", "10081"]) {
+      await type(refused);
+      expect(document.body.textContent).toContain("Enter a whole number of minutes from 0 to 10080.");
+      await act(async () => input().blur());
+      expect(input().value).toBe("1 hour");
+    }
+
+    // Leaving the field is enough; 2 is minutes, not the listed "2 hours".
+    await type("2");
+    expect(document.querySelector('[role="option"]')!.textContent).toContain("2 minutes");
+    await act(async () => input().blur());
+    expect(input().value).toBe("2 minutes");
+    await act(async () => card.button("Save")!.click());
+    expect(api.updateVariable).toHaveBeenCalledWith(target.account, "repo", "TF_VAR_SESSION_IDLE_MINUTES", "2", "prod");
+
+    await type("60");
+    expect(document.querySelector('[role="option"]')!.textContent).toContain("1 hour");
+    await type("0");
+    expect(document.querySelector('[role="option"]')!.textContent).toContain("No limit, the VM may keep running");
+    await card.unmount();
+  });
+
+  it("falls back to typing the size when the list can't load", async () => {
+    setGithubTarget(store);
+    setAzureLogin(store);
+    setImage(store, "complete");
+    mocks.variables.mockReturnValue({ ...variables, target, values: { AZURE_SUBSCRIPTION_ID: "sub" } });
+    mocks.vmSizes.mockRejectedValue(new Error("403 Forbidden"));
+    const card = await renderCard(store);
+    await vi.waitFor(() => expect(card.container.textContent).toContain("Couldn't load the VM size list"));
+    expect(card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_VM_SIZE")?.value).toBe("Standard_D4s_v4");
     await card.unmount();
   });
 

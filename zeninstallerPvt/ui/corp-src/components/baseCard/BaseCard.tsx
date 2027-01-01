@@ -120,8 +120,6 @@ export default function BaseCard<StateId extends string = Lifecycle>({
   blockedIntro, blockedContent, loadingContent, stateDiagramLayout,
 }: Props<StateId>) {
   const [localExpanded, setLocalExpanded] = useState(false);
-  // Every action must be logged, so cards are locked without Application Insights unless force-unlocked.
-  const monitoring = appContext?.monitoring ?? true;
   const isExpanded = expanded ?? localExpanded;
   const toggle = useCallback(() => {
     if (onToggle) onToggle();
@@ -137,9 +135,14 @@ export default function BaseCard<StateId extends string = Lifecycle>({
   }
   const controlled = !!baseCardContext.setForceUnlocked;
   const forceUnlocked = controlled ? !!baseCardContext.forceUnlocked : displayLifecycle.current === "forceUnlocked";
+  // A card-controlled override ends once prerequisites are met. Its lifecycle can't tell us: unlocking already leaves "blocked".
+  const prerequisitesMet = baseCardContext.unmetCardPrerequisites?.length === 0;
+  useEffect(() => {
+    if (prerequisitesMet && baseCardContext.forceUnlocked) baseCardContext.setForceUnlocked?.(false);
+  }, [prerequisitesMet, baseCardContext.forceUnlocked, baseCardContext.setForceUnlocked]);
   const lifecycle = controlled
-    ? forceUnlocked && cardLifecycle === "blocked" ? "forceUnlocked" : monitoring || forceUnlocked ? cardLifecycle : "blocked"
-    : monitoring || forceUnlocked ? displayLifecycle.current : "blocked";
+    ? forceUnlocked && cardLifecycle === "blocked" ? "forceUnlocked" : cardLifecycle
+    : displayLifecycle.current;
   const theme = useTheme();
   const [contextMenu, setContextMenu] = useState<{ mouseX: number; mouseY: number } | null>(null);
   const [showCardInfo, setShowCardInfo] = useState(false);

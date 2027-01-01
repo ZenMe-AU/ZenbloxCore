@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   access: vi.fn(),
   vmSizes: vi.fn(),
   latestVersion: vi.fn(),
+  buildGroups: vi.fn(),
   armResource: vi.fn(),
 }));
 vi.mock("../../../api/azureArm", async (importOriginal) => ({
@@ -40,6 +41,7 @@ vi.mock("../azure", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../azure")>()),
   listTrustedLaunchVmSizes: mocks.vmSizes,
   getLatestGalleryImageVersion: mocks.latestVersion,
+  listBuildGroups: mocks.buildGroups,
 }));
 // The deploy itself runs for real, over fake GitHub, Azure and terminal calls.
 vi.mock("../../../components/RemoteTerminal/useRemoteTerminal", () => ({ useRemoteTerminal: (input: unknown) => { mocks.terminalInput(input); return mocks.terminal; } }));
@@ -134,6 +136,7 @@ describe("PawImageV2", () => {
 
   beforeEach(() => {
     mocks.latestVersion.mockResolvedValue(null);
+    mocks.buildGroups.mockReset().mockResolvedValue([]);
     mocks.reports.mockReset().mockResolvedValue([]);
     mocks.activeRun.mockReset().mockResolvedValue(null);
     mocks.armExists.mockReset().mockResolvedValue(false);
@@ -199,17 +202,19 @@ describe("PawImageV2", () => {
     expect(card.container.textContent).toContain("australiaeast");
     expect(card.container.textContent).toContain("wait for deletion to finish");
     expect(card.button("Deploy")?.disabled).toBe(true);
-    const prerequisites = () => card.container.querySelector('[aria-expanded][aria-label$="prerequisites"]');
-    expect(prerequisites()?.getAttribute("aria-expanded")).toBe("false");
+    const prerequisites = (rendered: typeof card) => rendered.container.querySelector('[aria-expanded][aria-label$="prerequisites"]');
+    expect(prerequisites(card)?.getAttribute("aria-expanded")).toBe("false");
     expect(card.container.querySelector<HTMLAnchorElement>('a[aria-label^="Open paw_gallery resource group"]')?.href)
       .toBe("https://portal.azure.com/#@tenant/resource/subscriptions/sub/resourceGroups/paw_gallery/overview");
 
-    mocks.armResource.mockResolvedValue({ location: "australiaeast" });
-    await act(async () => card.button("Recheck")!.click());
-    await vi.waitFor(() => expect(card.container.textContent).not.toContain("Deploy and Re-deploy are disabled"));
-    expect(prerequisites()?.getAttribute("aria-expanded")).toBe("true");
-    expect(card.button("Deploy")?.disabled).toBe(true);
     await card.unmount();
+
+    mocks.armResource.mockResolvedValue({ location: "australiaeast" });
+    const matching = await renderCard(store);
+    await vi.waitFor(() => expect(prerequisites(matching)?.getAttribute("aria-expanded")).toBe("true"));
+    expect(matching.container.textContent).not.toContain("Deploy and Re-deploy are disabled");
+    expect(matching.button("Deploy")?.disabled).toBe(true);
+    await matching.unmount();
   });
 
   it("holds the Azure access check until the gallery's names are saved to GitHub", async () => {
@@ -304,16 +309,31 @@ describe("PawImageV2", () => {
     await rendered.unmount();
   });
 
-  it("lists the PAW region's VM sizes for the build VM in the Prerequisites table, Standard_D4as_v6 until another is picked", async () => {
+  it("lists the PAW region's VM sizes for the build VM in the Prerequisites table, Standard_D2as_v6 until another is picked", async () => {
     setGithubTarget(store);
     setAzureLogin(store);
     setGallery(store, "complete");
     mocks.variables.mockReturnValue({ ...variables, target, values: { AZURE_SUBSCRIPTION_ID: "sub", TF_VAR_PAW_LOCATION: "australiaeast" } });
-    mocks.vmSizes.mockResolvedValue([{ name: "Standard_D4as_v6", vCpus: 4, memoryGb: 16 }, { name: "Standard_D4s_v5", vCpus: 4, memoryGb: 16 }]);
+    mocks.vmSizes.mockResolvedValue([
+      { name: "Standard_D2_v4", vCpus: 2, memoryGb: 8 },
+      { name: "Standard_D2as_v6", vCpus: 2, memoryGb: 8 },
+      { name: "Standard_D4s_v5", vCpus: 4, memoryGb: 16 },
+    ]);
     const card = await renderCard(store);
     const input = () => card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_BUILD_VM_SIZE")!;
-    await vi.waitFor(() => expect(input().value).toBe("D4as_v6 · 4 vCPU, 16 GiB"));
+    await vi.waitFor(() => expect(input().value).toBe("D2as_v6 · 2 vCPU, 8 GiB"));
     expect(mocks.vmSizes).toHaveBeenCalledWith(expect.objectContaining({ homeAccountId: "home" }), "sub", "australiaeast", "tenant");
+
+    const options = () => [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
+    await act(async () => {
+      input().focus();
+      input().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    });
+    expect(options()).toEqual([
+      "D2_v4 · 2 vCPU, 8 GiB (Standard_D2_v4)",
+      "D2as_v6 · 2 vCPU, 8 GiB (Standard_D2as_v6)",
+      "D4s_v5 · 4 vCPU, 16 GiB (Standard_D4s_v5)",
+    ]);
 
     // Typing filters the list by name or size, e.g. "D4s".
     await act(async () => {
@@ -321,9 +341,34 @@ describe("PawImageV2", () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), "D4s");
       input().dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const shown = [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
-    expect(shown).toEqual(["D4s_v5 · 4 vCPU, 16 GiB (Standard_D4s_v5)"]);
+    expect(options()).toEqual(["D4s_v5 · 4 vCPU, 16 GiB (Standard_D4s_v5)"]);
     await card.unmount();
+  });
+
+  it("warns about build groups left in Azure, but not while a build is running", async () => {
+    setGithubTarget(store);
+    setAzureLogin(store);
+    setGallery(store, "complete");
+    mocks.variables.mockReturnValue({ ...variables, target, values: { AZURE_SUBSCRIPTION_ID: "sub", ...savedSettings } });
+    mocks.buildGroups.mockResolvedValue([{ id: "/subscriptions/sub/resourceGroups/pkr-paw-image-7-1", name: "pkr-paw-image-7-1" }]);
+    const card = await renderCard(store);
+    const link = () => card.container.querySelector<HTMLAnchorElement>('a[aria-label^="Open pkr-paw-image-7-1 in the Azure portal"]');
+    await vi.waitFor(() => expect(link()?.href).toContain("/resourceGroups/pkr-paw-image-7-1"));
+    expect(mocks.buildGroups).toHaveBeenCalledWith("arm-token", "sub");
+
+    // Deleted in Azure since: Refresh clears it.
+    mocks.buildGroups.mockResolvedValue([]);
+    await card.refresh();
+    await vi.waitFor(() => expect(link()).toBeNull());
+    await card.unmount();
+
+    mocks.buildGroups.mockClear();
+    mocks.activeRun.mockResolvedValue({ id: "8", createdAt: Date.now() });
+    const building = await renderCard(store);
+    await building.refresh();
+    expect(building.container.textContent).toContain("Building image...");
+    expect(mocks.buildGroups).not.toHaveBeenCalled();
+    await building.unmount();
   });
 
   it("lists the default region's VM sizes until PAW image gallery 2 saves the PAW location", async () => {
@@ -336,7 +381,7 @@ describe("PawImageV2", () => {
     await vi.waitFor(() => expect(card.container.querySelector('input[role="combobox"]#variable-TF_VAR_BUILD_VM_SIZE')).not.toBeNull());
     expect(mocks.vmSizes).toHaveBeenCalledWith(expect.objectContaining({ homeAccountId: "home" }), "sub", "australiaeast", "tenant");
     // The portal's size picker for the same subscription and region, filtered like the list.
-    const picker = card.container.querySelector<HTMLAnchorElement>('a[aria-label="Available SKUs can be found here (opens in new tab)"]')!;
+    const picker = card.container.querySelector<HTMLAnchorElement>('a[aria-label="Compare prices and availability in Azure (opens in new tab)"]')!;
     expect(picker.href).toContain("/#@tenant/view/Microsoft_Azure_Compute/SpecPickerV3.ReactView/regionId/australiaeast/subscriptionId/sub/");
     expect(decodeURIComponent(picker.href)).toContain('"securityType":"TrustedLaunch","architecture":"x64"');
     await card.unmount();
@@ -385,9 +430,9 @@ describe("PawImageV2", () => {
     mocks.vmSizes.mockRejectedValue(new Error("403 Forbidden"));
     const card = await renderCard(store);
     await vi.waitFor(() => expect(card.container.textContent).toContain("Couldn't load the VM size list"));
-    expect(card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_BUILD_VM_SIZE")?.value).toBe("Standard_D4as_v6");
+    expect(card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_BUILD_VM_SIZE")?.value).toBe("Standard_D2as_v6");
     // The hint stays beside the error, so the sizes can still be looked up.
-    expect(card.container.querySelector('a[aria-label="Available SKUs can be found here (opens in new tab)"]')).not.toBeNull();
+    expect(card.container.querySelector('a[aria-label="Compare prices and availability in Azure (opens in new tab)"]')).not.toBeNull();
     await card.unmount();
   });
 

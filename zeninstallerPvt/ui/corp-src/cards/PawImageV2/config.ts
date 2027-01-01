@@ -46,13 +46,13 @@ export const PRIVAVD_IMAGE_RESOURCES = [
     label: "Image version",
     setting: true,
     defaultValue: "1.0",
-    hint: "Major.minor, e.g. 1.0",
+    hint: "If the image version exists it will be overwritten. Default is 1.0",
   },
   {
     key: "TF_VAR_BUILD_VM_SIZE",
     label: "Build VM size",
     setting: true,
-    defaultValue: "Standard_D4as_v6",
+    defaultValue: "Standard_D2as_v6", // Half the price of 4 vCPU sizes; new subscriptions often have no B-series quota.
     options: [], // PawImageV2 fills in the region's sizes.
   },
 ] as const satisfies readonly PrivAvdResource[];

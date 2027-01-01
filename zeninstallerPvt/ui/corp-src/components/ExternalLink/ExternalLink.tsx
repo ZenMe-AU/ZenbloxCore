@@ -17,7 +17,7 @@ export default function ExternalLink({ href, label, children }: Props) {
   return (
     <Link href={href} target="_blank" rel="noopener noreferrer" aria-label={`${label} (opens in new tab)`}>
       {children}
-      <OpenInNewIcon aria-hidden="true" sx={{ typography: "caption", ml: 0.25, verticalAlign: "text-bottom" }} />
+      <OpenInNewIcon aria-hidden="true" sx={{ typography: "caption", ml: 0.25, verticalAlign: "text-bottom", fontSize: "inherit" }} />
     </Link>
   );
 }

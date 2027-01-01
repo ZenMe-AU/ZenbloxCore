@@ -21,6 +21,7 @@ import { getWorkflowRunUrl, getWorkflowUrl } from "./github";
 import { cardId } from "./stateMachine";
 import type { BackendPart, WebPart, UsePrivateZeninstallerV2 } from "./types";
 import { usePrivateZeninstallerV2 } from "./usePrivateZeninstallerV2";
+import { box } from "../CreateAdminUsersV2/styles";
 
 type CardProps = Pick<UsePrivateZeninstallerV2, "privateContext">;
 type Part = BackendPart | WebPart;
@@ -44,18 +45,26 @@ class CardBoundary extends Component<{ label: string; children: ReactNode; table
     return this.props.tableCell ? <TableCell>{content}</TableCell> : content;
   }
 }
-
-function Intro({ appName = "", storageAccountName = "" }: { appName?: string; storageAccountName?: string }) {
+function Intro({ onPrivateSite }: { onPrivateSite: boolean }) {
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-      <Typography variant="body1" color="text.secondary">
-        Up to now ZenInstaller has been running on a server outside your private environment, we will now deploy it within your environment.
-        <br /> In a later step we will remove external access so that this private ZenInstaller is the secure way to update your environment.
-        <br /> Click the build buttons to trigger a GitHub Actions workflow to build and package the code, this takes about 5min.
-        <br /> After that click the Deploy buttons to push the packages to the private servers. The deploy step runs completely in your browser.
-      </Typography>
-    </Box>
-  );
+    onPrivateSite ?
+      <Box>
+        <Typography variant="body1">
+          You are running on the private ZenInstaller environment.
+          Click the build buttons to trigger a GitHub Actions workflow to build and package the code, this takes about 5min. <br />
+          After that click the Deploy buttons to push the packages to the private servers. The deploy step runs completely in your browser.
+        </Typography>
+      </Box>
+      : (
+        <Box>
+          <Typography variant="body1">
+            Up to now ZenInstaller has been running on a server outside your private environment, we will now deploy it within your environment. <br />
+            In a later step we will remove external access so that this private ZenInstaller is the secure way to update your environment. <br />
+            Click the build buttons to trigger a GitHub Actions workflow to build and package the code, this takes about 5min. <br />
+            After that click the Deploy buttons to push the packages to the private servers. The deploy step runs completely in your browser.
+          </Typography>
+        </Box>
+      ));
 }
 
 function WorkflowLink({ part, repoFullName, workflow, name }: { part: Part; repoFullName: string | null; workflow: string; name: string }) {
@@ -258,7 +267,7 @@ function ResultsPanel({ privateContext }: CardProps) {
 function CardContentMain({ privateContext }: CardProps) {
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-      <CardBoundary label="introduction"><Intro appName={privateContext.appName} storageAccountName={privateContext.storageAccountName} /></CardBoundary>
+      <CardBoundary label="introduction"><Intro onPrivateSite={privateContext.onPrivateSite} /></CardBoundary>
       <CardBoundary label="prerequisites"><PrerequisitesPanel privateContext={privateContext} /></CardBoundary>
       <CardBoundary label="actions"><ActionContent privateContext={privateContext} /></CardBoundary>
       <CardBoundary label="results"><ResultsPanel privateContext={privateContext} /></CardBoundary>
@@ -272,7 +281,7 @@ function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
   const repoFullName = githubRepository ? `${githubRepository.account.login}/${githubRepository.repository.name}` : null;
   return (
     <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} privateContext={privateContext}
-      blockedIntro={<CardBoundary label="introduction"><Intro /></CardBoundary>}
+      blockedIntro={<CardBoundary label="introduction"><Intro onPrivateSite={privateContext.onPrivateSite} /></CardBoundary>}
       ribbonButtonsPanel={<>
         <RefreshButton busy={variables.refreshing} result={null} disabled={!githubRepository || variables.refreshing} onClick={() => void variables.onRefresh()} />
         <WorkflowLink part={backend} repoFullName={repoFullName} workflow={BACKEND_BUILD_WORKFLOW} name="backend" />

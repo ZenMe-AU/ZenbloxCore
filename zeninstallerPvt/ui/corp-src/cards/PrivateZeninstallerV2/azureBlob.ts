@@ -57,14 +57,28 @@ function contentTypeFor(path: string): string {
 
 type SiteFile = { path: string; body: Blob };
 
+// A role granted moments ago is refused until Azure applies it.
+async function putBlob(account: AzureAccount, accountName: string, path: string, init: RequestInit, deadline: number, overrideTenantId?: string): Promise<void> {
+  while (true) {
+    try {
+      await blobFetch(account, accountName, path, { ...init, method: "PUT" }, overrideTenantId);
+      return;
+    } catch (error) {
+      // A closed network is also a 403, but waiting won't fix it.
+      if (!(error instanceof Error && error.message.includes("AuthorizationPermissionMismatch") && Date.now() < deadline)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, ROLE_POLL_MS));
+    }
+  }
+}
+
 export async function uploadStaticSite(account: AzureAccount, accountName: string, files: SiteFile[], overrideTenantId?: string, onProgress?: (uploaded: number, total: number) => void): Promise<void> {
+  const deadline = Date.now() + ROLE_TIMEOUT_MS;
   let uploaded = 0;
   for (const file of files) {
-    await blobFetch(account, accountName, `/${WEB_CONTAINER}/${file.path.split("/").map(encodeURIComponent).join("/")}`, {
-      method: "PUT",
+    await putBlob(account, accountName, `/${WEB_CONTAINER}/${file.path.split("/").map(encodeURIComponent).join("/")}`, {
       body: file.body,
       headers: { "x-ms-blob-type": "BlockBlob", "Content-Type": contentTypeFor(file.path) },
-    }, overrideTenantId);
+    }, deadline, overrideTenantId);
     onProgress?.(++uploaded, files.length);
   }
 }
@@ -109,22 +123,4 @@ export async function ensureStaticSiteWriteRole(account: AzureAccount, subscript
   const scope = `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/${resource}`;
   if (grantsArmAction(await readPermissionsAtScope(account, scope, overrideTenantId), BLOB_WRITE, true)) return "exists";
   return ensureRbacRoleAtScope(account, scope, account.localAccountId, "Storage Blob Data Contributor", overrideTenantId, "User");
-}
-
-/** Verify container read access, waiting while a new role is applied; Azure enforces write access during upload. */
-export async function ensureStaticSiteDataReadAccess(account: AzureAccount, accountName: string, overrideTenantId?: string): Promise<void> {
-  const deadline = Date.now() + ROLE_TIMEOUT_MS;
-  while (true) {
-    try {
-      await blobFetch(account, accountName, `/${WEB_CONTAINER}?restype=container&comp=metadata`, { method: "GET" }, overrideTenantId);
-      return;
-    } catch (error) {
-      // A closed network is also a 403, but waiting won't fix it.
-      if (error instanceof Error && error.message.includes("AuthorizationPermissionMismatch") && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, ROLE_POLL_MS));
-        continue;
-      }
-      throw new Error(`Could not read the $web container in ${accountName}. Ensure the hosting environment exists and grant or activate Storage Blob Data Contributor (or equivalent data permissions), then recheck. Details:\n\n ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-    }
-  }
 }

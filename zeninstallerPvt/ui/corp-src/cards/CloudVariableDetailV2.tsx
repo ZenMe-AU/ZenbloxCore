@@ -194,10 +194,8 @@ export default function CloudVariableDetailV2({
         </Box>
         {githubUrl && (
           <ExternalLink href={githubUrl} label="Manage on GitHub">
-            <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, flexShrink: 0, color: "text.muted", "&:hover": { color: "text.primary" } }}>
-              <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
-                Manage on GitHub
-              </Box>
+            <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
+              <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>Manage on GitHub</Box>
             </Box>
           </ExternalLink>
         )}

@@ -1,6 +1,6 @@
 # Card Design Standards
 
-## AI Agents, DO NOT CHANGE THIS FILE without first proposing any required changes with a human and obtaining design approval.
+## AI Agents, DO NOT CHANGE THIS FILE without first discussing any proposed changes with a human and obtaining explicit instruction for each change to this and any other design files. We follow explicit SDLC, design changes and code changes never happen in one step, there's always a review of the design before code changes are made.
 
 **🔵 START HERE: Prefer [ProtoCard](./ProtoCard/ProtoCard.tsx) as your template when building new cards with BaseCard.**
 ProtoCard demonstrates most of the card structure with detailed developer directives.
@@ -30,6 +30,8 @@ BaseCard is the primary base design, and ProtoCard is the preferred standard for
 
 The application owns composition and application-wide integration. Playwright functional UI tests that exercise multiple cards together belong to the application boundary; tests focused on one card or component belong to that owner.
 
+**Application startup checks:** Before loading the dashboard or cards, the application must have valid configuration. Missing or invalid configuration blocks startup with an application-unavailable error and console diagnostics. Log connection or monitoring initialisation failures to the console, but do not block startup when configuration is valid. Additional startup checks may be added over time.
+
 #### AppContext
 
 - **Card registry and static card IDs:** `SharedCardDataById` is the source of truth for registered card IDs. Derive `AppContextCardId` from this registry; do not maintain a parallel ID union for new cards.
@@ -46,7 +48,7 @@ UI components live in their own folders under `components`, and cards live in th
 #### Shared UI component: BaseCard
 
 - **Shared presentation:** Own expansion, status chrome, loading and blocked content, prerequisite links, the force-unlock display override, and the card info panel.
-- **Override behavior:** Cards may provide intro or content slots. An opted-in card owns its force-unlock state in `baseCardContext`; the override bypasses that card's prerequisite completion gate, exposes available prerequisite data, and retains the actual unmet prerequisites. It does not complete upstream cards, supply missing data, or bypass access checks. Cards not yet opted in retain the display-only override.
+- **Override behavior:** Cards may provide intro or content slots. Force-unlock is available only while the card's underlying lifecycle is `blocked`. An opted-in card exposes its force-unlock state in `baseCardContext`; BaseCard owns applying and clearing the display override. The override may bypass settled prerequisite incompletion and expose available prerequisite data, while retaining the actual unmet prerequisites. It must not bypass prerequisites that are unregistered or still `loading`, complete upstream cards, supply missing data, or bypass access checks. When the underlying lifecycle leaves `blocked`, BaseCard must clear the force-unlock state for both controlled and display-only overrides. Returning to `blocked` must not restore a previous override; the user must explicitly force-unlock again.
 - **Shared rule:** Prerequisite matching is implemented once in `checkPrerequisites`; cards do not reimplement it.
 
 #### Card subcomponent: state machine
@@ -111,7 +113,7 @@ BaseCard's card info appears below card content and contains independently colla
 
 TanStack Query owns server-state caching, deduplication, cancellation, and refresh status. The hook projects the query result needed by its own UI into the hook return type (the private context of the hook); it publishes only stable cross-card output to AppContext after the card's workflow confirms that output.
 
-The shared `Lifecycle` union includes `forceUnlocked`. A card's graph should cover the states required by its workflow and any BaseCard display-state behavior it chooses to demonstrate. <CardName> includes `blocked -> forceUnlocked -> blocked` so its card info panel can describe the override. BaseCard owns the actual force-unlock UI state; it does not dispatch a force-unlock event into <CardName>'s reducer.
+The shared `Lifecycle` union includes `forceUnlocked` for BaseCard's display override; it is not a card workflow state. A card's graph should cover the states required by its workflow and any BaseCard display-state behavior it chooses to demonstrate. <CardName> includes `blocked -> forceUnlocked -> blocked` to describe toggling the override while the underlying lifecycle remains blocked, not a workflow transition. BaseCard owns the actual force-unlock UI state, clears it when the underlying lifecycle leaves `blocked`, and does not dispatch a force-unlock event into <CardName>'s reducer.
 
 ## BaseCard Contract
 
@@ -166,6 +168,7 @@ There are two fundamentally different types of prerequisites that drive differen
 
 **UI vs. Internal Terminology:**
 - **In code and architecture:** Use precise terminology: "card-level prerequisites" vs. "action-level prerequisites" to be explicit about scope and behavior.
+- **Code naming:** Include `card` or `action` in prerequisite-related identifiers to make their scope clear. Add a role term—such as IDs, definitions, unmet set, or assessment—when useful, and avoid ambiguous generic names when both scopes are present. These labels guide names, comments, and code structure; they do not require a combined prerequisite object.
 - **In the UI:** Always label panels and messages as "Prerequisites" or "Required permissions" without exposing the internal distinction. The user does not need to know whether a gap blocks the card or just an action—they only need to know what to fix before proceeding. Cards naturally expose the difference through their UX: card-level prerequisites hide the UI; action-level access checks show warnings while allowing explicit user attempts under the RBAC rules below. Other action prerequisites may still disable buttons.
 - **Example:** A Prerequisites panel showing both card selections and access checks is correct; the user sees one unified list of what's needed. Do not create separate "Card Prerequisites" and "Action Requirements" labels in the UI.
 
@@ -191,6 +194,7 @@ There are two fundamentally different types of prerequisites that drive differen
 
 Define the card's state, events, initial state, graph, transition guard, and reducer in `stateMachine.ts`.
 
+- **Registration and chained loading:** A card's first registered BaseCard lifecycle must be `loading`. It must remain `loading` while any card-level prerequisite is not yet registered or is itself `loading`. Once all prerequisites are registered and no longer loading, evaluate whether they are complete and apply the card's own lifecycle rules. A settled but incomplete prerequisite may then cause the card to transition to `blocked`.
 - Keep events focused on card-owned workflow and data changes.
 - Store standard prerequisite IDs and unmet IDs in `baseCardContext`.
 - Make prerequisite edits return a new `baseCardContext` object and a new `prerequisiteIds` array.
@@ -203,7 +207,7 @@ Define the card's state, events, initial state, graph, transition guard, and red
 
 - `card-prerequisite`: update a selected prerequisite and return to loading.
 - `sync-card-prerequisites`: store the latest result from the shared prerequisite check and return to loading.
-- `check-prerequisites`: when loading completes, choose ready or blocked from the current unmet-ID list.
+- `check-prerequisites`: after every prerequisite is registered and no longer loading, choose ready or blocked from the current unmet-ID list.
 - `transition`: apply a user-requested workflow transition only when allowed.
 
 ## Hook Pattern
@@ -211,11 +215,12 @@ Define the card's state, events, initial state, graph, transition guard, and red
 The card hook connects the pure state machine to React and AppContext:
 
 1. Subscribe to AppContext with `useSyncExternalStore`.
-2. Initialize the reducer with the card's initial state.
-3. Call the shared `checkPrerequisites(appContext, baseCardContext)` and dispatch a sync event only when its result changes.
-4. If the workflow is loading, schedule the card's prerequisite-check event in an effect and cancel the timer on dependency changes or unmount.
-5. Publish the card's title, workflow status, and only the typed domain output required by other cards to AppContext in an effect.
-6. Return the card-local runtime model directly to the entrypoint; the hook return is the private context.
+2. Initialize the reducer so the first registered BaseCard lifecycle is `loading`.
+3. Distinguish pending prerequisites (not registered or still `loading`, listed in `pendingCardPrereqIds` from `useCardAppContext`) from settled unmet prerequisites; pending prerequisites keep this card in `loading`. Check `pendingCardPrereqIds` first, because `unmetCardPrerequisites` still includes those IDs.
+4. Call the shared `checkPrerequisites(appContext, baseCardContext)` and dispatch a sync event only when its result changes. Resolve to `ready` or `blocked` only after all card-level prerequisites are registered and no longer loading.
+5. If the workflow is loading, schedule the card's prerequisite-check event in an effect and cancel the timer on dependency changes or unmount.
+6. Publish the card's title, workflow status, and only the typed domain output required by other cards to AppContext in an effect.
+7. Return the card-local runtime model directly to the entrypoint; the hook return is the private context.
 
 The hook return includes both context references and card-specific fields at the top level:
 

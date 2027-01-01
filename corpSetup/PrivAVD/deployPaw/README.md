@@ -100,8 +100,8 @@ this module.
   is for testing only; `off` removes the clipboard. Enforced on the session host
   by `scripts/Set-PawRedirectionPolicy.ps1`; applies after the next restart.
 - Session time limits (`SESSION_IDLE_MINUTES`, `SESSION_DISCONNECTED_MINUTES`,
-  default 60 and 60): a session left connected but idle is disconnected after an
-  hour, and a disconnected session is signed out an hour later (anything unsaved
+  default 60 and 5): a session left connected but idle is disconnected after an
+  hour, and a disconnected session is signed out 5 minutes later (anything unsaved
   in it is lost). Closing Windows App only disconnects, and the scaling plan
   never stops a host that still holds a session; once the session is signed out,
   the host is deallocated within minutes. Same script; applies after the next

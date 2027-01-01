@@ -3,10 +3,10 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import type { Prerequisite } from "./types";
+import type { ActionPrereqDefinition } from "./types";
 import { getVariableDisplayName } from "../../logic/variables";
 
-export type PrerequisiteAssessment = {
+export type ActionPrereqAssessment = {
   missing: string[];
   changed: string[];
   summary: string;
@@ -14,16 +14,16 @@ export type PrerequisiteAssessment = {
 
 /**
  * Action-level prerequisites: the variables a plan needs. They never block the card;
- * card-level prerequisites go through the shared checkPrerequisites.
+ * card-level prerequisites go through the shared checkCardPrereqs.
  */
-export function assessPrerequisites(
-  prerequisites: readonly Prerequisite[],
+export function assessActionPrereqs(
+  actionPrereqDefs: readonly ActionPrereqDefinition[],
   variableValues: Record<string, string>,
   planEnv: Record<string, string> | null = null,
-): PrerequisiteAssessment {
+): ActionPrereqAssessment {
   const missing = new Set<string>();
   const changed = new Set<string>();
-  for (const prerequisite of prerequisites) {
+  for (const prerequisite of actionPrereqDefs) {
     const keys = prerequisite.type === "var" ? [prerequisite.key] : prerequisite.keys;
     for (const key of keys) {
       const label = getVariableDisplayName(key);

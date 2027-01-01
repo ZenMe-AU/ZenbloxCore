@@ -54,9 +54,17 @@ variable "INSTALL_DEV_TOOLS" {
   default     = true
 }
 
+variable "TEMP_RESOURCE_GROUP" {
+  description = "Name of the resource group Packer builds in and deletes afterwards; empty lets Packer pick one. deployPrivAvd.yml sets it (PKR_VAR_TEMP_RESOURCE_GROUP) so it can delete the group when a build is cut short"
+  type        = string
+  default     = ""
+}
+
 source "azure-arm" "paw" {
   use_azure_cli_auth = true
   subscription_id    = var.SUBSCRIPTION_ID
+
+  temp_resource_group_name = var.TEMP_RESOURCE_GROUP
 
   location = var.PAW_LOCATION
   vm_size  = var.BUILD_VM_SIZE
@@ -78,6 +86,7 @@ source "azure-arm" "paw" {
   winrm_timeout  = "15m"
   winrm_username = "packer"
 
+  # The PAW Golden Image card finds leftover build groups by these tags.
   azure_tags = {
     purpose = "paw-golden-image"
     builtBy = "packer"

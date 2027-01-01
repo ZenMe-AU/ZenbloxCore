@@ -5,7 +5,7 @@
 
 import { expect, it, vi } from "vitest";
 import { azFetch } from "../../../api/azureFetch";
-import { listTrustedLaunchVmSizes } from "../azure";
+import { listBuildGroups, listTrustedLaunchVmSizes } from "../azure";
 
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), getToken: vi.fn(async () => "token") }));
 vi.mock("../../../api/azureFetch", async (importOriginal) => ({ ...await importOriginal<object>(), azFetch: vi.fn() }));
@@ -38,5 +38,14 @@ it("keeps the region's x64 generation 2 sizes that allow Trusted Launch and aren
   ]);
   expect(vi.mocked(azFetch).mock.lastCall![2]).toBe(
     "/subscriptions/sub/providers/Microsoft.Compute/skus?api-version=2021-07-01&$filter=location%20eq%20'australiaeast'",
+  );
+});
+
+it("finds the PAW image's build groups, leaving out other images' and ones being deleted", async () => {
+  const group = (name: string, purpose: string, provisioningState = "Succeeded") => ({ id: `/subscriptions/sub/resourceGroups/${name}`, name, tags: { builtBy: "packer", purpose }, properties: { provisioningState } });
+  vi.mocked(azFetch).mockResolvedValue({ value: [group("left", "paw-golden-image"), group("going", "paw-golden-image", "Deleting"), group("speedify", "speedify-server-golden-image")] });
+  expect(await listBuildGroups("token", "sub")).toEqual([{ id: "/subscriptions/sub/resourceGroups/left", name: "left" }]);
+  expect(decodeURIComponent(vi.mocked(azFetch).mock.lastCall![2])).toBe(
+    "/subscriptions/sub/resourcegroups?api-version=2021-04-01&$filter=tagName eq 'builtBy' and tagValue eq 'packer'",
   );
 });

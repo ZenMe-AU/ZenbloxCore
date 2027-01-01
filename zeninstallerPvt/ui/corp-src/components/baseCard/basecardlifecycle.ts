@@ -14,11 +14,21 @@ export type BaseCardState<lifecycle extends string = Lifecycle> = { lifecycle: l
 /** An event requesting a transition to one state from the set of lifecycle states. */
 export type BaseCardEvent<lifecycle extends string = Lifecycle> = { type: "transition"; lifecycle: lifecycle };
 
+// COMPAT(prereq-names): a card may use either name until every card uses cardPrereqIds. Then delete
+// prerequisiteIds, these helpers and every other COMPAT(prereq-names) block.
+export type CardPrereqIdNames<Id extends string = AppContextCardId | ""> = {
+  cardPrereqIds?: readonly Id[];
+  prerequisiteIds?: readonly Id[];
+};
+
+export function cardPrereqIdsOf<Id extends string>(source: CardPrereqIdNames<Id>): readonly Id[] {
+  return source.cardPrereqIds ?? source.prerequisiteIds ?? [];
+}
+
 /** The BaseCard context object that is passed to other components and hooks. */
-export type BaseCardContext<lifecycle extends string = Lifecycle> = BaseCardState & {
+export type BaseCardContext<lifecycle extends string = Lifecycle> = BaseCardState & CardPrereqIdNames & {
   cardId: AppContextCardId;
   title: string;
-  prerequisiteIds: readonly (AppContextCardId | "")[];
   unmetCardPrerequisites?: readonly AppContextCardId[];
   forceUnlocked?: boolean;
   setForceUnlocked?: (enabled: boolean) => void;

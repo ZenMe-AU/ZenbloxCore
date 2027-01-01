@@ -1,10 +1,17 @@
 # PawImageV2 Quality Review
 
+**Startup-gate design (application implementation pending):** Monitoring initialisation and telemetry connectivity are application startup checks, not card prerequisites. After the application gate is implemented, remove any card-local monitoring lock or bypass and update affected tests; until then, preserve existing monitoring protection. Preserve force-unlock for settled unmet card prerequisites. Do not implement the application gate in the card. See [application startup checks](../card_design_rules.md#application-ownership-boundary).
+
 Reviewed 2026-12-29 against the [card design rules](../card_design_rules.md), [state and error handling guide](../STATE_AND_ERROR_HANDLING_GUIDE.md) and [correlation ID decision](../../../../../Documentation/Decisions/correlation-id.md). The type check passes; 30 of the card's 36 tests pass and 6 fail, all from one cause (gap 1). Items marked **reproduced** were confirmed with a temporary test, not kept in the repository; the others by reading the code. Nothing was run against a live tenant. Updated 2026-12-30 at `4d5d2416`, after the shared PrivAVD deploy code was merged into this card's hook and component and the shared components moved to their own folders: links, test results and the gaps this affects.
 
 ## Confirmed gaps
 
-1. **A region mismatch can't be cleared from the card** (reproduced)
+**Card-chaining gate**
+   - This card already starts in `loading`, but `deriveLifecycle(unmet, ...)` treats the shared `unmet` result as immediately blocked/settled and mixes prerequisite waiting with its own loading/recheck work.
+   - Migrate to `cardPrereqIds`, `unmetCardPrerequisites`, `cardPrereqData`, `pendingCardPrereqIds` and `actualUnmetCardPrereqIds` atomically. Action-level names, if used locally, become `actionPrereqDefs`, `ActionPrereqDefinition`, `actionPrereqAssessment`, `ActionPrereqAssessment`, and `assessActionPrereqs`; keep card and action scopes distinct. Leave no old identifiers in this card.
+   - Apply the shared pending gate before card-specific region/version/access resolution: unregistered or loading PAW Gallery keeps PAW Image loading; settled incomplete Gallery makes it blocked. Force-unlock may override only the settled card prerequisite.
+   - Card-local tasks: use the pending gate in `deriveLifecycle`; keep card-local complete/build checks behind it; publish first registration as loading. Update the region test and add loading/prerequisite matrix coverage, force-unlock pending/settled tests and clearing after the lifecycle leaves `blocked`, and cleanup for stale page state.
+2. **A region mismatch can't be cleared from the card** (reproduced)
    - On a mismatch, the card tells the user to delete the gallery group and "return here" ([PawImageV2.tsx:149-163](./PawImageV2.tsx#L149-L163)), but nothing there checks again. Refresh leaves the region out ([PawImageV2.tsx:281-287](./PawImageV2.tsx#L281-L287)), and "Retry check" shows only after a failed check ([PawImageV2.tsx:164-172](./PawImageV2.tsx#L164-L172)). Deploy stays disabled until the page is reloaded or the location changes.
    - AvdGalleryV2 reads its group's region again on Refresh ([AvdGalleryV2.tsx:300](../AvdGalleryV2/AvdGalleryV2.tsx#L300)); do the same here.
 2. **The card can complete without an image** (reproduced)
