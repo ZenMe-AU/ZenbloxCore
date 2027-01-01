@@ -460,13 +460,6 @@ const theme = createTheme({
         }),
       },
     },
-    MuiTypography: {
-      styleOverrides: {
-        root: {
-          fontFamily: "sans-serif",
-        },
-      },
-    },
     MuiInputBase: {
       styleOverrides: {
         root: {

@@ -91,6 +91,13 @@ it.each(["light", "dark"] as const)("matches the page theme and keeps coloured o
     const codes = [...Array.from({ length: 8 }, (_, index) => 30 + index), ...Array.from({ length: 8 }, (_, index) => 90 + index)];
     await write(terminal, codes.map((code, index) => `\u001b[${code}m${String.fromCharCode(65 + index)}\u001b[0m `).join("") + "\r\n");
     await expect.poll(() => terminal.element!.querySelector(".xterm-rows")?.textContent).toContain("P");
+    const glyph = terminal.element!.querySelector<HTMLElement>(".xterm-rows span")!;
+    const glyphStyle = getComputedStyle(glyph);
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d")!;
+    context.font = `${glyphStyle.fontWeight} ${glyphStyle.fontSize} ${glyphStyle.fontFamily}`;
+    expect(glyph.getBoundingClientRect().width, `font: ${context.font}`).toBeCloseTo(context.measureText("i").width, 0);
+    expect(terminal.options.fontFamily).toBe(theme.typography.technicalBody.fontFamily);
     const ansiSpans = [...terminal.element!.querySelectorAll(".xterm-rows span")];
     for (const [index, code] of codes.entries()) {
       const span = ansiSpans.find((element) => element.textContent === String.fromCharCode(65 + index));

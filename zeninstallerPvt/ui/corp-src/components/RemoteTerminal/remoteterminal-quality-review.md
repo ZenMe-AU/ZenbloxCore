@@ -28,6 +28,7 @@ Steps 1-6 are complete, keeping the terminal's current commands, visible wording
 2. **Align typography while retaining monospace for technical content.**
    - Use existing page typography variants for status, headings, help and success/error text. Keep monospace for the transcript, session ID and device code.
    - Derive xterm font family, font size and line height from `theme.typography.technicalBody`, replacing the hook's fixed 12px size. Convert relative CSS font sizes using the effective browser root size because xterm expects pixels.
+   - Remove the redundant global `MuiTypography` root font override: it superseded the technical variants' monospace family with proportional sans-serif, making xterm reserve the widest character's width for every letter. Ordinary text still inherits the theme's sans-serif default.
    - Acceptance: transcript size matches the existing technical-body variant, including browser text scaling; ordinary controls no longer have terminal-specific typography overrides.
 
 3. **Use standard page controls and stage presentation.**
@@ -82,6 +83,7 @@ Run both commands from `zeninstallerPvt\ui`.
 - Actual xterm instances and synthetic sessions are exercised with the browser runner UI both enabled and disabled.
 - Light/dark checks measure foreground/selection text and all 16 rendered ANSI foregrounds at least 4.5:1, success/error Alert text at least 4.5:1, and meaningful connection-dot contrast at least 3:1.
 - Terminal buttons match reference page buttons' computed fonts, dimensions, padding, radius, border and text colour. Keyboard navigation exposes a visible focus outline; reduced-motion emulation disables the connection pulse.
+- A spacing regression verifies the actual monospace font and compares rendered cell width with a narrow glyph's measured font width. It fails with the former global Typography override and passes without it in both schemes.
 - Native scrollbar colour schemes follow the page, overflow produces scrollback, and scrolling to the top works. Narrow-width checks prevent horizontal overflow; light/dark browser previews were visually inspected.
 - OS scheme changes, explicit mode changes, root-font scaling and container-only resizing preserve the xterm element. Scheme changes preserve transcript, selection and session identity/status without calling start or stop.
 - Type-check, targeted ESLint and frontend build pass.
