@@ -19,7 +19,9 @@ const mocks = vi.hoisted(() => ({
   fetchPlan: vi.fn(),
   updateVariable: vi.fn(),
   remoteStart: vi.fn(),
+  remoteStop: vi.fn(),
   remoteHook: vi.fn(),
+  remoteState: { status: "idle", runnerJoined: false, stage: null, loggedIn: [], error: null, outcome: null, hasOutput: false, canStop: false },
   getToken: vi.fn(async () => "azure-token"),
   onConfirmed: vi.fn(),
   variables: {} as Record<string, string>,
@@ -106,22 +108,18 @@ vi.mock("../../RemoteTerminal/useRemoteTerminal", () => ({
     mocks.remoteHook(options);
     return {
       start: mocks.remoteStart,
-      stop: vi.fn(),
+      stop: mocks.remoteStop,
       terminal: null,
       resize: vi.fn(),
-      status: "idle",
-      runnerJoined: false,
-      stage: null,
       sessionId: null,
       deviceCode: null,
-      loggedIn: [],
-      error: null,
+      ...mocks.remoteState,
     };
   },
 }));
 
 vi.mock("../../RemoteTerminal/RemoteTerminal", () => ({
-  default: () => <div data-testid="ga-remote-terminal">Remote terminal</div>,
+  default: ({ session }: { session: { hasOutput: boolean } }) => session.hasOutput ? <div data-testid="ga-remote-terminal">Remote terminal</div> : null,
 }));
 
 import GaCloudFront from "../../../cards/GaCloudFront/GaCloudFront";
@@ -248,6 +246,7 @@ describe("GA cards", () => {
     mocks.fetchPlan.mockResolvedValue({ resource_changes: [] });
     mocks.fetchLogArtifact.mockResolvedValue("failure output");
     mocks.remoteStart.mockResolvedValue(true);
+    Object.assign(mocks.remoteState, { status: "idle", runnerJoined: false, stage: null, loggedIn: [], error: null, outcome: null, hasOutput: false, canStop: false });
   });
 
   afterEach(async () => {
@@ -276,6 +275,53 @@ describe("GA cards", () => {
         resourceAccess: GA_SUBSCRIPTION_BUDGET_DEFINITION.deployAccess(mocks.variables),
       } },
     });
+  });
+
+  it("retains the transcript until Azure and optional AWS sign-in finish", async () => {
+    mocks.plan = plan({}, { runs: { SubscriptionBudget: { state: "active", kind: "deploy", countdown: 30, retryCount: 0 } } });
+    Object.assign(mocks.remoteState, { status: "connected", runnerJoined: true, stage: "aws-login", loggedIn: ["azure"], canStop: true });
+    const card = await renderCard();
+    root = card.root;
+    const rerender = () => act(async () => root!.render(<Providers><GaSubscriptionBudget appCtx={card.appCtx} /></Providers>));
+    expect(card.container.textContent).toContain("AWS Login");
+    expect(card.container.querySelector('[data-testid="ga-remote-terminal"]')).toBeNull();
+    await act(async () => card.container.querySelector<HTMLButtonElement>('[aria-label="End terminal session"]')!.click());
+    expect(mocks.remoteStop).toHaveBeenCalledOnce();
+
+    Object.assign(mocks.remoteState, { hasOutput: true, canStop: false, status: "closed", outcome: "stopped" });
+    await rerender();
+    expect(card.container.querySelector('[data-testid="ga-remote-terminal"]')).not.toBeNull();
+    expect(card.container.textContent).not.toContain("The workflow will continue on its own.");
+
+    Object.assign(mocks.remoteState, { status: "error", outcome: "failed", error: { kind: "login-failed", cloud: "aws", exitCode: 9 } });
+    await rerender();
+    expect(card.container.textContent).toContain("AWS login failed (exit 9)");
+    expect(card.container.querySelector('[data-testid="ga-remote-terminal"]')).not.toBeNull();
+
+    Object.assign(mocks.remoteState, { status: "closed", outcome: "completed", error: null, loggedIn: [] });
+    await rerender();
+    expect(card.container.querySelector('[data-testid="ga-remote-terminal"]')).not.toBeNull();
+    expect(card.container.textContent).not.toContain("The workflow will continue on its own.");
+
+    Object.assign(mocks.remoteState, { loggedIn: ["azure"] });
+    await rerender();
+    expect(card.container.querySelector('[data-testid="ga-remote-terminal"]')).toBeNull();
+    expect(card.container.textContent).toContain("Azure sign-in completed. The workflow will continue on its own.");
+
+    Object.assign(mocks.remoteState, { loggedIn: ["azure", "aws"] });
+    await rerender();
+    expect(card.container.querySelector('[data-testid="ga-remote-terminal"]')).toBeNull();
+    expect(card.container.textContent).toContain("Azure and AWS sign-in completed. The workflow will continue on its own.");
+    expect(card.container.textContent).not.toContain("Deploy succeeded");
+
+    mocks.plan = plan();
+    await rerender();
+    expect(card.container.textContent).toContain("Azure and AWS sign-in completed.");
+    expect(card.container.textContent).not.toContain("The workflow will continue on its own.");
+
+    Object.assign(mocks.remoteState, { status: "error", outcome: "failed", error: { kind: "api-url-unavailable" }, loggedIn: [], hasOutput: false });
+    await rerender();
+    expect(card.container.textContent).toContain("Core Infra API URL is unavailable.");
   });
 
   it("keeps concrete card anchors and remote-terminal dispatch identities distinct", async () => {

@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   reports: vi.fn(),
   activeRun: vi.fn(),
   armExists: vi.fn(),
-  terminal: { start: vi.fn(), clear: vi.fn() },
+  terminal: { start: vi.fn(), stop: vi.fn(), clear: vi.fn(), status: "idle", stage: null, runnerJoined: false, loggedIn: [], error: null, outcome: null, hasOutput: false, canStop: false },
   terminalInput: vi.fn(),
   variables: vi.fn(),
   access: vi.fn(),
@@ -35,7 +35,9 @@ vi.mock("../../../hooks/useGithubVariablesV2", async (importOriginal) => ({
   useGithubVariablesV2: mocks.variables,
 }));
 vi.mock("../../../hooks/util/useAzureCardAccessV2", () => ({ useCardResourceAccessV2: mocks.access }));
-vi.mock("../../../components/RemoteTerminal/RemoteTerminal", () => ({ default: () => null }));
+vi.mock("../../../components/RemoteTerminal/RemoteTerminal", () => ({
+  default: ({ session }: { session: { hasOutput: boolean } }) => session.hasOutput ? <div data-testid="remote-terminal" /> : null,
+}));
 
 // TanStack Query hands results to React on a timer.
 const settle = () => act(async () => {
@@ -106,7 +108,9 @@ describe("PawDeployV2", () => {
     mocks.activeRun.mockReset().mockResolvedValue(null);
     mocks.armExists.mockReset().mockResolvedValue(false);
     mocks.terminal.start.mockReset().mockResolvedValue(true);
+    mocks.terminal.stop.mockReset();
     mocks.terminal.clear.mockReset();
+    Object.assign(mocks.terminal, { status: "idle", stage: null, runnerJoined: false, loggedIn: [], error: null, outcome: null, hasOutput: false, canStop: false });
     mocks.vmSizes.mockReset().mockResolvedValue([]);
     mocks.variables.mockReturnValue(variables);
     mocks.access.mockReturnValue({ status: "ready" });
@@ -127,6 +131,54 @@ describe("PawDeployV2", () => {
     } finally {
       await act(async () => root.unmount());
       client.clear();
+    }
+  });
+
+  it("owns terminal feedback and hides only a completed Azure login", async () => {
+    setGithubTarget(store);
+    setImage(store, "complete");
+    mocks.variables.mockReturnValue({ ...variables, target, values: savedSettings });
+    mocks.activeRun.mockResolvedValue({ id: "43", createdAt: Date.now() });
+    Object.assign(mocks.terminal, { status: "connected", runnerJoined: true, stage: "azure-login", canStop: true });
+    const card = await renderCard(store);
+    try {
+      await act(async () => card.container.querySelector<HTMLButtonElement>("h3 button")!.click());
+      expect(card.container.textContent).toContain("Azure Login");
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).toBeNull();
+      await act(async () => card.container.querySelector<HTMLButtonElement>('[aria-label="End terminal session"]')!.click());
+      expect(mocks.terminal.stop).toHaveBeenCalledOnce();
+
+      Object.assign(mocks.terminal, { status: "closed", outcome: "stopped", loggedIn: ["azure"], hasOutput: true, canStop: false });
+      await card.rerender();
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).not.toBeNull();
+      expect(card.container.textContent).not.toContain("The workflow will continue on its own.");
+
+      Object.assign(mocks.terminal, { status: "error", outcome: "failed", error: { kind: "login-failed", cloud: "azure", exitCode: 7 } });
+      await card.rerender();
+      expect(card.container.textContent).toContain("Azure login failed (exit 7)");
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).not.toBeNull();
+
+      Object.assign(mocks.terminal, { status: "closed", outcome: "completed", error: null, loggedIn: [] });
+      await card.rerender();
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).not.toBeNull();
+      expect(card.container.textContent).not.toContain("The workflow will continue on its own.");
+
+      Object.assign(mocks.terminal, { loggedIn: ["azure"], error: { kind: "connection-error" } });
+      await card.rerender();
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).not.toBeNull();
+
+      Object.assign(mocks.terminal, { error: null });
+      await card.rerender();
+      expect(card.container.querySelector('[data-testid="remote-terminal"]')).toBeNull();
+      expect(card.container.textContent).toContain("Azure sign-in completed. The workflow will continue on its own.");
+      expect(card.container.textContent).not.toContain("Deploy succeeded");
+      expect(card.container.textContent).not.toContain("open the sign-in link in the terminal below");
+
+      Object.assign(mocks.terminal, { status: "error", outcome: "failed", error: { kind: "api-url-unavailable" }, loggedIn: [], hasOutput: false });
+      await card.rerender();
+      expect(card.container.textContent).toContain("Core Infra API URL is unavailable.");
+    } finally {
+      await card.unmount();
     }
   });
 

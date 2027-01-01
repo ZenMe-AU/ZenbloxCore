@@ -4,10 +4,10 @@ Review against the [card design rules](../../cards/card_design_rules.md#styling-
 
 ## Current implementation
 
-- [RemoteTerminal.tsx](./RemoteTerminal.tsx) owns device-code controls and xterm mounting; it appears once output or a sign-in prompt is available. [useRemoteTerminal.ts](./useRemoteTerminal.ts) returns session status, outcome and structured errors. Consumers render End session outside the terminal. AVD Gallery renders its own feedback; the other consumers have not yet been migrated and currently do not display terminal status or errors.
+- [RemoteTerminal.tsx](./RemoteTerminal.tsx) owns device-code controls and xterm mounting; it appears once output or a sign-in prompt is available. [useRemoteTerminal.ts](./useRemoteTerminal.ts) returns session status, outcome and structured errors. Consumers render their own feedback and End session outside the terminal.
 - [api.ts](./api.ts) receives an explicit API URL. Each session keeps its endpoint and Azure token getter for negotiation and cleanup. Preserve this behaviour during styling work.
 - Light, Dark and System changes update the existing terminal's theme and computed `technicalBody` font metrics. FitAddon and ResizeObserver refit after presentation/container changes without reopening xterm. End session keeps the transcript and disables input; clear/new start/unmount own teardown.
-- The frame and AVD Gallery feedback use page theme tokens and standard MUI Alerts. Copy/End session use outlined buttons; the sign-in link uses a contained button. A theme-owned focus-visible rule covers terminal controls and the external End session buttons.
+- The frame and consumer feedback use page theme tokens and standard MUI Alerts. Copy/End session use outlined buttons; the sign-in link uses a contained button. A theme-owned focus-visible rule covers terminal controls and the external End session buttons.
 - Component-local API and reducer tests exist. Additional hook tests are in [GaStageRemoteTerminal.test.tsx](../baseGithubActions/test/GaStageRemoteTerminal.test.tsx), and parser tests are in [remoteTerminal.test.ts](../../logic/test/remoteTerminal.test.ts). The previous registration-only description is no longer accurate.
 
 ## Confirmed design gaps
@@ -60,7 +60,6 @@ Steps 1-6 are complete, keeping the terminal's current commands, visible wording
 These findings are not prerequisites for the formatting-only implementation and must not silently expand it:
 
 - **Ownership:** Resolve explicit sharing/design approval and place the public contract, configuration, protocol implementation and component-specific tests under their approved owner. Do not relocate shared code or another component's tests as an incidental styling change.
-- **Missing-URL error visibility:** AVD Gallery renders the hook's API-URL error even before xterm exists. Other consumers still need to render this and other terminal errors.
 - **Clipboard failures:** `DeviceCodePanel` silently ignores unavailable/rejected clipboard writes, and its copy-feedback timer is not cleared on unmount. Provide explicit failure feedback and timer cleanup in a separately scoped change; preserve user-facing wording until approved.
 - **Diagnostics:** Terminal errors now expose structured data, but session/API logs still lack the per-user-action correlation ID required by the design rules.
 
@@ -87,4 +86,4 @@ Run both commands from `zeninstallerPvt\ui`.
 - Native scrollbar colour schemes follow the page, overflow produces scrollback, and scrolling to the top works. Narrow-width checks prevent horizontal overflow; light/dark browser previews were visually inspected.
 - OS scheme changes, explicit mode changes, root-font scaling and container-only resizing preserve the xterm element. Scheme changes preserve transcript, selection and session identity/status without calling start or stop.
 - Type-check, targeted ESLint and frontend build pass.
-- No live Azure deployment or authentication/clipboard interaction was performed. Platform-specific scrollbar appearance beyond Chromium remains a manual check. The ownership, missing-URL visibility, clipboard and diagnostics follow-ups remain unresolved; formatting approval does not make the component fully design-compliant.
+- No live Azure deployment or authentication/clipboard interaction was performed. Platform-specific scrollbar appearance beyond Chromium remains a manual check. The ownership, clipboard and diagnostics follow-ups remain unresolved; formatting approval does not make the component fully design-compliant.
