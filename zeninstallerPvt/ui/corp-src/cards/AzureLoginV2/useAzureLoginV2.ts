@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { AuthError, BrowserAuthError, BrowserAuthErrorCodes, CacheLookupPolicy, type AuthenticationResult } from "@azure/msal-browser";
 import { useQuery } from "@tanstack/react-query";
-import { acquireSilent, bridgeRedirectUri, cleanTenantId, getMsal, getToken, isSessionExpired, LOGIN_AUTHORITY, MSA_TENANT, PINNED_TENANT_ID, renewSession, reportSessionExpired, sessionExpiry } from "../../auth/msal";
+import { acquireSilent, bridgeRedirectUri, cleanTenantId, getMsal, getToken, isSessionExpired, LOGIN_AUTHORITY, MSA_TENANT, PINNED_TENANT_ID, renewSession, reportSessionExpired, sessionExpiry, stripMsalRedirectHash } from "../../auth/msal";
 import { listTenants } from "../../api/azureGraph";
 import { ARM_SCOPES, AZURE_CLIENT_ID, LOGIN_SCOPES } from "../../config/azureConfig";
 import type { AppContext, SharedCard } from "../../appContext";
@@ -86,6 +86,7 @@ function handleRedirectOnce(msal: RedirectClient): Promise<AuthenticationResult 
   const existing = redirectInFlight.get(msal);
   if (existing) return existing;
   const pending = msal.handleRedirectPromise();
+  void pending.then(stripMsalRedirectHash, stripMsalRedirectHash);
   redirectInFlight.set(msal, pending);
   void pending.then(
     () => setTimeout(() => redirectInFlight.delete(msal), 0),
@@ -191,12 +192,14 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
     async function init() {
       try {
         if (!AZURE_CLIENT_ID) {
+          stripMsalRedirectHash();
           dispatch({ type: "session-failed", error: "VITE_AZURE_CLIENT_ID is not configured. Redeploy Zeninstaller with the required environment configuration." });
           return;
         }
         const msal = await getMsal();
         if (!msal || stale()) {
           if (!stale()) {
+            stripMsalRedirectHash();
             console.error("Azure Login: authentication configuration unavailable");
             dispatch({ type: "session-failed", error: "Azure authentication configuration is unavailable. Check the browser console and try redeploying Zeninstaller." });
           }

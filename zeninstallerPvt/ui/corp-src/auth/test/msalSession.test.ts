@@ -24,7 +24,7 @@ vi.mock("../../config/azureConfig", async (importOriginal) => ({
   AZURE_CLIENT_ID: "client-1",
 }));
 
-const { ensureScopeConsent, getToken, hasScopeConsent, isSessionExpired, renewSession, SessionExpiredError, sessionExpiry } = await import("../msal");
+const { ensureScopeConsent, getToken, hasScopeConsent, isSessionExpired, renewSession, SessionExpiredError, sessionExpiry, stripMsalRedirectHash } = await import("../msal");
 
 const account = { tenantId: "tenant-1", username: "installer@example.com" } as AzureAccount;
 const graph = ["https://graph.microsoft.com/User.Read"];
@@ -41,6 +41,27 @@ describe("isSessionExpired", () => {
     expect(isSessionExpired(new InteractionRequiredAuthError("consent_required", ""))).toBe(false);
     expect(isSessionExpired(new InteractionRequiredAuthError("invalid_grant", "AADSTS65001", "consent_required"))).toBe(false);
     expect(isSessionExpired(new Error("AADSTS90072"))).toBe(false);
+  });
+});
+
+describe("stripMsalRedirectHash", () => {
+  it("removes temporary Microsoft redirect parameters and preserves an app fragment", () => {
+    window.history.replaceState({}, "", "/core/?account=org&repo=repo&env=TEST#details&code=secret&client_info=info&state=oauth&session_state=session&clientdata=data");
+
+    expect(stripMsalRedirectHash()).toBe(true);
+    expect(window.location.hash).toBe("#details");
+    expect(window.location.search).toBe("?account=org&repo=repo&env=TEST");
+
+    window.history.replaceState({}, "", "/core/?account=org#code=secret&state=oauth&session_state=session");
+    expect(stripMsalRedirectHash()).toBe(true);
+    expect(window.location.hash).toBe("");
+  });
+
+  it("does not remove unrelated app fragments", () => {
+    window.history.replaceState({}, "", "/core/#details");
+
+    expect(stripMsalRedirectHash()).toBe(false);
+    expect(window.location.hash).toBe("#details");
   });
 });
 
