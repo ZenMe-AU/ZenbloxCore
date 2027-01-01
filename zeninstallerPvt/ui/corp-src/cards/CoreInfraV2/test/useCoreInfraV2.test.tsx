@@ -332,7 +332,7 @@ it("waits for the company code before looking up the private resource group", as
 });
 
 it("reads its target from the prerequisites and is ready to create", async () => {
-  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  githubValues.current = { NAME: "acme", DNS: "Acme.Example", AZURE_LOCATION: "australiaeast" };
   const store = createAppContext();
   completePrerequisites(store);
   const { card, unmount } = await render(store);
