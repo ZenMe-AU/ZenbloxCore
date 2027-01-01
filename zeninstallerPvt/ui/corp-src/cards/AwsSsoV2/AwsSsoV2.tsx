@@ -77,10 +77,10 @@ function CardContentMain({ baseCardContext, privateContext }: UseAwsSsoV2) {
 
       <Box component="ol" sx={{ m: 0, pl: 2.5, color: "text.secondary" }}>
         <li>
-          Ensure you have an AWS Account with <ExternalLink href="https://docs.aws.amazon.com/accounts/latest/reference/activate-advanced-features.html" label="Activate AWS Advanced Features">Advanced Features activated</ExternalLink>.
+          Navigate to <ExternalLink href="https://settings.aws.com/projects" label="AWS Settings Projects">Projects in AWS Settings</ExternalLink> and sign in to the Management Account.
         </li>
         <li>
-          Navigate to <ExternalLink href="https://settings.aws.com/projects" label="AWS Settings Projects">Projects in AWS Settings</ExternalLink> and sign in to the Management Account.
+          Ensure your Account has <ExternalLink href="https://docs.aws.amazon.com/accounts/latest/reference/activate-advanced-features.html" label="Activate AWS Advanced Features">Advanced Features activated</ExternalLink>.
         </li>
         <li>Click the account dropdown menu at the top right of the console, then select <b>Organization</b>.</li>
         <li>Add a new AWS account, named <b>ZenInstaller Single Sign-On</b>.</li>

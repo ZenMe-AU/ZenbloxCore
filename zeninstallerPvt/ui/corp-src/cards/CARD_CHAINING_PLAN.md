@@ -31,7 +31,7 @@ Shared tests cover pending IDs under force-unlock, recursive and cyclic graphs, 
 
 ### 2. Scope-explicit naming — shared code complete, cards pending
 
-The naming convention in [card_design_rules.md](./card_design_rules.md) is applied to the shared contract only. Cards and BaseGithubActions still use the old names and move one at a time (the GA unit moves together). Prerequisite scope is reflected in identifiers; the conceptual groups are not a combined code object.
+The naming convention in [card_design_rules.md](./card_design_rules.md) is applied to the shared contract and the BaseGithubActions unit. Other cards move one at a time. Prerequisite scope is reflected in identifiers; the conceptual groups are not a combined code object.
 
 A temporary compatibility layer, tagged `COMPAT(prereq-names)`, lets old and new names work side by side:
 
@@ -95,11 +95,11 @@ BaseCard clears force-unlock through the controlled setter or local state whenev
 
 Tests cover controlled and local force-unlock: leave `blocked`, confirm the override clears, then return to `blocked` and confirm it stays blocked until explicitly force-unlocked again.
 
-### 5. Cover the specialized BaseGithubActions cards
+### 5. Cover the specialized BaseGithubActions cards — complete
 
-`GaCloudFront` and `GaSubscriptionBudget` use the specialized BaseGithubActions model rather than the standard card entrypoint flow. Review and apply the pending-prerequisite gate in [`useBaseGithubActionsMachine.ts`](../components/baseGithubActions/useBaseGithubActionsMachine.ts) and its lifecycle model. Test that both cards start registered as loading, stay loading while a dependency is pending, and resolve under their existing card-specific policies afterward.
+`GaCloudFront` and `GaSubscriptionBudget` use the specialized BaseGithubActions model rather than the standard card entrypoint flow. The shared lifecycle model gives pending prerequisites priority and both cards publish loading first. The shared GA card tests cover pending, settled incomplete and completed prerequisites, including clearing force-unlock on return to loading.
 
-BaseGithubActions and both consumers (`GaCloudFront` and `GaSubscriptionBudget`) still use the old prerequisite names. Rename them, and make future shared lifecycle and prerequisite-contract changes, as one implementation unit.
+BaseGithubActions and both consumers (`GaCloudFront` and `GaSubscriptionBudget`) use the scope-explicit prerequisite names. Make future shared lifecycle and prerequisite-contract changes as one implementation unit.
 
 ### 6. Verify AppContext publication and card UI
 

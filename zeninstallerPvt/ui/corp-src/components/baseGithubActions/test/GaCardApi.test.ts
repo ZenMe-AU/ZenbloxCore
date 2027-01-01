@@ -4,7 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchGaReport, triggerRemoteLogin, triggerWorkflow } from "../api";
+import { fetchGaReport, getPlanEnv, triggerRemoteLogin, triggerWorkflow } from "../api";
 import { SensitiveToken } from "../../../appContext";
 
 vi.mock("../../../auth/msal", () => ({ requireMsToken: vi.fn().mockResolvedValue("ms-token") }));
@@ -24,6 +24,12 @@ afterEach(() => {
 });
 
 describe("GA card API", () => {
+  it("propagates plan environment download failures instead of reporting a missing file", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 403 })));
+    const session = { mode: "direct" as const, token: new SensitiveToken("token") };
+    await expect(getPlanEnv(account, "repo", 42, session)).rejects.toThrow("Failed to download the package");
+  });
+
   it.each(["object", "string"] as const)("reads an existing workflow report with a stage field (%s payload)", async (format) => {
     const payload = { stage: "SubscriptionBudget", status: "success", runId: "123" };
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([{

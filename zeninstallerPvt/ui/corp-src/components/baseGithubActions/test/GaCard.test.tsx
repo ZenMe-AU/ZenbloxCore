@@ -158,8 +158,12 @@ function plan(report: Partial<GaReport> = {}, overrides: Partial<UseDeploymentPl
     reportSummaries: {},
     hasPlan: true,
     reportsLoading: false,
+    reportsError: false,
+    retryReports: vi.fn(),
     runs: {},
     deployedEnv: null,
+    planEnvironmentStatus: "ready",
+    retryPlanEnvironment: vi.fn(),
     onRun: vi.fn(),
     deployCard: vi.fn(async (_dir: string, start: (isCurrent: () => boolean) => Promise<boolean>) => { await start(() => true); }),
     forcePlan: vi.fn(),
@@ -295,23 +299,81 @@ describe("GA cards", () => {
     expect(mocks.remoteHook).toHaveBeenCalledWith(expect.objectContaining({ dir: "CloudFront", workflowId: "deploy.yml" }));
   });
 
-  it("blocks through BaseCard until its prerequisite cards complete, then unblocks", async () => {
-    const rendered = await renderCard({ prerequisites: false });
-    root = rendered.root;
-
-    expect(rendered.container.textContent).toContain(GA_SUBSCRIPTION_BUDGET_DEFINITION.description);
-    expect(rendered.container.textContent).toContain("The following prerequisites are incomplete");
-    expect(rendered.container.textContent).not.toContain("Update variables");
-    expect(rendered.appCtx.getSnapshot().cards[GA_SUBSCRIPTION_BUDGET_CARD_ID]).toMatchObject({ currentBaseCardStatus: "blocked" });
-
-    await act(async () => publishPrerequisites(rendered.appCtx));
-
-    await expect.poll(() => rendered.container.textContent).toContain("Update variables");
-    expect(rendered.container.textContent).not.toContain("The following prerequisites are incomplete");
-    await expect.poll(() => rendered.appCtx.getSnapshot().cards[GA_SUBSCRIPTION_BUDGET_CARD_ID]).toMatchObject({
-      title: GA_SUBSCRIPTION_BUDGET_DEFINITION.label,
-      currentBaseCardStatus: "ready",
+  it.each([
+    ["budget", GaSubscriptionBudget, GA_SUBSCRIPTION_BUDGET_CARD_ID],
+    ["CloudFront", GaCloudFront, GA_CLOUDFRONT_CARD_ID],
+  ])("keeps %s loading until prerequisites settle and clears force-unlock", async (_name, Card, cardId) => {
+    const appCtx = createAppContext();
+    const published: string[] = [];
+    appCtx.subscribe((event) => {
+      if ("cardId" in event && event.cardId === cardId) {
+        const card = appCtx.getSnapshot().cards[cardId];
+        if (card?.initialised) published.push(card.currentBaseCardStatus);
+      }
     });
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => root!.render(<Providers><Card appCtx={appCtx} /></Providers>));
+    await act(async () => container.querySelector<HTMLButtonElement>(`#card-title-${cardId} button`)?.click());
+    expect(published[0]).toBe("loading");
+    expect(container.textContent).toContain("Loading...");
+    expect(container.textContent).not.toContain("force unlock this card");
+
+    await act(async () => {
+      publishPrerequisites(appCtx);
+      const core = appCtx.getSnapshot().cards.core_infra_v2;
+      if (!core?.initialised) throw new Error("Missing core prerequisite");
+      appCtx.update("core_infra_v2", { ...core, currentBaseCardStatus: "loading" });
+    });
+    expect(appCtx.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "loading" });
+    expect(container.textContent).not.toContain("force unlock this card");
+
+    await act(async () => {
+      const core = appCtx.getSnapshot().cards.core_infra_v2;
+      if (!core?.initialised) throw new Error("Missing core prerequisite");
+      appCtx.update("core_infra_v2", { ...core, currentBaseCardStatus: "ready" });
+    });
+    expect(appCtx.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "blocked" });
+    await act(async () => buttonNamed(container, "click here to force unlock this card")?.click());
+    expect(container.textContent).toContain("This card is force-unlocked");
+
+    await act(async () => {
+      const core = appCtx.getSnapshot().cards.core_infra_v2;
+      if (!core?.initialised) throw new Error("Missing core prerequisite");
+      appCtx.update("core_infra_v2", { ...core, currentBaseCardStatus: "loading" });
+    });
+    expect(appCtx.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "loading" });
+    expect(container.textContent).not.toContain("This card is force-unlocked");
+
+    await act(async () => {
+      const core = appCtx.getSnapshot().cards.core_infra_v2;
+      if (!core?.initialised) throw new Error("Missing core prerequisite");
+      appCtx.update("core_infra_v2", { ...core, currentBaseCardStatus: "ready" });
+    });
+    expect(container.textContent).toContain("force unlock this card");
+    expect(container.textContent).not.toContain("This card is force-unlocked");
+    await act(async () => publishPrerequisites(appCtx));
+    await expect.poll(() => appCtx.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "ready" });
+  });
+
+  it.each([
+    ["budget", GaSubscriptionBudget, GA_SUBSCRIPTION_BUDGET_CARD_ID],
+    ["CloudFront", GaCloudFront, GA_CLOUDFRONT_CARD_ID],
+  ])("publishes %s as loading first even when prerequisites are ready", async (_name, Card, cardId) => {
+    const appCtx = createAppContext();
+    publishPrerequisites(appCtx);
+    const published: string[] = [];
+    appCtx.subscribe((event) => {
+      if ("cardId" in event && event.cardId === cardId) {
+        const card = appCtx.getSnapshot().cards[cardId];
+        if (card?.initialised) published.push(card.currentBaseCardStatus);
+      }
+    });
+    root = createRoot(document.createElement("div"));
+    await act(async () => root!.render(<Providers><Card appCtx={appCtx} /></Providers>));
+    expect(published[0]).toBe("loading");
+    await expect.poll(() => appCtx.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "ready" });
   });
 
   it("asks for missing card variables without blocking the card", async () => {
@@ -411,6 +473,27 @@ describe("GA cards", () => {
     expect(mocks.onConfirmed).toHaveBeenCalledWith("CONTACT_EMAILS", "new@example.com");
   });
 
+  it("keeps an edited contact after a failed save and allows retry", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.variables = { ...baseVariables, CONTACT_EMAILS: "old@example.com" };
+    mocks.updateVariable.mockRejectedValueOnce(new Error("sensitive response")).mockResolvedValueOnce(undefined);
+    const rendered = await renderCard();
+    root = rendered.root;
+    const input = rendered.container.querySelector<HTMLInputElement>("#GA_SubscriptionBudget-variable-CONTACT_EMAILS")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "new@example.com");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => buttonNamed(rendered.container, "Update 1 variable")?.click());
+    expect(rendered.container.textContent).toContain("Update failed");
+    expect(input.value).toBe("new@example.com");
+    expect(mocks.onConfirmed).not.toHaveBeenCalled();
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("sensitive response");
+    await act(async () => buttonNamed(rendered.container, "Update 1 variable")?.click());
+    expect(mocks.onConfirmed).toHaveBeenCalledWith("CONTACT_EMAILS", "new@example.com");
+    errorLog.mockRestore();
+  });
+
   it("shows an active plan run and disables duplicate refreshes", async () => {
     mocks.plan = plan({}, { runs: { SubscriptionBudget: { state: "active", kind: "plan", countdown: 30, retryCount: 0 } } });
     const rendered = await renderCard();
@@ -430,6 +513,7 @@ describe("GA cards", () => {
     expect(mocks.fetchPlan).toHaveBeenCalledWith("artifact-1", account, "repo", githubSession);
     await expect.poll(() => mocks.plan.setReportSummary).toHaveBeenCalledWith("SubscriptionBudget", { create: 0, update: 0, delete: 0, replace: 0 });
     await expect.poll(() => rendered.container.textContent).toContain("No changes detected.");
+    expect(rendered.container.textContent).toContain("Deploy applies this saved plan unchanged");
 
     await act(async () => [...rendered.container.querySelectorAll("button")].find((button) => button.textContent === "Deploy")?.click());
     expect(mocks.plan.deployCard).toHaveBeenCalledOnce();
@@ -437,6 +521,49 @@ describe("GA cards", () => {
     const { getAzureToken } = mocks.remoteHook.mock.lastCall![0] as { getAzureToken: (scopes: string[]) => Promise<string> };
     await expect(getAzureToken(["arm"])).resolves.toBe("azure-token");
     expect(mocks.getToken).toHaveBeenCalledWith(expect.objectContaining({ homeAccountId: "home" }), ["arm"], "tenant");
+  });
+
+  it("surfaces report failures and offers a recheck", async () => {
+    mocks.plan = plan({ status: "deployed" }, { reportsError: true });
+    const rendered = await renderCard();
+    root = rendered.root;
+    expect(rendered.appCtx.getSnapshot().cards[GA_SUBSCRIPTION_BUDGET_CARD_ID]).toMatchObject({ currentBaseCardStatus: "error" });
+    expect(rendered.container.textContent).toContain("Unable to load GitHub Actions reports");
+    await act(async () => buttonNamed(rendered.container, "Recheck reports")?.click());
+    expect(mocks.plan.retryReports).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["pending", "No plan is available yet"],
+    ["success", "Plan details are unavailable"],
+    ["failed", "The plan failed"],
+  ] as const)("explains unavailable plan details for %s", async (status, message) => {
+    mocks.plan = plan({ status });
+    const rendered = await renderCard();
+    root = rendered.root;
+    expect(rendered.container.textContent).toContain(message);
+  });
+
+  it.each(["pending", "missing", "error"] as const)("does not deploy while plan inputs are %s", async (planEnvironmentStatus) => {
+    mocks.plan = plan({ status: "success", runId: "plan-1", planJsonId: "artifact-1" }, { planEnvironmentStatus });
+    const rendered = await renderCard();
+    root = rendered.root;
+    expect(rendered.container.textContent).toContain(planEnvironmentStatus === "pending" ? "Checking the plan inputs" : "plan inputs");
+    expect(buttonNamed(rendered.container, "Deploy")).toBeUndefined();
+    if (planEnvironmentStatus === "error") {
+      await act(async () => buttonNamed(rendered.container, "Recheck plan inputs")?.click());
+      expect(mocks.plan.retryPlanEnvironment).toHaveBeenCalledOnce();
+    }
+    expect(mocks.plan.deployCard).not.toHaveBeenCalled();
+  });
+
+  it("does not display a raw plan artifact error", async () => {
+    mocks.fetchPlan.mockRejectedValue(new Error("sensitive artifact failure"));
+    mocks.plan = plan({ status: "success", runId: "plan-1", planJsonId: "artifact-1" });
+    const rendered = await renderCard();
+    root = rendered.root;
+    await expect.poll(() => rendered.container.textContent).toContain("Couldn't read the plan details");
+    expect(rendered.container.textContent).not.toContain("sensitive artifact failure");
   });
 
   it("links its ribbon to the plan and deploy workflows, then to their last runs, or the current one while running", async () => {

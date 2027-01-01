@@ -18,8 +18,8 @@ describe("GaCloudFront", () => {
       deployWorkflowId: "deploy.yml",
       planAccess: { resourceProviders: ["Microsoft.Network"], graphPermissions: ["9a5d68dd-52b0-4cc2-bd40-abcf44ac3a30"] },
     });
-    expect(GA_CLOUDFRONT_DEFINITION.prerequisiteIds).toEqual(["repo_v2", "core_infra_v2", "azure_subscription_v2", "azure_app_registration_v2", "aws_sso_stack_v2"]);
-    expect(GA_CLOUDFRONT_DEFINITION.prerequisites).toEqual(expect.arrayContaining([
+    expect(GA_CLOUDFRONT_DEFINITION.cardPrereqIds).toEqual(["repo_v2", "core_infra_v2", "azure_subscription_v2", "azure_app_registration_v2", "aws_sso_stack_v2"]);
+    expect(GA_CLOUDFRONT_DEFINITION.actionPrereqDefs).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: "varGroup", label: "Azure variables configured", keys: ["AZURE_CLIENT_ID", "AZURE_PLAN_CLIENT_ID", "AZURE_SUBSCRIPTION_ID", "AZURE_TENANT_ID"] }),
       expect.objectContaining({ type: "varGroup", label: "AWS variables configured", keys: ["AWS_ROLE_ARN"] }),
     ]));

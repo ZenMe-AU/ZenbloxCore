@@ -16,7 +16,7 @@ import type {
 } from "../types";
 
 // Re-export prerequisite assessment types for archive cards (backward compat)
-export type { PrerequisiteAssessment } from "../components/baseGithubActions/assessPrerequisites";
+export type { ActionPrereqAssessment as PrerequisiteAssessment } from "../components/baseGithubActions/assessPrerequisites";
 
 // Legacy: helper for archive cards
 export function getUnmetPrerequisites(prerequisites: Prerequisite[], variableValues: Record<string, string>, cardStatus: Record<CardId, CardStatus>): string[] {

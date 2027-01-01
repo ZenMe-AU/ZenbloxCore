@@ -432,9 +432,10 @@ describe("AvdGalleryV2", () => {
     variablesHook.mockReturnValue({ values: {}, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: target?.initialised ? target.githubRepository : null });
     const card = await renderCard(appStore);
     expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({ currentStatus: "configure", currentBaseCardStatus: "ready" });
-    expect(card.container.textContent).toContain("Set Location");
-    expect(card.container.querySelector('label[for="variable-TF_VAR_PAW_LOCATION"]')?.textContent).toBe("Location");
-    expect(card.button("Deploy")!.disabled).toBe(true);
+    expect(card.container.textContent).toContain("Set Deployment Location");
+    expect(card.container.querySelector('label[for="variable-TF_VAR_PAW_LOCATION"]')?.textContent).toBe("Deployment Location");
+    // Exact, as the card header now says "Deployment" too.
+    expect([...card.container.querySelectorAll("button")].find((element) => element.textContent === "Deploy")!.disabled).toBe(true);
     // Unsaved, it starts at the default region, still to be saved.
     await vi.waitFor(() => expect(card.container.querySelector<HTMLInputElement>("#variable-TF_VAR_PAW_LOCATION")?.value).toBe("australiaeast"));
     const text = card.container.textContent ?? "";

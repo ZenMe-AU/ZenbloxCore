@@ -17,8 +17,8 @@ import UndoIcon from "@mui/icons-material/Undo";
 import type {
   Account,
   GhEnv,
-  Prerequisite,
-  PrerequisiteCardVar,
+  ActionPrereqDefinition,
+  ActionPrereqCardVar,
   GaCardDefinition,
 } from "./types";
 import { createVariable, updateVariable } from "./api";
@@ -53,7 +53,7 @@ export interface BaseGithubActionsEntrypointProps {
   cardDef: GaCardDefinition;
 }
 
-function checkPrerequisite(prereq: Prerequisite, variableValues: Record<string, string>): boolean {
+function checkPrerequisite(prereq: ActionPrereqDefinition, variableValues: Record<string, string>): boolean {
   switch (prereq.type) {
     case "var":
       return !!variableValues[prereq.key]?.trim();
@@ -63,7 +63,7 @@ function checkPrerequisite(prereq: Prerequisite, variableValues: Record<string, 
   }
 }
 
-function prereqLabel(prereq: Prerequisite, variableValues: Record<string, string>): string {
+function prereqLabel(prereq: ActionPrereqDefinition, variableValues: Record<string, string>): string {
   switch (prereq.type) {
     case "var": {
       const label = getVariableDisplayName(prereq.key);
@@ -105,7 +105,7 @@ function CardVarEditor({
   idPrefix,
   githubSession,
 }: {
-  prereq: PrerequisiteCardVar;
+  prereq: ActionPrereqCardVar;
   savedValues: Record<string, string>;
   deployedValues?: Record<string, string>;
   account: Account | null;
@@ -146,8 +146,8 @@ function CardVarEditor({
         await (isNew ? createVariable : updateVariable)(account, repo, key, value, selectedEnv.name, githubSession);
         statuses.push({ key, status: "success" });
         onVariableConfirmed(key, value);
-      } catch (e) {
-        console.error(`Failed to ${isNew ? "create" : "update"} variable "${key}":`, e);
+      } catch {
+        console.error(`[BaseGithubActions ${idPrefix}] Failed to ${isNew ? "create" : "update"} variable "${key}"`, { error: { name: "UnexpectedError" } });
         statuses.push({ key, status: "error", error: "Update failed" });
       }
     }
@@ -312,7 +312,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
     cardDef,
     report,
     latestSha,
-    actionPrerequisites,
+    actionPrereqAssessment,
     planPermissions,
     deployDisabled,
     deployedEnv,
@@ -331,6 +331,10 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
     runError,
     branchError,
     retryBranches,
+    reportsError,
+    retryReports,
+    planEnvironmentStatus,
+    retryPlanEnvironment,
     githubSession,
     githubSessionKey,
     managementAccess,
@@ -357,7 +361,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   }, [onPlanSummary, readPlan]);
 
   // Prerequisites status changed: reset the panel to its default state.
-  const prerequisiteState = `${actionPrerequisites.missing.length}:${actionPrerequisites.changed.length}`;
+  const prerequisiteState = `${actionPrereqAssessment.missing.length}:${actionPrereqAssessment.changed.length}`;
   const [prerequisitesPanel, setPrerequisitesPanel] = useState<{ state: string; open: boolean } | null>(null);
   if (prerequisitesPanel?.state !== prerequisiteState) {
     setPrerequisitesPanel({ state: prerequisiteState, open: prerequisiteState !== "0:0" });
@@ -414,18 +418,18 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   const planProviders = providers?.unregistered.filter((name) => !managementProviders.includes(name.toLowerCase())) ?? [];
 
   const renderPrerequisitesSection = () => {
-    const cardPrereqDefs = cardDef.prerequisiteIds;
-    const actionPrereqDefs = cardDef.prerequisites;
+    const cardPrereqIds = cardDef.cardPrereqIds;
+    const actionPrereqDefs = cardDef.actionPrereqDefs;
 
     return (
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
         {/* Card-level prerequisites: show blocking status */}
-        {cardPrereqDefs.length > 0 && (
+        {cardPrereqIds.length > 0 && (
           <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
             <Typography variant="caption" sx={{ fontWeight: "medium", color: "text.secondary" }}>
               Requires
             </Typography>
-            {cardPrereqDefs.map((prerequisiteId) => {
+            {cardPrereqIds.map((prerequisiteId) => {
               const prerequisite = appContext.cards[prerequisiteId];
               const met = !!prerequisite?.initialised && prerequisite.currentBaseCardStatus === "complete";
               return (
@@ -510,6 +514,12 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
           <Button size="small" variant="outlined" onClick={retryBranches}>Retry loading repository branches</Button>
         </>
       )}
+      {reportsError && (
+        <>
+          <ErrorText>Unable to load GitHub Actions reports. Recheck the reports before continuing.</ErrorText>
+          <Button size="small" variant="outlined" onClick={retryReports}>Recheck reports</Button>
+        </>
+      )}
       {planAppError && <ErrorText>{planAppError}</ErrorText>}
       {planAccess && <AzureAccessCheck access={planAccess} resourceAccess errorStyle />}
       {planAccess?.status === "idle" && !planAppError && <Typography role="status">Checking plan app access...</Typography>}
@@ -588,6 +598,18 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
     return (
       <Box role="region" aria-label="Plan" sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         {renderPlanControls()}
+        {report.status === "success" && planEnvironmentStatus !== "ready" && (
+          <Box role="status">
+            {planEnvironmentStatus === "pending"
+              ? "Checking the plan inputs..."
+              : planEnvironmentStatus === "error"
+                ? "Couldn't read the saved plan inputs. Recheck them before deploying."
+                : "Saved plan inputs are unavailable. Update the plan before deploying."}
+            {planEnvironmentStatus === "error" && (
+              <Button size="small" variant="outlined" onClick={retryPlanEnvironment}>Recheck plan inputs</Button>
+            )}
+          </Box>
+        )}
         {(hasDetails || accessNotice) && (
           <GaPlanDetail
             items={readPlan?.items ?? []}
@@ -604,9 +626,13 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
             latestSha={latestSha}
           />
         )}
-        {!hasDetails && report.status !== "pending" && (
+        {!hasDetails && !reportsError && (
           <Typography color={report.status === "failed" ? "error.main" : "text.disabled"} role="status">
-            No plan is available. Check the GitHub Actions run for errors, then create a new plan.
+            {report.status === "failed"
+              ? "The plan failed. Check the GitHub Actions run for errors, then create a new plan."
+              : report.status === "pending"
+                ? "No plan is available yet. Create a plan to review changes."
+                : "Plan details are unavailable. Create a new plan to review changes."}
           </Typography>
         )}
         {renderPlanOutput()}

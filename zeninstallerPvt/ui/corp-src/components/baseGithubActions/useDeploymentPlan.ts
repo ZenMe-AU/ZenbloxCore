@@ -27,6 +27,7 @@ export type GaRun =
   | { state: "active"; kind: OperationKind; countdown: number; retryCount: number; runId?: string | null }
   | { state: "error"; kind: OperationKind; error: string; runId?: string | null };
 export type GaOperation = GaRun | { state: "idle" };
+export type PlanEnvironmentStatus = "not-needed" | "pending" | "missing" | "error" | "ready";
 
 export interface UseDeploymentPlan {
   latestSha?: string;
@@ -34,8 +35,12 @@ export interface UseDeploymentPlan {
   reportSummaries: Record<string, PlanSummary>;
   hasPlan: boolean;
   reportsLoading: boolean;
+  reportsError: boolean;
+  retryReports: () => void;
   runs: Partial<Record<GaKey, GaRun>>;
   deployedEnv: Record<string, string> | null;
+  planEnvironmentStatus: PlanEnvironmentStatus;
+  retryPlanEnvironment: () => void;
   // Both take just the card key: the hook already holds the definitions, selected
   // env and the branches, so handing them back in would be a second source for the same value.
   onRun: (cardKey: GaKey) => Promise<void>;
@@ -60,13 +65,19 @@ async function readGaResults(
   cardDefinitions: readonly GaCardDefinition[],
   githubSession?: GithubSession | null,
 ): Promise<GaResults> {
-  const readResult = (cardKey: GaKey, kind: "plan" | "deploy") =>
-    fetchGaReport(account, repoName, envName, cardKey, kind, githubSession).catch((error) => {
-      console.error(`Failed to fetch the ${kind} result for "${cardKey}":`, error);
-      return null;
-    });
+  const readResult = async (cardKey: GaKey, kind: "plan" | "deploy") => {
+    try {
+      return await fetchGaReport(account, repoName, envName, cardKey, kind, githubSession);
+    } catch (error) {
+      console.error(`[BaseGithubActions ${cardKey}] Failed to read ${kind} report`, { error: { name: "UnexpectedError" } });
+      throw error;
+    }
+  };
   const entries = await Promise.all(cardDefinitions.map(async ({ dir }) => {
-    const [plan, deploy] = await Promise.all([readResult(dir, "plan"), readResult(dir, "deploy")]);
+    const [plan, deploy] = await Promise.all([
+      readResult(dir, "plan"),
+      readResult(dir, "deploy"),
+    ]);
     return [dir, { plan, deploy }] as const;
   }));
   return new Map(entries);
@@ -79,8 +90,8 @@ async function readActiveRuns(account: Account, repoName: string, envName: strin
   const readRun = async ({ dir, workflowId, deployWorkflowId }: GaCardDefinition, kind: OperationKind) => {
     const run = await fetchActiveRun(
       githubSession.token.reveal(), account, repoName, kind === "plan" ? workflowId : deployWorkflowId, `${RUN_NAME_PREFIXES[kind]} ${dir} @ ${envName}`,
-    ).catch((error) => {
-      console.warn(`[${dir}] couldn't look for a running ${kind}:`, error);
+    ).catch(() => {
+      console.warn(`[BaseGithubActions ${dir}] Couldn't look for a running ${kind}`, { error: { name: "UnexpectedError" } });
       return null;
     });
     return run && { ...run, dir, kind };
@@ -150,6 +161,7 @@ export function useDeploymentPlan(opts: {
   const resultsQuery = useQuery({
     queryKey: gaResultsQueryKey,
     enabled: canReadResults,
+    retry: false,
     queryFn: () => readGaResults(opts.account!, opts.repoName!, opts.selectedEnv!.name, opts.cardDefinitions, opts.githubSession),
   });
   const results = useMemo(() => resultsQuery.data ?? new Map<GaKey, { plan: GaResult | null; deploy: GaResult | null }>(), [resultsQuery.data]);
@@ -160,6 +172,7 @@ export function useDeploymentPlan(opts: {
   });
   const hasPlan = resultsQuery.isPending ? true : [...results.values()].some(({ plan, deploy }) => !!plan || !!deploy);
   const reportsLoading = canReadResults && resultsQuery.isPending;
+  const reportsError = canReadResults && resultsQuery.isError;
 
   // Finds a run started before a page reload or from GitHub.
   const activeRunsQuery = useQuery({
@@ -176,9 +189,26 @@ export function useDeploymentPlan(opts: {
     enabled: canReadResults && !!environmentId,
     staleTime: Infinity,
     retry: false,
-    queryFn: () => getPlanEnv(opts.account!, opts.repoName!, environmentId!, opts.githubSession),
+    queryFn: async () => {
+      try {
+        return await getPlanEnv(opts.account!, opts.repoName!, environmentId!, opts.githubSession);
+      } catch (error) {
+        console.error(`[BaseGithubActions ${opts.cardDefinitions.map(({ dir }) => dir).join(", ")}] Failed to read plan inputs`, { error: { name: "UnexpectedError" } });
+        throw error;
+      }
+    },
   });
   const deployedEnv = deployedEnvironmentQuery.data ?? null;
+  const needsPlanEnvironment = reports.some((report) => report.status === "success");
+  const planEnvironmentStatus: PlanEnvironmentStatus = !needsPlanEnvironment
+    ? "not-needed"
+    : !environmentId
+      ? "missing"
+      : deployedEnvironmentQuery.isError
+        ? "error"
+        : deployedEnvironmentQuery.isPending
+          ? "pending"
+          : deployedEnv === null ? "missing" : "ready";
 
   const [summaryEntries, setSummaryEntries] = useState<Partial<Record<GaKey, { resultKey: string; summary: PlanSummary }>>>({});
   const reportSummaries = useMemo(() => Object.fromEntries(reports.flatMap((report) => {
@@ -310,12 +340,11 @@ export function useDeploymentPlan(opts: {
       }
       trace(poll.cardKey, `${poll.kind} result received; polling complete`, poll.generation);
       update(poll.cardKey, poll.generation, { state: "idle" });
-    }).catch((error) => {
+    }).catch(() => {
       if (generations.current[poll.cardKey] !== poll.generation) {
         trace(poll.cardKey, "ignored stale result failure", poll.generation);
         return;
       }
-      console.error("Failed to load the GitHub Actions results:", error);
       fail(poll.cardKey, poll.generation, poll.kind, "Could not read the GitHub Actions results");
     });
   };
@@ -369,8 +398,8 @@ export function useDeploymentPlan(opts: {
     try {
       const runId = await triggerWorkflow(acc, repo, definition.workflowId, env.name, env.name, definition.dir, opts.githubSession);
       setRunId(cardKey, generation, runId);
-    } catch (e) {
-      console.error("Failed to trigger workflow:", e);
+    } catch {
+      console.error(`[BaseGithubActions ${cardKey}] Failed to trigger workflow`, { error: { name: "UnexpectedError" } });
       fail(cardKey, generation, "plan", "Failed to trigger workflow");
       return;
     }
@@ -410,8 +439,8 @@ export function useDeploymentPlan(opts: {
         fail(cardKey, generation, "deploy", "Failed to start the deployment terminal.");
         return;
       }
-    } catch (error) {
-      console.error("Failed to start the deployment terminal:", error);
+    } catch {
+      console.error(`[BaseGithubActions ${cardKey}] Failed to start the deployment terminal`, { error: { name: "UnexpectedError" } });
       fail(cardKey, generation, "deploy", "Failed to start the deployment terminal.");
       return;
     }
@@ -448,8 +477,12 @@ export function useDeploymentPlan(opts: {
     reportSummaries,
     hasPlan,
     reportsLoading,
+    reportsError,
+    retryReports: () => { void resultsQuery.refetch(); },
     runs,
     deployedEnv,
+    planEnvironmentStatus,
+    retryPlanEnvironment: () => { void deployedEnvironmentQuery.refetch(); },
     onRun,
     deployCard,
     forcePlan,

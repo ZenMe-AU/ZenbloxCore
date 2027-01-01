@@ -53,6 +53,16 @@ export async function listTrustedLaunchVmSizes(account: AzureAccount, subscripti
     .sort((left, right) => left.vCpus - right.vCpus || left.memoryGb - right.memoryGb || left.name.localeCompare(right.name));
 }
 
+// Must match the tags in paw-image.pkr.hcl.
+export async function listBuildGroups(token: string, subscriptionId: string): Promise<{ id: string; name: string }[]> {
+  const filter = encodeURIComponent("tagName eq 'builtBy' and tagValue eq 'packer'");
+  const data = await azFetch(token, ARM, `/subscriptions/${subscriptionId}/resourcegroups?api-version=2021-04-01&$filter=${filter}`);
+  const groups: { id: string; name: string; tags?: Record<string, string>; properties?: { provisioningState?: string } }[] = data?.value ?? [];
+  return groups
+    .filter((group) => group.tags?.purpose === "paw-golden-image" && group.properties?.provisioningState !== "Deleting")
+    .map(({ id, name }) => ({ id, name }));
+}
+
 // The newest published version of a gallery image definition, picked by publish date as deployPAW.ps1 does; null when there is none yet.
 // The gallery is named after its group.
 export async function getLatestGalleryImageVersion(

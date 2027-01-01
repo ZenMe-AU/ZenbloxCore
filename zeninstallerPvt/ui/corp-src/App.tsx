@@ -37,7 +37,7 @@ import Lockdown from "./cards/Lockdown/Lockdown";
 import { cardId as progressGoal } from "./cards/ConditionalAccessV2/stateMachine";
 
 import { withAITracking } from "@microsoft/applicationinsights-react-js";
-import { reactPlugin, verifyTelemetryConnectivity } from "./monitor/applicationInsights";
+import { isMonitorConfigured, reactPlugin, verifyTelemetryConnectivity } from "./monitor/applicationInsights";
 import { createAppContext } from "./appContext";
 import { getAppProgress } from "./appProgress";
 
@@ -210,31 +210,27 @@ function AppDashboard() {
 const TrackedAppDashboard = withAITracking(reactPlugin, AppDashboard, "corpInstaller");
 
 export default function App() {
-  const [startup, setStartup] = useState<"checking" | "ready" | "failed">("checking");
+  const configured = isMonitorConfigured();
   useEffect(() => {
-    let active = true;
-    verifyTelemetryConnectivity().then(
-      () => { if (active) setStartup("ready"); },
-      (error: unknown) => {
-        if (!active) return;
-        console.error("[startup] Application startup check failed:", error);
-        setStartup("failed");
-      },
-    );
-    return () => { active = false; };
-  }, []);
+    if (!configured) {
+      console.error("[startup] Monitoring configuration is missing or invalid.");
+      return;
+    }
+    void verifyTelemetryConnectivity().catch((error: unknown) => {
+      console.error("[startup] Telemetry connection failed; application startup is not blocked:", error);
+    });
+  }, [configured]);
 
-  if (startup === "ready") return <TrackedAppDashboard />;
-  if (startup === "failed") return (
+  if (configured) return <TrackedAppDashboard />;
+  return (
     <Box component="main" sx={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", p: 3 }}>
       <Box role="alert" sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, maxWidth: 480 }}>
         <WarningIcon color="warning" aria-hidden="true" sx={{ width: (theme) => theme.spacing(10), height: (theme) => theme.spacing(10) }} />
         <Typography component="h1" variant="h1" align="center">Unavailable</Typography>
         <Typography variant="body1" align="center">
-          The page is unavailable because startup checks failed. <br />Check the browser console for details.
+          The page is unavailable because monitoring configuration is missing or invalid. <br />Check the browser console for details.
         </Typography>
       </Box>
     </Box>
   );
-  return <Typography role="status">Checking application startup...</Typography>;
 }

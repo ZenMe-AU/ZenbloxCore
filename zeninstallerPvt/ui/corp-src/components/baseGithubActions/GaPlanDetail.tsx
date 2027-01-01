@@ -118,7 +118,7 @@ export default function GaPlanDetail({
         {behind && <BehindPill planSha={planSha} latestSha={latestSha} />}
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Review the planned infrastructure changes below before deploying. Deploy will create, update, replace, or delete resources; replacements may interrupt service.
+        Deploy applies this saved plan unchanged; later changes to inputs are not included. Review the planned infrastructure changes below. Deploy may create, update, replace, or delete resources; replacements may interrupt service.
       </Typography>
       {accessNotice && <Box sx={{ mb: 1 }}>{accessNotice}</Box>}
       {loading ? (
