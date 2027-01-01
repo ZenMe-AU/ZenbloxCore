@@ -34,6 +34,9 @@ jobs:
     environment: ${{ inputs.github_env_name }}
     runs-on: ubuntu-latest
     steps:
+      # The name is how ZenInstaller reads the session id back through the GitHub API.
+      - name: "Terminal session #${{ inputs.session_id }}"
+        run: "true"
       - uses: actions/checkout@v5
       - uses: ./.github/actions/remote-login
         with:
