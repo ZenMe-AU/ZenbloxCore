@@ -8,6 +8,7 @@ import { Box, Button, CircularProgress, Table, TableBody, TableCell, TableContai
 import AzureAccessCheck from "../../components/AzureAccessCheck/AzureAccessCheck";
 import BaseCard, { type CardEntrypointProps } from "../../components/baseCard";
 import CollapsiblePanel from "../../components/CollapsiblePanel/CollapsiblePanel";
+import { CopyButton } from "../../components/CopyRow/CopyRow";
 import ErrorText from "../../components/ErrorText/ErrorText";
 import ExternalLink from "../../components/ExternalLink/ExternalLink";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
@@ -112,8 +113,16 @@ function PrerequisitesPanel({ privateContext }: CardProps) {
               <Typography color="text.muted">Create a GitHub OAuth app:</Typography>
               <Box component="ol" sx={{ m: 0, pl: 2.5, color: "text.muted" }}>
                 <li>Open the <ExternalLink href={GITHUB_OAUTH_NEW_APP} label="Create a GitHub OAuth app">GitHub OAuth app creation page</ExternalLink>.</li>
-                <li>Enter "ZenInstaller Private site" as the name of the OAuth app.</li>
-                <li>Set the Homepage URL and Redirect URI to:{" "}<Box component="code" sx={{ typography: "technicalBody", overflowWrap: "anywhere" }}>{siteBaseUrl ?? "Waiting for the private site URL"}</Box></li>
+                <li>
+                  Enter "ZenInstaller Private site" as the name of the OAuth app.
+                  {" "}
+                  <CopyButton label="OAuth app name" value="ZenInstaller Private site" iconOnly />
+                </li>
+                <li>
+                  Set the Homepage URL and Redirect URI to:{" "}
+                  <Box component="code" sx={{ typography: "technicalBody", overflowWrap: "anywhere" }}>{siteBaseUrl ?? "Waiting for the private site URL"}</Box>
+                  {siteBaseUrl && <CopyButton label="OAuth app URLs" value={siteBaseUrl} iconOnly />}
+                </li>
                 <li>Copy the generated Client ID into the field.</li>
               </Box>
             </Box>
