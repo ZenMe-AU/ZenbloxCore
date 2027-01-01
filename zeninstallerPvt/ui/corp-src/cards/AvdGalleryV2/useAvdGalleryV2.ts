@@ -162,8 +162,6 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   const envName = selectedEnv?.name;
   const readable = !!githubSession && !!account && !!repoName && !!envName;
   const coreInfra = appContext.cards.core_infra_v2;
-  const terminal = useRemoteTerminal({ apiUrl: coreInfra?.initialised ? coreInfra.apiUrl : undefined, account, repoName, workflowId: DEPLOY_WORKFLOW, dir: PRIVAVD_GALLERY_DIR, planRunId: undefined, selectedEnv, githubSession, getAzureToken });
-  const startTerminal = terminal.start;
   const targetKey = JSON.stringify([account?.id, repoName, envName]);
   const [started, setStarted] = useState<{ targetKey: string; at: number; runId: string | null } | null>(null);
   const startedHere = started?.targetKey === targetKey ? started : null;
@@ -179,6 +177,8 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
     }),
   });
   const activeRun = activeRunQuery.data;
+  const terminal = useRemoteTerminal({ apiUrl: coreInfra?.initialised ? coreInfra.apiUrl : undefined, account, repoName, workflowId: DEPLOY_WORKFLOW, dir: PRIVAVD_GALLERY_DIR, planRunId: undefined, selectedEnv, activeRunId: activeRun?.id, githubSession, getAzureToken });
+  const startTerminal = terminal.start;
   const waitingOn = activeRun && (!startedHere || activeRun.createdAt > startedHere.at)
     ? { at: activeRun.createdAt, runId: activeRun.id }
     : startedHere;

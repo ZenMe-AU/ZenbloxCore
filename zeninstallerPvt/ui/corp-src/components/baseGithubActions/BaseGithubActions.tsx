@@ -431,6 +431,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
     dir: cardDef.dir,
     planRunId: report.runId,
     selectedEnv,
+    activeRunId: operation.state === "active" && operation.kind === "deploy" ? operation.runId : undefined,
     githubSession,
     getAzureToken,
   });

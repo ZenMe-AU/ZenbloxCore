@@ -27,6 +27,7 @@ export type State = {
 export type Event =
   | { type: "reset" }
   | { type: "start"; sessionId: string }
+  | { type: "rejoin"; sessionId: string } // Joins a session started in another browser, or before a reload.
   | { type: "registered" }
   | { type: "negotiate" }
   | { type: "connect" }
@@ -51,7 +52,7 @@ export const initialState: State = {
 };
 
 export const stateGraph: Record<TerminalStatus, readonly TerminalStatus[]> = {
-  idle: ["registering", "error"],
+  idle: ["registering", "negotiating", "error"],
   registering: ["dispatching", "closed", "error"],
   dispatching: ["negotiating", "closed", "error"],
   negotiating: ["connecting", "reconnecting", "closed", "error"],
@@ -97,6 +98,8 @@ function applyRunnerMessage(state: State, message: RunnerMessage): State {
         outcome: message.ok ? "completed" : "failed",
         error: message.ok ? state.error : state.error ?? { kind: "session-failed" },
       });
+    case "endSession":
+      return transition(state, "closed", { deviceCode: null, outcome: "stopped" });
     case "terraformCompleted":
       return { ...state, stage: "done" };
     case "terraformFailed":
@@ -110,6 +113,8 @@ export function reducer(state: State, event: Event): State {
       return initialState;
     case "start":
       return transition(state, "registering", { sessionId: event.sessionId });
+    case "rejoin":
+      return transition(state, "negotiating", { sessionId: event.sessionId });
     case "registered":
       return transition(state, "dispatching");
     case "negotiate":

@@ -920,6 +920,7 @@ describe("AvdGalleryV2", () => {
       const card = await renderDeploy();
       await act(async () => vi.advanceTimersByTimeAsync(10));
       expect(fetchActiveRun).toHaveBeenCalledWith("token", account, "repo", "deployPrivAvd.yml", "Priv Run PrivAVD/init.ps1 @ prod");
+      expect(terminalInput).toHaveBeenLastCalledWith(expect.objectContaining({ activeRunId: "51" }));
       expect(card.deployment()).toMatchObject({ deploying: true, runningRunId: "51" });
       expect(card.base().lifecycle).toBe("action");
 

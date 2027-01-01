@@ -510,6 +510,7 @@ describe("PawDeployV2", () => {
       const card = await renderDeploy();
       await act(async () => vi.advanceTimersByTimeAsync(10));
       expect(mocks.activeRun).toHaveBeenCalledWith("token", account, "repo", "deployPrivAvd.yml", "Priv Run PrivAVD/deployPAW.ps1 @ prod");
+      expect(mocks.terminalInput).toHaveBeenLastCalledWith(expect.objectContaining({ activeRunId: "51" }));
       expect(card.deployment()).toMatchObject({ deploying: true, runningRunId: "51" });
       expect(card.base().lifecycle).toBe("action");
 

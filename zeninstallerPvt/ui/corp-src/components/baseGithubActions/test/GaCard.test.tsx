@@ -612,6 +612,17 @@ describe("GA cards", () => {
     expect(rendered.container.textContent).not.toContain("sensitive artifact failure");
   });
 
+  it("gives the terminal the running deploy to join, but not a running plan", async () => {
+    for (const [kind, activeRunId] of [["deploy", "51"], ["plan", undefined]] as const) {
+      mocks.plan = plan({}, { runs: { SubscriptionBudget: { state: "active", kind, countdown: 30, retryCount: 0, runId: "51" } } });
+      mocks.remoteHook.mockClear();
+      const rendered = await renderCard();
+      const calls = mocks.remoteHook.mock.calls.map(([options]) => options as { dir: string; activeRunId?: string });
+      expect(calls.filter(({ dir }) => dir === "SubscriptionBudget").at(-1)?.activeRunId).toBe(activeRunId);
+      await act(async () => rendered.root.unmount());
+    }
+  });
+
   it("links its ribbon to the plan and deploy workflows, then to their last runs, or the current one while running", async () => {
     const actions = "https://github.com/owner/repo/actions";
     const planned = { status: "success", runId: "plan-1", deployStatus: "success", deployRunId: "deploy-1" } as const;

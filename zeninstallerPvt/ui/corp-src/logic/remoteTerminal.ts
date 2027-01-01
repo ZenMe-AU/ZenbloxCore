@@ -28,6 +28,8 @@ export type RunnerMessage =
   | { type: "stage"; stage: string }
   // The runner is about to hang up on purpose — not a dropout to reconnect through.
   | { type: "sessionClosed"; ok: boolean }
+  // Sent by another browser in the session, when its user ends it.
+  | { type: "endSession" }
   | { type: "terraformCompleted" }
   | { type: "terraformFailed"; exitCode: number };
 
@@ -88,6 +90,7 @@ function asRunnerMessage(payload: unknown): RunnerMessage | null {
       const { ok } = payload as { ok?: unknown };
       return typeof ok === "boolean" ? { type, ok } : null;
     }
+    case "endSession":
     case "terraformCompleted":
       return { type };
     case "terraformFailed": {
