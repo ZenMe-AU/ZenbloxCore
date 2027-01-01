@@ -41,7 +41,7 @@ export const initialState: State = {
 };
 
 export const stateGraph: Record<TerminalStatus, readonly TerminalStatus[]> = {
-  idle: ["registering"],
+  idle: ["registering", "error"],
   registering: ["dispatching", "closed", "error"],
   dispatching: ["negotiating", "closed", "error"],
   negotiating: ["connecting", "reconnecting", "closed", "error"],

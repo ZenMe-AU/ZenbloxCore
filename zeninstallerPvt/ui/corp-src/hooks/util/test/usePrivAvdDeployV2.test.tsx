@@ -39,7 +39,7 @@ function setup(fetchDeployReports: FetchDeployReports | null) {
   const queryClient = new QueryClient();
   let latest: PrivAvdDeploy | undefined;
   function Probe({ selectedEnv }: { selectedEnv: GhEnv }) {
-    latest = usePrivAvdDeployV2({ dir: "deployPaw", account, repoName: "zb-core-pvt-luke", selectedEnv, githubSession: fetchDeployReports ? githubSession : null, fetchDeployReports: fetchDeployReports ?? vi.fn(), getAzureToken });
+    latest = usePrivAvdDeployV2({ apiUrl: "https://core.example", dir: "deployPaw", account, repoName: "zb-core-pvt-luke", selectedEnv, githubSession: fetchDeployReports ? githubSession : null, fetchDeployReports: fetchDeployReports ?? vi.fn(), getAzureToken });
     return null;
   }
   return {
@@ -70,7 +70,7 @@ describe("usePrivAvdDeployV2", () => {
     const card = setup(fetchDeployReports);
     await card.render(testEnv);
     expect(fetchDeployReports).toHaveBeenCalledWith("token", account, "zb-core-pvt-luke", "TEST", 1, 1);
-    expect(mocks.useRemoteTerminal).toHaveBeenCalledWith(expect.objectContaining({ githubSession, getAzureToken }));
+    expect(mocks.useRemoteTerminal).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: "https://core.example", githubSession, getAzureToken }));
     await card.unmount();
   });
 

@@ -25,6 +25,7 @@ declare module "../../appContext" {
       location: string | null;
       siteBaseUrl?: string;
       siteStorageAccount?: string;
+      apiUrl?: string;
     };
   }
 }

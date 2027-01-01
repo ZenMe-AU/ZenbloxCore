@@ -23,7 +23,7 @@ export type PrivAvdTarget = {
 // The card's own deploy reports, newest first.
 export type FetchDeployReports = (token: string, account: Account, repo: string, envName: string, perPage: number, page: number) => Promise<(StageReport | null)[]>;
 type PrivAvdGithub = { githubSession: GithubSession | null; fetchDeployReports: FetchDeployReports };
-type PrivAvdAzure = { getAzureToken: AzureTokenGetter };
+type PrivAvdAzure = { getAzureToken: AzureTokenGetter; apiUrl: string | undefined };
 
 export const DEPLOY_WORKFLOW = "deployPrivAvd.yml";
 // Must match run-name in deployPrivAvd.yml.
@@ -63,8 +63,8 @@ function awaitingReport(startedAt: number, read: { data?: StageReport | null; da
   return Math.max(read.dataUpdatedAt, read.errorUpdatedAt) < startedAt + MAX_WAIT_MS;
 }
 
-export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, githubSession, fetchDeployReports, getAzureToken }: PrivAvdTarget & PrivAvdGithub & PrivAvdAzure & { dir: string }): PrivAvdDeploy {
-  const terminal = useRemoteTerminal({ account, repoName, workflowId: DEPLOY_WORKFLOW, dir, planRunId: undefined, selectedEnv, githubSession, getAzureToken });
+export function usePrivAvdDeployV2({ dir, account, repoName, selectedEnv, githubSession, fetchDeployReports, getAzureToken, apiUrl }: PrivAvdTarget & PrivAvdGithub & PrivAvdAzure & { dir: string }): PrivAvdDeploy {
+  const terminal = useRemoteTerminal({ apiUrl, account, repoName, workflowId: DEPLOY_WORKFLOW, dir, planRunId: undefined, selectedEnv, githubSession, getAzureToken });
   const startTerminal = terminal.start;
 
   const envName = selectedEnv?.name;

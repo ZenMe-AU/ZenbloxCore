@@ -41,6 +41,7 @@ it("does not dispatch an abandoned terminal startup after registration finishes"
   let terminal!: ReturnType<typeof useRemoteTerminal>;
   function Harness() {
     terminal = useRemoteTerminal({
+      apiUrl: "https://core.example",
       account: { login: "owner", id: 1 } as Account,
       repoName: "repo",
       workflowId: "deploy.yml",
@@ -71,6 +72,7 @@ it("does not dispatch when operation tracking is replaced during registration", 
   let terminal!: ReturnType<typeof useRemoteTerminal>;
   function Harness() {
     terminal = useRemoteTerminal({
+      apiUrl: "https://core.example",
       account: { login: "owner", id: 1 } as Account,
       repoName: "repo", workflowId: "deploy.yml", dir: "SubscriptionBudget", planRunId: "plan-1",
       selectedEnv: { id: 1, name: "PROD" } as GhEnv,
@@ -100,6 +102,7 @@ it("stops a pending terminal startup when the GitHub session changes", async () 
   const session = { mode: "direct" as const, token: new SensitiveToken("token") };
   function Harness({ signedIn }: { signedIn: boolean }) {
     terminal = useRemoteTerminal({
+      apiUrl: "https://core.example",
       account: { login: "owner", id: 1 } as Account,
       repoName: "repo", workflowId: "deploy.yml", dir: "SubscriptionBudget", planRunId: "plan-1",
       selectedEnv: { id: 1, name: "PROD" } as GhEnv,
@@ -130,6 +133,7 @@ it("clears an ended session's terminal, and leaves one that hasn't ended", async
   const session = { mode: "direct" as const, token: new SensitiveToken("token") };
   function Harness({ signedIn }: { signedIn: boolean }) {
     terminal = useRemoteTerminal({
+      apiUrl: "https://core.example",
       account: { login: "owner", id: 1 } as Account,
       repoName: "repo", workflowId: "deploy.yml", dir: "SubscriptionBudget", planRunId: "plan-1",
       selectedEnv: { id: 1, name: "PROD" } as GhEnv,
@@ -167,6 +171,7 @@ it("deletes the registered session when the dispatch fails", async () => {
   let terminal!: ReturnType<typeof useRemoteTerminal>;
   function Harness() {
     terminal = useRemoteTerminal({
+      apiUrl: "https://core.example",
       account: { login: "owner", id: 1 } as Account,
       repoName: "repo", workflowId: "deploy.yml", dir: "SubscriptionBudget", planRunId: "plan-1",
       selectedEnv: { id: 1, name: "PROD" } as GhEnv,
@@ -176,7 +181,7 @@ it("deletes the registered session when the dispatch fails", async () => {
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(<ThemeProvider theme={theme}><Harness /></ThemeProvider>));
   await act(async () => { expect(await terminal.start()).toBe(false); });
-  expect(mocks.remove).toHaveBeenCalledExactlyOnceWith(terminal.sessionId, undefined);
+  expect(mocks.remove).toHaveBeenCalledExactlyOnceWith("https://core.example", terminal.sessionId, undefined);
   expect(terminal.status).toBe("error");
   expect(terminal.error).toBe("dispatch failed");
   expect(terminal.terminal?.options.disableStdin).toBe(true);
@@ -192,6 +197,7 @@ it("deletes the session once negotiating has failed too many times", async () =>
   let terminal!: ReturnType<typeof useRemoteTerminal>;
   function Harness() {
     terminal = useRemoteTerminal({
+      apiUrl: "https://core.example",
       account: { login: "owner", id: 1 } as Account,
       repoName: "repo", workflowId: "deploy.yml", dir: "SubscriptionBudget", planRunId: "plan-1",
       selectedEnv: { id: 1, name: "PROD" } as GhEnv,
@@ -206,10 +212,80 @@ it("deletes the session once negotiating has failed too many times", async () =>
     expect(mocks.remove).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
     expect(mocks.negotiate).toHaveBeenCalledTimes(11);
-    expect(mocks.remove).toHaveBeenCalledExactlyOnceWith(terminal.sessionId, undefined);
+    expect(mocks.remove).toHaveBeenCalledExactlyOnceWith("https://core.example", terminal.sessionId, undefined);
     expect(terminal.status).toBe("error");
     await act(async () => root.unmount());
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("keeps cleanup on the original endpoint when the target changes during registration", async () => {
+  mocks.register.mockClear();
+  mocks.remove.mockClear();
+  mocks.dispatch.mockClear();
+  let resolveRegister!: () => void;
+  mocks.register.mockImplementation(() => new Promise<void>((resolve) => { resolveRegister = resolve; }));
+  const getAzureToken = vi.fn(async () => "original-token");
+  let terminal!: ReturnType<typeof useRemoteTerminal>;
+  function Harness({ apiUrl }: { apiUrl: string }) {
+    terminal = useRemoteTerminal({
+      apiUrl,
+      account: { login: "owner", id: 1 } as Account,
+      repoName: "repo", workflowId: "deploy.yml", dir: "SubscriptionBudget", planRunId: "plan-1",
+      selectedEnv: { id: 1, name: "PROD" } as GhEnv,
+      getAzureToken,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  const render = (apiUrl: string) => root.render(<ThemeProvider theme={theme}><Harness apiUrl={apiUrl} /></ThemeProvider>);
+  try {
+    await act(async () => render("https://original.example"));
+    let pending!: Promise<boolean>;
+    await act(async () => { pending = terminal.start(); });
+    const sessionId = terminal.sessionId;
+    expect(mocks.register).toHaveBeenCalledWith("https://original.example", expect.objectContaining({ sessionId }), getAzureToken);
+    await act(async () => render("https://replacement.example"));
+    await act(async () => {
+      resolveRegister();
+      expect(await pending).toBe(false);
+    });
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+    for (const args of mocks.remove.mock.calls) {
+      expect(args).toEqual(["https://original.example", sessionId, getAzureToken]);
+    }
+    expect(mocks.remove).toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("reports a missing Core Infra URL before registration or workflow dispatch", async () => {
+  mocks.register.mockClear();
+  mocks.dispatch.mockClear();
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  let terminal!: ReturnType<typeof useRemoteTerminal>;
+  function Harness() {
+    terminal = useRemoteTerminal({
+      apiUrl: undefined,
+      account: { login: "owner", id: 1 } as Account,
+      repoName: "repo", workflowId: "deploy.yml", dir: "SubscriptionBudget", planRunId: "plan-1",
+      selectedEnv: { id: 1, name: "PROD" } as GhEnv,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<ThemeProvider theme={theme}><Harness /></ThemeProvider>));
+    await act(async () => { expect(await terminal.start()).toBe(false); });
+    expect(terminal.status).toBe("error");
+    expect(terminal.error).toContain("Core Infra API URL is unavailable");
+    expect(mocks.register).not.toHaveBeenCalled();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    error.mockRestore();
   }
 });

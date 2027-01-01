@@ -28,6 +28,7 @@ export interface UseRemoteTerminal extends State {
 }
 
 export function useRemoteTerminal(opts: {
+  apiUrl: string | undefined;
   account: Account | null;
   repoName: string;
   workflowId: string;
@@ -47,7 +48,7 @@ export function useRemoteTerminal(opts: {
 
   const termRef = useRef<Terminal | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
-  const credsRef = useRef<SessionCredentials | null>(null);
+  const credsRef = useRef<(SessionCredentials & { apiUrl: string; getAzureToken?: AzureTokenGetter }) | null>(null);
   const stoppedRef = useRef(true);
   const joinedRef = useRef(false);
   const attemptsRef = useRef(0);
@@ -93,7 +94,7 @@ export function useRemoteTerminal(opts: {
       closeSocket(closeDelayMs);
       const creds = credsRef.current;
       credsRef.current = null;
-      if (creds) void deleteSession(creds.sessionId, optsRef.current.getAzureToken);
+      if (creds) void deleteSession(creds.apiUrl, creds.sessionId, creds.getAzureToken);
     },
     [closeSocket]
   );
@@ -143,7 +144,7 @@ export function useRemoteTerminal(opts: {
 
   useEffect(() => {
     stop();
-  }, [stop, opts.githubSession, opts.account?.id, opts.repoName, opts.selectedEnv?.id]);
+  }, [stop, opts.githubSession, opts.account?.id, opts.repoName, opts.selectedEnv?.id, opts.apiUrl]);
 
   const ended = hasEnded(state);
   // A session that has ended (closed or failed) is thrown away, so a refresh doesn't leave its transcript behind.
@@ -179,7 +180,7 @@ export function useRemoteTerminal(opts: {
     dispatch({ type: "negotiate" });
     let clientUrl: string;
     try {
-      clientUrl = await negotiateSession(creds, optsRef.current.getAzureToken);
+      clientUrl = await negotiateSession(creds.apiUrl, creds, creds.getAzureToken);
     } catch (e) {
       console.error("Failed to negotiate the terminal session:", e);
       if (credsRef.current === creds) scheduleReconnect();
@@ -232,11 +233,17 @@ export function useRemoteTerminal(opts: {
   });
 
   const start = useCallback(async (isCurrent: () => boolean = () => true, onDispatched?: (runId: string | null) => void): Promise<boolean> => {
-    const { account, repoName, workflowId, dir, planRunId, selectedEnv, githubSession } = optsRef.current;
+    const { apiUrl, account, repoName, workflowId, dir, planRunId, selectedEnv, githubSession, getAzureToken } = optsRef.current;
     if (!account || !repoName || !selectedEnv) return false;
 
     teardown();
-    const creds = createSessionCredentials();
+    if (!apiUrl?.trim()) {
+      const message = "Core Infra API URL is unavailable. Recheck Private Zeninstaller Environment before deploying.";
+      console.error("Failed to start the remote login session:", message);
+      dispatch({ type: "fail", error: message });
+      return false;
+    }
+    const creds = { ...createSessionCredentials(), apiUrl, getAzureToken };
     dispatch({ type: "start", sessionId: creds.sessionId });
 
     const term = new Terminal({
@@ -255,10 +262,10 @@ export function useRemoteTerminal(opts: {
     stoppedRef.current = false;
 
     try {
-      await registerSession(creds, optsRef.current.getAzureToken);
+      await registerSession(creds.apiUrl, creds, creds.getAzureToken);
       if (credsRef.current !== creds || stoppedRef.current || !isCurrent()) {
         if (credsRef.current === creds) stop();
-        else await deleteSession(creds.sessionId, optsRef.current.getAzureToken);
+        else await deleteSession(creds.apiUrl, creds.sessionId, creds.getAzureToken);
         return false;
       }
       dispatch({ type: "registered" });

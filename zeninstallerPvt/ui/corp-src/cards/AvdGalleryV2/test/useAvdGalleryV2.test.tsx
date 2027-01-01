@@ -157,6 +157,7 @@ describe("AvdGalleryV2", () => {
       title: "Private hosting environment 2",
       currentBaseCardStatus: "complete",
       currentStatus: "complete",
+      apiUrl: "https://core.example",
     });
   });
 
@@ -173,6 +174,7 @@ describe("AvdGalleryV2", () => {
     expect(Object.keys(card ?? {})).toEqual(["baseCardContext", "privateContext"]);
     expect(card?.baseCardContext).toMatchObject({ cardId: "avd_gallery_v2", lifecycle: "ready" });
     expect(card?.baseCardContext.done).toBe(false);
+    expect(terminalInput).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: "https://core.example" }));
     expect(appStore.getSnapshot().cards.avd_gallery_v2).toMatchObject({
       initialised: true,
       currentBaseCardStatus: "ready",

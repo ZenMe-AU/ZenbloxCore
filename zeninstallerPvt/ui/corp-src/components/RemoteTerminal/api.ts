@@ -8,19 +8,18 @@ import { REMOTE_TERMINAL_TTL_SECONDS } from "../../config/remoteTerminal";
 import { requireMsToken, type AzureTokenGetter } from "../../auth/msal";
 import type { SessionCredentials } from "../../logic/remoteTerminal";
 
-const terminalUrl = import.meta.env.VITE_TERMINAL_API_URL || import.meta.env.VITE_API_URL;
-
-async function relayFetch(path: string, init: RequestInit, getAzureToken: AzureTokenGetter): Promise<Response> {
+async function relayFetch(apiUrl: string, path: string, init: RequestInit, getAzureToken: AzureTokenGetter): Promise<Response> {
+  if (!apiUrl.trim()) throw new Error("Core Infra API URL is unavailable. Recheck Private Zeninstaller Environment before deploying.");
   const headers: Record<string, string> = {
     ...((init.headers as Record<string, string>) ?? {}),
     "Zb.Msal.Authorization": `Bearer ${await getAzureToken(ARM_SCOPES)}`,
     ...((init.method ?? "GET").toUpperCase() === "POST" ? { "X-CSRF-Token": "1" } : {}),
   };
-  return fetch(`${terminalUrl}${path}`, { ...init, headers });
+  return fetch(`${apiUrl.replace(/\/+$/, "")}${path}`, { ...init, headers });
 }
 
-export async function registerSession({ sessionId, accessToken }: SessionCredentials, getAzureToken: AzureTokenGetter = requireMsToken): Promise<void> {
-  const res = await relayFetch("/terminal/register", {
+export async function registerSession(apiUrl: string, { sessionId, accessToken }: SessionCredentials, getAzureToken: AzureTokenGetter = requireMsToken): Promise<void> {
+  const res = await relayFetch(apiUrl, "/terminal/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ sessionId, accessToken, ttlSeconds: REMOTE_TERMINAL_TTL_SECONDS }),
@@ -28,9 +27,9 @@ export async function registerSession({ sessionId, accessToken }: SessionCredent
   if (!res.ok) throw new Error(`Failed to register the terminal session: ${res.status}`);
 }
 
-export async function negotiateSession({ sessionId, accessToken }: SessionCredentials, getAzureToken: AzureTokenGetter = requireMsToken): Promise<string> {
+export async function negotiateSession(apiUrl: string, { sessionId, accessToken }: SessionCredentials, getAzureToken: AzureTokenGetter = requireMsToken): Promise<string> {
   const params = new URLSearchParams({ session: sessionId, token: accessToken });
-  const res = await relayFetch(`/terminal/negotiate?${params}`, { method: "POST" }, getAzureToken);
+  const res = await relayFetch(apiUrl, `/terminal/negotiate?${params}`, { method: "POST" }, getAzureToken);
   if (!res.ok) throw new Error(`Failed to negotiate the terminal session: ${res.status}`);
   const data = await res.json();
   const clientUrl = typeof data.url === "string" ? data.url : data.url?.url;
@@ -38,10 +37,11 @@ export async function negotiateSession({ sessionId, accessToken }: SessionCreden
   return clientUrl;
 }
 
-export async function deleteSession(sessionId: string, getAzureToken: AzureTokenGetter = requireMsToken): Promise<void> {
+export async function deleteSession(apiUrl: string, sessionId: string, getAzureToken: AzureTokenGetter = requireMsToken): Promise<void> {
   try {
-    await relayFetch(`/terminal/session/${sessionId}`, { method: "DELETE" }, getAzureToken);
-  } catch {
-    // The session row expires automatically if cleanup fails.
+    const res = await relayFetch(apiUrl, `/terminal/session/${sessionId}`, { method: "DELETE" }, getAzureToken);
+    if (!res.ok) throw new Error(`Failed to delete the terminal session: ${res.status}`);
+  } catch (error) {
+    console.warn("Failed to clean up the terminal session; it will expire automatically:", error);
   }
 }

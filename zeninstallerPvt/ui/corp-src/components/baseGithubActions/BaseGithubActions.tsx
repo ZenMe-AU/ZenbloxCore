@@ -369,7 +369,9 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   const prerequisitesOpen = prerequisitesPanel?.open ?? false;
 
   const { getAzureToken } = useAzureTokenV2(appContext, "azure_login_v2", !baseCardContext.unmetCardPrerequisites?.length);
+  const coreInfra = appContext.cards.core_infra_v2;
   const remoteTerminal = useRemoteTerminal({
+    apiUrl: coreInfra?.initialised ? coreInfra.apiUrl : undefined,
     account,
     repoName,
     workflowId: cardDef.deployWorkflowId,
