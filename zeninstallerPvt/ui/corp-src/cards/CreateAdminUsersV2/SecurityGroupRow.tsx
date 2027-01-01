@@ -18,7 +18,7 @@ export default function SecurityGroupRow({ group: g, missingGroups, roleTarget, 
   open: boolean;
   onToggle: () => void;
   memberSummary?: string;
-  toUpdate?: boolean; // The run changes its members.
+  toUpdate?: boolean; // The run changes its members or roles.
   warning?: string;
   children?: ReactNode; // The picker for its members.
 }) {

@@ -475,7 +475,6 @@ describe("AvdGalleryV2", () => {
     await settle();
     expect(accessHook).toHaveBeenLastCalledWith({ azureAccount, subscriptionId: "sub", tenantId: "picked-tenant" }, expect.objectContaining({
       armRoles: [
-        expect.objectContaining({ scope: { resourceGroup: "state-rg", resource: "Microsoft.Storage/storageAccounts/statestore", mustExist: true } }),
         expect.objectContaining({ scope: { resourceGroup: "paw_gallery" } }),
       ],
     }));

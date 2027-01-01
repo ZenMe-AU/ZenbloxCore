@@ -6,7 +6,7 @@
 import type { ReactNode } from "react";
 import type { SelectionOption } from "../../components/ResourceRows/ResourceRows";
 import { readWrite } from "../../config/azureConfig";
-import type { ArmRole, CardResourceAccessRequest } from "../../types";
+import type { CardResourceAccessRequest } from "../../types";
 
 // Where the workflow puts a resource in Azure: its group, and its ARM type (e.g. "Microsoft.Compute/galleries") and name unless it is the group itself.
 type PrivAvdArmTarget = { resourceGroup: string; type?: string; name?: string; apiVersion: string };
@@ -129,12 +129,6 @@ export const PRIVAVD_PAW_RESOURCES = [
   { key: "TF_VAR_PAW_GROUP", label: "Access group", defaultValue: "PrivilegedAccounts", hidden: true },
 ] as const satisfies readonly PrivAvdResource[];
 
-// Terraform's azurerm backend, without use_azuread_auth, reads the state storage account's key.
-const tfStateKeyAccess = (resourceGroup: string, storageAccount: string): ArmRole => ({
-  scope: { resourceGroup, resource: `Microsoft.Storage/storageAccounts/${storageAccount}`, mustExist: true },
-  actions: ["Microsoft.Storage/storageAccounts/listKeys/action"],
-});
-
 const ROLE_ASSIGNMENTS = [...readWrite("Microsoft.Authorization/roleAssignments"), "Microsoft.Authorization/roleDefinitions/read"] as const;
 // The host pool's group and everything in it: the desktop, its network, the session host, and who may sign in.
 // No firewall or route table: network.tf has them commented out.
@@ -168,12 +162,11 @@ const PIM_ELIGIBILITY = ["Microsoft.Authorization/roleEligibilityScheduleRequest
 type PawNames = { hostPool: string; galleryGroup: string; imageName: string; enablePim: boolean };
 
 // What deployPaw runs as. The autoscale role for the Azure Virtual Desktop service is assigned on the whole subscription,
-// and the session host is created from the newest version of the gallery's image; Terraform state is in Core infra 2's storage.
-export const pawDeployAccess = (names: PawNames, state: { resourceGroup: string; storageAccount: string }): CardResourceAccessRequest => ({
+// and the session host is created from the newest version of the gallery's image.
+export const pawDeployAccess = (names: PawNames): CardResourceAccessRequest => ({
   resourceProviders: ["Microsoft.DesktopVirtualization", "Microsoft.Network", "Microsoft.Compute"],
   appConsent: [],
   armRoles: [
-    tfStateKeyAccess(state.resourceGroup, state.storageAccount),
     { scope: "subscription", actions: ROLE_ASSIGNMENTS },
     {
       scope: { resourceGroup: names.galleryGroup, resource: `Microsoft.Compute/galleries/${names.galleryGroup}/images/${names.imageName}`, mustExist: true },

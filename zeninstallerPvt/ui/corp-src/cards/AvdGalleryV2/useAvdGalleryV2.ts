@@ -232,10 +232,9 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   const { values } = variables;
   // Checked as Azure login 2's account against the subscription and names the workflow reads from the environment, once they are in.
   const subscriptionId = variables.loading ? "" : values.AZURE_SUBSCRIPTION_ID ?? "";
-  const tfState = { resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "" };
   // Check only after names are saved.
-  const tfStateIn = !!tfState.resourceGroup && !!tfState.storageAccount;
-  const access = useCardResourceAccessV2({ azureAccount, subscriptionId: tfStateIn ? subscriptionId : "", tenantId }, avdGalleryAccess(values.TF_VAR_IMAGE_GALLERY_NAME || GALLERY_GROUP_DEFAULT, tfState));
+  const tfStateIn = !!values.TF_STATE_RESOURCE_GROUP && !!values.TF_STATE_STORAGE_ACCOUNT;
+  const access = useCardResourceAccessV2({ azureAccount, subscriptionId: tfStateIn ? subscriptionId : "", tenantId }, avdGalleryAccess(values.TF_VAR_IMAGE_GALLERY_NAME || GALLERY_GROUP_DEFAULT));
   // The subscription's regions for the PAW location; when the list fails to load, the region is typed by hand.
   const locationsQuery = useQuery({
     queryKey: ["avd_gallery_v2", "locations", azureAccount?.homeAccountId, subscriptionId, tenantId],
@@ -351,12 +350,10 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
       currentStatus: state.lifecycle,
-      permissions: { status: "partial", azure: { tokenScopes: USER_READ_SCOPES, resourceAccess: avdGalleryAccess(values.TF_VAR_IMAGE_GALLERY_NAME || GALLERY_GROUP_DEFAULT, {
-        resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "",
-      }) } },
+      permissions: { status: "partial", azure: { tokenScopes: USER_READ_SCOPES, resourceAccess: avdGalleryAccess(values.TF_VAR_IMAGE_GALLERY_NAME || GALLERY_GROUP_DEFAULT) } },
     });
   }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle,
-    values.TF_VAR_IMAGE_GALLERY_NAME, values.TF_STATE_RESOURCE_GROUP, values.TF_STATE_STORAGE_ACCOUNT]);
+    values.TF_VAR_IMAGE_GALLERY_NAME]);
 
   // Deploy is offered only where the graph lets the card move to action, once its Azure access check passed.
   const deployAllowed = state.lifecycle !== "configure" && canTransition(state, "action") && access.status === "ready";

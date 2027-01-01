@@ -144,6 +144,7 @@ export type StatusInput = {
   accessGap: boolean; // The access check found something to fix.
   readError: string | null; // Reading the groups or admins failed, other than for missing consent.
   missingGroups: string[] | null; // Null until Entra was read.
+  stateRoleMissing: boolean; // PrivilegedAccounts lacks its role on the Terraform state.
   adminsToAdd: number; // The user accounts something was typed in.
 };
 
@@ -157,7 +158,7 @@ export function deriveStatus(state: State, input: StatusInput): Status {
   // Reported back to the reducer, which latches it; until then the card is checking, however fast Entra answers.
   const firstCheckDone = input.prerequisitesMet && (state.firstCheckDone || !input.checking);
   const failedStep = state.steps.find((step) => step.status === "error");
-  const done = !!input.missingGroups && input.missingGroups.length === 0 && input.adminsToAdd === 0;
+  const done = !!input.missingGroups && input.missingGroups.length === 0 && !input.stateRoleMissing && input.adminsToAdd === 0;
   const lifecycle: Lifecycle = !input.prerequisitesMet ? "blocked"
     : !state.firstCheckDone ? "checking"
     : state.running ? "running"
@@ -170,6 +171,7 @@ export function deriveStatus(state: State, input: StatusInput): Status {
     checking: "Checking groups...",
     ready: !input.missingGroups ? (input.accessGap ? "Can't create the groups yet" : "Checking groups...")
       : input.missingGroups.length ? `${input.missingGroups.length} of ${ADMIN_GROUPS.length} groups missing`
+      : input.stateRoleMissing ? "PrivilegedAccounts is missing a role"
       : `${input.adminsToAdd} user account${input.adminsToAdd === 1 ? "" : "s"} to add`,
     running: state.steps.find((step) => step.status === "running")?.label ?? "Creating groups and admin accounts",
     complete: "Admin groups are in Entra",

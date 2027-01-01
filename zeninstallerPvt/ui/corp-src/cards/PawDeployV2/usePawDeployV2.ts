@@ -198,7 +198,6 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
   const { values } = variables;
   // Checked as Azure login 2's account against the subscription and names the workflow reads from the environment, once they are in.
   const subscriptionId = variables.loading ? "" : values.AZURE_SUBSCRIPTION_ID ?? "";
-  const tfState = { resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "" };
   const galleryGroup = values.TF_VAR_IMAGE_GALLERY_NAME ?? "";
   const imageName = values.TF_VAR_IMAGE_NAME ?? "";
   const location = values.TF_VAR_PAW_LOCATION || DEFAULT_AZURE_LOCATION;
@@ -210,13 +209,13 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
     queryFn: () => listTrustedLaunchVmSizes(azureAccount!, subscriptionId, location, tenantId),
   });
   // Check only after names are saved.
-  const namesIn = !!galleryGroup && !!imageName && !!tfState.resourceGroup && !!tfState.storageAccount;
+  const namesIn = !!galleryGroup && !!imageName && !!values.TF_STATE_RESOURCE_GROUP && !!values.TF_STATE_STORAGE_ACCOUNT;
   const access = useCardResourceAccessV2({ azureAccount, subscriptionId: namesIn ? subscriptionId : "", tenantId }, pawDeployAccess({
     hostPool: values.TF_VAR_HOST_POOL_NAME || HOST_POOL_DEFAULT,
     galleryGroup,
     imageName,
     enablePim: values.TF_VAR_ENABLE_PIM === "true",
-  }, tfState));
+  }));
   // The workflow doesn't report each resource, so they are looked up in Azure.
   const resourceValue = privAvdValue(PRIVAVD_PAW_RESOURCES, values);
   const resourcePaths = PRIVAVD_PAW_RESOURCES.map((resource) => privAvdArmPath(resource, resourceValue, subscriptionId)).filter((path): path is string => !!path);
@@ -268,10 +267,10 @@ export function usePawDeployV2(appStore: AppContext): UsePawDeployV2 {
         galleryGroup,
         imageName,
         enablePim: values.TF_VAR_ENABLE_PIM === "true",
-      }, { resourceGroup: values.TF_STATE_RESOURCE_GROUP ?? "", storageAccount: values.TF_STATE_STORAGE_ACCOUNT ?? "" }) } },
+      }) } },
     });
   }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, state.lifecycle,
-    values.TF_VAR_HOST_POOL_NAME, values.TF_VAR_ENABLE_PIM, galleryGroup, imageName, values.TF_STATE_RESOURCE_GROUP, values.TF_STATE_STORAGE_ACCOUNT]);
+    values.TF_VAR_HOST_POOL_NAME, values.TF_VAR_ENABLE_PIM, galleryGroup, imageName]);
 
   // Deploy is offered only where the graph lets the card move to action, once its Azure access check passed.
   const deployAllowed = canTransition(state, "action") && access.status === "ready";

@@ -82,6 +82,15 @@ State is remote, in the storage account from `TF_STATE_*` (see
 - PAW: blob `privavd-paw.tfstate`, one Terraform workspace per PAW resource
   group (stored as `privavd-paw.tfstateenv:<resource group>`)
 
+Terraform reads it as the signed-in user, not with the storage account key.
+That needs Storage Blob Data Contributor on the account, which Owner alone
+doesn't include. The Private Zeninstaller Environment card grants it to whoever
+runs it, unless they are in PrivilegedAccounts; the Create admin users card
+grants it to that group.
+
+A folder initialised before this change needs `-reconfigure` once, after
+`terraform init`.
+
 ### One-time migration of existing local state
 
 If you deployed before state was remote, copy your local state up once. Run

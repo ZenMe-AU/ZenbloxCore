@@ -27,7 +27,7 @@ import {
 import { ensureRbacRoleAtScope, ensureRbacRoleEligibility } from "../../api/azureArm";
 import { generateRandomPassword } from "../../logic/password";
 import type { AzureAccount, SetupStep } from "../../types";
-import { ADMIN_GROUPS, BREAK_GLASS_GROUP, PRIVILEGED_ACCOUNT_GROUPS, PRIVILEGED_GROUP, USER_ACCOUNT_GROUPS, roleLabel, type RoleTarget } from "./config";
+import { ADMIN_GROUPS, BREAK_GLASS_GROUP, PRIVILEGED_ACCOUNT_GROUPS, PRIVILEGED_GROUP, USER_ACCOUNT_GROUPS, roleLabel, tfStateScope, type RoleTarget, type TfState } from "./config";
 import { byManager, resolveAdmin, type AdminRow, type CreatedAdmin, type FoundAccount } from "./logic";
 
 // What the run works on; the card hook runs only once all of it is there.
@@ -35,6 +35,7 @@ export type AdminUsersInput = {
   azureAccount: AzureAccount;
   tenantId: string;
   subscriptionId: string;
+  tfState: TfState | null; // Null until Core infra has created it.
   admins: AdminRow[];
   defaultDomain: string;
   signedInUser: EntraUser;
@@ -65,11 +66,12 @@ function accountsOf({ admins, defaultDomain }: AdminUsersInput): Array<{ a: Admi
 }
 
 // Assigned to users, member accounts hold the directory roles themselves; with PIM the roles marked pim are eligible.
-function roleStepsOf({ roleTarget, usePim }: AdminUsersInput) {
+function roleStepsOf({ roleTarget, usePim, tfState }: AdminUsersInput) {
   const toUsers = roleTarget === "users";
   return ADMIN_GROUPS.flatMap((g) =>
     g.roles.flatMap((role, i) => {
       if (toUsers && "directoryRole" in role) return [];
+      if ("scope" in role && role.scope === "tfState" && !tfState) return [];
       const eligible = usePim && !!role.pim;
       return [{ id: `role:${g.name}:${i}`, group: g, role, eligible, label: eligible ? `Make ${g.name} eligible for ${roleLabel(role)}` : `Assign ${roleLabel(role)} to ${g.name}` }];
     })
@@ -177,7 +179,7 @@ async function updateBreakGlassMembers({ azureAccount, tenantId: tid, breakGlass
 }
 
 async function assignGroupRoles(run: AdminUsersRun, ids: Map<string, string>) {
-  const { azureAccount, tenantId: tid, subscriptionId, updateStep, fail } = run;
+  const { azureAccount, tenantId: tid, subscriptionId, tfState, updateStep, fail } = run;
   for (const { id, group, role, eligible } of roleStepsOf(run)) {
     updateStep(id, "running");
     try {
@@ -188,7 +190,9 @@ async function assignGroupRoles(run: AdminUsersRun, ids: Map<string, string>) {
         const ensure = eligible ? ensureDirectoryRoleEligibility : ensureDirectoryRoleAssignment;
         result = await ensure(azureAccount, principalId, DIRECTORY_ROLE_IDS[role.directoryRole], tid);
       } else {
-        const scope = role.scope === "root" ? `/providers/Microsoft.Management/managementGroups/${tid}` : `/subscriptions/${subscriptionId}`;
+        const scope = role.scope === "root" ? `/providers/Microsoft.Management/managementGroups/${tid}`
+          : role.scope === "tfState" ? tfStateScope(subscriptionId, tfState!)
+          : `/subscriptions/${subscriptionId}`;
         if (!eligible) {
           result = await ensureRbacRoleAtScope(azureAccount, scope, principalId, role.azureRole, tid, "Group");
         } else {

@@ -4,7 +4,7 @@
  */
 
 import type { CardResourceAccessRequest } from "../../types";
-import { APP_SCOPES, DOMAIN_SCOPES, readWrite } from "./azureConfig";
+import { APP_SCOPES, DOMAIN_SCOPES, GROUPS_SCOPES, readWrite } from "./azureConfig";
 import { TERMINAL_DEPLOY_CONTAINER, TERMINAL_HUB, TERMINAL_SESSION_TABLE, TFSTATE_CONTAINER } from "../../logic/naming";
 
 const GROUP_READ = "Microsoft.Resources/subscriptions/resourceGroups/read" as const;
@@ -33,7 +33,7 @@ export const LOCATION_SERVICES: readonly LocationService[] = [{ resourceType: "M
 // ─── To run the card ─────────────────────────────────────────────────────────
 
 const RESOURCE_PROVIDERS = ["Microsoft.OperationalInsights", "Microsoft.Insights", "Microsoft.Storage", "Microsoft.Network", "Microsoft.SignalRService", "Microsoft.Web"] as const;
-const APP_CONSENT = [...APP_SCOPES, ...DOMAIN_SCOPES];
+const APP_CONSENT = [...APP_SCOPES, ...DOMAIN_SCOPES, ...GROUPS_SCOPES]; // The last looks up PrivilegedAccounts.
 // The installer and pipeline apps: create them and their service principals, add a redirect uri and the GitHub OIDC credential.
 const ENTRA_ROLES = [
   "microsoft.directory/applications/create",
