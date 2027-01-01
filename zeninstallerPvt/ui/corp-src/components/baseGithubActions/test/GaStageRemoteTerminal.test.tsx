@@ -28,12 +28,68 @@ vi.mock("../../RemoteTerminal/api", () => ({
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     options = { cursorBlink: true, disableStdin: false };
-    onData() {}
+    constructor(options: object) { Object.assign(this.options, options); }
+    onData = vi.fn();
     dispose() {}
   },
 }));
 
 import { useRemoteTerminal } from "../../RemoteTerminal/useRemoteTerminal";
+
+it("sends submitted lines only while connected to a runner and keeps xterm output-only", async () => {
+  class Socket {
+    static OPEN = 1;
+    readyState = Socket.OPEN;
+    onmessage: ((event: { data: string }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    onclose: (() => void) | null = null;
+    send = vi.fn();
+    close = vi.fn();
+  }
+  const sockets: Socket[] = [];
+  vi.stubGlobal("WebSocket", class extends Socket { constructor() { super(); sockets.push(this); } });
+  mocks.register.mockResolvedValue(undefined);
+  mocks.dispatch.mockResolvedValue(null);
+  mocks.negotiate.mockResolvedValue("wss://example.webpubsub.azure.com/client");
+  let terminal!: ReturnType<typeof useRemoteTerminal>;
+  function Harness() {
+    terminal = useRemoteTerminal({
+      apiUrl: "https://core.example", account: { login: "owner", id: 1 } as Account,
+      repoName: "repo", workflowId: "deploy.yml", dir: "SubscriptionBudget", planRunId: "plan-1",
+      selectedEnv: { id: 1, name: "PROD" } as GhEnv,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<ThemeProvider theme={theme}><Harness /></ThemeProvider>));
+    await act(async () => { expect(await terminal.start()).toBe(true); });
+    const socket = sockets[0];
+    expect(terminal.terminal?.options.disableStdin).toBe(true);
+    expect(terminal.terminal?.onData).not.toHaveBeenCalled();
+    expect(terminal.sendInput("early")).toBe(false);
+    await act(async () => socket.onmessage?.({ data: JSON.stringify({ type: "ack", success: true }) }));
+    expect(terminal.sendInput("waiting")).toBe(false);
+    await act(async () => socket.onmessage?.({
+      data: JSON.stringify({ type: "message", group: terminal.sessionId, data: { type: "stage", stage: "aws-login" } }),
+    }));
+    expect(terminal.sendInput("hello")).toBe(true);
+    expect(JSON.parse(socket.send.mock.calls.at(-1)![0])).toMatchObject({
+      group: terminal.sessionId, data: JSON.stringify({ type: "input", data: "hello\r" }),
+    });
+    expect(terminal.sendInput("")).toBe(true);
+    expect(JSON.parse(socket.send.mock.calls.at(-1)![0]).data).toBe(JSON.stringify({ type: "input", data: "\r" }));
+    socket.send.mockImplementationOnce(() => { throw new Error("socket closed"); });
+    expect(terminal.sendInput("unsent")).toBe(false);
+    socket.readyState = 3;
+    expect(terminal.sendInput("disconnected")).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+    mocks.dispatch.mockClear();
+    mocks.negotiate.mockClear();
+  }
+});
 
 it("does not dispatch an abandoned terminal startup after registration finishes", async () => {
   let resolveRegister!: () => void;

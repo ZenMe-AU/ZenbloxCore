@@ -3,8 +3,9 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useLayoutEffect, useRef, useState } from "react";
-import { Alert, Box, Button, Typography } from "@mui/material";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { Alert, Box, Button, IconButton, Menu, MenuItem, TextField, Typography } from "@mui/material";
+import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -48,8 +49,6 @@ function StatusBar({ session }: { session: UseRemoteTerminal }) {
   const pulsing = waitingForRunner || IN_PROGRESS.includes(session.status);
   return (
     <Box
-      role="status"
-      aria-live="polite"
       bgcolor="background.default"
       borderBottom={1}
       borderColor="divider"
@@ -62,25 +61,27 @@ function StatusBar({ session }: { session: UseRemoteTerminal }) {
         py: 0.875,
       }}
     >
-      <Box
-        aria-hidden="true"
-        bgcolor={dotColor}
-        sx={{
-          width: 8,
-          height: 8,
-          borderRadius: "50%",
-          flexShrink: 0,
-          animation: pulsing ? "pulse 1.5s infinite" : "none",
-          "@keyframes pulse": { "0%,100%": { opacity: 1 }, "50%": { opacity: 0.3 } },
-          "@media (prefers-reduced-motion: reduce)": { animation: "none" },
-        }}
-      />
-      <Typography variant="body2" color="text.primary">{text}</Typography>
-      {session.stage && (
-        <Typography variant="body2" color="text.secondary">
-          {stageLabel(session.stage)}
-        </Typography>
-      )}
+      <Box role="status" aria-live="polite" bgcolor="background.default" sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
+        <Box
+          aria-hidden="true"
+          bgcolor={dotColor}
+          sx={{
+            width: 8,
+            height: 8,
+            borderRadius: "50%",
+            flexShrink: 0,
+            animation: pulsing ? "pulse 1.5s infinite" : "none",
+            "@keyframes pulse": { "0%,100%": { opacity: 1 }, "50%": { opacity: 0.3 } },
+            "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+          }}
+        />
+        <Typography variant="body2" color="text.primary">{text}</Typography>
+        {session.stage && (
+          <Typography variant="body2" color="text.secondary">
+            {stageLabel(session.stage)}
+          </Typography>
+        )}
+      </Box>
       {session.sessionId && (
         <Typography variant="technicalBody" color="text.secondary" sx={{ ml: "auto" }}>{session.sessionId.slice(0, 8)}</Typography>
       )}
@@ -94,9 +95,60 @@ function StatusBar({ session }: { session: UseRemoteTerminal }) {
   );
 }
 
+function TerminalInput({ session }: { session: UseRemoteTerminal }) {
+  const [text, setText] = useState("");
+  const [history, setHistory] = useState<string[]>([]);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [failed, setFailed] = useState(false);
+  const enabled = session.status === "connected" && session.runnerJoined;
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!enabled) return;
+    if (!session.sendInput(text)) {
+      setFailed(true);
+      return;
+    }
+    if (text) setHistory((previous) => [text, ...previous]);
+    setText("");
+    setFailed(false);
+  };
+
+  return (
+    <Box component="form" onSubmit={submit} data-sensitive="true" sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.5, flex: "1 1 260px", minWidth: 0 }}>
+      <TextField
+        label="Message to terminal"
+        size="small"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        disabled={!enabled}
+        autoComplete="off"
+        sx={{ flex: "1 1 120px", minWidth: 0 }}
+      />
+      <IconButton
+        aria-label="Previous terminal inputs"
+        aria-haspopup="menu"
+        aria-expanded={Boolean(anchor) && enabled}
+        disabled={!enabled || history.length === 0}
+        onClick={(event) => setAnchor(event.currentTarget)}
+        size="small"
+      >
+        <ArrowDropDownIcon />
+      </IconButton>
+      <Menu anchorEl={anchor} open={Boolean(anchor) && enabled} onClose={() => setAnchor(null)} data-sensitive="true">
+        {history.map((item, index) => (
+          <MenuItem key={index} sx={{ whiteSpace: "normal", overflowWrap: "anywhere" }} onClick={() => { setText(item); setAnchor(null); }}>{item}</MenuItem>
+        ))}
+      </Menu>
+      <Button type="submit" size="small" variant="outlined" disabled={!enabled}>Send</Button>
+      {failed && <Typography role="alert" color="error">Unable to send terminal input. Try again when connected.</Typography>}
+    </Box>
+  );
+}
+
 const CLOUD_NAME: Record<Cloud, string> = { azure: "Azure", aws: "AWS" };
 
-function DeviceCodePanel({ cloud, url, code }: { cloud: Cloud; url: string; code?: string }) {
+function SignInCode({ code }: { code?: string }) {
   const [copied, setCopied] = useState(false);
   const handleCopy = () => {
     if (!code) return;
@@ -109,47 +161,49 @@ function DeviceCodePanel({ cloud, url, code }: { cloud: Cloud; url: string; code
       .catch(() => undefined);
   };
 
+  if (!code) return null;
+
   return (
-    <Box
-      bgcolor="background.default"
-      borderBottom={1}
-      borderColor="divider"
-      sx={{
-        px: 1.5,
-        py: 1.25,
-        textAlign: "center",
-      }}
-    >
-      <Typography variant="sectionLabel" color="primary" sx={{ mb: 1 }}>
-        {cloud === "aws" ? "AWS Console Sign-In" : "Azure Device Code Login"}
+    <>
+      <Typography component="code" variant="technicalBody" color="text.primary" sx={{ px: 1.5, py: 0.5 }}>
+        {code}
+      </Typography>
+      <Button variant="outlined" aria-label="Copy sign-in code" onClick={handleCopy} size="small">
+        {copied ? "Copied!" : "Copy"}
+      </Button>
+    </>
+  );
+}
+
+function AzureDeviceCodePanel({ url, code }: { url: string; code?: string }) {
+  return (
+    <Box component="section" aria-label="Azure device code login" sx={{ flex: "1 1 300px", minWidth: 0, px: 1.5, py: 1.25, textAlign: "center" }}>
+      <Typography variant="sectionLabel" color="primary" sx={{ mb: 1 }}>Azure Device Code Login</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+        Enter the code on the Microsoft page — it cannot be pre-filled from the link.
       </Typography>
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 1, flexWrap: "wrap" }}>
-        {code && (
-          <>
-            <Typography component="code" variant="technicalBody" color="text.primary" sx={{ px: 1.5, py: 0.5 }}>
-              {code}
-            </Typography>
-            <Button variant="outlined" aria-label="Copy sign-in code" onClick={handleCopy} size="small">
-              {copied ? "Copied!" : "Copy"}
-            </Button>
-          </>
-        )}
-        <Button
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`${cloud === "aws" ? "Open AWS sign-in" : "Open Microsoft device login"} (opens in new tab)`}
-          size="small"
-          variant="contained"
-          endIcon={<OpenInNewIcon />}
-        >
-          {cloud === "aws" ? "Open AWS Sign-In" : "Open Microsoft Device Login"}
+        <SignInCode code={code} />
+        <Button href={url} target="_blank" rel="noopener noreferrer" aria-label="Open Microsoft device login (opens in new tab)" size="small" variant="contained" endIcon={<OpenInNewIcon />}>
+          Open Microsoft Device Login
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+
+function AwsSignInPanel({ url, code }: { url: string; code?: string }) {
+  return (
+    <Box component="section" aria-label="AWS console sign-in" sx={{ flex: "1 1 300px", minWidth: 0, px: 1.5, py: 1.25, textAlign: "center" }}>
+      <Typography variant="sectionLabel" color="primary" sx={{ mb: 1 }}>AWS Console Sign-In</Typography>
+      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 1, flexWrap: "wrap" }}>
+        <SignInCode code={code} />
+        <Button href={url} target="_blank" rel="noopener noreferrer" aria-label="Open AWS sign-in (opens in new tab)" size="small" variant="contained" endIcon={<OpenInNewIcon />}>
+          Open AWS Sign-In
         </Button>
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-        {cloud === "aws"
-          ? "Sign in, then paste the authorization code it gives you into the terminal below."
-          : "Enter the code on the Microsoft page — it cannot be pre-filled from the link."}
+        Sign in, then paste the authorization code it gives you into the terminal input.
       </Typography>
     </Box>
   );
@@ -244,7 +298,14 @@ export default function RemoteTerminal({ session }: { session: UseRemoteTerminal
       sx={{ overflow: "hidden", minWidth: 0 }}
     >
       <StatusBar session={session} />
-      {session.deviceCode && <DeviceCodePanel cloud={session.deviceCode.cloud} url={session.deviceCode.url} code={session.deviceCode.code} />}
+      <Box bgcolor="background.default" borderBottom={1} borderColor="divider" sx={{ display: "flex", flexWrap: "wrap" }}>
+        {session.deviceCode?.cloud === "azure" && <AzureDeviceCodePanel url={session.deviceCode.url} code={session.deviceCode.code} />}
+        {session.deviceCode?.cloud === "aws" && <AwsSignInPanel url={session.deviceCode.url} code={session.deviceCode.code} />}
+        <Box component="section" aria-label="Terminal input" sx={{ flex: "1 1 300px", minWidth: 0, px: 1.5, py: 1.25 }}>
+          <Typography variant="sectionLabel" color="primary" sx={{ mb: 1 }}>Terminal Input</Typography>
+          <TerminalInput key={`${session.sessionId}:${session.status === "closed" || session.status === "error"}`} session={session} />
+        </Box>
+      </Box>
       {session.loggedIn.length > 0 && (
         <Alert
           severity="success"

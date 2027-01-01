@@ -25,6 +25,7 @@ export interface UseRemoteTerminal extends State {
   stop: () => void;
   clear: () => void; // Removes an ended session's transcript; a session still starting or running is kept.
   resize: (cols: number, rows: number) => void;
+  sendInput: (text: string) => boolean;
 }
 
 export function useRemoteTerminal(opts: {
@@ -58,7 +59,7 @@ export function useRemoteTerminal(opts: {
   const sendToGroup = useCallback((payload: object) => {
     const ws = wsRef.current;
     const creds = credsRef.current;
-    if (!ws || !creds || ws.readyState !== WebSocket.OPEN || !joinedRef.current) return;
+    if (!ws || !creds || ws.readyState !== WebSocket.OPEN || !joinedRef.current) return false;
     ws.send(
       JSON.stringify({
         type: "sendToGroup",
@@ -68,9 +69,18 @@ export function useRemoteTerminal(opts: {
         data: JSON.stringify(payload),
       })
     );
+    return true;
   }, []);
 
   const resize = useCallback((cols: number, rows: number) => sendToGroup({ type: "resize", cols, rows }), [sendToGroup]);
+  const sendInput = useCallback((text: string) => {
+    if (state.status !== "connected" || !state.runnerJoined) return false;
+    try {
+      return sendToGroup({ type: "input", data: `${text}\r` });
+    } catch {
+      return false;
+    }
+  }, [sendToGroup, state.status, state.runnerJoined]);
 
   const closeSocket = useCallback((delayMs = 0) => {
     const ws = wsRef.current;
@@ -99,8 +109,7 @@ export function useRemoteTerminal(opts: {
     [closeSocket]
   );
 
-  // A closed session's terminal is a transcript, not a prompt. Leaving the cursor blinking invites
-  // typing that has nowhere to go, since sendToGroup is a no-op once the socket is down.
+  // A closed session's terminal is a transcript, not a prompt.
   const freezeTerminal = () => {
     const term = termRef.current;
     if (!term) return;
@@ -130,8 +139,7 @@ export function useRemoteTerminal(opts: {
 
   /*
    * The End session button. Hangs up but leaves the transcript on screen — the output is the record
-   * of what happened. The terminal stays mounted and effectively read-only: sendToGroup checks
-   * joinedRef, so keystrokes have nowhere to go once the socket is down.
+   * of what happened. The terminal stays mounted and read-only.
    */
   const stop = useCallback(() => {
     if (stoppedRef.current) return;
@@ -249,10 +257,10 @@ export function useRemoteTerminal(opts: {
     const term = new Terminal({
       cols: TERMINAL_COLS,
       rows: TERMINAL_ROWS,
-      cursorBlink: true,
+      cursorBlink: false,
+      disableStdin: true,
       scrollback: 5000,
     });
-    term.onData((data) => sendToGroup({ type: "input", data }));
     termRef.current = term;
     setTerminal(term);
 
@@ -286,9 +294,9 @@ export function useRemoteTerminal(opts: {
     if (credsRef.current !== creds || stoppedRef.current) return false;
     await connectRef.current();
     return true;
-  }, [fail, sendToGroup, stop, teardown]);
+  }, [fail, stop, teardown]);
 
   useEffect(() => teardown, [teardown]);
 
-  return { ...state, terminal, start, stop, clear, resize };
+  return { ...state, terminal, start, stop, clear, resize, sendInput };
 }

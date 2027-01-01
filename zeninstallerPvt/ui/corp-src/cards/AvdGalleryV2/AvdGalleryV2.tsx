@@ -29,7 +29,9 @@ import { createdResources, DEPLOY_WORKFLOW, hiddenVariableKeys, privAvdArmPath, 
 function Intro() {
   return (
     <Typography variant="body1" color="text.secondary">
-      Create the Azure Gallery using Terraform on GitHub Actions. This is where virtual machine images for the privileged access workstation are stored.
+      Create the Azure Gallery using Terraform on GitHub Actions.
+      This is where virtual machine images for the privileged access workstation are stored.
+      Runs with your own Azure permissions. Once the runner connects, open the sign-in link in the terminal below and enter its code.
     </Typography>
   );
 }
@@ -67,12 +69,12 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
   const locationOptions = useMemo(() => locations.map((region) => ({ value: region.name, label: region.displayName })), [locations]);
   const resources: readonly PrivAvdResource[] = PRIVAVD_GALLERY_RESOURCES.map((resource) => resource.key === "TF_VAR_PAW_LOCATION"
     ? {
-        ...resource,
-        defaultValue: suggestedLocation,
-        options: locationOptions,
-        optionsLoading: locationsLoading,
-        optionsError: locationsError ? "Couldn't load the Azure region list — type the region name manually." : null,
-      }
+      ...resource,
+      defaultValue: suggestedLocation,
+      options: locationOptions,
+      optionsLoading: locationsLoading,
+      optionsError: locationsError ? "Couldn't load the Azure region list — type the region name manually." : null,
+    }
     : resource);
   const regionLabel = (name: string) => locations.find((region) => region.name === name)?.displayName ?? name;
   const target = variables.target;
@@ -82,6 +84,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
   const { report } = deployment;
   const [deployLog, setDeployLog] = useState<{ id: number; text: string | null } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [startingDeploy, setStartingDeploy] = useState(false);
   const [prerequisitesToggled, setPrerequisitesToggled] = useState<boolean | null>(null); // null until the user opens or closes it.
   // The defaults filled into the Prerequisites table, worked out once per GitHub environment.
   const [settingDefaults, setSettingDefaults] = useState<{ scope: string; values: Record<string, string> } | null>(null);
@@ -110,6 +113,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
   const deploy = async () => {
     if (!target || !selectedEnv) return;
     setSaveError(null);
+    setStartingDeploy(true);
     try {
       for (const resource of resources) {
         if (resource.display || resource.setting) continue; // Settings are saved from the Prerequisites table.
@@ -126,27 +130,30 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
       console.error("Failed to save the PrivAVD variables:", e);
       setSaveError("Couldn't save the variables to GitHub");
       return;
+    } finally {
+      setStartingDeploy(false);
     }
     await deployment.deploy();
   };
 
+  const deploying = startingDeploy || deployment.deploying;
   const repoFullName = account && repoName ? `${account.login}/${repoName}` : null;
   const created = createdResources(resources);
   const groupResource = created.find((resource) => resource.group);
   const groups: ResourceGroupData[] = groupResource
     ? [{
-        id: groupResource.key,
-        name: valueOf(groupResource),
-        href: href(groupResource),
-        rows: created.filter((resource) => !resource.group).map((resource) => ({
-          key: resource.key,
-          type: resource.label,
-          name: valueOf(resource),
-          href: href(resource),
-          taskIds: [],
-          exists: exists(resource),
-        })),
-      }]
+      id: groupResource.key,
+      name: valueOf(groupResource),
+      href: href(groupResource),
+      rows: created.filter((resource) => !resource.group).map((resource) => ({
+        key: resource.key,
+        type: resource.label,
+        name: valueOf(resource),
+        href: href(resource),
+        taskIds: [],
+        exists: exists(resource),
+      })),
+    }]
     : [];
   // The values the workflow creates them with.
   const settings = settingResources(resources);
@@ -209,10 +216,10 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
         <Button
           variant="contained"
           onClick={() => void deploy()}
-          disabled={deployment.deploying || variables.loading || !selectedEnv || !deployAllowed || settingsUnsaved}
+          disabled={deploying || variables.loading || !selectedEnv || !deployAllowed || settingsUnsaved}
           sx={{ py: 0.85, px: 2.5 }}
         >
-          {deployment.deploying ? "Deploying..." : deployment.done ? "Re-deploy" : "Deploy"}
+          {deploying ? "Deploying..." : deployment.done ? "Re-deploy" : "Deploy"}
         </Button>
       </Box>
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.75 }}>
@@ -237,7 +244,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
         <ResourceGroupList title={deployment.done && created.every(exists) ? "Resources" : "Resources to be created"} groups={groups} editing={null} onEditingChange={() => { }} />
       )}
 
-      {report?.deployStatus && (
+      {!deploying && report?.deployStatus && (
         <Box>
           <Typography variant="sectionLabel" sx={{ mb: 0.75 }}>
             Last Deploy

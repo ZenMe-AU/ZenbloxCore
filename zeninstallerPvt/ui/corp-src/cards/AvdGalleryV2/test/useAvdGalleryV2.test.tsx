@@ -429,6 +429,63 @@ describe("AvdGalleryV2", () => {
     await card.unmount();
   });
 
+  it("hides the previous deploy from the start of a new deploy until its result arrives", async () => {
+    setAzureLogin(appStore);
+    fetchDeployReports.mockResolvedValue([{ stage: { stage: "initImageGallery", deployStatus: "failed", deployFailedStep: "user_login" }, createdAt: 1 }]);
+    let rejectSave!: (error: Error) => void;
+    const createVariable = vi.fn()
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectSave = reject; }))
+      .mockResolvedValue(undefined);
+    const target = appStore.getSnapshot().cards.repo_v2;
+    variablesHook.mockReturnValue({
+      ...variablesHook(), api: { createVariable, updateVariable: vi.fn() },
+      target: target?.initialised ? target.githubRepository : null,
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const card = await renderCard(appStore);
+    try {
+      await act(async () => card.container.querySelector<HTMLButtonElement>("h3 button")!.click());
+      await vi.waitFor(() => expect(card.container.textContent).toContain("Azure sign-in failed"));
+      expect(card.container.textContent).toContain("Last Deploy");
+
+      await act(async () => card.button("Deploy")!.click());
+      expect(card.button("Deploying...")!.disabled).toBe(true);
+      expect(card.container.textContent).not.toContain("Last Deploy");
+      expect(card.container.textContent).not.toContain("Azure sign-in failed");
+
+      await act(async () => rejectSave(new Error("save failed")));
+      expect(card.container.textContent).toContain("Couldn't save the variables to GitHub");
+      expect(card.container.textContent).toContain("Azure sign-in failed");
+
+      await act(async () => card.button("Deploy")!.click());
+      expect(card.container.textContent).not.toContain("Last Deploy");
+      expect(card.container.textContent).not.toContain("Azure sign-in failed");
+      fetchDeployReports.mockResolvedValue([{ stage: { stage: "initImageGallery", deployStatus: "success" }, createdAt: Date.now() + 1_000 }]);
+      await card.refresh();
+      expect(card.container.textContent).toContain("Last Deploy");
+      expect(card.container.textContent).toContain("Deploy succeeded");
+      expect(card.container.textContent).not.toContain("Azure sign-in failed");
+    } finally {
+      error.mockRestore();
+      await card.unmount();
+    }
+  });
+
+  it("hides the previous deploy when a running deploy is discovered on load", async () => {
+    setAzureLogin(appStore);
+    fetchActiveRun.mockResolvedValue({ id: "43", createdAt: Date.now() });
+    fetchDeployReports.mockResolvedValue([{ stage: { stage: "initImageGallery", deployStatus: "failed", deployFailedStep: "user_login" }, createdAt: 1 }]);
+    const card = await renderCard(appStore);
+    try {
+      await act(async () => card.container.querySelector<HTMLButtonElement>("h3 button")!.click());
+      await vi.waitFor(() => expect(card.button("Deploying...")).toBeTruthy());
+      expect(card.container.textContent).not.toContain("Last Deploy");
+      expect(card.container.textContent).not.toContain("Azure sign-in failed");
+    } finally {
+      await card.unmount();
+    }
+  });
+
   it("waits in configure until the PAW location is saved to GitHub, its row open in the Prerequisites table above Deploy", async () => {
     const target = appStore.getSnapshot().cards.repo_v2;
     variablesHook.mockReturnValue({ values: {}, loading: false, refreshing: false, error: false, onRefresh: vi.fn(), onConfirmed: vi.fn(), api: null, target: target?.initialised ? target.githubRepository : null });

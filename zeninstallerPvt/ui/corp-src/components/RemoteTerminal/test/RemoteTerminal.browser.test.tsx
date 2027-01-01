@@ -22,12 +22,12 @@ function mount(mode: "light" | "dark" | "system") {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
-  const terminal = new Terminal({ cursorBlink: false });
+  const terminal = new Terminal({ cursorBlink: false, disableStdin: true });
   const storageKey = `remote-terminal-test-${++fixtureId}`;
   let session: UseRemoteTerminal = {
     terminal, status: "connected", sessionId: "test-session", stage: "done", deviceCode: null,
     loggedIn: ["azure"], runnerJoined: true, error: null,
-    start: vi.fn(async () => true), stop: vi.fn(), clear: vi.fn(), resize: vi.fn(),
+    start: vi.fn(async () => true), stop: vi.fn(), clear: vi.fn(), resize: vi.fn(), sendInput: vi.fn(() => true),
   };
   let changeMode!: ReturnType<typeof useColorScheme>["setMode"];
   function Harness() {
@@ -67,6 +67,87 @@ function mount(mode: "light" | "dark" | "system") {
 }
 
 const write = (terminal: Terminal, text: string) => new Promise<void>((resolve) => terminal.write(text, resolve));
+
+it("sends editable session history without changing the existing sign-in controls", async () => {
+  const fixture = mount("light");
+  try {
+    fixture.update({ deviceCode: { cloud: "azure", url: "https://microsoft.com/devicelogin", code: "12345678" } });
+    expect(page.getByRole("button", { name: "Copy sign-in code" }).element()).toBeTruthy();
+    expect(page.getByRole("link", { name: /Open Microsoft device login/ }).element()).toBeTruthy();
+    const terminalInput = vi.fn();
+    const subscription = fixture.terminal.onData(terminalInput);
+    fixture.terminal.focus();
+    await userEvent.keyboard("blocked");
+    expect(terminalInput).not.toHaveBeenCalled();
+    subscription.dispose();
+
+    const input = page.getByRole("textbox", { name: "Message to terminal" });
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    const history = page.getByRole("button", { name: "Previous terminal inputs" });
+    fixture.update({ runnerJoined: false });
+    expect(input.element().hasAttribute("disabled")).toBe(true);
+    expect(send.element().hasAttribute("disabled")).toBe(true);
+    fixture.update({ runnerJoined: true });
+    expect(history.element().hasAttribute("disabled")).toBe(true);
+    await input.fill("first message");
+    await userEvent.keyboard("{Enter}");
+    expect(fixture.session().sendInput).toHaveBeenLastCalledWith("first message");
+    expect((input.element() as HTMLInputElement).value).toBe("");
+    await send.click();
+    expect(fixture.session().sendInput).toHaveBeenLastCalledWith("");
+
+    await history.click();
+    await page.getByRole("menuitem", { name: "first message" }).click();
+    expect((input.element() as HTMLInputElement).value).toBe("first message");
+    await input.fill("edited message");
+    await send.click();
+    expect(fixture.session().sendInput).toHaveBeenLastCalledWith("edited message");
+
+    vi.mocked(fixture.session().sendInput).mockReturnValueOnce(false);
+    await input.fill("keep on failure");
+    await send.click();
+    expect((input.element() as HTMLInputElement).value).toBe("keep on failure");
+    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toContain("Unable to send");
+    fixture.update({ status: "reconnecting" });
+    expect(input.element().hasAttribute("disabled")).toBe(true);
+    fixture.update({ status: "connected" });
+    expect((input.element() as HTMLInputElement).value).toBe("keep on failure");
+    fixture.update({ status: "closed" });
+    expect((page.getByRole("textbox", { name: "Message to terminal" }).element() as HTMLInputElement).value).toBe("");
+    fixture.update({ status: "connected", sessionId: "new-session" });
+    expect(page.getByRole("button", { name: "Previous terminal inputs" }).element().hasAttribute("disabled")).toBe(true);
+    fixture.update({ deviceCode: { cloud: "aws", url: "https://example.com/login" } });
+    expect(page.getByRole("link", { name: /Open AWS sign-in/ }).element()).toBeTruthy();
+    expect(fixture.container.textContent).toContain("into the terminal input.");
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+it("keeps sign-in and input in separate responsive sections without losing the draft", async () => {
+  await page.viewport(1100, 800);
+  const fixture = mount("light");
+  try {
+    fixture.update({ deviceCode: { cloud: "azure", url: "https://microsoft.com/devicelogin", code: "12345678" } });
+    const signIn = page.getByRole("region", { name: "Azure device code login" }).element();
+    const inputSection = page.getByRole("region", { name: "Terminal input" }).element();
+    const input = page.getByRole("textbox", { name: "Message to terminal" });
+    expect(signIn.getBoundingClientRect().right).toBeLessThanOrEqual(inputSection.getBoundingClientRect().left);
+    await input.fill("draft");
+    fixture.update({ deviceCode: null });
+    expect((input.element() as HTMLInputElement).value).toBe("draft");
+    fixture.update({ deviceCode: { cloud: "aws", url: "https://example.com/login" } });
+    expect(page.getByRole("region", { name: "AWS console sign-in" }).element()).toBeTruthy();
+    expect((input.element() as HTMLInputElement).value).toBe("draft");
+    await page.viewport(390, 800);
+    const aws = page.getByRole("region", { name: "AWS console sign-in" }).element();
+    await expect.poll(() => inputSection.getBoundingClientRect().top).toBeGreaterThanOrEqual(aws.getBoundingClientRect().bottom);
+    expect(fixture.container.scrollWidth).toBeLessThanOrEqual(fixture.container.clientWidth);
+  } finally {
+    fixture.cleanup();
+    await page.viewport(1280, 720);
+  }
+});
 
 it.each(["light", "dark"] as const)("matches the page theme and keeps coloured output readable in %s mode", async (mode) => {
   await page.viewport(1100, 800);
