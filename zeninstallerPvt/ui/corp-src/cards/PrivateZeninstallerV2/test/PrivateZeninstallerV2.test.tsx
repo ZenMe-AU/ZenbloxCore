@@ -202,6 +202,8 @@ it("uses the configured frontend path for both the private link and OAuth instru
     expect(instructions[0].querySelector('a[aria-label^="Create a GitHub OAuth app"]')?.getAttribute("href"))
       .toBe("https://github.com/settings/applications/new");
     expect(instructions[2].querySelector("code")?.textContent).toBe("https://private.example/core/");
+    expect(instructions[1].querySelector('button[aria-label="Copy OAuth app name"]')).not.toBeNull();
+    expect(instructions[2].querySelector('button[aria-label="Copy OAuth app URLs"]')).not.toBeNull();
     const heading = [...container.querySelectorAll("*")].find((element) => element.textContent === "Build settings");
     const field = container.querySelector("#variable-VITE_GITHUB_CLIENT_ID");
     expect(heading).toBeDefined();

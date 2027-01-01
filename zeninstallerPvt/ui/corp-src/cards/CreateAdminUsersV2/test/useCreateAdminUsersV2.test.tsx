@@ -146,13 +146,14 @@ it("checks Entra, creates the missing group and an admin, then is complete", asy
     await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "1 of 4 groups missing" }));
     // No DNS variable: new accounts use the tenant's primary domain.
     expect(card().privateContext.defaultDomain).toBe("corp.onmicrosoft.com");
-    act(() => card().privateContext.updateAdmin(card().privateContext.admins[0].key, ann));
+    act(() => card().privateContext.updateAdmin(card().privateContext.admins[0].key, { ...ann, mobile: "11" }));
     await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
 
     await act(async () => card().privateContext.run());
     expect(card().privateContext.steps.filter((step) => step.status === "error")).toEqual([]);
     expect(mocks.createGroup).toHaveBeenCalledTimes(1);
     expect(mocks.createUser.mock.calls.map((call) => call[1].userPrincipalName)).toEqual(["Ann.Lee@corp.onmicrosoft.com", "adm_Ann.Lee@corp.onmicrosoft.com"]);
+    expect(mocks.createUser.mock.calls.every((call) => call[1].mobilePhone === "11")).toBe(true);
     expect(mocks.addGroupMember).toHaveBeenCalledWith(expect.anything(), "id-PrivilegedAccounts", "me", "tenant-1");
     // Adds the signed-in user by default.
     expect(mocks.addGroupMember).toHaveBeenCalledWith(expect.anything(), "id-BreakGlassUsers", "me", "tenant-1");
