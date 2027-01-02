@@ -76,13 +76,26 @@ resource "local_file" "guard_html" {
 
 resource "aws_s3_bucket" "static_website" {
   bucket = var.bucket_static_website_name
+  region = var.bucket_region
+
+  # A region change would delete and recreate a live bucket.
+  lifecycle {
+    ignore_changes = [region]
+  }
 }
 
 resource "aws_s3_bucket" "spa" {
   bucket = var.bucket_spa_name
+  region = var.bucket_region
+
+  # A region change would delete and recreate a live bucket.
+  lifecycle {
+    ignore_changes = [region]
+  }
 }
 
 resource "aws_s3_object" "unavailable_page" {
+  region       = aws_s3_bucket.static_website.region
   bucket       = aws_s3_bucket.static_website.id
   key          = "unavailable.html"
   source       = "${local.bucket_static_website_source_folder}/unavailable.html"
@@ -96,6 +109,7 @@ resource "aws_s3_object" "unavailable_page" {
 #   }
 # }
 resource "aws_s3_object" "spa_config" {
+  region = aws_s3_bucket.spa.region
   bucket = aws_s3_bucket.spa.id
   key    = "config.js"
   source = local_file.config_js.filename
@@ -111,6 +125,7 @@ resource "aws_s3_object" "spa_config" {
 resource "aws_s3_object" "spa_files" {
   for_each = fileset("${local.bucket_spa_source_folder}/dist", "**/*")
 
+  region = aws_s3_bucket.spa.region
   bucket = aws_s3_bucket.spa.id
   key    = each.value
   source = "${local.bucket_spa_source_folder}/dist/${each.value}"
@@ -593,6 +608,7 @@ resource "azurerm_dns_cname_record" "spa_cloudfront" {
 }
 
 resource "aws_s3_bucket_policy" "spa" {
+  region = aws_s3_bucket.spa.region
   bucket = aws_s3_bucket.spa.id
 
   policy = jsonencode({
@@ -716,6 +732,7 @@ resource "aws_cloudfront_distribution" "prod" {
 }
 
 resource "aws_s3_bucket_policy" "static_website" {
+  region = aws_s3_bucket.static_website.region
   bucket = aws_s3_bucket.static_website.id
 
   policy = jsonencode({

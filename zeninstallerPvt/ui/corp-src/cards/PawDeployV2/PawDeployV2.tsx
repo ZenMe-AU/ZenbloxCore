@@ -320,6 +320,7 @@ function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContex
           )}
         </Box>
       )}
+      {deployment.currentStep && <Typography variant="body2" role="status">Current step: {deployment.currentStep}</Typography>}
       {target && (
         <CollapsiblePanel label="Results" id="paw-deploy-v2-results" open={resultsOpen} onToggle={() => setResultsOpen((open) => !open)}>
           <CloudVariableDetailV2

@@ -40,7 +40,7 @@ type PrivateContext = {
   checkingStatus: boolean;
   checkStatusError: string | null;
   domainVerified: boolean;
-  // The DNS zone's name servers, for the registrar while the domain is unverified.
+  // The DNS zone's name servers, for the registrar.
   nameServers: string[];
   isPrimary: boolean;
   verifyState: VerifyState;
@@ -94,7 +94,7 @@ export function useDnsVerifyV2(appStore: AppContext): UseDnsVerifyV2 {
   // Read from the zone itself, so they show on any device and not only where the zone was created.
   const zoneQuery = useQuery({
     queryKey: [cardId, "name-servers", azureAccount?.homeAccountId, subscriptionId, tenantId, dnsName],
-    enabled: !!azureAccount && !!subscriptionId && domainQuery.isSuccess && !domainVerified,
+    enabled: !!azureAccount && !!subscriptionId && isDomainName(dnsName),
     staleTime: Infinity,
     retry: false,
     queryFn: () => findDnsZone(azureAccount!, subscriptionId, dnsName, tenantId).then((zone) => zone?.nameServers ?? []),
@@ -201,7 +201,7 @@ export function useDnsVerifyV2(appStore: AppContext): UseDnsVerifyV2 {
       checkingStatus,
       checkStatusError,
       domainVerified,
-      nameServers: domainVerified ? [] : zoneQuery.data ?? [],
+      nameServers: zoneQuery.data ?? [],
       isPrimary,
       verifyState,
       verifyError: state.verifyError,

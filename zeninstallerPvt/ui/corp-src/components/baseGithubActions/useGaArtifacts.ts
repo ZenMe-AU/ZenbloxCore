@@ -4,16 +4,19 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { fetchLogArtifact, fetchPlan } from "./api";
+import { fetchCurrentStep, fetchLogArtifact, fetchPlan } from "./api";
 import type { GithubSession } from "./api";
 import type { Account, PlanItem, PlanSummary, GaReport } from "./types";
 import { computePlanSummary } from "../../logic/stage";
+
+const STEP_POLL_MS = 10_000;
 
 type GaArtifactsOptions = {
   account: Account | null;
   repoName: string;
   report: GaReport;
   readingDuringStatusUpdate: boolean;
+  runningDeployId?: string | null;
   githubSession?: GithubSession | null;
   githubSessionKey?: string | null;
 };
@@ -23,6 +26,7 @@ export function useGaArtifacts({
   repoName,
   report,
   readingDuringStatusUpdate,
+  runningDeployId,
   githubSession,
   githubSessionKey,
 }: GaArtifactsOptions) {
@@ -59,7 +63,16 @@ export function useGaArtifacts({
     queryFn: () => fetchLogArtifact(account!, repoName, report.deployLogId!, githubSession),
   });
 
+  const currentStepQuery = useQuery({
+    queryKey: ["ga-card", "current-step", githubSessionKey, account?.login, repoName, runningDeployId],
+    enabled: !!account && !!repoName && !!githubSession && !!runningDeployId,
+    retry: false,
+    refetchInterval: STEP_POLL_MS,
+    queryFn: () => fetchCurrentStep(account!, repoName, runningDeployId!, githubSession!),
+  });
+
   return {
+    currentStep: currentStepQuery.isError ? null : currentStepQuery.data ?? null,
     readPlan: readPlanQuery.data,
     readPlanPending: readPlanQuery.isPending,
     readPlanError: readPlanQuery.isError ? "Couldn't read the plan details. Update the plan and try again." : null,

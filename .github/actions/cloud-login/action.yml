@@ -35,7 +35,7 @@ inputs:
     description: "Role to assume; blank skips the AWS login"
   aws_region:
     required: false
-    default: "us-east-1"
+    default: "ap-southeast-2"
     description: "Region for the AWS credentials"
 
 outputs:

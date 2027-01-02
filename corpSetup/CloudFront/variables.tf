@@ -20,10 +20,17 @@ locals {
   }
 }
 
+# TODO: confirm whether these services support ap-southeast-2: Lambda@Edge, ACM certificates for CloudFront, CloudFront log delivery.
 variable "provider_region" {
   description = "The AWS region for the provider"
   type        = string
-  default     = "us-east-1"
+  default     = "ap-southeast-2"
+}
+
+variable "bucket_region" {
+  description = "The AWS region for new S3 buckets"
+  type        = string
+  default     = "ap-southeast-2"
 }
 
 variable "bucket_static_website_name" {

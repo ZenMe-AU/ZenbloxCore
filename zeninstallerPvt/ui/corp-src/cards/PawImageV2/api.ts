@@ -31,6 +31,17 @@ export async function fetchActiveRun(token: string, account: Account, repo: stri
   return run ? { id: String(run.id), createdAt: new Date(run.created_at).getTime() } : null;
 }
 
+// The step a run is on now; null while it is queued or between steps.
+export async function fetchCurrentStep(token: string, account: Account, repo: string, runId: string): Promise<string | null> {
+  const res = await fetch(`https://api.github.com/repos/${account.login}/${repo}/actions/runs/${runId}/jobs`, {
+    cache: "no-store",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+  });
+  if (!res.ok) throw await githubResponseError(res, "Could not read the run's jobs");
+  const data = (await res.json()) as { jobs?: { steps?: { name: string; status: string }[] }[] };
+  return data.jobs?.flatMap((job) => job.steps ?? []).find((step) => step.status === "in_progress")?.name ?? null;
+}
+
 // The job page anchored at the first failed step, which GitHub opens with that step's log expanded.
 export async function fetchFailedStepUrl(token: string, account: Account, repo: string, runId: string): Promise<string | null> {
   const res = await fetch(`https://api.github.com/repos/${account.login}/${repo}/actions/runs/${runId}/jobs`, {

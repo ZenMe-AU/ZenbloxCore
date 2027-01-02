@@ -18,12 +18,13 @@ import { DEFAULT_AZURE_LOCATION } from "../../logic/naming";
 import { getAzureVmSizePickerUrl, getLatestGalleryImageVersion, listBuildGroups, listTrustedLaunchVmSizes, type AzureVmSize } from "./azure";
 import { galleryImageVersion, /* packageStorageAccount, */ PRIVAVD_IMAGE_DIR, PRIVAVD_IMAGE_RESOURCES, /* packageStorageAccountName, */ pawImageAccess, type PrivAvdResource } from "./config";
 import { canTransition, cardId, getBaseCardContext, initialCardContext, initialState, reducer, type Lifecycle, azureLoginCardId, githubLoginCardId, repoCardId } from "./stateMachine";
-import { fetchActiveRun, fetchDeployReports, fetchFailedStepUrl } from "./api";
+import { fetchActiveRun, fetchCurrentStep, fetchDeployReports, fetchFailedStepUrl } from "./api";
 
 export const DEPLOY_WORKFLOW = "deployPrivAvd.yml";
 // Must match run-name in deployPrivAvd.yml.
 const deployRunName = (envName: string) => `Priv Run PrivAVD/build.ps1 @ ${envName}`;
 const POLL_MS = 60_000;
+const STEP_POLL_MS = 10_000;
 const MAX_WAIT_MS = 3 * 60 * 60_000; // The golden-image build alone runs for over an hour
 
 const REPORTS_PER_PAGE = 100; // GitHub's maximum.
@@ -83,6 +84,7 @@ export interface UsePawImageV2 {
       failedStepUrl: string | null; // Where a failed deploy stopped in GitHub Actions, once looked up.
       deploying: boolean;
       runningRunId: string | null; // The run being waited on; null until GitHub returns its id.
+      currentStep: string | null; // The workflow step the running deploy is on.
       error: string | null;
       terminal: UseRemoteTerminal;
       deploy: () => Promise<void>;
@@ -184,6 +186,14 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
   const refreshDeployment = useCallback(async () => {
     if (readable) await Promise.all([refetchReport(), refetchActiveRun()]);
   }, [readable, refetchReport, refetchActiveRun]);
+  const runningRunId = deploying ? waitingOn.runId : null;
+  const currentStepQuery = useQuery({
+    queryKey: [cardId, "current_step", account?.id, repoName, runningRunId],
+    enabled: readable && !!runningRunId,
+    retry: false,
+    refetchInterval: STEP_POLL_MS,
+    queryFn: () => fetchCurrentStep(githubSession!.token.reveal(), account!, repoName, runningRunId!),
+  });
   const failedRunId = report?.deployStatus === "failed" ? report.deployRunId : undefined;
   const failedStepQuery = useQuery({
     queryKey: [cardId, "failed_step", account?.id, repoName, failedRunId],
@@ -353,7 +363,7 @@ export function usePawImageV2(appStore: AppContext): UsePawImageV2 {
   const deployAllowed = state.lifecycle !== "configure" && canTransition(state, "action") && access.status === "ready"
     && galleryLocationCheckStatus !== "checking" && galleryLocationCheckStatus !== "mismatch" && galleryLocationCheckStatus !== "error";
   return { baseCardContext, privateContext: { baseCardContext, appContext,
-    deployment: { done, report, failedStepUrl: failedStepQuery.data ?? null, deploying, runningRunId: deploying ? waitingOn.runId : null, error: deployError, terminal, deploy, refresh: refreshDeployment },
+    deployment: { done, report, failedStepUrl: failedStepQuery.data ?? null, deploying, runningRunId, currentStep: currentStepQuery.isError ? null : currentStepQuery.data ?? null, error: deployError, terminal, deploy, refresh: refreshDeployment },
     foundResources: foundQuery.data ?? [], refreshResources: () => {
       void foundQuery.refetch();
       if (lookForLeftovers) void leftoverGroupsQuery.refetch();

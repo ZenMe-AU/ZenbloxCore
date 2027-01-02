@@ -32,7 +32,7 @@ inputs:
     description: "Subscription to select after login; blank leaves whichever one az defaulted to"
   aws_region:
     required: false
-    default: "us-east-1"
+    default: "ap-southeast-2"
     description: "Region the AWS sign-in runs against"
   dir:
     required: true

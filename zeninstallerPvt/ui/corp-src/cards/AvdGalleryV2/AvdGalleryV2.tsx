@@ -335,6 +335,7 @@ function CardContentMain({ baseCardContext, privateContext }: UseAvdGalleryV2) {
           )}
         </Box>
       )}
+      {deployment.currentStep && <Typography variant="body2" role="status">Current step: {deployment.currentStep}</Typography>}
       {target && (
         <CollapsiblePanel label="Results" id="avd-gallery-v2-results" open={resultsOpen} onToggle={() => setResultsOpen((open) => !open)}>
           <CloudVariableDetailV2

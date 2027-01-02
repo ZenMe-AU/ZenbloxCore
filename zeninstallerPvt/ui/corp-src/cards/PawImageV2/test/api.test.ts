@@ -4,7 +4,7 @@
  */
 
 import { afterEach, expect, it, vi } from "vitest";
-import { fetchActiveRun } from "../api";
+import { fetchActiveRun, fetchCurrentStep } from "../api";
 import type { Account } from "../../../types";
 
 const account = { login: "owner", id: 1 } as Account;
@@ -24,4 +24,13 @@ it("finds the unfinished run with the given name", async () => {
 it("returns null once every run has completed", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ workflow_runs: [run(1, "completed", "build @ TEST")] }))));
   expect(await fetchActiveRun("token", account, "repo", "deploy.yml", "build @ TEST")).toBeNull();
+});
+
+it("names the step a run is on, and nothing while it is queued", async () => {
+  const read = (jobs: object[]) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ jobs })));
+    return fetchCurrentStep("token", account, "repo", "51");
+  };
+  expect(await read([{ steps: [{ name: "Install Terraform", status: "completed" }, { name: "Run the stage script", status: "in_progress" }, { name: "Upload the run log", status: "pending" }] }])).toBe("Run the stage script");
+  expect(await read([{ status: "queued", steps: [] }])).toBeNull();
 });

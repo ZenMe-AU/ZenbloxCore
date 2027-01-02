@@ -215,6 +215,14 @@ export async function fetchPlan(id: string, account: Account, repo: string, sess
   return JSON.parse(await zip.file(fileName)!.async("string"));
 }
 
+// The step a run is on now; null while it is queued or between steps.
+export async function fetchCurrentStep(account: Account, repo: string, runId: string, session: GithubSession): Promise<string | null> {
+  const res = await fetchGithub(session.token.reveal(), `/repos/${account.login}/${repo}/actions/runs/${runId}/jobs`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Failed to read the run's jobs: ${res.status}`);
+  const data = (await res.json()) as { jobs?: { steps?: { name: string; status: string }[] }[] };
+  return data.jobs?.flatMap((job) => job.steps ?? []).find((step) => step.status === "in_progress")?.name ?? null;
+}
+
 const toRunId = (id: unknown): string | null => (id ? String(id) : null);
 
 // Returns the id of the run it started, or null when the response has none.
