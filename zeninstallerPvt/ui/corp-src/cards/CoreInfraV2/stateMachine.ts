@@ -181,7 +181,8 @@ export function reducer(state: State, event: Event): State {
 
 // What the hook's queries and the run report.
 export type StatusInput = {
-  prerequisitesMet: boolean; // Every prerequisite card is complete.
+  prerequisitesMet: boolean; // Prerequisite data is available and the settled blockers permit checks or force-unlock is active.
+  pendingCardPrereqIds: readonly AppContextCardId[]; // Unregistered/loading prerequisites cannot be force-unlocked.
   blockedSummary: string;
   runningTask: string | null; // The task running now; null while nothing runs.
   waitingTask: string | null; // A task that waits on the user.
@@ -215,18 +216,18 @@ export type Status = {
 };
 
 // The card's lifecycle and every message it shows about it, in one place.
-// Only the first checks for these prerequisites are loading; a later recheck shows on the button instead.
+// Only the first checks for settled prerequisites are loading; a later recheck shows on the button instead.
 export function deriveStatus(state: State, input: StatusInput): Status {
   const checking = input.accessStatus === "checking" ? "Checking Azure resource access"
     : input.variablesLoading ? "Loading GitHub variables" : null;
   // Reported back to the reducer, which latches it; until then the card is checking, however fast the checks are.
-  const firstCheckDone = input.prerequisitesMet && (state.firstCheckDone || !checking);
+  const firstCheckDone = input.prerequisitesMet && input.pendingCardPrereqIds.length === 0 && (state.firstCheckDone || !checking);
   // The run itself, or the app, is what failed.
   const runError = input.waitingTask ? `Action required: ${input.waitingTask}`
     : input.failedTask ? `Failed: ${input.failedTask}`
     : !input.configured ? "Unavailable" : null;
   // A check couldn't run, as opposed to finding something missing.
-  const checkError = input.accessStatus === "error" ? "Insufficient permissions to continue"
+  const checkError = input.accessStatus === "error" ? "Couldn't check Azure access"
     : input.verificationError ? "Couldn't verify the private hosting configuration"
     : input.rolesError ? "Couldn't check the roles the setup granted" : null;
   // Why the setup isn't settled yet, and whether that is a check in progress. Without the settings there are no names.
@@ -239,7 +240,8 @@ export function deriveStatus(state: State, input: StatusInput): Status {
   // Saving them by hand afterwards is what done reads, so it completes the card.
   const saveError = input.runFinished && state.autoSaveFailed && !(input.resultsSaved ?? input.done) ? "Couldn't save the results to GitHub — save them below" : null;
   // Coming back from blocked, the first checks come before anything else; then the steps in the main line's order.
-  const lifecycle: Lifecycle = !input.prerequisitesMet ? "blocked"
+  const lifecycle: Lifecycle = input.pendingCardPrereqIds.length > 0 ? "checking"
+    : !input.prerequisitesMet ? "blocked"
     : !state.firstCheckDone ? "checking"
     : input.runningTask !== null ? "running"
     : runError ? "error"

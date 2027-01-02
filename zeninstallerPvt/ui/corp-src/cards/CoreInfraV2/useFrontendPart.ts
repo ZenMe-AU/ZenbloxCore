@@ -20,6 +20,7 @@ import { createResultStorage } from "../../logic/resultStorage";
 import type { ResettableHook, AzureTarget, CardHook } from "../../types";
 import { verifyInstallerRedirects } from "./api";
 import { coreInfraVerification, siteStorageOrigins } from "./verification";
+import { logAccessFailure } from "./accessErrors";
 
 export type PrivateFrontendInfraResult = {
   subscriptionId: string;
@@ -42,6 +43,8 @@ export interface UseFrontendPart extends Pick<CardHook, "done">, ResettableHook 
   provisioning: ProvisionModule; // This part's tasks, for a card that runs several parts as one graph.
   siteStorage: ResourceName; // The account that serves the site.
   checking: boolean; // Azure hasn't said yet whether the group and the site storage are there.
+  resourceCheckError: boolean; // A group or storage lookup failed; not-found is reported separately.
+  retryResourceCheck: () => void;
   siteBaseUrl: string | undefined;
   siteUrlError: boolean;
   retrySiteUrl: () => void;
@@ -89,15 +92,15 @@ export function useFrontendPart({
     retry: false,
     queryFn: async () => {
       const [rg, storage] = await Promise.all([
-        resourceGroupExists(azureAccount!, subscriptionId, resourceGroupName, tenantId).catch(() => false),
-        findStorageAccountGroup(azureAccount!, subscriptionId, webStorageAccountName, tenantId).catch(() => null),
+        resourceGroupExists(azureAccount!, subscriptionId, resourceGroupName, tenantId),
+        findStorageAccountGroup(azureAccount!, subscriptionId, webStorageAccountName, tenantId),
       ]);
       return { groupExists: rg, storageGroup: storage };
     },
   });
   const siteUrlQuery = useQuery({
     queryKey: ["core_infra_v2", "site-url", azureAccount?.homeAccountId, subscriptionId, tenantId, webStorageAccountName, runNonce],
-    enabled: !!azureAccount && !!subscriptionId && !!existsQuery.data?.storageGroup,
+    enabled: !!azureAccount && !!subscriptionId && !!existsQuery.data?.storageGroup && !existsQuery.isError,
     staleTime: Infinity,
     retry: false,
     queryFn: async () => {
@@ -107,11 +110,11 @@ export function useFrontendPart({
     },
   });
   useEffect(() => {
-    if (siteUrlQuery.error) console.error("[core_infra_v2] Could not read the private site URL:", siteUrlQuery.error);
+    if (siteUrlQuery.error) logAccessFailure(siteUrlQuery.error, "check", crypto.randomUUID().replaceAll("-", ""));
   }, [siteUrlQuery.error]);
   const siteStorageQuery = useQuery({
     queryKey: ["core_infra_v2", "site-storage-config", azureAccount?.homeAccountId, subscriptionId, tenantId, existsQuery.data?.storageGroup, webStorageAccountName, siteUrlQuery.data, runNonce],
-    enabled: !!azureAccount && !!subscriptionId && !!existsQuery.data?.storageGroup && !!siteUrlQuery.data,
+    enabled: !!azureAccount && !!subscriptionId && !!existsQuery.data?.storageGroup && !!siteUrlQuery.data && !existsQuery.isError,
     staleTime: Infinity,
     retry: false,
     queryFn: () => coreInfraVerification({ subscriptionId, tenantId, location }, () => azureAccount!).staticWebsite(
@@ -120,7 +123,7 @@ export function useFrontendPart({
     ),
   });
   useEffect(() => {
-    if (siteStorageQuery.error) console.error("[core_infra_v2] Could not verify the site storage configuration");
+    if (siteStorageQuery.error) logAccessFailure(siteStorageQuery.error, "check", crypto.randomUUID().replaceAll("-", ""));
   }, [siteStorageQuery.error]);
   const installerClientId = variableValues.VITE_AZURE_CLIENT_ID || "";
   const installerQuery = useQuery({
@@ -131,9 +134,9 @@ export function useFrontendPart({
     queryFn: () => verifyInstallerRedirects(azureAccount!, tenantId || "", installerClientId, siteUrlQuery.data!),
   });
   useEffect(() => {
-    if (installerQuery.error) console.error("[core_infra_v2] Could not verify the sign-in app registration");
+    if (installerQuery.error) logAccessFailure(installerQuery.error, "check", crypto.randomUUID().replaceAll("-", ""));
   }, [installerQuery.error]);
-  const done = !!existsQuery.data?.groupExists && existsQuery.data.storageGroup?.toLowerCase() === resourceGroupName.toLowerCase()
+  const done = !existsQuery.isError && !!existsQuery.data?.groupExists && existsQuery.data.storageGroup?.toLowerCase() === resourceGroupName.toLowerCase()
     && siteStorageQuery.data === true && !siteStorageQuery.isFetching && !siteStorageQuery.isError
     && installerQuery.data === true && !installerQuery.isFetching && !installerQuery.isError;
 
@@ -165,15 +168,19 @@ export function useFrontendPart({
 
   return {
     siteStorage,
-    checking: existsQuery.isLoading || siteUrlQuery.isFetching || siteStorageQuery.isFetching || installerQuery.isFetching,
-    siteBaseUrl: (existsQuery.data?.storageGroup && !siteUrlQuery.isError ? siteUrlQuery.data : undefined)
-      ?? (runNonce > 0 && resultMatches && result?.siteStorageAccount === webStorageAccountName ? result.siteBaseUrl : undefined),
+    checking: existsQuery.isFetching || siteUrlQuery.isFetching || siteStorageQuery.isFetching || installerQuery.isFetching,
+    resourceCheckError: existsQuery.isError,
+    retryResourceCheck: () => { void existsQuery.refetch(); },
+    siteBaseUrl: !existsQuery.isError && !siteUrlQuery.isError
+      ? (existsQuery.data?.storageGroup ? siteUrlQuery.data : undefined)
+        ?? (runNonce > 0 && resultMatches && result?.siteStorageAccount === webStorageAccountName ? result.siteBaseUrl : undefined)
+      : undefined,
     siteUrlError: siteUrlQuery.isError,
     retrySiteUrl: () => { void siteUrlQuery.refetch(); },
     siteStorageMismatch: !siteStorageQuery.isFetching && !siteStorageQuery.isError && siteStorageQuery.data === false,
     siteStorageCheckError: siteStorageQuery.isError,
     retrySiteStorageCheck: () => { void siteStorageQuery.refetch(); },
-    installerMismatch: !installerQuery.isFetching && installerQuery.data === false,
+    installerMismatch: !installerQuery.isFetching && !installerQuery.isError && installerQuery.data === false,
     installerCheckError: installerQuery.isError,
     retryInstallerCheck: () => { void installerQuery.refetch(); },
     provisioning,

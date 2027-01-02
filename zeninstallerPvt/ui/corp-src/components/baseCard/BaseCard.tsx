@@ -345,7 +345,7 @@ export default function BaseCard<StateId extends string = Lifecycle>({
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                 }}
-                title={title}
+                title={`${title} (${cardId})`}
               >
                 {title}
               </Typography>

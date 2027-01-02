@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest
 import {
   armExists, ensureBlobServiceProperties, ensureFlexFunctionApp, findDnsZone, findFunctionAppGroup, findStorageAccountGroup, findWebPubSubGroup, getFunctionAppPrincipalId, getStaticWebsiteUrl, listLocations, resourceGroupExists, storageAccountNameAvailable,
 } from "../azureArm";
-import { getAppNameByAppId, getEntraDomain } from "../../../api/azureGraph";
+import { getAppNameByAppId, getEntraDomain, getExistingSP } from "../../../api/azureGraph";
 import { createAppContext } from "../../../appContext";
 import { ResourceGroupList } from "../ResourceProvisioning";
 import { DEPLOYMENT_TERMINAL_KEYS } from "../../../logic/variables";
@@ -80,7 +80,7 @@ vi.mock("../../../hooks/useGithubVariablesV2", () => ({
   useGithubVariablesV2: () => ({ values: githubValues.current, loading: false, refreshing: false, error: false, target: githubTarget.current, onRefresh: githubRefresh }),
 }));
 
-const rows = (card: UseCoreInfraV2) => card.privateContext.groups.flatMap((group) => group.rows);
+const rows = (card: UseCoreInfraV2) => card.groups.flatMap((group) => group.rows);
 
 function blobServiceResponse(origins: string[]) {
   return new Response(JSON.stringify({
@@ -112,15 +112,56 @@ async function render(store: ReturnType<typeof createAppContext>) {
   return { card: () => latest!, lifecycles, states, queryClient, rerender: show, unmount: () => act(async () => root.unmount()) };
 }
 
-it("returns the two-key card shape and stays blocked until its prerequisites are complete", async () => {
+it("returns the private context directly and stays loading until its prerequisites are registered and settled", async () => {
   const store = createAppContext();
   const { card, unmount } = await render(store);
   try {
-    expect(Object.keys(card())).toEqual(["baseCardContext", "privateContext"]);
-    expect(card().baseCardContext).toMatchObject({ cardId, lifecycle: "blocked" });
+    expect(card()).toHaveProperty("baseCardContext");
+    expect(card()).toHaveProperty("appContext");
+    expect(card()).not.toHaveProperty("privateContext");
+    expect(card().baseCardContext).toMatchObject({ cardId, lifecycle: "loading" });
     expect(card().baseCardContext.unmetCardPrerequisites).toEqual(["azure_login_v2", "repo_v2", "azure_subscription_v2", "azure_app_registration_v2"]);
-    expect(card().privateContext.runAllowed).toBe(false);
-    expect(store.getSnapshot().cards[cardId]).toMatchObject({ initialised: true, currentBaseCardStatus: "blocked" });
+    expect(card().runAllowed).toBe(false);
+    expect(store.getSnapshot().cards[cardId]).toMatchObject({ initialised: true, currentBaseCardStatus: "loading" });
+  } finally {
+    await unmount();
+  }
+});
+
+it.each([ "azure_login_v2", "repo_v2", "azure_subscription_v2", "azure_app_registration_v2" ] as const)(
+  "stays loading while the %s prerequisite is still loading",
+  async (pendingId) => {
+    const store = createAppContext();
+    completePrerequisites(store);
+    const cardData = store.getSnapshot().cards[pendingId];
+    if (!cardData?.initialised) throw new Error(`${pendingId} was not registered`);
+    store.update(pendingId, { ...cardData, currentBaseCardStatus: "loading" });
+    const { card, unmount } = await render(store);
+    try {
+      expect(card().baseCardContext.lifecycle).toBe("loading");
+      expect(card().runAllowed).toBe(false);
+      await act(async () => card().baseCardContext.setForceUnlocked!(true));
+      expect(card().baseCardContext.lifecycle).toBe("loading");
+      expect(card().azureAccount).toBeNull();
+      expect(card().runAllowed).toBe(false);
+    } finally {
+      await unmount();
+    }
+  },
+);
+
+it("waits for a transitive prerequisite to settle", async () => {
+  const store = createAppContext();
+  completePrerequisites(store);
+  const repo = store.getSnapshot().cards.repo_v2;
+  if (!repo?.initialised) throw new Error("Repository prerequisite was not registered");
+  store.update("repo_v2", { ...repo, prerequisiteIds: ["github_login_v2"] });
+  store.update("github_login_v2", { title: "GitHub login", currentBaseCardStatus: "loading" });
+  const { card, unmount } = await render(store);
+  try {
+    expect(card().baseCardContext.lifecycle).toBe("loading");
+    expect(card().azureAccount).toBeNull();
+    expect(card().runAllowed).toBe(false);
   } finally {
     await unmount();
   }
@@ -152,6 +193,7 @@ afterEach(() => {
   vi.mocked(armExists).mockResolvedValue(false);
   vi.mocked(storageAccountNameAvailable).mockResolvedValue(true);
   vi.mocked(getEntraDomain).mockResolvedValue(null);
+  vi.mocked(getExistingSP).mockReset().mockResolvedValue({ id: "sp-id" });
   vi.mocked(getAppNameByAppId).mockReset().mockResolvedValue("zp-acme-pipeline");
   vi.mocked(getUsageLocation).mockResolvedValue(null);
   vi.mocked(getResourceGroupLocation).mockResolvedValue(null);
@@ -198,10 +240,10 @@ it("loads available prerequisite data when unlocked and blocks again on undo", a
   const { card, unmount } = await render(store);
   try {
     expect(card().baseCardContext.lifecycle).toBe("blocked");
-    expect(card().privateContext.azureAccount).toBeNull();
+    expect(card().azureAccount).toBeNull();
     await act(async () => card().baseCardContext.setForceUnlocked!(true));
     await vi.waitFor(() => expect(listLocations).toHaveBeenCalled());
-    expect(card().privateContext.subscriptionId).toBe("sub");
+    expect(card().subscriptionId).toBe("sub");
     expect(card().baseCardContext.unmetCardPrerequisites).toContain("azure_app_registration_v2");
     expect(store.getSnapshot()).not.toHaveProperty("prerequisiteOverrides");
     await act(async () => card().baseCardContext.setForceUnlocked!(false));
@@ -215,8 +257,8 @@ it("keeps provisioning disabled when unlocked without prerequisite data", async 
   const { card, unmount } = await render(createAppContext());
   try {
     await act(async () => card().baseCardContext.setForceUnlocked!(true));
-    expect(card().privateContext.azureAccount).toBeNull();
-    expect(card().privateContext.runAllowed).toBe(false);
+    expect(card().azureAccount).toBeNull();
+    expect(card().runAllowed).toBe(false);
   } finally {
     await unmount();
   }
@@ -233,13 +275,15 @@ it("publishes the private site URL after a failed lookup is retried", async () =
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext.frontend.siteUrlError).toBe(true));
+    await vi.waitFor(() => expect(card().frontend.siteUrlError).toBe(true));
     expect(store.getSnapshot().cards[cardId]).toMatchObject({ siteBaseUrl: undefined });
-    expect(error).toHaveBeenCalledWith(expect.stringContaining("Could not read the private site URL"), expect.any(Error));
-    await act(async () => card().privateContext.frontend.retrySiteUrl());
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("Access operation failed"), expect.objectContaining({
+      operation: "check", correlationId: expect.stringMatching(/^[a-f0-9]{32}$/),
+    }));
+    await act(async () => card().frontend.retrySiteUrl());
     await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ siteBaseUrl: "https://private.example/another/path/" }));
     vi.mocked(getStaticWebsiteUrl).mockRejectedValueOnce(new Error("recheck failed"));
-    await act(async () => card().privateContext.frontend.retrySiteUrl());
+    await act(async () => card().frontend.retrySiteUrl());
     await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ siteBaseUrl: undefined }));
   } finally {
     await unmount();
@@ -274,8 +318,8 @@ it("publishes a newly provisioned backend URL without leaking its result to anot
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext.backend.functionApp.name).not.toBe(""));
-    const expectedUrl = `https://${card().privateContext.backend.functionApp.name}.azurewebsites.net`;
+    await vi.waitFor(() => expect(card().backend.functionApp.name).not.toBe(""));
+    const expectedUrl = `https://${card().backend.functionApp.name}.azurewebsites.net`;
     const outputs: Record<string, unknown> = {
       storage: { group: "zp-acme-rg" },
       wps: { group: "zp-acme-rg" },
@@ -283,7 +327,7 @@ it("publishes a newly provisioned backend URL without leaking its result to anot
       pipelineApp: { appId: "pipeline-client" },
       appins: "connection-string",
     };
-    await act(async () => card().privateContext.backend.provisioning.onComplete!(<T,>(key: string) => outputs[key] as T));
+    await act(async () => card().backend.provisioning.onComplete!(<T,>(key: string) => outputs[key] as T));
     await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ apiUrl: expectedUrl }));
     expect(githubValues.current.VITE_API_URL).toBeUndefined();
 
@@ -295,7 +339,7 @@ it("publishes a newly provisioned backend URL without leaking its result to anot
       title: repo.title, currentBaseCardStatus: "complete", currentStatus: "complete", githubRepository: nextTarget,
     }));
     await vi.waitFor(() => expect(store.getSnapshot().cards[cardId]).toMatchObject({ apiUrl: "https://production-api.azurewebsites.net" }));
-    expect(card().privateContext.backend.result).toBeNull();
+    expect(card().backend.result).toBeNull();
   } finally {
     await unmount();
   }
@@ -308,8 +352,8 @@ it("asks for the prerequisite variables before the resource names", async () => 
   const { card, unmount } = await render(store);
   try {
     await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("configure"));
-    expect(card().baseCardContext.summary).toBe(`Set ${card().privateContext.missing.join(", ")}`);
-    expect(card().privateContext.runAllowed).toBe(false);
+    expect(card().baseCardContext.summary).toBe(`Set ${card().missing.join(", ")}`);
+    expect(card().runAllowed).toBe(false);
   } finally {
     await unmount();
   }
@@ -321,10 +365,10 @@ it("waits for the company code before looking up the private resource group", as
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    expect(card().privateContext.frontend.resourceGroupName).toBe("");
-    expect(card().privateContext.backend.storage.name).toBe("");
-    expect(card().privateContext.backend.webPubSub.name).toBe("");
-    expect(card().privateContext.groups.some((group) => group.id === "private")).toBe(false);
+    expect(card().frontend.resourceGroupName).toBe("");
+    expect(card().backend.storage.name).toBe("");
+    expect(card().backend.webPubSub.name).toBe("");
+    expect(card().groups.some((group) => group.id === "private")).toBe(false);
     expect(vi.mocked(resourceGroupExists).mock.calls.every((call) => !!call[2])).toBe(true);
   } finally {
     await unmount();
@@ -338,20 +382,20 @@ it("reads its target from the prerequisites and is ready to create", async () =>
   const { card, unmount } = await render(store);
   try {
     await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("ready"));
-    await vi.waitFor(() => expect(card().privateContext.locations).toHaveLength(1)); // The region list doesn't hold the card back.
+    await vi.waitFor(() => expect(card().locations).toHaveLength(1)); // The region list doesn't hold the card back.
     expect(card().baseCardContext.unmetCardPrerequisites).toEqual([]);
-    expect(card().privateContext).toMatchObject({ subscriptionId: "sub", tenantId: "tenant", corpName: "acme", dnsName: "acme.example", missing: [] });
+    expect(card()).toMatchObject({ subscriptionId: "sub", tenantId: "tenant", corpName: "acme", dnsName: "acme.example", missing: [] });
     expect(card().baseCardContext.summary).toBe("Ready to create");
-    expect(card().privateContext.runLabel).toBe("Create private hosting environment");
+    expect(card().runLabel).toBe("Create private hosting environment");
     expect(card().baseCardContext.lifecycle).toBe("ready");
-    expect(card().privateContext.runAllowed).toBe(true);
-    expect(card().privateContext.buttonMessage).toBeNull(); // Nothing holds the run back, so the button reads as usual.
+    expect(card().runAllowed).toBe(true);
+    expect(card().buttonMessage).toBeNull(); // Nothing holds the run back, so the button reads as usual.
 
     // An open name is a draft: back to configuring until it is confirmed or undone.
-    act(() => card().privateContext.setEditingName("storage"));
+    act(() => card().setEditingName("storage"));
     expect(card().baseCardContext.stateMachine?.currentState).toBe("configure");
-    expect(card().privateContext).toMatchObject({ runAllowed: false, buttonMessage: "Confirm or undo the open edit first", buttonBusy: false });
-    act(() => card().privateContext.setEditingName(null));
+    expect(card()).toMatchObject({ runAllowed: false, buttonMessage: "Confirm or undo the open edit first", buttonBusy: false });
+    act(() => card().setEditingName(null));
     expect(card().baseCardContext.stateMachine?.currentState).toBe("ready");
   } finally {
     await unmount();
@@ -364,39 +408,39 @@ it("uses the company code for both private provisioning parts and updates it whe
   completePrerequisites(store);
   const { card, rerender, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext.frontend.resourceGroupName).toBe("zp-acme-ltd-rg"));
-    expect(card().privateContext.frontend.lawName).toBe("zp-acme-ltd-law");
-    expect(card().privateContext.frontend.siteStorage.name).toBe("zpacmeltdpvtweb");
-    expect(card().privateContext.backend.storage.name).toBe("zpacmeltdapi");
-    expect(card().privateContext.backend.webPubSub.name).toBe("zp-acme-ltd-pub");
-    expect(card().privateContext.backend.functionApp.name).toBe("zp-acme-ltd-app");
-    expect(card().privateContext.backend.appInsightsName).toBe("zp-acme-ltd-ai");
-    expect(card().privateContext.backend.pipelineAppName).toBe("zp-acme-ltd-pipeline");
-    expect(card().privateContext.groups.find((group) => group.id === "private")?.name).toBe("zp-acme-ltd-rg");
-    const labels = [...card().privateContext.provisioning.plan.tasks.values()].map((task) => task.def.label);
+    await vi.waitFor(() => expect(card().frontend.resourceGroupName).toBe("zp-acme-ltd-rg"));
+    expect(card().frontend.lawName).toBe("zp-acme-ltd-law");
+    expect(card().frontend.siteStorage.name).toBe("zpacmeltdpvtweb");
+    expect(card().backend.storage.name).toBe("zpacmeltdapi");
+    expect(card().backend.webPubSub.name).toBe("zp-acme-ltd-pub");
+    expect(card().backend.functionApp.name).toBe("zp-acme-ltd-app");
+    expect(card().backend.appInsightsName).toBe("zp-acme-ltd-ai");
+    expect(card().backend.pipelineAppName).toBe("zp-acme-ltd-pipeline");
+    expect(card().groups.find((group) => group.id === "private")?.name).toBe("zp-acme-ltd-rg");
+    const labels = [...card().provisioning.plan.tasks.values()].map((task) => task.def.label);
     expect(labels).toContain("Create Log Analytics workspace zp-acme-ltd-law");
     expect(labels).toContain("Create Application Insights zp-acme-ltd-ai");
     expect(labels).toContain("Create app registration zp-acme-ltd-pipeline");
-    const privateGroupTasks = () => [...card().privateContext.provisioning.plan.tasks.keys()].filter((id) => id.includes("/resourceGroups/zp-"));
+    const privateGroupTasks = () => [...card().provisioning.plan.tasks.keys()].filter((id) => id.includes("/resourceGroups/zp-"));
     expect(privateGroupTasks().every((id) => id.includes("/resourceGroups/zp-acme-ltd-rg"))).toBe(true);
     expect(privateGroupTasks().length).toBeGreaterThan(0);
 
     githubValues.current = { ...githubValues.current, NAME: "other" };
     await rerender();
-    expect(card().privateContext.frontend.resourceGroupName).toBe("zp-other-rg");
-    expect(card().privateContext.frontend.lawName).toBe("zp-other-law");
-    expect(card().privateContext.frontend.siteStorage.name).toBe("zpotherpvtweb");
-    expect(card().privateContext.backend.storage.name).toBe("zpotherapi");
-    expect(card().privateContext.backend.webPubSub.name).toBe("zp-other-pub");
-    expect(card().privateContext.backend.functionApp.name).toBe("zp-other-app");
-    expect(card().privateContext.backend.appInsightsName).toBe("zp-other-ai");
-    expect(card().privateContext.backend.pipelineAppName).toBe("zp-other-pipeline");
+    expect(card().frontend.resourceGroupName).toBe("zp-other-rg");
+    expect(card().frontend.lawName).toBe("zp-other-law");
+    expect(card().frontend.siteStorage.name).toBe("zpotherpvtweb");
+    expect(card().backend.storage.name).toBe("zpotherapi");
+    expect(card().backend.webPubSub.name).toBe("zp-other-pub");
+    expect(card().backend.functionApp.name).toBe("zp-other-app");
+    expect(card().backend.appInsightsName).toBe("zp-other-ai");
+    expect(card().backend.pipelineAppName).toBe("zp-other-pipeline");
     expect(privateGroupTasks().every((id) => id.includes("/resourceGroups/zp-other-rg"))).toBe(true);
 
     githubValues.current = { ...githubValues.current, API_STORAGE_ACCOUNT: "customapi", WEBPUBSUB_ENDPOINT: "customrelay.webpubsub.azure.com" };
     await rerender();
-    expect(card().privateContext.backend.storage.name).toBe("customapi");
-    expect(card().privateContext.backend.webPubSub.name).toBe("customrelay");
+    expect(card().backend.storage.name).toBe("customapi");
+    expect(card().backend.webPubSub.name).toBe("customrelay");
   } finally {
     await unmount();
   }
@@ -433,7 +477,11 @@ it("reports a failed pipeline identity check rather than marking the setup compl
   const { card, unmount } = await render(store);
   try {
     await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("error"));
-    expect(logged).toHaveBeenCalledWith(expect.stringContaining("pipeline app registration"), expect.any(Error));
+    expect(card().identityCheckError).toBe(true);
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("Access operation failed"), expect.objectContaining({
+      operation: "check", kind: "unknown", correlationId: expect.stringMatching(/^[a-f0-9]{32}$/),
+    }));
+    expect(rows(card()).find((row) => row.key === "pipelineApp")).toMatchObject({ exists: false, readError: true });
   } finally {
     await unmount();
     logged.mockRestore();
@@ -448,8 +496,8 @@ it("blocks a private resource name already used in a different resource group", 
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext.nameProblem).toContain("is taken somewhere in Azure"));
-    expect(card().privateContext.runAllowed).toBe(false);
+    await vi.waitFor(() => expect(card().nameProblem).toContain("is taken somewhere in Azure"));
+    expect(card().runAllowed).toBe(false);
   } finally {
     await unmount();
   }
@@ -461,8 +509,8 @@ it("reports a private resource group conflict found after the name check", async
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext.runAllowed).toBe(true));
-    const task = [...card().privateContext.provisioning.plan.tasks.values()].find(
+    await vi.waitFor(() => expect(card().runAllowed).toBe(true));
+    const task = [...card().provisioning.plan.tasks.values()].find(
       (item) => item.moduleId === "private_frontend_infra" && item.def.key === "webStorage",
     );
     expect(task).toBeDefined();
@@ -489,16 +537,16 @@ it("isn't complete while Azure lacks some of a saved setup's resources", async (
   const { card, lifecycles, unmount } = await render(store);
   try {
     await vi.waitFor(() => expect(rows(card()).some((row) => row.checking)).toBe(false));
-    expect(card().privateContext.createDomain.done).toBe(true);
+    expect(card().createDomain.done).toBe(true);
     // Every identity is there, but the resources aren't, so there are no roles to check yet.
     expect(accessChecks.roles).toBe(0);
     await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("ready"));
     expect(card().baseCardContext.summary).toBe("Some of the setup is missing — re-run");
-    expect(card().privateContext.runLabel).toBe("Re-run");
+    expect(card().runLabel).toBe("Re-run");
 
     // Start over looks the resources up again, but the first checks are done: the card stays out of loading.
     lifecycles.length = 0;
-    await act(async () => card().privateContext.reset());
+    await act(async () => card().reset());
     await vi.waitFor(() => expect(rows(card()).some((row) => row.checking)).toBe(false));
     expect(lifecycles).toContain("ready");
     expect(lifecycles).not.toContain("loading");
@@ -518,6 +566,67 @@ it("isn't complete while Azure lacks some of a saved setup's resources", async (
   }
 });
 
+it("keeps failed resource reads distinct from missing resources and saved results", async () => {
+  localStorage.clear();
+  githubValues.current = {
+    NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast", TF_STATE_STORAGE_ACCOUNT: "acmestate", VITE_AZURE_CLIENT_ID: "installer",
+    ...Object.fromEntries(DEPLOYMENT_TERMINAL_KEYS.map((key) => [key, "saved"])),
+  };
+  vi.mocked(resourceGroupExists).mockRejectedValue(new Error("sensitive read failure"));
+  vi.mocked(armExists).mockRejectedValue(new Error("sensitive read failure"));
+  vi.mocked(findStorageAccountGroup).mockResolvedValue("zp-acme-rg");
+  vi.mocked(getFunctionAppPrincipalId).mockResolvedValue("function-app-id");
+  vi.mocked(getEntraDomain).mockResolvedValue({ isVerified: true } as never);
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const store = createAppContext();
+  completePrerequisites(store);
+  const repo = store.getSnapshot().cards.repo_v2;
+  githubTarget.current = repo?.initialised ? repo.githubRepository : null;
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().inventoryError).toBe(true));
+    expect(card().frontend.resourceCheckError).toBe(true);
+    expect(rows(card()).some((row) => row.readError)).toBe(true);
+    expect(card().baseCardContext.stateMachine?.currentState).toBe("error");
+    expect(card().frontend.done).toBe(false);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("sensitive read failure");
+    vi.mocked(resourceGroupExists).mockResolvedValue(true);
+    vi.mocked(armExists).mockResolvedValue(false);
+    await act(async () => card().refresh());
+    await vi.waitFor(() => expect(card().inventoryError).toBe(false));
+    expect(card().frontend.resourceCheckError).toBe(false);
+  } finally {
+    await unmount();
+    localStorage.clear();
+    log.mockRestore();
+  }
+});
+
+it("does not treat a saved domain result as verified after its status read fails", async () => {
+  localStorage.clear();
+  githubValues.current = { NAME: "acme", DNS: "acme.example", AZURE_LOCATION: "australiaeast" };
+  vi.mocked(getEntraDomain).mockResolvedValue({ isVerified: true } as never);
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, queryClient, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().createDomain.done).toBe(true));
+    await act(async () => card().createDomain.provisioning.onComplete!());
+    expect(card().createDomain.done).toBe(true);
+
+    vi.mocked(getEntraDomain).mockRejectedValue(new Error("sensitive domain read failure"));
+    await act(async () => queryClient.invalidateQueries({ queryKey: ["core_infra_v2", "domain-status"] }));
+    await vi.waitFor(() => expect(card().createDomain.checkStatusError).toBeTruthy());
+    expect(card().createDomain.done).toBe(false);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("sensitive domain read failure");
+  } finally {
+    await unmount();
+    localStorage.clear();
+    log.mockRestore();
+  }
+});
+
 const japanAndAustralia = [{ name: "australiaeast", displayName: "Australia East" }, { name: "japaneast", displayName: "Japan East" }];
 
 it("suggests the region for the signed-in user's country and runs once one is saved", async () => {
@@ -530,15 +639,15 @@ it("suggests the region for the signed-in user's country and runs once one is sa
   const { card, rerender, unmount } = await render(store);
   try {
     // Nothing is suggested before the country loads.
-    await vi.waitFor(() => expect(card().privateContext.buttonMessage).toBe("Checking the Azure region"));
-    expect(card().privateContext).toMatchObject({ runAllowed: false, suggestedLocation: null, missing: [] });
+    await vi.waitFor(() => expect(card().buttonMessage).toBe("Checking the Azure region"));
+    expect(card()).toMatchObject({ runAllowed: false, suggestedLocation: null, missing: [] });
     await act(async () => answer("JP"));
-    await vi.waitFor(() => expect(card().privateContext).toMatchObject({ suggestedLocation: "japaneast", missing: ["Location"], runAllowed: false }));
+    await vi.waitFor(() => expect(card()).toMatchObject({ suggestedLocation: "japaneast", missing: ["Location"], runAllowed: false }));
     expect(card().baseCardContext.summary).toBe("Set Location");
 
     githubValues.current = { ...githubValues.current, AZURE_LOCATION: "australiaeast" };
     await rerender();
-    expect(card().privateContext).toMatchObject({ location: "australiaeast", suggestedLocation: null, missing: [], runAllowed: true });
+    expect(card()).toMatchObject({ location: "australiaeast", suggestedLocation: null, missing: [], runAllowed: true });
     expect(store.getSnapshot().cards[cardId]).toMatchObject({ location: "australiaeast" });
   } finally {
     await unmount();
@@ -553,14 +662,14 @@ it("warns, without holding the run, when the setup's groups are in another regio
   completePrerequisites(store);
   const { card, rerender, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext).toMatchObject({ otherRegions: ["australiaeast"], runAllowed: true }));
+    await vi.waitFor(() => expect(card()).toMatchObject({ otherRegions: ["australiaeast"], runAllowed: true }));
     // A display name matches the same region.
     githubValues.current = { ...githubValues.current, AZURE_LOCATION: "Australia East" };
     await rerender();
-    expect(card().privateContext.otherRegions).toEqual(["japaneast"]);
+    expect(card().otherRegions).toEqual(["japaneast"]);
     vi.mocked(getResourceGroupLocation).mockRejectedValue(new Error("403"));
-    await act(async () => card().privateContext.reset());
-    await vi.waitFor(() => expect(card().privateContext).toMatchObject({ otherRegions: [], runAllowed: true }));
+    await act(async () => card().reset());
+    await vi.waitFor(() => expect(card()).toMatchObject({ otherRegions: [], runAllowed: true }));
   } finally {
     await unmount();
   }
@@ -613,8 +722,8 @@ it("lists only the regions with Web PubSub and Flex Consumption, or all of them 
     completePrerequisites(store);
     const { card, unmount } = await render(store);
     try {
-      await vi.waitFor(() => expect(card().privateContext.suggestedLocation).not.toBeNull());
-      return { names: card().privateContext.locations.map(({ name }) => name), location: card().privateContext.location };
+      await vi.waitFor(() => expect(card().suggestedLocation).not.toBeNull());
+      return { names: card().locations.map(({ name }) => name), location: card().location };
     } finally {
       await unmount();
     }
@@ -633,14 +742,14 @@ it("falls back to the default region when the country can't be read", async () =
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext).toMatchObject({ suggestedLocation: "australiaeast" }));
+    await vi.waitFor(() => expect(card()).toMatchObject({ suggestedLocation: "australiaeast" }));
   } finally {
     await unmount();
   }
 });
 
 const statusInput = (overrides: Partial<StatusInput> = {}): StatusInput => ({
-  prerequisitesMet: true, blockedSummary: "Azure login 2 (azure_login_v2)", runningTask: null, waitingTask: null, failedTask: null, configured: true,
+  prerequisitesMet: true, pendingCardPrereqIds: [], blockedSummary: "Azure login 2 (azure_login_v2)", runningTask: null, waitingTask: null, failedTask: null, configured: true,
   accessStatus: "ready", registeringProviders: false, variablesLoading: false, rolesError: false, missingSettings: [],
   nameProblem: null, nameChecking: false, locationChecking: false, setupMissing: false, runFinished: false, verifying: false, done: false,
   ...overrides,
@@ -661,6 +770,7 @@ it("remembers the first check until the card is blocked again", () => {
 it("puts the summary and the button message for each step in one place", () => {
   const checked = reducer(initialState, { type: "first-check-finished" });
   expect(deriveStatus(checked, statusInput({ prerequisitesMet: false }))).toMatchObject({ lifecycle: "blocked", summary: "Azure login 2 (azure_login_v2)" });
+  expect(deriveStatus(checked, statusInput({ pendingCardPrereqIds: ["repo_v2"] }))).toMatchObject({ lifecycle: "checking", firstCheckDone: false });
   expect(deriveStatus(checked, statusInput({ missingSettings: ["Company code"] }))).toMatchObject({ lifecycle: "configure", summary: "Set Company code", buttonMessage: "Set the GitHub settings first" });
   // Missing access comes first on the main line, before the settings.
   expect(deriveStatus(checked, statusInput({ missingSettings: ["Company code"], accessStatus: "warning" }))).toMatchObject({ lifecycle: "permissions" });
@@ -668,6 +778,7 @@ it("puts the summary and the button message for each step in one place", () => {
   expect(deriveStatus(checked, statusInput({ nameChecking: true }))).toMatchObject({ lifecycle: "configure", buttonMessage: "Checking a resource name", buttonBusy: true });
   expect(deriveStatus(checked, statusInput({ locationChecking: true }))).toMatchObject({ lifecycle: "configure", buttonMessage: "Checking the Azure region", buttonBusy: true });
   expect(deriveStatus(checked, statusInput({ nameProblem: "Name taken" }))).toMatchObject({ lifecycle: "configure", summary: "Name taken", buttonMessage: "Fix the resource name first" });
+  expect(deriveStatus(checked, statusInput({ accessStatus: "error" }))).toMatchObject({ lifecycle: "error", summary: "Couldn't check Azure access" });
   expect(deriveStatus(checked, statusInput({ verifying: true }))).toMatchObject({ lifecycle: "verifying", summary: "Checking the saved setup", buttonMessage: "Checking the saved setup" });
   // A run that finished is complete straight away, before GitHub holds its results.
   expect(deriveStatus(checked, statusInput({ runFinished: true }))).toMatchObject({ lifecycle: "complete", summary: "Complete" });
@@ -720,14 +831,14 @@ it("retains the actual site URL from a successful update when subsequent Azure r
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext.frontend.resourceGroupName).not.toBe(""));
+    await vi.waitFor(() => expect(card().frontend.resourceGroupName).not.toBe(""));
     const outputs: Record<string, unknown> = {
-      webStorage: { group: card().privateContext.frontend.resourceGroupName },
+      webStorage: { group: card().frontend.resourceGroupName },
       installerApp: { clientId: "installer", siteBaseUrl: "https://private.example/core/" },
     };
-    await act(async () => card().privateContext.frontend.provisioning.onComplete!(<T,>(key: string) => outputs[key] as T));
-    await vi.waitFor(() => expect(card().privateContext.frontend.siteBaseUrl).toBe("https://private.example/core/"));
-    expect(card().privateContext.frontend.done).toBe(false);
+    await act(async () => card().frontend.provisioning.onComplete!(<T,>(key: string) => outputs[key] as T));
+    await vi.waitFor(() => expect(card().frontend.siteBaseUrl).toBe("https://private.example/core/"));
+    expect(card().frontend.done).toBe(false);
     expect(store.getSnapshot().cards[cardId]).toMatchObject({ siteBaseUrl: "https://private.example/core/" });
   } finally {
     await unmount();
@@ -740,11 +851,11 @@ it("configures terminal CORS for the current browser origin and the private site
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    const task = card().privateContext.backend.provisioning.tasks.find((task) => task.key === "app");
+    const task = card().backend.provisioning.tasks.find((task) => task.key === "app");
     if (!task) throw new Error("Backend Function App task is unavailable");
     await task.run({ output: <T,>() => ({ group: "zp-acme-rg" }) as T });
     expect(ensureFlexFunctionApp).toHaveBeenCalledWith(
-      expect.anything(), "sub", "zp-acme-rg", card().privateContext.backend.functionApp.name,
+      expect.anything(), "sub", "zp-acme-rg", card().backend.functionApp.name,
       "australiaeast", expect.any(String), expect.any(String),
       expect.objectContaining({
         ALLOWED_ORIGINS: [window.location.origin, "https://www.acme.example", "https://acme.example", "https://private.example"].join(","),
@@ -767,16 +878,16 @@ it.each([
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext.frontend.resourceGroupName).not.toBe(""));
+    await vi.waitFor(() => expect(card().frontend.resourceGroupName).not.toBe(""));
     vi.mocked(getStaticWebsiteUrl).mockReset().mockResolvedValue(siteUrl);
     if (enableFirst) vi.mocked(getStaticWebsiteUrl).mockResolvedValueOnce(null);
-    const task = card().privateContext.frontend.provisioning.tasks.find((task) => task.key === "webBlob")!;
+    const task = card().frontend.provisioning.tasks.find((task) => task.key === "webBlob")!;
     const outcome = await task.run({ output: <T,>() => ({ group: "hosting-rg" }) as T });
     const origins = [...new Set([new URL(siteUrl).origin, window.location.origin])];
     expect(ensureBlobServiceProperties).toHaveBeenCalledTimes(enableFirst ? 2 : 1);
     if (enableFirst) expect(vi.mocked(ensureBlobServiceProperties).mock.calls[0][4]).toEqual([window.location.origin]);
     expect(ensureBlobServiceProperties).toHaveBeenLastCalledWith(
-      expect.anything(), "sub", "hosting-rg", card().privateContext.frontend.siteStorage.name, origins, "tenant",
+      expect.anything(), "sub", "hosting-rg", card().frontend.siteStorage.name, origins, "tenant",
     );
     expect(outcome).toMatchObject({ status: "completed", detail: origins.join(", ") });
     const response = (allowedOrigins: string[]) => new Response(JSON.stringify({
@@ -815,9 +926,9 @@ it("fails explicitly when Azure still cannot provide the hosting endpoint", asyn
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext.frontend.resourceGroupName).not.toBe(""));
+    await vi.waitFor(() => expect(card().frontend.resourceGroupName).not.toBe(""));
     vi.mocked(getStaticWebsiteUrl).mockReset().mockResolvedValue(null);
-    const task = card().privateContext.frontend.provisioning.tasks.find((task) => task.key === "webBlob")!;
+    const task = card().frontend.provisioning.tasks.find((task) => task.key === "webBlob")!;
     await expect(task.run({ output: <T,>() => ({ group: "hosting-rg" }) as T })).rejects.toThrow("The site's web endpoint is not available yet");
     expect(ensureBlobServiceProperties).toHaveBeenCalledTimes(1);
     expect(vi.mocked(ensureBlobServiceProperties).mock.calls[0][4]).toEqual([window.location.origin]);
@@ -881,9 +992,9 @@ it("reports a refresh failure without exposing raw errors", async () => {
   const invalidate = vi.spyOn(queryClient, "invalidateQueries").mockRejectedValueOnce(new Error("sensitive response"));
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
-    await act(async () => card().privateContext.refresh());
-    expect(card().privateContext.refreshing).toBe(false);
-    expect(card().privateContext.refreshError).toEqual({ kind: "refresh_failed" });
+    await act(async () => card().refresh());
+    expect(card().refreshing).toBe(false);
+    expect(card().refreshError).toEqual({ kind: "refresh_failed" });
     expect(JSON.stringify(log.mock.calls)).not.toContain("sensitive response");
   } finally {
     await unmount();
@@ -901,10 +1012,10 @@ it("keeps name-check exceptions out of the card context", async () => {
   try {
     vi.mocked(findStorageAccountGroup).mockRejectedValueOnce(new Error("sensitive name-check details"));
     await act(async () => {
-      expect(await card().privateContext.frontend.siteStorage.check("validname")).toBe(false);
+      expect(await card().frontend.siteStorage.check("validname")).toBe(false);
     });
-    expect(card().privateContext.frontend.siteStorage.error).toEqual({ kind: "check_failed" });
-    expect(JSON.stringify(card().privateContext.frontend.siteStorage)).not.toContain("sensitive");
+    expect(card().frontend.siteStorage.error).toEqual({ kind: "check_failed" });
+    expect(JSON.stringify(card().frontend.siteStorage)).not.toContain("sensitive");
     expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ correlationId: expect.stringMatching(/^[0-9a-f]{32}$/) }));
     expect(JSON.stringify(log.mock.calls)).not.toContain("sensitive");
   } finally {
@@ -1010,18 +1121,18 @@ it("marks a saved sign-in app with incorrect redirects as mismatched and allows 
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext.frontend.installerMismatch).toBe(true));
+    await vi.waitFor(() => expect(card().frontend.installerMismatch).toBe(true));
     expect(rows(card()).find((row) => row.key === "installerApp")).toMatchObject({ name: "Zeninstaller Private", exists: true, configurationMismatch: true });
     expect(card().baseCardContext.stateMachine?.currentState).toBe("ready");
-    expect(card().privateContext.runLabel).toBe("Re-run");
-    expect(card().privateContext.runAllowed).toBe(true);
+    expect(card().runLabel).toBe("Re-run");
+    expect(card().runAllowed).toBe(true);
 
     const container = document.createElement("div");
     const root = createRoot(container);
     try {
       await act(async () => root.render(
         <ThemeProvider theme={theme}>
-          <ResourceGroupList groups={card().privateContext.groups} provisioning={card().privateContext.provisioning} title="Resources" editing={null} onEditingChange={() => {}} />
+          <ResourceGroupList groups={card().groups} provisioning={card().provisioning} title="Resources" editing={null} onEditingChange={() => {}} />
         </ThemeProvider>
       ));
       const cells = container.querySelectorAll("#resource-row-installerApp td");
@@ -1032,7 +1143,7 @@ it("marks a saved sign-in app with incorrect redirects as mismatched and allows 
       const state = Object.fromEntries(installerRow.taskIds.map((id) => [id, { status: "skipped" as const, attempts: 1, history: [] }]));
       await act(async () => root.render(
         <ThemeProvider theme={theme}>
-          <ResourceGroupList groups={card().privateContext.groups} provisioning={{ ...card().privateContext.provisioning, started: true, running: false, state }} title="Resources" editing={null} onEditingChange={() => {}} />
+          <ResourceGroupList groups={card().groups} provisioning={{ ...card().provisioning, started: true, running: false, state }} title="Resources" editing={null} onEditingChange={() => {}} />
         </ThemeProvider>
       ));
       expect(container.querySelectorAll("#resource-row-installerApp td")[2].textContent).toBe("Mismatch");
@@ -1067,15 +1178,15 @@ it("detects site storage CORS drift on a saved setup and refresh without writing
   const container = document.createElement("div");
   const root = createRoot(container);
   try {
-    await vi.waitFor(() => expect(card().privateContext.frontend.siteStorageMismatch).toBe(true));
+    await vi.waitFor(() => expect(card().frontend.siteStorageMismatch).toBe(true));
     await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("ready"));
-    expect(card().privateContext.runLabel).toBe("Re-run");
+    expect(card().runLabel).toBe("Re-run");
     const show = async (started: boolean) => {
       const row = rows(card()).find((item) => item.key === "siteStorage")!;
       const state = Object.fromEntries(row.taskIds.map((id) => [id, { status: "skipped" as const, attempts: 1, history: [], verification: "verified" as const }]));
       await act(async () => root.render(
         <ThemeProvider theme={theme}>
-          <ResourceGroupList groups={card().privateContext.groups} provisioning={{ ...card().privateContext.provisioning, started, running: false, state }} title="Resources" editing={null} onEditingChange={() => {}} />
+          <ResourceGroupList groups={card().groups} provisioning={{ ...card().provisioning, started, running: false, state }} title="Resources" editing={null} onEditingChange={() => {}} />
         </ThemeProvider>
       ));
       expect(container.querySelectorAll("#resource-row-siteStorage td")[2].textContent).toBe("Mismatch");
@@ -1087,22 +1198,22 @@ it("detects site storage CORS drift on a saved setup and refresh without writing
       [row.taskIds[0]]: { status: "skipped" as const, attempts: 1, history: [], verification: "verified" as const },
       [row.verificationTaskIds![0]]: { status: "completed" as const, attempts: 1, history: [], verification: "verified" as const },
     };
-    const matchedGroups = card().privateContext.groups.map((group) => ({
+    const matchedGroups = card().groups.map((group) => ({
       ...group, rows: group.rows.map((item) => item.key === "siteStorage" ? { ...item, configurationMismatch: false } : item),
     }));
     await act(async () => root.render(
       <ThemeProvider theme={theme}>
-        <ResourceGroupList groups={matchedGroups} provisioning={{ ...card().privateContext.provisioning, started: true, running: false, state }} title="Resources" editing={null} onEditingChange={() => {}} />
+        <ResourceGroupList groups={matchedGroups} provisioning={{ ...card().provisioning, started: true, running: false, state }} title="Resources" editing={null} onEditingChange={() => {}} />
       </ThemeProvider>
     ));
     expect(container.querySelectorAll("#resource-row-siteStorage td")[2].textContent).toBe("Already exists");
     fetch.mockImplementation(async () => blobServiceResponse(["https://private.example", window.location.origin]));
-    await act(async () => card().privateContext.refresh());
-    await vi.waitFor(() => expect(card().privateContext.frontend.siteStorageMismatch).toBe(false));
+    await act(async () => card().refresh());
+    await vi.waitFor(() => expect(card().frontend.siteStorageMismatch).toBe(false));
     await vi.waitFor(() => expect(card().baseCardContext.stateMachine?.currentState).toBe("complete"));
     fetch.mockImplementation(async () => blobServiceResponse(["https://private.example"]));
-    await act(async () => card().privateContext.refresh());
-    await vi.waitFor(() => expect(card().privateContext.frontend.siteStorageMismatch).toBe(true));
+    await act(async () => card().refresh());
+    await vi.waitFor(() => expect(card().frontend.siteStorageMismatch).toBe(true));
     expect(ensureBlobServiceProperties).not.toHaveBeenCalled();
     expect(fetch.mock.calls.every(([, options]) => options?.method === "GET")).toBe(true);
   } finally {
@@ -1122,13 +1233,13 @@ it("reports a failed site storage check rather than a mismatch and allows retry"
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext.frontend.siteStorageCheckError).toBe(true));
-    expect(card().privateContext.frontend.siteStorageMismatch).toBe(false);
+    await vi.waitFor(() => expect(card().frontend.siteStorageCheckError).toBe(true));
+    expect(card().frontend.siteStorageMismatch).toBe(false);
     expect(card().baseCardContext.stateMachine?.currentState).toBe("error");
     fetch.mockImplementation(async () => blobServiceResponse(["https://private.example", window.location.origin]));
-    await act(async () => card().privateContext.frontend.retrySiteStorageCheck());
-    await vi.waitFor(() => expect(card().privateContext.frontend.siteStorageCheckError).toBe(false));
-    expect(card().privateContext.frontend.siteStorageMismatch).toBe(false);
+    await act(async () => card().frontend.retrySiteStorageCheck());
+    await vi.waitFor(() => expect(card().frontend.siteStorageCheckError).toBe(false));
+    expect(card().frontend.siteStorageMismatch).toBe(false);
   } finally {
     await unmount();
     log.mockRestore();
@@ -1145,7 +1256,7 @@ it("checks site storage configuration in the account's actual resource group", a
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext.frontend.siteStorageMismatch).toBe(true));
+    await vi.waitFor(() => expect(card().frontend.siteStorageMismatch).toBe(true));
     expect(fetch).toHaveBeenCalledWith(
       expect.stringContaining("/resourceGroups/existing-storage-rg/providers/Microsoft.Storage/storageAccounts/"),
       expect.objectContaining({ method: "GET" }),
@@ -1166,7 +1277,7 @@ it("does not claim completion when the sign-in registration check fails", async 
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext.frontend.installerCheckError).toBe(true));
+    await vi.waitFor(() => expect(card().frontend.installerCheckError).toBe(true));
     expect(card().baseCardContext.stateMachine?.currentState).toBe("error");
   } finally {
     await unmount();
@@ -1182,9 +1293,9 @@ it("checks a name built from the company code for a duplicate and holds the run 
   completePrerequisites(store);
   const { card, unmount } = await render(store);
   try {
-    await vi.waitFor(() => expect(card().privateContext.nameProblem).toMatch(/is taken somewhere in Azure/));
+    await vi.waitFor(() => expect(card().nameProblem).toMatch(/is taken somewhere in Azure/));
     expect(card().baseCardContext.stateMachine?.currentState).toBe("configure");
-    expect(card().privateContext).toMatchObject({ runAllowed: false, buttonMessage: "Fix the resource name first" });
+    expect(card()).toMatchObject({ runAllowed: false, buttonMessage: "Fix the resource name first" });
   } finally {
     await unmount();
   }
@@ -1195,7 +1306,7 @@ it("answers a company code or domain tried before from the cache", async () => {
   const store = createAppContext();
   completePrerequisites(store);
   const { card, queryClient, rerender, unmount } = await render(store);
-  const settled = () => vi.waitFor(() => expect(rows(card()).some((row) => row.checking) || card().privateContext.createDomain.checkingStatus).toBe(false));
+  const settled = () => vi.waitFor(() => expect(rows(card()).some((row) => row.checking) || card().createDomain.checkingStatus).toBe(false));
   try {
     await settled();
     githubValues.current = { NAME: "globex", DNS: "globex.example" };
