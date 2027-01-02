@@ -69,6 +69,7 @@ it("renders independent, initially open info sections below the card content and
         </BaseCard>
       </ThemeProvider>,
     ));
+    expect(container.querySelector("#card-title-proto_card span[title]")?.getAttribute("title")).toBe("Test (proto_card)");
     await showInfo(container);
     const content = container.querySelector("#card-content-proto_card")!;
     expect(content.firstElementChild?.textContent).toBe("Card content");

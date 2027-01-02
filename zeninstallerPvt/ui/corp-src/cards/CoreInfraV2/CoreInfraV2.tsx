@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useMemo, useState, type ReactNode } from "react";
+import { Component, useMemo, useState, type ReactNode } from "react";
 import { Box, Button, ButtonBase, CircularProgress, Collapse, Typography } from "@mui/material";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
@@ -14,12 +14,16 @@ import ErrorText from "../../components/ErrorText/ErrorText";
 import ProcessRetryNotice from "../../components/ProcessRetryNotice/ProcessRetryNotice";
 import RefreshButton from "../../components/RefreshButton/RefreshButton";
 import { useRefreshIndicator } from "../../hooks/util/useRefreshIndicator";
+import { getAppInsights } from "../../monitor/applicationInsights";
 import { DeploymentDetails, ProvisioningProgress, ResourceGroupList, VerificationNotice } from "./ResourceProvisioning";
 import { warningMessageIconSx } from "../../config/styles";
 import { CORE_RESOURCE_GROUP_KEYS, CORP_NAME_KEYS, DEPLOYMENT_TERMINAL_KEYS, DNS_KEYS, PRIVATE_FRONTEND_KEYS, TFSTATE_BACKEND_KEYS } from "../../logic/variables";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
 import { LOCATION_KEY } from "./config";
-import { useCoreInfraV2, type UseCoreInfraV2 } from "./useCoreInfraV2";
+import { useCoreInfraV2 } from "./useCoreInfraV2";
+import type { UseCoreInfraV2 } from "./types";
+import { classifyAccessFailure } from "./accessErrors";
+import { cardId } from "./stateMachine";
 
 
 const CORE_ENVIRONMENT_KEYS = [...CORP_NAME_KEYS, ...DNS_KEYS, LOCATION_KEY, ...TFSTATE_BACKEND_KEYS, ...CORE_RESOURCE_GROUP_KEYS];
@@ -48,8 +52,43 @@ function WarningNotice({ children }: { children: ReactNode }) {
   );
 }
 
+class CoreInfraErrorBoundary extends Component<{ section: string; children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    const correlationId = crypto.randomUUID().replaceAll("-", "");
+    const failure = classifyAccessFailure(error, "check");
+    console.error(`[${cardId}] Section render failed`, { correlationId, section: this.props.section, ...failure });
+    try {
+      getAppInsights()?.trackException({
+        exception: new Error("Core Infra render failed"),
+        properties: { cardId, section: this.props.section, correlationId, errorKind: failure.kind },
+      });
+    } catch (telemetryError) {
+      console.error(`[${cardId}] Render-failure telemetry failed`, {
+        correlationId,
+        errorType: telemetryError instanceof Error ? telemetryError.name : typeof telemetryError,
+      });
+    }
+  }
+
+  render() {
+    if (!this.state.hasError) return this.props.children;
+    return (
+      <Box role="alert" sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <ErrorText>Couldn't display {this.props.section}.</ErrorText>
+        <Button size="small" onClick={() => this.setState({ hasError: false })}>Try again</Button>
+      </Box>
+    );
+  }
+}
+
 // The settings the run reads from GitHub, what a setup found on opening is missing, and the access the run needs.
-function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
+function PrerequisitesPanel(privateContext: UseCoreInfraV2) {
   const { infra, createDomain, frontend, creationAccess, grantedAccess, corpName, dnsName, variables, missing, locations, locationsLoading, locationsError, location, suggestedLocation, otherRegions } = privateContext;
   const { resultMatches, containerName, result } = infra;
   const [settingsToggled, setSettingsToggled] = useState<boolean | null>(null);
@@ -128,7 +167,18 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
           <AzureAccessCheck access={grantedAccess} tenantId={privateContext.tenantId} />
         </>
       )}
-      {createDomain.checkStatusError && <ErrorText>Couldn't check the existing domain setup. Recheck, or sign in again if the problem continues.</ErrorText>}
+      {createDomain.checkStatusError && (
+        <Box>
+          <ErrorText>Couldn't check the existing domain setup. Recheck, or sign in again if the problem continues.</ErrorText>
+          <Button onClick={() => void privateContext.refresh()} size="small">Retry checks</Button>
+        </Box>
+      )}
+      {frontend.resourceCheckError && (
+        <Box>
+          <ErrorText>Couldn't check the resource group or site storage. Retry before treating either as missing.</ErrorText>
+          <Button onClick={frontend.retryResourceCheck} size="small">Retry</Button>
+        </Box>
+      )}
       {frontend.siteUrlError && (
         <Box>
           <ErrorText>Couldn't read the private site URL. Frontend deployment requires it.</ErrorText>
@@ -157,7 +207,7 @@ function PrerequisitesPanel({ privateContext }: UseCoreInfraV2) {
 }
 
 // The private group's GitHub variables, at the bottom of the card. A finished run fills them in, saves them and opens the panel.
-function ResultsPanel({ privateContext }: UseCoreInfraV2) {
+function ResultsPanel(privateContext: UseCoreInfraV2) {
   const { frontend, backend, variables } = privateContext;
   const runNonce = frontend.runNonce + backend.runNonce;
   // The user's last toggle holds until the next run finishes, which opens the panel again.
@@ -235,7 +285,7 @@ function ResultsPanel({ privateContext }: UseCoreInfraV2) {
   );
 }
 
-function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
+function CardContentMain(privateContext: UseCoreInfraV2) {
   const { infra, createDomain, frontend, backend, provisioning: hosting, groups, location, locations, nameProblem, runAllowed, buttonMessage, buttonBusy, editingName, setEditingName } = privateContext;
   const { started } = hosting;
   const created = infra.resultMatches && createDomain.done && [frontend, backend].every((part) => part.result && part.resultMatches);
@@ -243,54 +293,81 @@ function CardContentMain({ baseCardContext, privateContext }: UseCoreInfraV2) {
 
   return (
     <>
-      <Intro />
-      <PrerequisitesPanel baseCardContext={baseCardContext} privateContext={privateContext} />
+      <CoreInfraErrorBoundary section="introduction"><Intro /></CoreInfraErrorBoundary>
+      <CoreInfraErrorBoundary section="prerequisites">
+        <PrerequisitesPanel {...privateContext} />
+      </CoreInfraErrorBoundary>
 
       {/* The rest below is for reference. */}
-      <Box component="section" aria-label="Create" sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
-          <Button
-            variant="contained"
-            onClick={() => void privateContext.run()}
-            disabled={!runAllowed}
-            startIcon={buttonBusy ? <CircularProgress size={16} color="inherit" aria-hidden="true" /> : undefined}
-          >
-            {buttonMessage ? `${buttonMessage}${buttonBusy ? "…" : ""}` : privateContext.runLabel}
-          </Button>
-          {/* Fixed once a run has started. */}
-          {started && <Typography color="text.muted">Location: {locations.find((region) => region.name === location)?.displayName ?? location}</Typography>}
-          {started && !hosting.running && !hosting.rechecking && (
-            <Button size="small" onClick={privateContext.reset} sx={{ color: "text.muted", "&:hover": { color: "primary.main" } }}>
-              ↩ Start over
+      <CoreInfraErrorBoundary section="provisioning actions">
+        <Box component="section" aria-label="Create" sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
+            <Button
+              variant="contained"
+              onClick={() => void privateContext.run()}
+              disabled={!runAllowed}
+              startIcon={buttonBusy ? <CircularProgress size={16} color="inherit" aria-hidden="true" /> : undefined}
+            >
+              {buttonMessage ? `${buttonMessage}${buttonBusy ? "…" : ""}` : privateContext.runLabel}
             </Button>
+            {/* Fixed once a run has started. */}
+            {started && <Typography color="text.muted">Location: {locations.find((region) => region.name === location)?.displayName ?? location}</Typography>}
+            {started && !hosting.running && !hosting.rechecking && (
+              <Button size="small" onClick={privateContext.reset} sx={{ color: "text.muted", "&:hover": { color: "primary.main" } }}>
+                ↩ Start over
+              </Button>
+            )}
+          </Box>
+          {nameProblem && <WarningNotice>{nameProblem}</WarningNotice>}
+          {privateContext.inventoryError && (
+            <Box role="alert">
+              <ErrorText>Couldn't verify some Azure resources. Retry Refresh before deciding to re-run.</ErrorText>
+              <Button onClick={() => void privateContext.refresh()} size="small">Retry checks</Button>
+            </Box>
           )}
+          {privateContext.identityCheckError && (
+            <Box role="alert">
+              <ErrorText>Couldn't verify the saved setup identities. Retry Refresh before deciding to re-run.</ErrorText>
+              <Button onClick={() => void privateContext.refresh()} size="small">Retry checks</Button>
+            </Box>
+          )}
+          {privateContext.refreshError && <ErrorText>Couldn't refresh the prerequisites or setup checks. Retry Refresh.</ErrorText>}
+          <ProvisioningProgress provisioning={hosting} rowOfTask={rowOfTask} />
+          <VerificationNotice provisioning={hosting} />
         </Box>
-        {nameProblem && <WarningNotice>{nameProblem}</WarningNotice>}
-        {privateContext.refreshError && <ErrorText>Couldn't refresh the prerequisites or setup checks. Retry Refresh.</ErrorText>}
-        <ProvisioningProgress provisioning={hosting} rowOfTask={rowOfTask} />
-        <VerificationNotice provisioning={hosting} />
-      </Box>
+      </CoreInfraErrorBoundary>
 
-      <ResourceGroupList
-        title={created ? "Resources" : "Resources to be created"}
-        groups={groups}
-        provisioning={hosting}
-        editing={editingName}
-        onEditingChange={setEditingName}
-      />
+      <CoreInfraErrorBoundary section="resource list">
+        <ResourceGroupList
+          title={created ? "Resources" : "Resources to be created"}
+          groups={groups}
+          provisioning={hosting}
+          editing={editingName}
+          onEditingChange={setEditingName}
+        />
+      </CoreInfraErrorBoundary>
 
-      <DeploymentDetails provisioning={hosting} footer={<ProcessRetryNotice started={started} />} />
+      <CoreInfraErrorBoundary section="deployment details">
+        <DeploymentDetails provisioning={hosting} footer={<ProcessRetryNotice started={started} />} />
+      </CoreInfraErrorBoundary>
 
-      <ResultsPanel baseCardContext={baseCardContext} privateContext={privateContext} />
+      <CoreInfraErrorBoundary section="results">
+        <ResultsPanel {...privateContext} />
+      </CoreInfraErrorBoundary>
     </>
   );
 }
 
-function CardEntrypoint({ appCtx }: CardEntrypointProps) {
-  const { baseCardContext, privateContext } = useCoreInfraV2(appCtx);
+function CoreInfraCard({ appCtx }: CardEntrypointProps) {
+  const privateContext = useCoreInfraV2(appCtx);
+  const { baseCardContext } = privateContext;
   const { refreshResult, markClicked } = useRefreshIndicator(privateContext.refreshing, !!privateContext.refreshError || privateContext.variables.error);
   return (
-    <BaseCard baseCardContext={baseCardContext} appContext={privateContext.appContext} privateContext={privateContext} blockedIntro={<Intro />}
+    <BaseCard
+      baseCardContext={baseCardContext}
+      appContext={privateContext.appContext}
+      privateContext={privateContext}
+      blockedIntro={<CoreInfraErrorBoundary section="introduction"><Intro /></CoreInfraErrorBoundary>}
       ribbonButtonsPanel={
         <RefreshButton
           busy={privateContext.refreshing}
@@ -299,12 +376,17 @@ function CardEntrypoint({ appCtx }: CardEntrypointProps) {
           disabled={!privateContext.variables.target || privateContext.refreshing || privateContext.provisioning.running}
           onClick={() => { markClicked(); void privateContext.refresh(); }}
         />
-      }>
+      }
+    >
       <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
-        <CardContentMain baseCardContext={baseCardContext} privateContext={privateContext} />
+        <CardContentMain {...privateContext} />
       </Box>
     </BaseCard>
   );
+}
+
+function CardEntrypoint(props: CardEntrypointProps) {
+  return <CoreInfraErrorBoundary section="card"><CoreInfraCard {...props} /></CoreInfraErrorBoundary>;
 }
 
 export default CardEntrypoint;

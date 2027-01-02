@@ -79,8 +79,8 @@ export function useDomainPart({ azureAccount, subscriptionId, location, corpName
     if (statusQuery.error) logAccessFailure(statusQuery.error, "check", crypto.randomUUID().replaceAll("-", ""));
   }, [statusQuery.error]);
   // A result from this browser counts only for the current NAME/DNS/subscription; Graph's answer counts either way.
-  const done = !!result && result.corpName === corpName && result.dnsName === dnsName && result.subscriptionId === subscriptionId
-    || statusQuery.data === true;
+  const hasLocalResult = !!result && result.corpName === corpName && result.dnsName === dnsName && result.subscriptionId === subscriptionId;
+  const done = !statusQuery.isError && (hasLocalResult || statusQuery.data === true);
 
   const provisioning = useMemo<ProvisionModule>(() => ({
     id: "create_domain",
