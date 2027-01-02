@@ -342,6 +342,7 @@ function CardContentMain({ privateContext }: Pick<UsePawImageV2, "privateContext
           )}
         </Box>
       )}
+      {deployment.currentStep && <Typography variant="body2" role="status">Current step: {deployment.currentStep}</Typography>}
     </>
   );
 }

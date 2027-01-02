@@ -15,6 +15,7 @@ import { createAppContext, SensitiveToken, type AppContext } from "../../../appC
 
 const mocks = vi.hoisted(() => ({
   createVariable: vi.fn(),
+  fetchCurrentStep: vi.fn(),
   fetchLogArtifact: vi.fn(),
   fetchPlan: vi.fn(),
   updateVariable: vi.fn(),
@@ -39,6 +40,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../api", () => ({
   createVariable: mocks.createVariable,
+  fetchCurrentStep: mocks.fetchCurrentStep,
   fetchLogArtifact: mocks.fetchLogArtifact,
   fetchPlan: mocks.fetchPlan,
   updateVariable: mocks.updateVariable,
@@ -245,6 +247,7 @@ describe("GA cards", () => {
     mocks.unregisteredManagementProviders = [];
     mocks.fetchPlan.mockResolvedValue({ resource_changes: [] });
     mocks.fetchLogArtifact.mockResolvedValue("failure output");
+    mocks.fetchCurrentStep.mockReset().mockResolvedValue(null);
     mocks.remoteStart.mockResolvedValue(true);
     Object.assign(mocks.remoteState, { status: "idle", runnerJoined: false, stage: null, loggedIn: [], error: null, outcome: null, hasOutput: false, canStop: false });
   });
@@ -621,6 +624,25 @@ describe("GA cards", () => {
       expect(calls.filter(({ dir }) => dir === "SubscriptionBudget").at(-1)?.activeRunId).toBe(activeRunId);
       await act(async () => rendered.root.unmount());
     }
+  });
+
+  it("shows the step a running deploy is on, but not a running plan's or one it can't read", async () => {
+    const stepShown = async (kind: "deploy" | "plan") => {
+      queryClient.clear();
+      mocks.plan = plan({}, { runs: { SubscriptionBudget: { state: "active", kind, countdown: 30, retryCount: 0, runId: "51" } } });
+      const rendered = await renderCard();
+      await act(async () => new Promise((resolve) => setTimeout(resolve)));
+      const text = rendered.container.textContent;
+      await act(async () => rendered.root.unmount());
+      return text?.includes("Current step: Run ./.github/actions/remote-login");
+    };
+    mocks.fetchCurrentStep.mockResolvedValue("Run ./.github/actions/remote-login");
+    expect(await stepShown("plan")).toBe(false);
+    expect(mocks.fetchCurrentStep).not.toHaveBeenCalled();
+    expect(await stepShown("deploy")).toBe(true);
+    expect(mocks.fetchCurrentStep).toHaveBeenCalledWith(account, "repo", "51", githubSession);
+    mocks.fetchCurrentStep.mockRejectedValue(new Error("offline"));
+    expect(await stepShown("deploy")).toBe(false);
   });
 
   it("links its ribbon to the plan and deploy workflows, then to their last runs, or the current one while running", async () => {

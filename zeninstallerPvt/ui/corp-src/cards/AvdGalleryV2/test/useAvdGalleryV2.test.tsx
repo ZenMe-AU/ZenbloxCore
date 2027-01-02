@@ -17,9 +17,10 @@ import { savedVariableKeys, useAvdGalleryV2 } from "../useAvdGalleryV2";
 import { coreInfraCardId, initialCardContext, initialState, reducer, repoCardId } from "../stateMachine";
 import { checkPrerequisites } from "../../../components/baseCard/useBaseCard";
 
-const { fetchDeployReports, fetchActiveRun, armExists, terminal, terminalInput, variablesHook, accessHook } = vi.hoisted(() => ({
+const { fetchDeployReports, fetchActiveRun, fetchCurrentStep, armExists, terminal, terminalInput, variablesHook, accessHook } = vi.hoisted(() => ({
   fetchDeployReports: vi.fn(),
   fetchActiveRun: vi.fn(),
+  fetchCurrentStep: vi.fn(),
   armExists: vi.fn(),
   terminal: { start: vi.fn(), stop: vi.fn(), clear: vi.fn(), status: "idle", stage: null, runnerJoined: false, loggedIn: [], error: null, outcome: null, terminal: null, canStop: false, hasOutput: true, deviceCode: null },
   terminalInput: vi.fn(),
@@ -30,7 +31,7 @@ const { fetchDeployReports, fetchActiveRun, armExists, terminal, terminalInput, 
 const { getArmResource, listLocations, listServiceLocations, getUsageLocation } = vi.hoisted(() => ({ getArmResource: vi.fn(), listLocations: vi.fn(), listServiceLocations: vi.fn(), getUsageLocation: vi.fn() }));
 vi.mock("../../../api/azureArm", async (importOriginal) => ({ ...(await importOriginal<object>()), getArmResource, listLocations, armExists }));
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...(await importOriginal<object>()), getToken: vi.fn(async () => "token") }));
-vi.mock("../api", async (importOriginal) => ({ ...(await importOriginal<object>()), fetchDeployReports, fetchActiveRun, getUsageLocation, listServiceLocations }));
+vi.mock("../api", async (importOriginal) => ({ ...(await importOriginal<object>()), fetchDeployReports, fetchActiveRun, fetchCurrentStep, getUsageLocation, listServiceLocations }));
 
 vi.mock("../../../hooks/util/useAzureCardAccessV2", () => ({
   useCardResourceAccessV2: accessHook,
@@ -123,6 +124,7 @@ describe("AvdGalleryV2", () => {
     accessHook.mockReturnValue({ status: "ready" });
     fetchDeployReports.mockReset().mockResolvedValue([]);
     fetchActiveRun.mockReset().mockResolvedValue(null);
+    fetchCurrentStep.mockReset().mockResolvedValue(null);
     armExists.mockReset().mockResolvedValue(false);
     terminal.start.mockReset().mockResolvedValue(true);
     terminal.stop.mockReset();
@@ -228,10 +230,12 @@ describe("AvdGalleryV2", () => {
 
   it("hides the terminal after a successful login while the workflow continues", async () => {
     fetchActiveRun.mockResolvedValue({ id: "43", createdAt: Date.now() });
+    fetchCurrentStep.mockResolvedValue("Install Terraform");
     Object.assign(terminal, { terminal: {}, status: "connected", runnerJoined: true, stage: "done", loggedIn: ["azure"] });
     const card = await renderCard(appStore);
     try {
       await act(async () => card.container.querySelector<HTMLButtonElement>("h3 button")!.click());
+      expect(card.container.textContent).toContain("Current step: Install Terraform");
       const message = "Azure sign-in completed. The workflow will continue on its own.";
       const instruction = "Runs with your own Azure permissions. Once the runner connects, open the sign-in link in the terminal below and enter its code.";
       const instructionShown = () => [...card.container.querySelectorAll("p")].some((element) => element.textContent === instruction);
@@ -927,6 +931,29 @@ describe("AvdGalleryV2", () => {
       fetchDeployReports.mockResolvedValue([deployedAt(3_000)]);
       await waitAMinute();
       expect(card.deployment()).toMatchObject({ deploying: false, runningRunId: null, done: true });
+      await card.unmount();
+    });
+
+    it("follows the step a running deploy is on, and drops it once the deploy ends", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(2_000);
+      fetchActiveRun.mockResolvedValue({ id: "51", createdAt: 1_000 });
+      fetchCurrentStep.mockResolvedValue("Install Terraform");
+      const card = await renderDeploy();
+      await act(async () => vi.advanceTimersByTimeAsync(10));
+      expect(fetchCurrentStep).toHaveBeenCalledWith("token", account, "repo", "51");
+      expect(card.deployment()?.currentStep).toBe("Install Terraform");
+      fetchCurrentStep.mockResolvedValue("Run the stage script");
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(card.deployment()?.currentStep).toBe("Run the stage script");
+      fetchCurrentStep.mockRejectedValue(new Error("offline"));
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(card.deployment()?.currentStep).toBeNull();
+
+      fetchCurrentStep.mockResolvedValue("Record the deployment");
+      fetchDeployReports.mockResolvedValue([deployedAt(3_000)]);
+      await waitAMinute();
+      expect(card.deployment()).toMatchObject({ deploying: false, currentStep: null });
       await card.unmount();
     });
 

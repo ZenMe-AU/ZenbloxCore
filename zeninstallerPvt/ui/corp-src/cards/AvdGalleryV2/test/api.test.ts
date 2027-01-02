@@ -6,7 +6,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { AccountInfo } from "@azure/msal-browser";
 import type { Account } from "../../../types";
-import { fetchActiveRun, listServiceLocations } from "../api";
+import { fetchActiveRun, fetchCurrentStep, listServiceLocations } from "../api";
 
 vi.mock("../../../auth/msal", () => ({ getToken: async () => "token" }));
 
@@ -38,4 +38,13 @@ it("finds the unfinished run with the given name", async () => {
 it("returns null once every run has completed", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ workflow_runs: [run(1, "completed", "build @ TEST")] }))));
   expect(await fetchActiveRun("token", githubAccount, "repo", "deploy.yml", "build @ TEST")).toBeNull();
+});
+
+it("names the step a run is on, and nothing while it is queued", async () => {
+  const read = (jobs: object[]) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ jobs })));
+    return fetchCurrentStep("token", account, "repo", "51");
+  };
+  expect(await read([{ steps: [{ name: "Install Terraform", status: "completed" }, { name: "Run the stage script", status: "in_progress" }, { name: "Upload the run log", status: "pending" }] }])).toBe("Run the stage script");
+  expect(await read([{ status: "queued", steps: [] }])).toBeNull();
 });

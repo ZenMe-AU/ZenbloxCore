@@ -27,13 +27,14 @@ import {
   repoCardId,
 } from "./stateMachine";
 import { avdGalleryAccess, GALLERY_GROUP_DEFAULT, LOCATION_SERVICES, PRIVAVD_GALLERY_DIR, PRIVAVD_GALLERY_RESOURCES, USER_READ_SCOPES, type PrivAvdResource } from "./config";
-import { fetchActiveRun, fetchDeployReports, fetchFailedStepUrl, getUsageLocation, listServiceLocations } from "./api";
+import { fetchActiveRun, fetchCurrentStep, fetchDeployReports, fetchFailedStepUrl, getUsageLocation, listServiceLocations } from "./api";
 import { keepSupportedLocations, suggestAzureLocation } from "./location";
 
 export const DEPLOY_WORKFLOW = "deployPrivAvd.yml";
 // Must match run-name in deployPrivAvd.yml.
 const deployRunName = (envName: string) => `Priv Run PrivAVD/init.ps1 @ ${envName}`;
 const POLL_MS = 60_000;
+const STEP_POLL_MS = 10_000;
 const MAX_WAIT_MS = 3 * 60 * 60_000; // The golden-image build alone runs for over an hour
 
 const REPORTS_PER_PAGE = 100; // GitHub's maximum.
@@ -103,6 +104,7 @@ export interface UseAvdGalleryV2 {
       failedStepUrl: string | null; // Where a failed deploy stopped in GitHub Actions, once looked up.
       deploying: boolean;
       runningRunId: string | null; // The run being waited on; null until GitHub returns its id.
+      currentStep: string | null; // The workflow step the running deploy is on.
       error: string | null;
       terminal: UseRemoteTerminal;
       deploy: () => Promise<void>;
@@ -211,6 +213,14 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
   const refreshDeployment = useCallback(async () => {
     if (readable) await Promise.all([refetchReport(), refetchActiveRun()]);
   }, [readable, refetchReport, refetchActiveRun]);
+  const runningRunId = deploying ? waitingOn.runId : null;
+  const currentStepQuery = useQuery({
+    queryKey: [cardId, "current_step", account?.id, repoName, runningRunId],
+    enabled: readable && !!runningRunId,
+    retry: false,
+    refetchInterval: STEP_POLL_MS,
+    queryFn: () => fetchCurrentStep(githubSession!.token.reveal(), account!, repoName, runningRunId!),
+  });
   const failedRunId = report?.deployStatus === "failed" ? report.deployRunId : undefined;
   const failedStepQuery = useQuery({
     queryKey: [cardId, "failed_step", account?.id, repoName, failedRunId],
@@ -362,7 +372,7 @@ export function useAvdGalleryV2(appStore: AppContext): UseAvdGalleryV2 {
     privateContext: {
       baseCardContext,
       appContext,
-      deployment: { done, report, failedStepUrl: failedStepQuery.data ?? null, deploying, runningRunId: deploying ? waitingOn.runId : null, error: deployError, terminal, deploy, refresh: refreshDeployment },
+      deployment: { done, report, failedStepUrl: failedStepQuery.data ?? null, deploying, runningRunId, currentStep: currentStepQuery.isError ? null : currentStepQuery.data ?? null, error: deployError, terminal, deploy, refresh: refreshDeployment },
       foundResources: foundQuery.data ?? [], refreshResources: () => void foundQuery.refetch(),
       variables, selectedEnv, fetchLog, access, deployAllowed, tenantId,
       locations: locationsQuery.data ?? [], locationsLoading: locationsQuery.isLoading, locationsError: locationsQuery.error?.message ?? null,

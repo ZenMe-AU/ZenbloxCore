@@ -399,6 +399,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
   const [planOutputOpen, setPlanOutputOpen] = useState(false);
 
   const accessError = managementAccess?.status === "error";
+  const runningDeployId = operation.state === "active" && operation.kind === "deploy" ? operation.runId : undefined;
 
   const {
     readPlan,
@@ -408,7 +409,8 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
     readPlanLogPending,
     readDeployLog,
     readDeployLogPending,
-  } = useGaArtifacts({ account, repoName, report, readingDuringStatusUpdate: statusUpdateRunning, githubSession, githubSessionKey });
+    currentStep,
+  } = useGaArtifacts({ account, repoName, report, readingDuringStatusUpdate: statusUpdateRunning, runningDeployId, githubSession, githubSessionKey });
   useEffect(() => {
     if (readPlan) onPlanSummary(readPlan.summary);
   }, [onPlanSummary, readPlan]);
@@ -431,7 +433,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
     dir: cardDef.dir,
     planRunId: report.runId,
     selectedEnv,
-    activeRunId: operation.state === "active" && operation.kind === "deploy" ? operation.runId : undefined,
+    activeRunId: runningDeployId,
     githubSession,
     getAzureToken,
   });
@@ -465,6 +467,7 @@ function BaseGithubActionsContent({ baseCardContext, privateContext }: UseBaseGi
       <Typography variant="body1" color="text.secondary">
         {cardDef.description ?? "This card allows you to manage the deployment: " + cardDef.label}
       </Typography>
+      {currentStep && <Typography variant="body2" role="status">Current step: {currentStep}</Typography>}
       <TerminalFeedback session={remoteTerminal} loginComplete={loginComplete} workflowRunning={operation.state === "active" && operation.kind === "deploy"} />
       {remoteTerminal.canStop && <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
         <Button className="remote-terminal-end" variant="outlined" aria-label="End terminal session" onClick={remoteTerminal.stop} size="small">End session</Button>

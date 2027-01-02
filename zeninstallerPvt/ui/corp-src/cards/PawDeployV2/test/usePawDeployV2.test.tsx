@@ -17,6 +17,7 @@ import { usePawDeployV2 } from "../usePawDeployV2";
 const mocks = vi.hoisted(() => ({
   reports: vi.fn(),
   activeRun: vi.fn(),
+  currentStep: vi.fn(),
   armExists: vi.fn(),
   terminal: { start: vi.fn(), stop: vi.fn(), clear: vi.fn(), status: "idle", stage: null, runnerJoined: false, loggedIn: [], error: null, outcome: null, hasOutput: false, canStop: false },
   terminalInput: vi.fn(),
@@ -27,7 +28,7 @@ const mocks = vi.hoisted(() => ({
 }));
 // The deploy itself runs for real, over fake GitHub, Azure and terminal calls.
 vi.mock("../../../components/RemoteTerminal/useRemoteTerminal", () => ({ useRemoteTerminal: (input: unknown) => { mocks.terminalInput(input); return mocks.terminal; } }));
-vi.mock("../api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../api")>()), fetchDeployReports: mocks.reports, fetchActiveRun: mocks.activeRun }));
+vi.mock("../api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../api")>()), fetchDeployReports: mocks.reports, fetchActiveRun: mocks.activeRun, fetchCurrentStep: mocks.currentStep }));
 vi.mock("../azure", async (importOriginal) => ({ ...(await importOriginal<typeof import("../azure")>()), listTrustedLaunchVmSizes: mocks.vmSizes, getTenantCountry: mocks.tenantCountry }));
 vi.mock("../../../api/azureArm", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../api/azureArm")>()), armExists: mocks.armExists }));
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../auth/msal")>()), getToken: vi.fn(async () => "arm-token") }));
@@ -107,6 +108,7 @@ describe("PawDeployV2", () => {
   beforeEach(() => {
     mocks.reports.mockReset().mockResolvedValue([]);
     mocks.activeRun.mockReset().mockResolvedValue(null);
+    mocks.currentStep.mockReset().mockResolvedValue(null);
     mocks.armExists.mockReset().mockResolvedValue(false);
     mocks.terminal.start.mockReset().mockResolvedValue(true);
     mocks.terminal.stop.mockReset();
@@ -141,10 +143,12 @@ describe("PawDeployV2", () => {
     setImage(store, "complete");
     mocks.variables.mockReturnValue({ ...variables, target, values: savedSettings });
     mocks.activeRun.mockResolvedValue({ id: "43", createdAt: Date.now() });
+    mocks.currentStep.mockResolvedValue("Install Terraform");
     Object.assign(mocks.terminal, { status: "connected", runnerJoined: true, stage: "azure-login", canStop: true });
     const card = await renderCard(store);
     try {
       await act(async () => card.container.querySelector<HTMLButtonElement>("h3 button")!.click());
+      expect(card.container.textContent).toContain("Current step: Install Terraform");
       expect(card.container.textContent).toContain("Azure Login");
       expect(card.container.querySelector('[data-testid="remote-terminal"]')).toBeNull();
       await act(async () => card.container.querySelector<HTMLButtonElement>('[aria-label="End terminal session"]')!.click());
@@ -517,6 +521,29 @@ describe("PawDeployV2", () => {
       mocks.reports.mockResolvedValue([deployedAt(3_000)]);
       await waitAMinute();
       expect(card.deployment()).toMatchObject({ deploying: false, runningRunId: null, done: true });
+      await card.unmount();
+    });
+
+    it("follows the step a running deploy is on, and drops it once the deploy ends", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(2_000);
+      mocks.activeRun.mockResolvedValue({ id: "51", createdAt: 1_000 });
+      mocks.currentStep.mockResolvedValue("Install Terraform");
+      const card = await renderDeploy();
+      await act(async () => vi.advanceTimersByTimeAsync(10));
+      expect(mocks.currentStep).toHaveBeenCalledWith("token", account, "repo", "51");
+      expect(card.deployment()?.currentStep).toBe("Install Terraform");
+      mocks.currentStep.mockResolvedValue("Run the stage script");
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(card.deployment()?.currentStep).toBe("Run the stage script");
+      mocks.currentStep.mockRejectedValue(new Error("offline"));
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(card.deployment()?.currentStep).toBeNull();
+
+      mocks.currentStep.mockResolvedValue("Record the deployment");
+      mocks.reports.mockResolvedValue([deployedAt(3_000)]);
+      await waitAMinute();
+      expect(card.deployment()).toMatchObject({ deploying: false, currentStep: null });
       await card.unmount();
     });
 

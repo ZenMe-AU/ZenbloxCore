@@ -4,7 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchGaReport, getPlanEnv, triggerRemoteLogin, triggerWorkflow } from "../api";
+import { fetchCurrentStep, fetchGaReport, getPlanEnv, triggerRemoteLogin, triggerWorkflow } from "../api";
 import { SensitiveToken } from "../../../appContext";
 
 vi.mock("../../../auth/msal", () => ({ requireMsToken: vi.fn().mockResolvedValue("ms-token") }));
@@ -99,6 +99,16 @@ describe("GA card API", () => {
     expect(await triggerRemoteLogin(account, "repo", { workflowId: "deploy.yml", githubEnvName: "PROD", ref: "main", sessionId: "session", dir: "GaExample" }, session)).toBe(runId);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body && JSON.stringify(body))));
     expect(await triggerWorkflow(account, "repo", "plan.yml", "PROD", "main", "GaExample", session)).toBe(runId);
+  });
+
+  it("names the step a run is on, and nothing while it is queued", async () => {
+    const session = { mode: "direct" as const, token: new SensitiveToken("token") };
+    const read = (jobs: object[]) => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ jobs })));
+      return fetchCurrentStep(account, "repo", "51", session);
+    };
+    expect(await read([{ steps: [{ name: "Set up job", status: "completed" }, { name: "Run ./.github/actions/remote-login", status: "in_progress" }] }])).toBe("Run ./.github/actions/remote-login");
+    expect(await read([{ status: "queued", steps: [] }])).toBeNull();
   });
 
   it("does not fall back to legacy credentials when the V2 session is missing", async () => {
