@@ -145,7 +145,7 @@ function ActionRow({ label, onClick, disabled, status, detail, optional = false 
 
 function CardContentMain({ privateContext }: UseDnsVerifyV2) {
   const {
-    dnsName, checkingStatus, checkStatusError, verifiedDomains, domainVerified, nameServers,
+    dnsName, checkingStatus, checkStatusError, verifiedDomains, nameServers,
     verifyState, verifyError, canVerify, verify, primaryState, primaryError, canSetPrimary, setPrimary,
   } = privateContext;
 
@@ -185,7 +185,7 @@ function CardContentMain({ privateContext }: UseDnsVerifyV2) {
       )}
 
       {/* Name servers + registrar instruction */}
-      {nameServers.length > 0 && !domainVerified && (
+      {nameServers.length > 0 && (
         <Box sx={dnsPanelSx}>
           <Box sx={dnsPanelHeaderSx}>
             <Typography color="info.dark" sx={dnsPanelHeadingSx}>Point your domain at Azure DNS</Typography>

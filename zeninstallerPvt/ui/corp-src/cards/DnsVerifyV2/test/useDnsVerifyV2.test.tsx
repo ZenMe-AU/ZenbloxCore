@@ -114,7 +114,7 @@ it("shows the zone's name servers, waits for propagation, then verifies and sets
     });
 
     expect(card().baseCardContext).toMatchObject({ lifecycle: "complete", summary: "Verified · acme.example" });
-    expect(card().privateContext).toMatchObject({ nameServers: [], canVerify: false, canSetPrimary: true, primaryState: "optional" });
+    expect(card().privateContext).toMatchObject({ nameServers: ["ns1.azure-dns.com", "ns2.azure-dns.net"], canVerify: false, canSetPrimary: true, primaryState: "optional" });
     expect(store.getSnapshot().cards[cardId]).toMatchObject({ currentBaseCardStatus: "complete" });
 
     // Primary is read back from Graph after the change.
@@ -170,6 +170,7 @@ it("is complete straight from the check when Graph already has the domain verifi
     await vi.waitFor(() => expect(card().baseCardContext.lifecycle).toBe("complete"));
     expect(states).toContain("checking");
     expect(states).not.toContain("unverified");
+    await vi.waitFor(() => expect(card().privateContext.nameServers).toEqual(["ns1.azure-dns.com", "ns2.azure-dns.net"]));
   } finally {
     await unmount();
   }
