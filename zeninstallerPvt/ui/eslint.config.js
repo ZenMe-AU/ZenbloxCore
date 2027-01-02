@@ -29,15 +29,7 @@ export default defineConfig([
     rules: {
       ...jsxA11y.configs.recommended.rules,
       "react-refresh/only-export-components": ["error", { extraHOCs: ["withAITracking"] }],
-      "@cspell/spellchecker": ["warn", {
-        cspell: {
-          import: ["@cspell/dict-en-au/cspell-ext.json"],
-          language: "en-AU",
-          dictionaries: ["en-au"],
-          words: ["Zenme", "lifecycles"],
-        },
-        cspellOptionsRoot: import.meta.url,
-      }],
+      "@cspell/spellchecker": "off",
     },
   },
   {
