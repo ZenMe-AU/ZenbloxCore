@@ -7,7 +7,9 @@ terraform {
   }
   required_version = ">= 1.1.0"
 
-  backend "azurerm" {}
+  backend "azurerm" {
+    use_azuread_auth = true
+  }
 }
 
 provider "azurerm" {

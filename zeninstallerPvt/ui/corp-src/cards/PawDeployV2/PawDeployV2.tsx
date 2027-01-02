@@ -3,7 +3,7 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { Box, Button, Typography } from "@mui/material";
+import { Alert, Box, Button, Typography } from "@mui/material";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import BlockIcon from "@mui/icons-material/Block";
@@ -16,6 +16,7 @@ import ErrorText from "../../components/ErrorText/ErrorText";
 import ExternalLink from "../../components/ExternalLink/ExternalLink";
 import FailureLog from "../../components/baseGithubActions/FailureLog";
 import RemoteTerminal from "../../components/RemoteTerminal/RemoteTerminal";
+import type { UseRemoteTerminal } from "../../components/RemoteTerminal/useRemoteTerminal";
 import { ResourceGroupList, type ResourceGroupData } from "../../components/ResourceProvisioning/ResourceProvisioning";
 import RefreshButton from "../../components/RefreshButton/RefreshButton";
 import CloudVariableDetailV2 from "../CloudVariableDetailV2";
@@ -59,8 +60,61 @@ const deployFailedStepText: Partial<Record<string, string>> = {
   setup: "Could not prepare the deploy",
 };
 
+function TerminalFeedback({ session, loginComplete, workflowRunning }: { session: UseRemoteTerminal; loginComplete: boolean; workflowRunning: boolean }) {
+  const { status, stage, runnerJoined, loggedIn, error } = session;
+  const activeStage = status === "connected" && runnerJoined ? stage : null;
+  const azure = loggedIn.includes("azure");
+  const aws = loggedIn.includes("aws");
+  const showStatus = status !== "idle" && status !== "closed" && status !== "error"
+    && !(activeStage === "error" && error);
+  return (
+    <>
+      {showStatus && <Typography variant="body2" role="status" aria-live="polite">
+        {status === "registering" && "Registering the session..."}
+        {status === "dispatching" && "Starting the GitHub workflow..."}
+        {status === "negotiating" && "Getting a relay token..."}
+        {status === "connecting" && "Connecting to the relay..."}
+        {status === "reconnecting" && "Lost the relay — reconnecting..."}
+        {status === "connected" && !runnerJoined && "Connected — waiting for the runner"}
+        {status === "connected" && runnerJoined && (!activeStage || activeStage === "done") && "Connected"}
+        {activeStage === "connecting" && "Connecting..."}
+        {activeStage === "azure-login" && "Azure Login"}
+        {activeStage === "aws-login" && "AWS Login"}
+        {activeStage === "terraform-init" && "Terraform Init"}
+        {activeStage === "terraform-plan" && "Terraform Plan"}
+        {activeStage === "error" && !error && "Error"}
+        {activeStage && !["connecting", "azure-login", "aws-login", "terraform-init", "terraform-plan", "done", "error"].includes(activeStage) && "Connected"}
+      </Typography>}
+      {(azure || aws) && (
+        <Alert severity="success" icon={false} role="status" aria-live="polite">
+          {loginComplete && workflowRunning
+            ? "Azure sign-in completed. The workflow will continue on its own."
+            : azure && aws ? "Azure and AWS sign-in completed." : azure ? "Azure sign-in completed." : "AWS sign-in completed."}
+        </Alert>
+      )}
+      {error && (
+        <Alert severity="error" icon={false} role="alert" aria-live="assertive">
+          {error.kind === "api-url-unavailable" && "Core Infra API URL is unavailable. Recheck Private Zeninstaller Environment before deploying."}
+          {error.kind === "connection-lost" && "Lost the terminal connection. Deploy again to start a new session."}
+          {error.kind === "invalid-relay-url" && "The terminal relay returned an invalid connection URL."}
+          {error.kind === "join-failed" && "Could not join the terminal session"}
+          {error.kind === "connection-error" && "Terminal connection error"}
+          {error.kind === "start-failed" && "Failed to start the remote login session"}
+          {error.kind === "session-failed" && "Error"}
+          {error.kind === "login-failed" && (
+            <>{error.cloud === "azure" ? "Azure login failed" : "AWS login failed"} <Typography component="code" variant="technicalBody">(exit {error.exitCode})</Typography></>
+          )}
+          {error.kind === "terraform-failed" && (
+            <>Terraform failed <Typography component="code" variant="technicalBody">(exit {error.exitCode})</Typography></>
+          )}
+        </Alert>
+      )}
+    </>
+  );
+}
+
 function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContext">) {
-  const { deployment, foundResources, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, vmSizes, vmSizesLoading, vmSizesError, vmSizePickerUrl } = privateContext;
+  const { deployment, foundResources, variables, selectedEnv, fetchLog, access, deployAllowed, tenantId, vmSizes, vmSizesLoading, vmSizesError, vmSizePickerUrl, suggestedTimeZone } = privateContext;
   const vmSizeOptions = useMemo(
     () => vmSizes.map((size) => ({ value: size.name, label: `${size.name.replace(/^Standard_/, "")} · ${size.vCpus} vCPU, ${size.memoryGb} GiB` })),
     [vmSizes],
@@ -78,12 +132,14 @@ function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContex
         </>
       ),
     }
-    : resource);
+    : resource.key === "TF_VAR_TIMEZONE" ? { ...resource, defaultValue: suggestedTimeZone ?? "" } : resource);
   const target = variables.target;
   const account = target?.account ?? null;
   const repoName = target?.repository.name ?? "";
   const prerequisites = (access.status === "warning" || access.status === "error") && <AzureAccessCheck access={access} resourceAccess />;
   const { report } = deployment;
+  const loginComplete = deployment.terminal.status === "closed" && deployment.terminal.outcome === "completed"
+    && deployment.terminal.loggedIn.includes("azure") && !deployment.terminal.error;
   const [deployLog, setDeployLog] = useState<{ id: number; text: string | null } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [prerequisitesToggled, setPrerequisitesToggled] = useState<boolean | null>(null); // null until the user opens or closes it.
@@ -203,13 +259,13 @@ function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContex
         <Button
           variant="contained"
           onClick={() => void deploy()}
-          disabled={deployment.deploying || variables.loading || !selectedEnv || !deployAllowed || settingsUnsaved}
+          disabled={deployment.deploying || variables.loading || !selectedEnv || !deployAllowed || settingsUnsaved || suggestedTimeZone === null}
           sx={{ py: 0.85, px: 2.5 }}
         >
           {deployment.deploying ? "Deploying..." : deployment.done ? "Re-deploy" : "Deploy"}
         </Button>
       </Box>
-      <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.75 }}>
+      {(settingsUnsaved || !loginComplete) && <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.75 }}>
         <Box sx={{ typography: "body1", height: "1lh", display: "flex", alignItems: "center", flexShrink: 0 }}>
           {settingsUnsaved ? (
             <WarningAmberIcon aria-hidden="true" sx={{ typography: "body2", color: "warning.main", display: "block" }} />
@@ -222,10 +278,14 @@ function CardContentMain({ privateContext }: Pick<UsePawDeployV2, "privateContex
             ? "Save the Prerequisites to GitHub before deploying."
             : "Runs with your own Azure permissions. Once the runner connects, open the sign-in link in the terminal below and enter its code."}
         </Typography>
-      </Box>
+      </Box>}
       {(saveError ?? deployment.error) && <ErrorText>{saveError ?? deployment.error}</ErrorText>}
+      <TerminalFeedback session={deployment.terminal} loginComplete={loginComplete} workflowRunning={deployment.deploying} />
       {/* Right under Deploy: the sign-in code the run waits on shows here. */}
-      <RemoteTerminal session={deployment.terminal} />
+      {deployment.terminal.canStop && <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+        <Button className="remote-terminal-end" variant="outlined" aria-label="End terminal session" onClick={deployment.terminal.stop} size="small">End session</Button>
+      </Box>}
+      {!loginComplete && <RemoteTerminal session={deployment.terminal} />}
 
       {groups.length > 0 && (
         <ResourceGroupList title={deployment.done && created.every(exists) ? "Resources" : "Resources to be created"} groups={groups} editing={null} onEditingChange={() => { }} />

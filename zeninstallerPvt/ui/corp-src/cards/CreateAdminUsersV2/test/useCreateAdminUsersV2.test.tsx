@@ -25,6 +25,7 @@ const { mocks, githubVariables } = vi.hoisted(() => ({
     ensureFido2Enabled: vi.fn(),
     ensureRbacRoleEligibility: vi.fn(),
     ensureRbacRoleAtScope: vi.fn(),
+    hasRbacRoleAtScope: vi.fn(),
     getUserByUpn: vi.fn(),
     createUser: vi.fn(),
     getEntraLicence: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock("../../../hooks/util/useAzureAccessCheck", async (importOriginal) => ({ 
 vi.mock("../../../api/azureArm", async (importOriginal) => ({
   ...await importOriginal<object>(),
   ensureRbacRoleAtScope: mocks.ensureRbacRoleAtScope,
+  hasRbacRoleAtScope: mocks.hasRbacRoleAtScope,
   ensureRbacRoleEligibility: mocks.ensureRbacRoleEligibility,
 }));
 vi.mock("../../../config/azureConfig", async (importOriginal) => ({ ...await importOriginal<object>(), AZURE_CLIENT_ID: "this-app" }));
@@ -370,6 +372,32 @@ it("asks for consent rather than failing when Entra can't be read without it", a
     await vi.waitFor(() => expect(card().privateContext.consentRequired).toBe(true));
     expect(card().privateContext.error).toBeNull();
     expect(card().baseCardContext.lifecycle).not.toBe("error");
+  } finally {
+    await unmount();
+  }
+});
+
+it("gives an existing PrivilegedAccounts its role on the Terraform state", async () => {
+  githubVariables.values = { TF_STATE_RESOURCE_GROUP: "state-rg", TF_STATE_STORAGE_ACCOUNT: "statestore" };
+  mocks.getGroupByName.mockImplementation(async (_account, name: string) => ({ id: `id-${name}`, displayName: name, description: "" }));
+  let granted = false;
+  mocks.hasRbacRoleAtScope.mockImplementation(async () => granted);
+  const scope = "/subscriptions/sub-1/resourceGroups/state-rg/providers/Microsoft.Storage/storageAccounts/statestore";
+  mocks.ensureRbacRoleAtScope.mockImplementation(async (_account, at: string) => {
+    if (at !== scope) return "exists";
+    granted = true;
+    return "created";
+  });
+  const store = createAppContext();
+  completePrerequisites(store);
+  const { card, unmount } = await render(store);
+  try {
+    await vi.waitFor(() => expect(card().baseCardContext).toMatchObject({ lifecycle: "ready", summary: "PrivilegedAccounts is missing a role" }));
+    act(() => card().privateContext.removeAdmin(card().privateContext.admins[0].key));
+    await vi.waitFor(() => expect(card().privateContext.canRun).toBe(true));
+    await act(async () => card().privateContext.run());
+    expect(mocks.ensureRbacRoleAtScope).toHaveBeenCalledWith(expect.anything(), scope, "id-PrivilegedAccounts", "Storage Blob Data Contributor", "tenant-1", "Group");
+    await vi.waitFor(() => expect(card().baseCardContext.lifecycle).toBe("complete"));
   } finally {
     await unmount();
   }

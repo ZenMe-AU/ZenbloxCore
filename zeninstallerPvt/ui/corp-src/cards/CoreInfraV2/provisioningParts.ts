@@ -65,7 +65,7 @@ import {
 import { ResourceNameError, type ProvisionTaskDef, type TaskContext, type TaskOutcome } from "./provisioning";
 import type { Account, AzureAccount } from "../../types";
 import { coreInfraVerification, installerRedirectUris, siteStorageOrigins } from "./verification";
-import { updateInstallerRedirects } from "./api";
+import { getOperatorToGrant, updateInstallerRedirects } from "./api";
 import { errorStatus } from "./accessErrors";
 
 // Ids for tasks several hosting parts do on the same target, so a combined run does each once.
@@ -374,6 +374,19 @@ export function terraformStatePart(input: TerraformStateInput): ProvisionTaskDef
         return exists(await ensureRbacRoleAtScope(need(), scope, output<string>("rg-rbac"), "Storage Blob Data Contributor", tenantId), "Already assigned", "Storage Blob Data Contributor");
       },
       verify: (context) => verify.role(context, storageAccountScope(subscriptionId, groupOf(context.output, "storage"), storageAccountName), context.output<string>("rg-rbac"), "Storage Blob Data Contributor"),
+    },
+    {
+      key: "operator-rbac",
+      label: "Grant you access to Terraform state",
+      dependsOn: ["storage"],
+      run: async ({ output }) => {
+        const operator = await getOperatorToGrant(need(), tenantId);
+        if (!operator) return { status: "skipped", detail: "You're in PrivilegedAccounts, which Create admin users grants" };
+        const scope = storageAccountScope(subscriptionId, groupOf(output, "storage"), storageAccountName);
+        return { ...exists(await ensureRbacRoleAtScope(need(), scope, operator, "Storage Blob Data Contributor", tenantId, "User"), "Already assigned", "Storage Blob Data Contributor"), output: operator };
+      },
+      verify: async (context, { output: operator }) => typeof operator !== "string"
+        || verify.role(context, storageAccountScope(subscriptionId, groupOf(context.output, "storage"), storageAccountName), operator, "Storage Blob Data Contributor"),
     },
   ];
 }

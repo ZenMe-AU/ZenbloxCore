@@ -28,6 +28,8 @@ export type RunnerMessage =
   | { type: "stage"; stage: string }
   // The runner is about to hang up on purpose — not a dropout to reconnect through.
   | { type: "sessionClosed"; ok: boolean }
+  // Sent by another browser in the session, when its user ends it.
+  | { type: "endSession" }
   | { type: "terraformCompleted" }
   | { type: "terraformFailed"; exitCode: number };
 
@@ -67,14 +69,34 @@ function asRunnerMessage(payload: unknown): RunnerMessage | null {
         ...(typeof message.code === "string" ? { code: message.code } : {}),
       };
     }
-    case "terminal":
-    case "loginCompleted":
-    case "loginFailed":
-    case "stage":
-    case "sessionClosed":
+    case "terminal": {
+      const { data } = payload as { data?: unknown };
+      return typeof data === "string" ? { type, data } : null;
+    }
+    case "loginCompleted": {
+      const { cloud } = payload as { cloud?: unknown };
+      return cloud === "azure" || cloud === "aws" ? { type, cloud } : null;
+    }
+    case "loginFailed": {
+      const { cloud, exitCode } = payload as { cloud?: unknown; exitCode?: unknown };
+      return (cloud === "azure" || cloud === "aws") && typeof exitCode === "number" && Number.isInteger(exitCode)
+        ? { type, cloud, exitCode } : null;
+    }
+    case "stage": {
+      const { stage } = payload as { stage?: unknown };
+      return typeof stage === "string" ? { type, stage } : null;
+    }
+    case "sessionClosed": {
+      const { ok } = payload as { ok?: unknown };
+      return typeof ok === "boolean" ? { type, ok } : null;
+    }
+    case "endSession":
     case "terraformCompleted":
-    case "terraformFailed":
-      return payload as RunnerMessage;
+      return { type };
+    case "terraformFailed": {
+      const { exitCode } = payload as { exitCode?: unknown };
+      return typeof exitCode === "number" && Number.isInteger(exitCode) ? { type, exitCode } : null;
+    }
     default:
       return null;
   }

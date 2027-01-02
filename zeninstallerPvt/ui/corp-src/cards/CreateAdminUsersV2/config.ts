@@ -5,6 +5,7 @@
 
 import type { ArmRole, CardResourceAccessRequest } from "../../types";
 import type { EntraLicence } from "../../api/azureGraph";
+import { resourceGroupScope } from "../../api/azureArm";
 import { AUTH_METHODS_POLICY_SCOPES, GROUPS_SCOPES, ORGANIZATION_SCOPES, ROLE_MANAGEMENT_SCOPES, USER_SCOPES, readWrite } from "../../config/azureConfig";
 
 export const ADMIN_USERS_SCOPES = [...GROUPS_SCOPES, ...USER_SCOPES, ...ROLE_MANAGEMENT_SCOPES, ...ORGANIZATION_SCOPES, ...AUTH_METHODS_POLICY_SCOPES] as const; // The last turns on passkeys (FIDO2).
@@ -35,8 +36,13 @@ export const createAdminUsersAccess = (usePim: boolean): CardResourceAccessReque
   entraRoles: ENTRA_ROLES,
 });
 
+export const TF_STATE_ROLE = "Storage Blob Data Contributor";
+export type TfState = { resourceGroup: string; storageAccount: string };
+export const tfStateScope = (subscriptionId: string, { resourceGroup, storageAccount }: TfState) =>
+  `${resourceGroupScope(subscriptionId, resourceGroup)}/providers/Microsoft.Storage/storageAccounts/${storageAccount}`;
+
 // pim: made eligible instead of assigned when PIM is on. Without it a role stays active, so cards can still read after an activation ends.
-export type GroupRole = ({ directoryRole: "Global Administrator" | "Global Reader" } | { azureRole: "Owner" | "Reader"; scope: "root" | "subscription" }) & { pim?: true };
+export type GroupRole = ({ directoryRole: "Global Administrator" | "Global Reader" } | { azureRole: "Owner" | "Reader"; scope: "root" | "subscription" } | { azureRole: typeof TF_STATE_ROLE; scope: "tfState" }) & { pim?: true };
 
 export type AdminGroup = {
   name: string;
@@ -64,6 +70,7 @@ const GROUPS = [
       { azureRole: "Owner", scope: "root", pim: true },
       { directoryRole: "Global Reader" },
       { azureRole: "Reader", scope: "root" },
+      { azureRole: TF_STATE_ROLE, scope: "tfState" },
     ],
   },
   {
@@ -85,7 +92,7 @@ export const PRIVILEGED_ACCOUNT_GROUPS = [PRIVILEGED_GROUP] as const;
 
 export function roleLabel(role: GroupRole): string {
   if ("directoryRole" in role) return role.directoryRole;
-  return `${role.azureRole} on the ${role.scope === "root" ? "tenant root management group" : "subscription"}`;
+  return `${role.azureRole} on the ${{ root: "tenant root management group", subscription: "subscription", tfState: "Terraform state storage" }[role.scope]}`;
 }
 
 // Who holds the groups' directory roles: each member account, or the group itself (role-assignable, so P1).

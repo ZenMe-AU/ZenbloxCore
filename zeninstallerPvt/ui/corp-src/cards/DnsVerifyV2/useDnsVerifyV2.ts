@@ -75,7 +75,7 @@ export function useDnsVerifyV2(appStore: AppContext): UseDnsVerifyV2 {
   const githubToken = prerequisites && githubLogin?.initialised ? githubLogin.githubToken : null;
   const githubApi = useMemo(() => githubToken ? createGithubApi(githubToken.reveal()) : null, [githubToken]);
   const variables = useGithubVariablesV2({ target: githubRepository, api: githubApi });
-  const dnsName = variables.values.DNS ?? "";
+  const dnsName = (variables.values.DNS ?? "").toLowerCase();
   const [state, dispatch] = useReducer(reducer, initialState);
 
   const domainKey = [cardId, "domain", azureAccount?.homeAccountId, tenantId, dnsName];

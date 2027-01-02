@@ -356,7 +356,7 @@ const theme = createTheme({
           borderRadius: 6,
           ...theme.typography.button,
           lineHeight: 1.25,
-          ".remote-terminal &:focus-visible": {
+          ".remote-terminal &:focus-visible, &.remote-terminal-end:focus-visible": {
             outline: `2px solid ${theme.vars.palette.primary.main}`,
             outlineOffset: 2,
           },

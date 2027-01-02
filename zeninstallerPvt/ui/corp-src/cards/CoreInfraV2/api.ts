@@ -4,6 +4,7 @@
  */
 
 import { ARM, azFetch, AzureHttpError, GRAPH } from "../../api/azureFetch";
+import { getGroupByName, isGroupMember } from "../../api/azureGraph";
 import { getToken } from "../../auth/msal";
 import { APP_SCOPES, ARM_SCOPES } from "./azureConfig";
 import { getPrivateInstallerAppName } from "../../logic/naming";
@@ -46,6 +47,14 @@ export async function getUsageLocation(account: AzureAccount, tenantId?: string)
   const token = await getToken(account, USER_READ_SCOPES, tenantId);
   const user: { usageLocation?: string | null } = await azFetch(token, GRAPH, "/me?$select=usageLocation");
   return user.usageLocation || null;
+}
+
+// The signed-in user's object ID, or null for a PrivilegedAccounts member: Create admin users grants that group.
+export async function getOperatorToGrant(account: AzureAccount, tenantId?: string): Promise<string | null> {
+  const token = await getToken(account, USER_READ_SCOPES, tenantId);
+  const user: { id: string } = await azFetch(token, GRAPH, "/me?$select=id");
+  const group = await getGroupByName(account, "PrivilegedAccounts", tenantId);
+  return group && await isGroupMember(account, group.id, user.id, tenantId) ? null : user.id;
 }
 
 // Check the saved client ID itself, rather than assuming a saved ID identifies the expected app.

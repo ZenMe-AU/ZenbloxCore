@@ -3,8 +3,9 @@
  * @license SPDX-License-Identifier: MIT
  */
 
-import { useLayoutEffect, useRef, useState } from "react";
-import { Alert, Box, Button, Typography } from "@mui/material";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { Box, Button, IconButton, Menu, MenuItem, TextField, Typography } from "@mui/material";
+import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -12,91 +13,59 @@ import { useColorScheme, useTheme } from "@mui/material/styles";
 import type { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import type { UseRemoteTerminal } from "./useRemoteTerminal";
-import type { Cloud, TerminalStatus } from "../../logic/remoteTerminal";
-import { stageLabel } from "../../config/remoteTerminal";
 
-const STATUS_COLOR: Record<TerminalStatus, string> = {
-  idle: "text.secondary",
-  registering: "warning.main",
-  dispatching: "warning.main",
-  negotiating: "warning.main",
-  connecting: "warning.main",
-  connected: "success.main",
-  reconnecting: "warning.main",
-  closed: "text.secondary",
-  error: "error.main",
-};
+function TerminalInput({ session }: { session: UseRemoteTerminal }) {
+  const [text, setText] = useState("");
+  const [history, setHistory] = useState<string[]>([]);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [failed, setFailed] = useState(false);
+  const enabled = session.status === "connected" && session.runnerJoined;
 
-const IN_PROGRESS: TerminalStatus[] = ["registering", "dispatching", "negotiating", "connecting", "reconnecting"];
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!enabled) return;
+    if (!session.sendInput(text)) {
+      setFailed(true);
+      return;
+    }
+    if (text) setHistory((previous) => [text, ...previous]);
+    setText("");
+    setFailed(false);
+  };
 
-const STATUS_TEXT: Record<TerminalStatus, string> = {
-  idle: "Idle",
-  registering: "Registering the session...",
-  dispatching: "Starting the GitHub workflow...",
-  negotiating: "Getting a relay token...",
-  connecting: "Connecting to the relay...",
-  connected: "Connected",
-  reconnecting: "Lost the relay — reconnecting...",
-  closed: "Session ended",
-  error: "Error",
-};
-
-function StatusBar({ session }: { session: UseRemoteTerminal }) {
-  const waitingForRunner = session.status === "connected" && !session.runnerJoined;
-  const text = waitingForRunner ? "Connected — waiting for the runner" : STATUS_TEXT[session.status];
-  const dotColor = waitingForRunner ? "warning.main" : STATUS_COLOR[session.status];
-  const pulsing = waitingForRunner || IN_PROGRESS.includes(session.status);
   return (
-    <Box
-      role="status"
-      aria-live="polite"
-      bgcolor="background.default"
-      borderBottom={1}
-      borderColor="divider"
-      sx={{
-        display: "flex",
-        alignItems: "center",
-        flexWrap: "wrap",
-        gap: 1.25,
-        px: 1.5,
-        py: 0.875,
-      }}
-    >
-      <Box
-        aria-hidden="true"
-        bgcolor={dotColor}
-        sx={{
-          width: 8,
-          height: 8,
-          borderRadius: "50%",
-          flexShrink: 0,
-          animation: pulsing ? "pulse 1.5s infinite" : "none",
-          "@keyframes pulse": { "0%,100%": { opacity: 1 }, "50%": { opacity: 0.3 } },
-          "@media (prefers-reduced-motion: reduce)": { animation: "none" },
-        }}
+    <Box component="form" onSubmit={submit} data-sensitive="true" sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.5, flex: "1 1 260px", minWidth: 0 }}>
+      <TextField
+        label="Message to terminal"
+        size="small"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        disabled={!enabled}
+        autoComplete="off"
+        sx={{ flex: "1 1 120px", minWidth: 0 }}
       />
-      <Typography variant="body2" color="text.primary">{text}</Typography>
-      {session.stage && (
-        <Typography variant="body2" color="text.secondary">
-          {stageLabel(session.stage)}
-        </Typography>
-      )}
-      {session.sessionId && (
-        <Typography variant="technicalBody" color="text.secondary" sx={{ ml: "auto" }}>{session.sessionId.slice(0, 8)}</Typography>
-      )}
-      {/* Only while the session is live — after it closes or fails the panel stays, but there is nothing left to end. */}
-      {(session.status === "connected" || IN_PROGRESS.includes(session.status)) && (
-        <Button variant="outlined" aria-label="End terminal session" onClick={session.stop} size="small" sx={{ ml: session.sessionId ? 0 : "auto" }}>
-          End session
-        </Button>
-      )}
+      <IconButton
+        aria-label="Previous terminal inputs"
+        aria-haspopup="menu"
+        aria-expanded={Boolean(anchor) && enabled}
+        disabled={!enabled || history.length === 0}
+        onClick={(event) => setAnchor(event.currentTarget)}
+        size="small"
+      >
+        <ArrowDropDownIcon />
+      </IconButton>
+      <Menu anchorEl={anchor} open={Boolean(anchor) && enabled} onClose={() => setAnchor(null)} data-sensitive="true">
+        {history.map((item, index) => (
+          <MenuItem key={index} sx={{ whiteSpace: "normal", overflowWrap: "anywhere" }} onClick={() => { setText(item); setAnchor(null); }}>{item}</MenuItem>
+        ))}
+      </Menu>
+      <Button type="submit" size="small" variant="outlined" disabled={!enabled}>Send</Button>
+      {failed && <Typography role="alert" color="error">Unable to send terminal input. Try again when connected.</Typography>}
     </Box>
   );
 }
 
-const CLOUD_NAME: Record<Cloud, string> = { azure: "Azure", aws: "AWS" };
-
-function DeviceCodePanel({ cloud, url, code }: { cloud: Cloud; url: string; code?: string }) {
+function SignInCode({ code }: { code?: string }) {
   const [copied, setCopied] = useState(false);
   const handleCopy = () => {
     if (!code) return;
@@ -109,47 +78,49 @@ function DeviceCodePanel({ cloud, url, code }: { cloud: Cloud; url: string; code
       .catch(() => undefined);
   };
 
+  if (!code) return null;
+
   return (
-    <Box
-      bgcolor="background.default"
-      borderBottom={1}
-      borderColor="divider"
-      sx={{
-        px: 1.5,
-        py: 1.25,
-        textAlign: "center",
-      }}
-    >
-      <Typography variant="sectionLabel" color="primary" sx={{ mb: 1 }}>
-        {cloud === "aws" ? "AWS Console Sign-In" : "Azure Device Code Login"}
+    <>
+      <Typography component="code" variant="technicalBody" color="text.primary" sx={{ px: 1.5, py: 0.5 }}>
+        {code}
+      </Typography>
+      <Button variant="outlined" aria-label="Copy sign-in code" onClick={handleCopy} size="small">
+        {copied ? "Copied!" : "Copy"}
+      </Button>
+    </>
+  );
+}
+
+function AzureDeviceCodePanel({ url, code }: { url: string; code?: string }) {
+  return (
+    <Box component="section" aria-label="Azure device code login" sx={{ flex: "1 1 300px", minWidth: 0, px: 1.5, py: 1.25, textAlign: "center" }}>
+      <Typography variant="sectionLabel" color="primary" sx={{ mb: 1 }}>Azure Device Code Login</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+        Enter the code on the Microsoft page — it cannot be pre-filled from the link.
       </Typography>
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 1, flexWrap: "wrap" }}>
-        {code && (
-          <>
-            <Typography component="code" variant="technicalBody" color="text.primary" sx={{ px: 1.5, py: 0.5 }}>
-              {code}
-            </Typography>
-            <Button variant="outlined" aria-label="Copy sign-in code" onClick={handleCopy} size="small">
-              {copied ? "Copied!" : "Copy"}
-            </Button>
-          </>
-        )}
-        <Button
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`${cloud === "aws" ? "Open AWS sign-in" : "Open Microsoft device login"} (opens in new tab)`}
-          size="small"
-          variant="contained"
-          endIcon={<OpenInNewIcon />}
-        >
-          {cloud === "aws" ? "Open AWS Sign-In" : "Open Microsoft Device Login"}
+        <SignInCode code={code} />
+        <Button href={url} target="_blank" rel="noopener noreferrer" aria-label="Open Microsoft device login (opens in new tab)" size="small" variant="contained" endIcon={<OpenInNewIcon />}>
+          Open Microsoft Device Login
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+
+function AwsSignInPanel({ url, code }: { url: string; code?: string }) {
+  return (
+    <Box component="section" aria-label="AWS console sign-in" sx={{ flex: "1 1 300px", minWidth: 0, px: 1.5, py: 1.25, textAlign: "center" }}>
+      <Typography variant="sectionLabel" color="primary" sx={{ mb: 1 }}>AWS Console Sign-In</Typography>
+      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 1, flexWrap: "wrap" }}>
+        <SignInCode code={code} />
+        <Button href={url} target="_blank" rel="noopener noreferrer" aria-label="Open AWS sign-in (opens in new tab)" size="small" variant="contained" endIcon={<OpenInNewIcon />}>
+          Open AWS Sign-In
         </Button>
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-        {cloud === "aws"
-          ? "Sign in, then paste the authorization code it gives you into the terminal below."
-          : "Enter the code on the Microsoft page — it cannot be pre-filled from the link."}
+        Sign in, then paste the authorization code it gives you into the terminal input.
       </Typography>
     </Box>
   );
@@ -157,6 +128,7 @@ function DeviceCodePanel({ cloud, url, code }: { cloud: Cloud; url: string; code
 
 export default function RemoteTerminal({ session }: { session: UseRemoteTerminal }) {
   const { terminal, resize } = session;
+  const hasContent = session.hasOutput || !!session.deviceCode;
   const theme = useTheme();
   const { mode, systemMode } = useColorScheme();
   const terminalMode = (mode === "system" ? systemMode : mode)
@@ -184,7 +156,7 @@ export default function RemoteTerminal({ session }: { session: UseRemoteTerminal
       observer.disconnect();
       window.removeEventListener("resize", refit);
     };
-  }, [terminal, resize]);
+  }, [terminal, resize, session.hasOutput]);
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -230,9 +202,9 @@ export default function RemoteTerminal({ session }: { session: UseRemoteTerminal
     refitRef.current = refit;
     refit();
     return () => { refitRef.current = null; };
-  }, [terminal, terminalMode, theme, resize]);
+  }, [terminal, terminalMode, theme, resize, session.hasOutput]);
 
-  if (!terminal) return null;
+  if (!terminal || !hasContent) return null;
 
   return (
     <Box
@@ -243,31 +215,23 @@ export default function RemoteTerminal({ session }: { session: UseRemoteTerminal
       bgcolor="background.paper"
       sx={{ overflow: "hidden", minWidth: 0 }}
     >
-      <StatusBar session={session} />
-      {session.deviceCode && <DeviceCodePanel cloud={session.deviceCode.cloud} url={session.deviceCode.url} code={session.deviceCode.code} />}
-      {session.loggedIn.length > 0 && (
-        <Alert
-          severity="success"
-          icon={false}
-          role="status"
-          aria-live="polite"
-          sx={{ px: 1.5, py: 0.875, justifyContent: "center" }}
-        >
-          {session.loggedIn.map((c) => CLOUD_NAME[c]).join(" and ")} sign-in completed.
-        </Alert>
+      {session.deviceCode && (
+        <Box bgcolor="background.default" borderBottom={1} borderColor="divider" sx={{ display: "flex", flexWrap: "wrap" }}>
+          {session.deviceCode.cloud === "azure" && <AzureDeviceCodePanel url={session.deviceCode.url} code={session.deviceCode.code} />}
+          {session.deviceCode.cloud === "aws" && (
+            <>
+              <AwsSignInPanel url={session.deviceCode.url} code={session.deviceCode.code} />
+              <Box component="section" aria-label="Terminal input" sx={{ flex: "1 1 300px", minWidth: 0, px: 1.5, py: 1.25 }}>
+                <Typography variant="sectionLabel" color="primary" sx={{ mb: 1 }}>Terminal Input</Typography>
+                <TerminalInput key={`${session.sessionId}:${session.status === "closed" || session.status === "error"}`} session={session} />
+              </Box>
+            </>
+          )}
+        </Box>
       )}
-      {session.error && (
-        <Alert
-          severity="error"
-          icon={false}
-          role="alert"
-          aria-live="assertive"
-          sx={{ px: 1.5, py: 0.75 }}
-        >
-          {session.error}
-        </Alert>
+      {session.hasOutput && (
+        <Typography component="div" variant="technicalBody" color="text.primary" ref={containerRef} sx={{ height: "18rem", p: 0.75 }} />
       )}
-      <Typography component="div" variant="technicalBody" color="text.primary" ref={containerRef} sx={{ height: "18rem", p: 0.75 }} />
     </Box>
   );
 }

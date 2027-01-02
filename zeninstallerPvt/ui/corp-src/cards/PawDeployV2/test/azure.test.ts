@@ -5,7 +5,7 @@
 
 import { expect, it, vi } from "vitest";
 import { azFetch } from "../../../api/azureFetch";
-import { listTrustedLaunchVmSizes } from "../azure";
+import { getTenantCountry, listTrustedLaunchVmSizes } from "../azure";
 
 vi.mock("../../../auth/msal", async (importOriginal) => ({ ...await importOriginal<object>(), getToken: vi.fn(async () => "token") }));
 vi.mock("../../../api/azureFetch", async (importOriginal) => ({ ...await importOriginal<object>(), azFetch: vi.fn() }));
@@ -39,4 +39,12 @@ it("keeps the region's x64 generation 2 sizes that allow Trusted Launch and aren
   expect(vi.mocked(azFetch).mock.lastCall![2]).toBe(
     "/subscriptions/sub/providers/Microsoft.Compute/skus?api-version=2021-07-01&$filter=location%20eq%20'australiaeast'",
   );
+});
+
+it("reads the country of the tenant signed in to, not another one's", async () => {
+  vi.mocked(azFetch).mockResolvedValue({ value: [{ tenantId: "other", countryCode: "AU" }, { tenantId: "tenant", countryCode: "TW" }, { tenantId: "blank" }] });
+  const account = { homeAccountId: "home", environment: "env", tenantId: "other", localAccountId: "local", username: "user" };
+  expect(await getTenantCountry(account, "tenant")).toBe("TW");
+  expect(await getTenantCountry(account)).toBe("AU");
+  expect(await getTenantCountry(account, "blank")).toBeNull();
 });
