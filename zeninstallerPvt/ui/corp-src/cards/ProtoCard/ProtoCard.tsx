@@ -386,7 +386,7 @@ function CardContentMain(card: UseProtoCard) {
  * CARD ENTRYPOINT
  *
  * Template: Copy this structure for new cards. Only change:
- * 1. useProtoCard → use[YourCard]() hook
+ * 1. useProtoCard → use[YourCard]() hook also called the cards' private context. It must not contain another private context inside.
  * 2. CardContentMain → CardContentMain (or rename as needed)
  * 3. blockedIntro prop if you have a custom blocked state message
  * 4. action prop: Set to the external link/action shown in BaseCard header
@@ -411,7 +411,7 @@ function CardEntrypoint({ appCtx }: CardEntrypointProps): ReactElement {
     <BaseCard
       baseCardContext={cardHook.baseCardContext}
       appContext={cardHook.appContext}
-      privateContext={cardHook}
+      privateContext={cardHook} //private context is the card hook
       blockedIntro={<SectionErrorBoundary section="Intro"><Intro /></SectionErrorBoundary>}
       ribbonButtonsPanel={<OpenExternalSiteButton />}
     >
