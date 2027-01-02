@@ -31,6 +31,8 @@ export interface UseAzureLoginV2 {
     loginError: string | null;
     tenants: AzureLoginTenant[];
     tenantsLoaded: boolean;
+    /** Whether the initial URL tenant is still awaiting its one-time restoration attempt. */
+    initialTenantPending: boolean;
     tenantsRefreshing: boolean;
     tenantsError: string | null;
     tenantPinned: boolean;

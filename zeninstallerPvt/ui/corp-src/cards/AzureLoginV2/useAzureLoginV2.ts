@@ -146,6 +146,8 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   const { appContext } = useCardAppContext(appStore, initialCardContext);
   const { account, manualTenantId, selectedTenantId, tenantConfirmationVersion, loginError, tenantIdError } = state.privateContext;
   const [initialTenantId] = useState(() => appContext.urlParams.tenant);
+  const [initialTenantPending, setInitialTenantPending] = useState(!!initialTenantId);
+  const [initialTenantRestoring, setInitialTenantRestoring] = useState(!!initialTenantId);
   const initialTenantApplied = useRef(false);
   const hasActiveUrlSession = useRef(false);
   const selectionVersion = useRef(0);
@@ -380,6 +382,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   const selectTenant = useCallback(
     (tenantId: string, fromUser = false) => {
       const tid = tenantId.trim();
+      setInitialTenantRestoring(false);
       setConsentRequestError(null);
       sessionStorage.removeItem(CONSENT_SKIP_KEY);
       if (fromUser) {
@@ -462,8 +465,9 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   );
 
   useEffect(() => {
-    if (initialTenantApplied.current || !initialTenantId || !account || !tenantsLoaded) return;
+    if (initialTenantApplied.current || !initialTenantPending || !initialTenantId || !account || !tenantsLoaded) return;
     initialTenantApplied.current = true;
+    setInitialTenantPending(false);
     if (selectionVersion.current || selectedTenantId || state.privateContext.consentFailed) return;
     const match = tenants.find((tenant) => tenant.tenantId.toLowerCase() === initialTenantId.toLowerCase())
       ?? findIgnoreCase(tenants, (tenant) => tenant.displayName, initialTenantId);
@@ -471,7 +475,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- URL restoration starts external tenant verification.
     if (match) void confirmTenantId(match.tenantId);
     else dispatch({ type: "manual-tenant-changed", tenantId: initialTenantId });
-  }, [initialTenantId, account, tenantsLoaded, tenants, selectedTenantId, state.privateContext.consentFailed, confirmTenantId]);
+  }, [initialTenantPending, initialTenantId, account, tenantsLoaded, tenants, selectedTenantId, state.privateContext.consentFailed, confirmTenantId]);
 
   // One MSAL client serves both Azure login cards, so this clears the original card's cached tokens too.
   const logout = useCallback(async () => {
@@ -537,7 +541,16 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
   const projectedState = tenantId && state.lifecycle !== expectedConsentState
     ? reducer(state, consentClientId ? { type: "consent-granted", clientId: consentClientId, tenantId } : { type: "consent-unconfirmed" })
     : state;
-  const baseCardContext = getBaseCardContext(projectedState, tenants);
+  const restoringInitialTenant = !!account && initialTenantRestoring;
+  const baseCardContext = getBaseCardContext(restoringInitialTenant
+    ? { ...initialState, baseCardContext: projectedState.baseCardContext }
+    : projectedState, tenants);
+  useEffect(() => {
+    if (!restoringInitialTenant || initialTenantPending || state.lifecycle === "confirming-tenant"
+      || (tenantId && !state.privateContext.consentSkipped && consentQuery.isFetching)) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Finish the one-time restoration after its async checks settle.
+    setInitialTenantRestoring(false);
+  }, [restoringInitialTenant, initialTenantPending, state.lifecycle, state.privateContext.consentSkipped, tenantId, consentQuery.isFetching]);
   useEffect(() => {
     if (tenantId && state.lifecycle !== expectedConsentState) {
       dispatch(consentClientId ? { type: "consent-granted", clientId: consentClientId, tenantId } : { type: "consent-unconfirmed" });
@@ -642,7 +655,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       title: baseCardContext.title,
       prerequisiteIds: baseCardContext.prerequisiteIds,
       currentBaseCardStatus: baseCardContext.lifecycle,
-      currentStatus: projectedState.lifecycle,
+      currentStatus: baseCardContext.stateMachine.currentState,
       permissions: { status: "partial", azure: { tokenScopes: [...LOGIN_SCOPES, ...ARM_SCOPES] } },
       azureAccount: publishIdentity ? {
         homeAccountId: account.homeAccountId,
@@ -653,7 +666,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       } : null,
       azureTenantId: publishIdentity ? tenantId : null,
     } satisfies SharedCard<typeof cardId>);
-  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, projectedState.lifecycle, account, tenantId]);
+  }, [appStore, baseCardContext.title, baseCardContext.prerequisiteIds, baseCardContext.lifecycle, baseCardContext.stateMachine.currentState, account, tenantId]);
 
   // Signing in again leaves the page, so it waits for the user's click rather than interrupting their work.
   const [renewing, setRenewing] = useState(false);
@@ -680,6 +693,7 @@ export function useAzureLoginV2(appStore: AppContext): UseAzureLoginV2 {
       loginError,
       tenants,
       tenantsLoaded,
+      initialTenantPending,
       tenantsRefreshing: tenantsQuery.isFetching && !tenantsQuery.isPending,
       tenantsError: tenantsQuery.data?.warning ?? (tenantsQuery.isError ? "Couldn't load the tenant list. Try again." : null),
       tenantPinned: !!PINNED_TENANT_ID,

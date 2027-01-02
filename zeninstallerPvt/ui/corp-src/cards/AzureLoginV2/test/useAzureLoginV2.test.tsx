@@ -196,9 +196,14 @@ describe("useAzureLoginV2", () => {
 
   it("opens after restoring a sign-in that needs tenant confirmation and respects manual collapse", async () => {
     const redirect = deferred();
+    const tenants = deferred();
     const msal = createMsal([homeAccount]);
     msal.handleRedirectPromise.mockReturnValue(redirect.promise);
     msalMocks.getMsal.mockResolvedValue(msal);
+    msalMocks.listTenants.mockImplementation(async () => {
+      await tenants.promise;
+      return [{ tenantId: "tenant-1", displayName: "Tenant One" }];
+    });
     const store = createAppContext();
     const container = document.createElement("div");
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -214,7 +219,12 @@ describe("useAzureLoginV2", () => {
     });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(container.textContent).toContain("Select a tenant");
-    expect(title().getAttribute("aria-expanded")).toBe("true");
+    expect(title().getAttribute("aria-expanded")).toBe("false");
+    await act(async () => {
+      tenants.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await vi.waitFor(() => expect(title().getAttribute("aria-expanded")).toBe("true"));
     expect(container.textContent).toContain("Confirm tenant");
 
     await act(async () => title().click());
@@ -225,8 +235,100 @@ describe("useAzureLoginV2", () => {
     queryClient.clear();
   });
 
+  it.each(["available", "consent-required", "error"] as const)("waits for automatic tenant and consent checks before opening for %s", async (consent) => {
+    const tenants = deferred();
+    const confirmation = deferred();
+    const consentCheck = deferred();
+    const msal = createMsal([homeAccount]);
+    msal.acquireTokenSilent.mockImplementationOnce(async () => { await confirmation.promise; });
+    msalMocks.getMsal.mockResolvedValue(msal);
+    msalMocks.listTenants.mockImplementation(async () => {
+      await tenants.promise;
+      return [{ tenantId: "tenant-2", displayName: "Tenant Two" }];
+    });
+    msalMocks.checkConsent.mockImplementation(async (_account: AccountInfo, _tenant: string, scopes: ConsentScope[]) => {
+      await consentCheck.promise;
+      if (consent === "error") throw new Error("consent check failed");
+      return scopes.map((scope) => ({ scope, user: consent }));
+    });
+    if (consent === "error") vi.spyOn(console, "error").mockImplementation(() => {});
+    const container = document.createElement("div");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    root = createRoot(container);
+    const store = createAppContext({ tenant: "tenant-2" });
+    await act(async () => root!.render(<StrictMode><QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><AzureLoginV2 appCtx={store} /></ThemeProvider></QueryClientProvider></StrictMode>));
+    const title = () => container.querySelector<HTMLButtonElement>("#card-title-azure_login_v2 button")!;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    await act(async () => { await settle(); });
+    await vi.waitFor(() => expect(msalMocks.listTenants).toHaveBeenCalled());
+    expect(title().getAttribute("aria-expanded")).toBe("false");
+    expect(container.textContent).toContain("Checking session...");
+    expect(store.getSnapshot().cards.azure_login_v2).toMatchObject({ currentBaseCardStatus: "loading", currentStatus: "loading", azureAccount: null, azureTenantId: null });
+    expect(checkPrerequisites(store.getSnapshot(), downstream)).toEqual(["azure_login_v2"]);
+
+    await act(async () => { tenants.resolve(); await settle(); });
+    await vi.waitFor(() => expect(msal.acquireTokenSilent).toHaveBeenCalledTimes(1));
+    expect(title().getAttribute("aria-expanded")).toBe("false");
+    expect(store.getSnapshot().cards.azure_login_v2).toMatchObject({ currentBaseCardStatus: "loading", currentStatus: "loading" });
+
+    await act(async () => { confirmation.resolve(); await settle(); });
+    await vi.waitFor(() => expect(msalMocks.checkConsent).toHaveBeenCalled());
+    expect(title().getAttribute("aria-expanded")).toBe("false");
+    expect(store.getSnapshot().cards.azure_login_v2).toMatchObject({ currentBaseCardStatus: "loading", currentStatus: "loading" });
+
+    await act(async () => { consentCheck.resolve(); await settle(); });
+    if (consent === "available") {
+      await vi.waitFor(() => expect(store.getSnapshot().cards.azure_login_v2?.currentStatus).toBe("consent-granted"));
+    }
+    await vi.waitFor(() => expect(title().getAttribute("aria-expanded")).toBe(consent === "available" ? "false" : "true"));
+    expect(store.getSnapshot().cards.azure_login_v2?.currentBaseCardStatus).toBe(consent === "available" ? "complete" : "action");
+    expect(checkPrerequisites(store.getSnapshot(), downstream)).toEqual(consent === "available" ? [] : ["azure_login_v2"]);
+    expect(msal.acquireTokenSilent).toHaveBeenCalledTimes(1);
+    expect(msal.loginPopup).not.toHaveBeenCalled();
+    if (consent !== "available") {
+      expect(container.textContent).toContain("Request consent");
+      if (consent === "error") expect(container.textContent).toContain("Couldn't check Azure consent.");
+      await act(async () => title().click());
+      await act(async () => root!.render(<StrictMode><QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><AzureLoginV2 appCtx={store} /></ThemeProvider></QueryClientProvider></StrictMode>));
+      expect(title().getAttribute("aria-expanded")).toBe("false");
+    }
+    await act(async () => root!.unmount());
+    root = undefined;
+    queryClient.clear();
+  });
+
+  it("opens after automatic tenant verification fails", async () => {
+    const confirmation = deferred();
+    const msal = createMsal([homeAccount]);
+    msal.acquireTokenSilent.mockImplementationOnce(async () => { await confirmation.promise; });
+    msalMocks.getMsal.mockResolvedValue(msal);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const container = document.createElement("div");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    root = createRoot(container);
+    const store = createAppContext({ tenant: "tenant-2" });
+    await act(async () => root!.render(<QueryClientProvider client={queryClient}><ThemeProvider theme={theme}><AzureLoginV2 appCtx={store} /></ThemeProvider></QueryClientProvider>));
+    const title = () => container.querySelector<HTMLButtonElement>("#card-title-azure_login_v2 button")!;
+    await vi.waitFor(() => expect(msal.acquireTokenSilent).toHaveBeenCalled());
+    expect(title().getAttribute("aria-expanded")).toBe("false");
+    expect(store.getSnapshot().cards.azure_login_v2?.currentBaseCardStatus).toBe("loading");
+    await act(async () => { confirmation.reject(new Error("interaction required")); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await vi.waitFor(() => expect(title().getAttribute("aria-expanded")).toBe("true"));
+    expect(store.getSnapshot().cards.azure_login_v2?.currentBaseCardStatus).toBe("error");
+    expect(container.textContent).toContain("Couldn't reach that tenant");
+    expect(msal.loginPopup).not.toHaveBeenCalled();
+    await act(async () => root!.unmount());
+    root = undefined;
+    queryClient.clear();
+  });
+
   it.each(["signed out", "tenant already confirmed"] as const)("keeps the card collapsed when %s", async (scenario) => {
-    if (scenario === "tenant already confirmed") sessionStorage.setItem(V2_TENANT_KEY, "tenant-1");
+    if (scenario === "tenant already confirmed") {
+      sessionStorage.setItem(V2_TENANT_KEY, "tenant-1");
+      msalMocks.checkConsent.mockImplementation(async (_account: AccountInfo, _tenant: string, scopes: ConsentScope[]) =>
+        scopes.map((scope) => ({ scope, user: "available" })),
+      );
+    }
     msalMocks.getMsal.mockResolvedValue(createMsal(scenario === "signed out" ? [] : [homeAccount]));
     const container = document.createElement("div");
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -952,7 +1054,7 @@ describe("useAzureLoginV2", () => {
     msalMocks.getMsal.mockResolvedValue(msal);
     const card = await renderCard(createAppContext({ tenant: "tenant-2" }));
     root = card.root;
-    expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("confirming-tenant");
+    expect(card.latest.baseCardContext.stateMachine?.currentState).toBe("loading");
     await act(async () => card.latest.privateContext.selectTenant("tenant-1"));
     await act(async () => pending.resolve());
 

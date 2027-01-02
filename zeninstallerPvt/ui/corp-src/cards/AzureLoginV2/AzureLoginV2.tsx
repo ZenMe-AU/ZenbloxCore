@@ -294,10 +294,14 @@ function AzureLoginActionButton() {
 function CardEntrypoint({ appCtx }: CardEntrypointProps) {
   const cardHook = useAzureLoginV2(appCtx);
   const { baseCardContext, privateContext } = cardHook;
-  const awaitingTenant = !!privateContext.signedInUsername && baseCardContext.stateMachine?.currentState === "selecting-tenant";
-  const [expansion, setExpansion] = useState({ awaitingTenant, expanded: awaitingTenant });
-  if (expansion.awaitingTenant !== awaitingTenant) {
-    setExpansion({ awaitingTenant, expanded: awaitingTenant || expansion.expanded });
+  const state = baseCardContext.stateMachine?.currentState;
+  const consentChecked = !privateContext.consentChecking && !privateContext.consentBusy
+    && (!!privateContext.consentError || (privateContext.consentScopes.length > 0 && privateContext.consentResults.length === privateContext.consentScopes.length));
+  const awaitingAction = !!privateContext.signedInUsername && privateContext.tenantsLoaded && !privateContext.initialTenantPending
+    && (state === "selecting-tenant" || (state === "error" && !!privateContext.tenantIdError) || (state === "tenant-confirmed" && consentChecked));
+  const [expansion, setExpansion] = useState({ awaitingAction, expanded: awaitingAction });
+  if (expansion.awaitingAction !== awaitingAction) {
+    setExpansion({ awaitingAction, expanded: awaitingAction || expansion.expanded });
   }
 
   return (
