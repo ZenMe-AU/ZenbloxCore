@@ -48,7 +48,7 @@ jobs:
           session_ttl: "1800"
           tenant_id: ${{ vars.AZURE_TENANT_ID }}
           subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-          aws_region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          aws_region: ${{ vars.AWS_REGION || 'ap-southeast-2' }}
           dir: ${{ inputs.dir }}
           plan_run_id: ${{ inputs.plan_run_id }}
           github_token: ${{ secrets.GITHUB_TOKEN }}

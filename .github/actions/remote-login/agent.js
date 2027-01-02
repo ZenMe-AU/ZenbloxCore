@@ -25,7 +25,7 @@ const CLIENT_URL = process.env.WEBPUBSUB_CLIENT_URL;
 const TENANT_ID = process.env.AZURE_TENANT_ID?.trim();
 const SUBSCRIPTION_ID = process.env.AZURE_SUBSCRIPTION_ID?.trim();
 const AWS_LOGIN = process.env.AWS_LOGIN?.trim() !== "false";
-const AWS_REGION = process.env.AWS_REGION?.trim() || "us-east-1";
+const AWS_REGION = process.env.AWS_REGION?.trim() || "ap-southeast-2";
 const SESSION_TTL = parseInt(process.env.SESSION_TTL || "1800", 10);
 const COLS = 120;
 const ROWS = 24;
